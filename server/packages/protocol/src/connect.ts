@@ -27,6 +27,7 @@ export const GOOGLE_SHARED_CALENDAR_SCOPES = ['https://www.googleapis.com/auth/c
 export const GOOGLE_SCOPES = ['openid', 'email', GOOGLE_MAIL_WRITE_SCOPE, GOOGLE_CALENDAR_SCOPE, ...GOOGLE_SHARED_CALENDAR_SCOPES] as const;
 
 const NAVER_IMAP_DEFAULT_HOST = 'imap.naver.com';
+const NAVER_SMTP_DEFAULT_HOST = 'smtp.naver.com';
 /** 네이버 연결 정보 기록의 `sites`. 앱이 `bind` 를 서명할 때도 이 값이다. */
 export const NAVER_SITE = 'naver.com';
 
@@ -39,6 +40,8 @@ export interface ConnectSettings {
   google: GoogleSettings | null;
   /** `plain` 은 가짜 IMAP 전용: `DEV_IMAP_ALLOW=1` 이고 네이버 주소가 아닐 때만 TLS 없이 붙는다. */
   naverImap: { host: string; port: number; plain: boolean };
+  /** 처음부터 TLS(465). `plain` 은 가짜 SMTP 전용이고 조건은 IMAP 과 같다. */
+  naverSmtp: { host: string; port: number; plain: boolean };
   /** 읽는 모델이 될 수 있는 공급자(명세 06 §7). */
   personalDataProviders: string[];
 }
@@ -49,6 +52,8 @@ export function loadConnectSettings(env: Record<string, string | undefined>): Co
   const clientId = get('GOOGLE_CLIENT_ID');
   const port = Number(get('NAVER_IMAP_PORT', '993'));
   const host = get('NAVER_IMAP_HOST', NAVER_IMAP_DEFAULT_HOST);
+  const smtpPort = Number(get('NAVER_SMTP_PORT', '465'));
+  const smtpHost = get('NAVER_SMTP_HOST', NAVER_SMTP_DEFAULT_HOST);
   return {
     enabled,
     google: clientId
@@ -67,6 +72,11 @@ export function loadConnectSettings(env: Record<string, string | undefined>): Co
       host,
       port: Number.isInteger(port) && port > 0 ? port : 993,
       plain: get('DEV_IMAP_ALLOW') === '1' && host !== NAVER_IMAP_DEFAULT_HOST,
+    },
+    naverSmtp: {
+      host: smtpHost,
+      port: Number.isInteger(smtpPort) && smtpPort > 0 ? smtpPort : 465,
+      plain: get('DEV_IMAP_ALLOW') === '1' && smtpHost !== NAVER_SMTP_DEFAULT_HOST,
     },
     personalDataProviders: [
       ...get('PERSONAL_DATA_PROVIDERS', 'local').split(',').map((s) => s.trim()).filter(Boolean),

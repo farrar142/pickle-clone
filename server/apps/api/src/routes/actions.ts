@@ -205,6 +205,11 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
         { op: 'replace', path: '/statusText', value: state === 'dismissed' && runs ? NOT_DONE_TEXT[a.kind as keyof typeof NOT_DONE_TEXT] : state === 'approved' && (a.payload as { undo?: boolean }).undo ? '되돌리는 중이에요' : state === 'approved' && mail ? '하는 중이에요' : state === 'approved' && send ? '보내는 중이에요' : STATUS_TEXT[state] },
         { op: 'replace', path: '/version', value: next },
       ];
+      // 고른 주소는 닫힌 카드의 받는 사람 칸에 남긴다.
+      if (pick) {
+        const p = a.payload as { choice: { field: 'to' | 'cc' | 'bcc' } } & Record<'to' | 'cc' | 'bcc', string[]>;
+        ops.push({ op: 'replace', path: `/${p.choice.field}`, value: [...p[p.choice.field], pick] }, { op: 'replace', path: '/choice', value: null });
+      }
       const env = card ? (await patchCardTx(tx, { userId, cardId: card.id, ops })).env : null;
       // 취소한 MCP 추가는 승인을 기다리던 흐름과 연결하지 못한 서버 행을 함께 지운다.
       const added = a.kind === 'mcp_add' ? (a.payload as McpAddPayload).serverId : undefined;

@@ -325,7 +325,7 @@
     <string name="connect_title">連携</string>
     <string name="connect_add">連携を追加</string>
     <string name="connect_reads_google">Gmailとカレンダーを読みます</string>
-    <string name="connect_reads_naver">メールを読みます</string>
+    <string name="connect_reads_naver">メールを読んで送ります</string>
     <string name="connect_row_naver">Naverメール</string>
     <string name="offer_time_title">ブリーフィングの時刻</string>
     <string name="offer_time_confirm">この時刻に受け取る</string>
@@ -384,9 +384,9 @@
     <string name="connect_dismiss_failed">閉じられませんでした。</string>
     <string name="connect_read_inbox_naver">受信メール: 直近90日・400通までの差出人、件名、プレビュー。迷惑メールとゴミ箱は除きます。</string>
     <string name="connect_read_asked_naver">メールについて聞くと、その時に探して本文を読みます。</string>
-    <string name="connect_does_naver">メールの読み取り</string>
-    <string name="connect_does_not_naver">しないこと: メールの送信・削除、既読状態の変更</string>
-    <string name="connect_naver_warning">このパスワードはメール全体にアクセスできますが、Pickleは読むだけです</string>
+    <string name="connect_does_naver">メールの閲覧・送信</string>
+    <string name="connect_does_not_naver">しないこと: カードを押していないメールの送信、削除・移動、既読状態の変更</string>
+    <string name="connect_naver_warning">このパスワードはメール全体にアクセスできます。送信はカードを押した時だけです</string>
     <string name="connect_naver_steps_title">Naverでの準備</string>
     <string name="connect_naver_step_2fa">1. 2段階認証をオンにする: NaverID → セキュリティ設定 → 2段階認証。Naverアプリを入れたスマートフォンが必要です。</string>
     <string name="connect_naver_step_password">2. アプリケーションパスワードを作る: NaverID → セキュリティ設定 → 基本セキュリティ設定 → 2段階認証 → 管理 → アプリケーションパスワード管理。ログインパスワードとは別で、作成後は再表示できません。</string>
@@ -410,8 +410,8 @@
     <string name="connect_summary_briefing">朝のブリーフィングに一緒にまとめます。</string>
     <string name="connect_summary_not_label">しないこと:</string>
     <string name="connect_summary_not">メールの送信・完全削除</string>
-    <string name="connect_summary_not_naver">メールの送信・削除、既読状態の変更</string>
-    <string name="connect_naver_warning_top">アプリケーションパスワードはメール全体にアクセスできますが、Pickleは読むだけです</string>
+    <string name="connect_summary_not_naver">カードを押していないメールの送信、削除・移動、既読状態の変更</string>
+    <string name="connect_naver_warning_top">アプリケーションパスワードはメール全体にアクセスできます。送信はカードを押した時だけです</string>
     <string name="connect_naver_locked">確認中は変更できません</string>
     <string name="connect_problem_account_title">%1$s アカウントを連携できませんでした</string>
     <string name="explore_empty">引っ張って更新</string>

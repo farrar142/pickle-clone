@@ -32,7 +32,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], qualifiers = "w400dp-h1000dp")
 class MailSendCardTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()

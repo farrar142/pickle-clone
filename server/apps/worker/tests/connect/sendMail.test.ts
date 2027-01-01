@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { artifacts, cards, connectFlows, connections, messages, pendingActions, users, vaultKeys } from '@pickle/db';
+import { cards, connectFlows, messages, pendingActions, users, vaultKeys } from '@pickle/db';
 import { postMessage } from '@pickle/events';
 import { loadConnectSettings, type MailSendCardState } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
@@ -121,6 +121,27 @@ describe('propose_mail', () => {
     expect(await sends(userId)).toEqual([]);
   });
 
+  it('참조가 다르면 다른 카드이고, 빈 배열로 고치면 참조를 뺀다', async () => {
+    const userId = await connected();
+    const ask = 'kim@example.org 에게 lee@example.org 참조로 회의 자료 메일 보내 줘';
+    await say(userId, { ...NEW, cc: ['lee@example.org'] }, ask);
+    await say(userId, NEW, ask);
+    await say(userId, NEW, ask);
+    const [first, second, ...rest] = await sends(userId);
+    expect(rest).toEqual([]);
+
+    await say(userId, { kind: 'new', revisesCardId: first!.id, cc: [], subject: '참조 없이', quote: '참조 빼' }, '첫 카드에서 참조 빼 줘');
+    const revised = (await sends(userId)).find((a) => a.id !== first!.id && a.id !== second!.id)!;
+    const card = await cardOf(userId, revised.id);
+    expect([card.cc ?? [], card.content]).toEqual([[], NEW.body]);
+  });
+
+  it('주소의 일부만 친 것은 친 주소가 아니다', async () => {
+    const userId = await connected();
+    await say(userId, NEW, 'xkim@example.org 에게 메일 보내 줘');
+    expect(await sends(userId)).toEqual([]);
+  });
+
   it('결과를 모르면 다시 보내지 않고, 받지 않은 것이 확실하면 다시 누를 수 있다', async () => {
     const userId = await connected();
     await say(userId, NEW, ASK);
@@ -164,6 +185,7 @@ describe('propose_mail', () => {
     expect([head(first!.raw, 'To'), first!.threadId]).toEqual(['haneul@example.com', 't-m1']);
     expect([head(second!.raw, 'To'), second!.threadId]).toEqual(['lee@example.org', null]);
     expect(second!.raw).toContain("filename*=UTF-8''%ED%9A%8C");
+    expect((await cardOf(userId, forward.id)).content).toContain('---------- Forwarded message ----------');
   });
 
   it('원래 메일을 보고 쓰거나 고치는 것은 읽는 모델이 쓰고, 앞 카드는 닫는다. 초안 저장은 보내지 않는다', async () => {

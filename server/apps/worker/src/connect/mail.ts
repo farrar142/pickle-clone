@@ -30,12 +30,12 @@ export interface MailQuery {
   box: 'inbox' | 'sent' | 'all' | 'trash';
   /** 사용자의 검색어. */
   text?: string;
-  /** 보낸이·제목의 낱말. 지메일만. */
+  /** 보낸이·제목의 낱말. */
   from?: string;
   subject?: string;
   since?: Date;
   until?: Date;
-  /** 첨부가 있는 것만. 지메일만. */
+  /** 첨부가 있는 것만. */
   attachment?: boolean;
   /** 지메일의 프로모션·소셜 분류를 뺀다. 분류가 없는 어댑터는 무시한다. */
   excludeBulk?: boolean;
@@ -52,7 +52,7 @@ export interface MailAttachment {
 }
 
 export interface MailSource {
-  /** 메일에 붙은 파일. 지메일만. */
+  /** 메일에 붙은 파일. */
   attachments?(id: string): Promise<MailAttachment[]>;
   headers?(id: string): Promise<MailHeaders | null>;
   /** 새것부터 id. */
@@ -103,8 +103,15 @@ export interface OutgoingMail {
   threadKey?: string;
 }
 
-/** 보내지 않은 것이 확실한 실패. 그 밖의 실패는 보냈는지 모른다. */
-export class MailNotSent extends Error {}
+/** 보내지 않은 것이 확실한 실패. 그 밖의 실패는 보냈는지 모른다. [hint] 는 카드에 덧붙일 안내다. */
+export class MailNotSent extends Error {
+  constructor(
+    message?: string,
+    readonly hint?: string,
+  ) {
+    super(message);
+  }
+}
 
 export interface MailSink {
   /** 한 번만 부른다. */

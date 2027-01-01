@@ -1,6 +1,6 @@
 // propose_mail 도구와 메일 보내기 카드, 승인한 것 보내기(connect.mail_send)(명세 21 §7).
 // 늘 카드이고 카드에 저장한 값 그대로 한 번만 보낸다. 결과를 모르면 다시 보내지 않는다.
-import { and, asc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { artifacts, cards, connections, messages, pendingActions, users } from '@pickle/db';
 import { inLocale, material, PROPOSE_MAIL, proposeMailToolSet, readerProviders, runReader, type AgentCall } from '@pickle/agent';
 import { insertCard, patchCardTx, postMessage, publishEnvelope, userLocale, type Envelope } from '@pickle/events';
@@ -15,7 +15,8 @@ import { NOT_QUOTED_TEXT, oneLine, quoted, timeZoneOf, type Made } from './calen
 import { EXPIRED_TEXT, type Outcome } from './calendarRun.js';
 import { NO_PERMISSION_CARD, NOT_FOUND_TEXT } from './changeMail.js';
 import { MailNotSent, type MailHeaders, type OutgoingMail } from './mail.js';
-import { openMailSink, openMailSource } from './sources.js';
+import { NAVER_ONLY_TEXT } from './naver.js';
+import { mailConnections, openMailSink, openMailSource , type MailConnection } from './sources.js';
 
 export const SEND_LIMIT_PER_DAY = 30;
 export const SEND_BYTES_MAX = 20 * 1024 * 1024;
@@ -60,6 +61,8 @@ export interface MailSendPayload {
   bcc: string[];
   subject: string;
   content: string;
+  /** 전달하는 메일의 원문. */
+  quoted?: string;
   attachments: AttachmentRef[];
   inReplyTo?: string;
   references?: string;
@@ -90,18 +93,7 @@ const WRITER_SYSTEM = [
   '사용자가 시킨 언어로 쓰고, 시키지 않았으면 원래 메일의 언어로 쓴다.',
 ].join('\n');
 
-type Connection = Pick<typeof connections.$inferSelect, 'id' | 'accountEmail' | 'granted'>;
-
-async function mailConnections(deps: FeatureDeps, userId: string): Promise<Connection[]> {
-  if (!deps.connect.enabled || !deps.connect.google) return [];
-  return deps.db
-    .select({ id: connections.id, accountEmail: connections.accountEmail, granted: connections.granted })
-    .from(connections)
-    .where(and(eq(connections.userId, userId), eq(connections.provider, 'google'), eq(connections.status, 'connected'), eq(connections.mailOn, true)))
-    .orderBy(asc(connections.createdAt));
-}
-
-const canWrite = (c: Connection) => (c.granted as { mailWrite?: boolean } | null)?.mailWrite === true;
+type Connection = MailConnection;
 
 /** `이름 <주소>, 주소` 머리글의 주소들. 따옴표 안의 쉼표는 가르지 않는다. */
 export function addressesOf(header: string): string[] {
@@ -123,7 +115,7 @@ export function replyFields(kind: Exclude<Kind, 'new'>, h: MailHeaders, mine: st
     to,
     cc: [...new Set(cc)],
     subject: `${kind === 'forward' ? 'Fwd' : 'Re'}: ${bare}`,
-    otherReplyTo: kind !== 'forward' && !sentByMe && !!h.replyTo && addressesOf(h.replyTo)[0] !== sender,
+    otherReplyTo: kind !== 'forward' && !sentByMe && !!h.replyTo && addressesOf(h.replyTo).some((a) => a !== sender),
   };
 }
 
@@ -229,7 +221,8 @@ async function write(deps: FeatureDeps, o: Request, instruction: string, origina
     router: deps.router,
     userId: o.userId,
     allowed: deps.connect.personalDataProviders,
-    system: inLocale(WRITER_SYSTEM, languageOf(o.asked ?? instruction) ?? (await userLocale(deps.db, o.userId))),
+    // 원래 메일이 있으면 시킨 언어가 없을 때 그 언어를 따르므로 화면 언어를 덧씌우지 않는다.
+    system: source ? WRITER_SYSTEM : inLocale(WRITER_SYSTEM, languageOf(o.asked ?? instruction) ?? (await userLocale(deps.db, o.userId))),
     prompt: [`사용자의 지시: ${instruction}`, ...(o.asked && o.asked !== instruction ? [`사용자의 말: ${o.asked}`] : []), ...(previous ? [`앞 초안(이것을 지시대로 고친다):\n${material(previous)}`] : []), source].filter(Boolean).join('\n\n'),
     priority: 'urgent',
   });
@@ -259,7 +252,7 @@ const stateOf = (p: MailSendPayload, actionId: string): MailSendCardState => ({
   cc: p.cc,
   bcc: p.bcc,
   subject: p.subject,
-  content: p.content,
+  content: wholeBody(p),
   attachments: p.attachments.map(({ name, size }) => ({ name, size })),
   notice: p.notice ?? null,
   choice: p.choice ?? null,
@@ -268,10 +261,24 @@ const stateOf = (p: MailSendPayload, actionId: string): MailSendCardState => ({
   statusText: null,
 });
 
+/** 전달하는 메일의 원문. 카드에 보이는 본문 뒤에 그대로 붙여 보낸다. */
+async function quotedOf(deps: FeatureDeps, userId: string, original: Original): Promise<string> {
+  const source = await openMailSource(deps, { userId, connectionId: original.connection.id, context: '전달할 메일 읽기' });
+  try {
+    const m = await source.message(original.id);
+    const h = original.headers;
+    return m ? ['---------- Forwarded message ----------', `From: ${h.from}`, `Date: ${m.date.toUTCString()}`, `Subject: ${h.subject}`, `To: ${h.to}`, '', m.body].join('\n').slice(0, BODY_MAX) : '';
+  } finally {
+    await source.close();
+  }
+}
+
+/** 카드에 보이고 보내는 본문. */
+const wholeBody = (p: MailSendPayload): string => [p.content, p.quoted].filter(Boolean).join('\n\n');
+
 /** 카드 한 장. 고치는 것이면 앞 카드를 같은 트랜잭션에서 닫는다. 같은 메일의 열린 카드가 있으면 그것의 id. */
 async function insertSendCard(deps: FeatureDeps, o: { userId: string; taskId?: string; payload: MailSendPayload; replaces?: string }): Promise<string> {
   const { payload } = o;
-  const same = { connectionId: payload.connectionId, to: payload.to, cc: payload.cc, bcc: payload.bcc, subject: payload.subject, content: payload.content };
   const { id, envs } = await deps.db.transaction(async (tx) => {
     const envs: Envelope[] = [];
     if (o.replaces) {
@@ -281,7 +288,7 @@ async function insertSendCard(deps: FeatureDeps, o: { userId: string; taskId?: s
     const [open] = await tx
       .select({ id: pendingActions.id })
       .from(pendingActions)
-      .where(and(eq(pendingActions.userId, o.userId), eq(pendingActions.kind, 'mail_send'), eq(pendingActions.state, 'open'), sql`${pendingActions.payload} @> ${JSON.stringify(same)}::jsonb`))
+      .where(and(eq(pendingActions.userId, o.userId), eq(pendingActions.kind, 'mail_send'), eq(pendingActions.state, 'open'), sql`${pendingActions.payload} = ${JSON.stringify(payload)}::jsonb`))
       .limit(1);
     if (open) return { id: open.id, envs };
     const [action] = await tx
@@ -334,7 +341,7 @@ async function proposeOne(deps: FeatureDeps, o: Request): Promise<Made> {
     if (!original) return say(NOT_FOUND_TEXT);
     connection = original.connection;
   }
-  if (!canWrite(connection)) {
+  if (!connection.canWrite) {
     if (!o.messageId) return say(NO_PERMISSION_CARD.title);
     await offerConnectCard(deps, { userId: o.userId, messageId: o.messageId, provider: 'google', connectionId: connection.id, card: NO_PERMISSION_CARD });
     return { ok: true, done: false, why: '권한이 더 필요하다. 다시 동의한 뒤에 다시 부탁해야 한다' };
@@ -349,12 +356,20 @@ async function proposeOne(deps: FeatureDeps, o: Request): Promise<Made> {
   let choice = previous?.choice;
   for (const field of FIELDS) {
     const asked = textList(input[field]);
+    // 고칠 때의 빈 배열은 참조·숨은 참조를 비운다.
+    if (previous && field !== 'to' && Array.isArray(input[field]) && asked.length === 0) {
+      lists[field] = [];
+      if (choice?.field === field) choice = undefined;
+    }
     // 답장의 받는 사람은 원래 메일의 회신 주소다. 모델이 준 to 는 쓰지 않는다.
     if (asked.length === 0 || (field === 'to' && (kind === 'reply' || kind === 'reply_all'))) continue;
     const got = await resolveAttendees(deps, o.userId, asked, o.said, field);
     if (!got.ok) return got.say ? say(got.text) : retry(got.text);
-    const fixed = got.choices.filter((c) => c.length === 1).map((c) => c[0]!);
-    const many = got.choices.find((c) => c.length > 1);
+    // 이름으로 찾은 주소는 하나여도 카드에서 고르게 한다(칸 하나에 한 사람).
+    const names = asked.filter((a) => !a.includes('@')).length;
+    const pickOne = (c: string[], i: number) => c.length > 1 || (names === 1 && !asked[i]!.includes('@') && !choice);
+    const fixed = got.choices.filter((c, i) => !pickOne(c, i)).map((c) => c[0]!);
+    const many = got.choices.find(pickOne);
     if (many && choice && choice.field !== field) return say('주소가 여러 개인 사람이 둘 넘게 있어요. 주소를 직접 적어 주세요.');
     lists[field] = field === 'cc' && reply ? [...new Set([...lists.cc, ...fixed])] : fixed;
     if (many) choice = { field, options: many };
@@ -369,8 +384,9 @@ async function proposeOne(deps: FeatureDeps, o: Request): Promise<Made> {
   const given = typeof input.body === 'string' ? input.body.trim().slice(0, BODY_MAX) : '';
   let content: string | null = given;
   if (previous) {
-    // 일하는 모델은 앞 초안을 보지 못하니 고치는 것은 읽는 모델이 한다.
-    const instruction = given || o.asked || '';
+    // 일하는 모델은 앞 초안을 보지 못하니 고치는 것은 읽는 모델이 한다. 받는 사람·제목·첨부만 바꾸면 본문은 둔다.
+    const other = ['to', 'cc', 'bcc', 'subject', 'attachmentIds'].some((k) => input[k] !== undefined);
+    const instruction = given || (input.draftFromOriginal === true || !other ? o.asked || '' : '');
     content = instruction ? await write(deps, o, instruction, input.draftFromOriginal === true && originalId ? { connectionId: connection.id, mailId: originalId } : null, previous.content) : previous.content;
   } else if (input.draftFromOriginal === true && original) {
     content = await write(deps, o, given || o.asked || '', { connectionId: connection.id, mailId: original.id }, null);
@@ -381,12 +397,16 @@ async function proposeOne(deps: FeatureDeps, o: Request): Promise<Made> {
   const named = textList(input.attachmentIds);
   const added = named.length ? await findArtifacts(deps, o.userId, named) : [];
   if (!added) return say(NO_ATTACHMENT_TEXT);
-  const carried = previous?.attachments ?? (kind === 'forward' && original ? await mailFiles(deps, o.userId, original) : []);
+  const cleared = Array.isArray(input.attachmentIds) && named.length === 0;
+  const carried = previous ? (cleared ? [] : previous.attachments) : kind === 'forward' && original ? await mailFiles(deps, o.userId, original) : [];
   const key = (a: AttachmentRef) => ('artifactId' in a ? a.artifactId : `${a.mailId}:${a.index}`);
   const attachments = [...new Map([...carried, ...added].map((a) => [key(a), a])).values()];
   if (attachments.reduce((n, a) => n + a.size, 0) > SEND_BYTES_MAX) return say(SEND_TOO_BIG_TEXT);
 
+  const forwarded = previous ? previous.quoted : kind === 'forward' && original ? await quotedOf(deps, o.userId, original) : undefined;
+
   const payload: MailSendPayload = {
+    ...(forwarded ? { quoted: forwarded } : {}),
     connectionId: connection.id,
     kind,
     from: connection.accountEmail,
@@ -410,6 +430,8 @@ async function proposeOne(deps: FeatureDeps, o: Request): Promise<Made> {
   };
 
   if (input.draft === true) {
+    // 네이버 편지함에는 넣지 않는다.
+    if (connection.provider === 'naver') return say(NAVER_ONLY_TEXT);
     if (choice) return say(NO_ADDRESS_TEXT);
     try {
       const sink = await openMailSink(deps, { userId: o.userId, connectionId: connection.id, context: '메일 초안 저장' });
@@ -454,7 +476,7 @@ async function outgoing(deps: FeatureDeps, userId: string, p: MailSendPayload): 
     cc: picked('cc'),
     bcc: picked('bcc'),
     subject: p.subject,
-    body: p.content,
+    body: wholeBody(p),
     attachments: files,
     ...(p.inReplyTo ? { inReplyTo: p.inReplyTo } : {}),
     ...(p.references ? { references: p.references } : {}),
@@ -543,7 +565,7 @@ async function sendApproved(deps: FeatureDeps, job: { userId: string; actionId: 
     await send();
   } catch (e) {
     console.warn('[worker] 메일 보내기 실패', { sent: e instanceof MailNotSent ? 'no' : 'unknown', error: (e as Error).name });
-    if (e instanceof MailNotSent) return finish({ state: 'failed', text: SEND_FAILED_TEXT }, { sentAt: undefined });
+    if (e instanceof MailNotSent) return finish({ state: 'failed', text: e.hint ?? SEND_FAILED_TEXT }, { sentAt: undefined });
     return finish(UNKNOWN);
   }
   await finish({ state: 'done', text: SENT_TEXT });

@@ -325,7 +325,7 @@
     <string name="connect_title">Connections</string>
     <string name="connect_add">Add connection</string>
     <string name="connect_reads_google">Reads Gmail and Calendar</string>
-    <string name="connect_reads_naver">Reads mail</string>
+    <string name="connect_reads_naver">Reads and sends mail</string>
     <string name="connect_row_naver">Naver Mail</string>
     <string name="offer_time_title">Briefing time</string>
     <string name="offer_time_confirm">Get it at this time</string>
@@ -384,9 +384,9 @@
     <string name="connect_dismiss_failed">Could not close it.</string>
     <string name="connect_read_inbox_naver">Received mail: sender, subject and preview of up to 400 messages from the last 90 days. Spam and trash are excluded.</string>
     <string name="connect_read_asked_naver">When you ask about mail, it looks it up and reads the body then.</string>
-    <string name="connect_does_naver">Read mail</string>
-    <string name="connect_does_not_naver">What it doesn’t do: send or delete mail, change read status</string>
-    <string name="connect_naver_warning">This password can access all your mail; Pickle only reads</string>
+    <string name="connect_does_naver">Read and send mail</string>
+    <string name="connect_does_not_naver">What it doesn’t do: send mail without your tap, delete or move mail, change read status</string>
+    <string name="connect_naver_warning">This password can access all your mail; mail is sent only when you tap the card</string>
     <string name="connect_naver_steps_title">Prepare in Naver</string>
     <string name="connect_naver_step_2fa">1. Turn on two-step verification: Naver ID → Security settings → Two-step verification. You need a smartphone with the Naver app.</string>
     <string name="connect_naver_step_password">2. Create an application password: Naver ID → Security settings → Basic security settings → Two-step verification → Manage → Application passwords. It differs from your sign-in password and can’t be viewed again.</string>
@@ -410,8 +410,8 @@
     <string name="connect_summary_briefing">The morning briefing can include this.</string>
     <string name="connect_summary_not_label">Doesn’t:</string>
     <string name="connect_summary_not">send or permanently delete mail</string>
-    <string name="connect_summary_not_naver">send or delete mail, change read status</string>
-    <string name="connect_naver_warning_top">An application password can access all your mail; Pickle only reads</string>
+    <string name="connect_summary_not_naver">send mail without your tap, delete or move mail, change read status</string>
+    <string name="connect_naver_warning_top">An application password can access all your mail; mail is sent only when you tap the card</string>
     <string name="connect_naver_locked">Can’t edit while checking</string>
     <string name="connect_problem_account_title">Could not connect the %1$s account</string>
     <string name="explore_empty">Pull to refresh</string>

@@ -34,6 +34,8 @@ x-fake-connections: &fake_connections
   # 네이버 메일 로그인·읽기는 worker 만 한다. 평문 접속은 DEV_IMAP_ALLOW 가 있는 가짜 IMAP 에만.
   NAVER_IMAP_HOST: ${NAVER_IMAP_HOST:-dev-imap}
   NAVER_IMAP_PORT: ${NAVER_IMAP_PORT:-8143}
+  NAVER_SMTP_HOST: ${NAVER_SMTP_HOST:-dev-imap}
+  NAVER_SMTP_PORT: ${NAVER_SMTP_PORT:-8145}
   DEV_IMAP_ALLOW: ${DEV_IMAP_ALLOW:-1}
   # 운영과 같이 다리도 읽는 모델이 된다. 진짜 모델을 켠 계정의 메일 읽기가 운영의 구독 주인과 같은 길이다.
   PERSONAL_DATA_PROVIDERS: bridge,local

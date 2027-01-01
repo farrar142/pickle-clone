@@ -325,7 +325,7 @@
     <string name="connect_title">연결</string>
     <string name="connect_add">연결 추가</string>
     <string name="connect_reads_google">지메일·캘린더를 읽어요</string>
-    <string name="connect_reads_naver">메일을 읽어요</string>
+    <string name="connect_reads_naver">메일을 읽고 보내요</string>
     <string name="connect_row_naver">네이버 메일</string>
     <string name="offer_time_title">브리핑 받을 시각</string>
     <string name="offer_time_confirm">이 시각에 받기</string>
@@ -384,9 +384,9 @@
     <string name="connect_dismiss_failed">닫지 못했어요.</string>
     <string name="connect_read_inbox_naver">받은 메일: 최근 90일 400통까지의 보낸이·제목·미리보기. 스팸·휴지통은 빼요.</string>
     <string name="connect_read_asked_naver">메일에 대해 물으면 그때 찾아 본문을 읽어요.</string>
-    <string name="connect_does_naver">메일 읽기</string>
-    <string name="connect_does_not_naver">하지 않는 일: 메일 보내기·지우기, 읽음 표시 바꾸기</string>
-    <string name="connect_naver_warning">이 비밀번호로는 메일 전체에 접근할 수 있고, 피클은 읽기만 해요</string>
+    <string name="connect_does_naver">메일 읽기·보내기</string>
+    <string name="connect_does_not_naver">하지 않는 일: 카드를 누르지 않은 메일 보내기, 지우기·옮기기, 읽음 표시 바꾸기</string>
+    <string name="connect_naver_warning">이 비밀번호로는 메일 전체에 접근할 수 있어요. 메일은 카드를 눌러야 보내요</string>
     <string name="connect_naver_steps_title">네이버에서 준비하기</string>
     <string name="connect_naver_step_2fa">1. 2단계 인증 켜기: 네이버ID → 보안설정 → 2단계 인증. 네이버 앱이 깔린 스마트폰이 필요해요.</string>
     <string name="connect_naver_step_password">2. 애플리케이션 비밀번호 만들기: 네이버ID → 보안설정 → 기본보안설정 → 2단계 인증 → 관리 → 애플리케이션 비밀번호 관리. 로그인 비밀번호와 다르고, 만든 뒤에는 다시 볼 수 없어요.</string>
@@ -410,8 +410,8 @@
     <string name="connect_summary_briefing">아침 브리핑에 함께 정리해요.</string>
     <string name="connect_summary_not_label">하지 않는 일:</string>
     <string name="connect_summary_not">메일 보내기·영구 삭제</string>
-    <string name="connect_summary_not_naver">메일 보내기·지우기, 읽음 표시 바꾸기</string>
-    <string name="connect_naver_warning_top">애플리케이션 비밀번호로는 메일 전체에 접근할 수 있고, 피클은 읽기만 해요</string>
+    <string name="connect_summary_not_naver">카드를 누르지 않은 메일 보내기, 지우기·옮기기, 읽음 표시 바꾸기</string>
+    <string name="connect_naver_warning_top">애플리케이션 비밀번호로는 메일 전체에 접근할 수 있어요. 메일은 카드를 눌러야 보내요</string>
     <string name="connect_naver_locked">확인하는 동안에는 고칠 수 없어요</string>
     <string name="connect_problem_account_title">%1$s 계정을 연결하지 못했어요</string>
     <string name="explore_empty">당겨서 새로 고침</string>
