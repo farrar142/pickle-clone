@@ -1366,6 +1366,7 @@
     <string name="mfa_use_backup">복구 코드 쓰기</string>
     <string name="mfa_use_approval">다른 기기에서 승인받기</string>
     <string name="two_step_title">2단계 인증</string>
+    <string name="two_step_codes_warning">지금 한 번만 보여요. 인증 번호를 받지 못할 때 써요.</string>
     <string name="two_step_app">인증 앱</string>
     <string name="two_step_sms">문자 코드</string>
     <string name="two_step_default">기본 방식</string>
