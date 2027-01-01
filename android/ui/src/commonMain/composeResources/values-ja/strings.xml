@@ -1257,7 +1257,7 @@
     <string name="phone_identity_change">電話番号を変更</string>
     <string name="phone_identity_remove">削除</string>
     <string name="phone_identity_remove_title">電話番号を削除しますか？</string>
-    <string name="phone_identity_remove_message">追加済みの連絡先は残ります。</string>
+    <string name="phone_identity_remove_message">追加済みの連絡先は残ります。 SMSの2段階認証がオンの場合は、一緒にオフになります。</string>
     <string name="phone_identity_reauth">番号を変更・削除するには、もう一度ログインしてください。</string>
     <string name="phone_identity_rate_limited">今はこれ以上コードを送れません。後でもう一度お試しください。</string>
     <string name="phone_identity_wait">%1$d秒後にもう一度お試しください。</string>

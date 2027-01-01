@@ -1257,7 +1257,7 @@
     <string name="phone_identity_change">전화번호 변경</string>
     <string name="phone_identity_remove">지우기</string>
     <string name="phone_identity_remove_title">전화번호를 지울까요?</string>
-    <string name="phone_identity_remove_message">이미 생긴 연락처는 남아요.</string>
+    <string name="phone_identity_remove_message">이미 생긴 연락처는 남아요. 문자 2단계 인증을 켰다면 함께 꺼져요.</string>
     <string name="phone_identity_reauth">번호를 바꾸거나 지우려면 다시 로그인해 주세요.</string>
     <string name="phone_identity_rate_limited">지금은 코드를 더 보낼 수 없어요. 나중에 다시 해 주세요.</string>
     <string name="phone_identity_wait">%1$d초 뒤에 다시 해 주세요.</string>

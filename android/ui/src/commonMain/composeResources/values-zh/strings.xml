@@ -1253,7 +1253,7 @@
     <string name="phone_identity_change">變更電話號碼</string>
     <string name="phone_identity_remove">移除</string>
     <string name="phone_identity_remove_title">要移除電話號碼嗎？</string>
-    <string name="phone_identity_remove_message">已經建立的聯絡人會保留。</string>
+    <string name="phone_identity_remove_message">已經建立的聯絡人會保留。 如果已開啟簡訊兩步驟驗證，也會一併關閉。</string>
     <string name="phone_identity_reauth">要更換或移除號碼，請重新登入。</string>
     <string name="phone_identity_rate_limited">目前無法再取得代碼。請稍後再試。</string>
     <string name="phone_identity_wait">請在 %1$d 秒後再試。</string>

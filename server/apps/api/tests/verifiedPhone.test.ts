@@ -1,7 +1,7 @@
 // 번호 인증(명세 17 §3·§8). 문자는 보내지 않고 시험용 발송기가 글을 받는다. 번호는 모두 가짜다.
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { phoneCodes, smsSends, userPhone, users, verifiedPhones } from '@pickle/db';
+import { mfaBackupCodes, mfaSettings, phoneCodes, smsSends, userPhone, users, verifiedPhones } from '@pickle/db';
 import { sweepPhoneRecords, type SmsResult } from '@pickle/events';
 import { loadCallSettings } from '@pickle/protocol';
 import { runAccount } from '../src/password/account.js';
@@ -14,6 +14,7 @@ const calls = loadCallSettings({
   PHONE_NUMBER_HASH_KEY: 'test-hash-key',
 });
 const URL = '/v1/me/verified-phone';
+const DAY = 24 * 3600_000;
 const LIMIT = '지금은 코드를 더 보낼 수 없어요. 나중에 다시 해 주세요.';
 
 describe('번호 인증 API', () => {
@@ -75,6 +76,20 @@ describe('번호 인증 API', () => {
     expect((await me.call('DELETE', URL)).status).toBe(204);
     expect((await me.call('GET', URL)).body.number).toBeNull();
     expect((await me.call('PATCH', URL, { discoverable: false })).status).toBe(404);
+  });
+
+  it('번호를 지우면 문자 2단계가 꺼지고 다시 넣어도 켜지지 않는다', async () => {
+    const me = await person();
+    const number = fake();
+    await me.register(number);
+    await h.t.db.insert(mfaSettings).values({ userId: me.id, smsEnabledAt: new Date(h.clock.now), defaultMethod: 'sms' });
+    await h.t.db.insert(mfaBackupCodes).values({ userId: me.id, codeHash: `h-${me.id}` });
+    expect((await me.call('DELETE', URL)).status).toBe(204);
+    later(DAY);
+    await me.register(number);
+    expect(await h.t.db.select().from(mfaSettings).where(eq(mfaSettings.userId, me.id))).toMatchObject([{ smsEnabledAt: null, defaultMethod: null }]);
+    // 남은 수단이 없으면 복구 코드도 두지 않는다.
+    expect(await h.t.db.select().from(mfaBackupCodes).where(eq(mfaBackupCodes.userId, me.id))).toEqual([]);
   });
 
   it('010 이 아닌 번호와 잘못된 몸은 받지 않는다', async () => {

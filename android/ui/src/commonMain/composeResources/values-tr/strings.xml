@@ -1255,7 +1255,7 @@
     <string name="phone_identity_change">Numarayı değiştir</string>
     <string name="phone_identity_remove">Kaldır</string>
     <string name="phone_identity_remove_title">Telefon numaran kaldırılsın mı?</string>
-    <string name="phone_identity_remove_message">Daha önce eklenen kişiler kalır.</string>
+    <string name="phone_identity_remove_message">Daha önce eklenen kişiler kalır. SMS ile iki adımlı doğrulama açıksa o da kapanır.</string>
     <string name="phone_identity_reauth">Numarayı değiştirmek veya kaldırmak için tekrar giriş yap.</string>
     <string name="phone_identity_rate_limited">Şu anda yeni kod alınamıyor. Sonra tekrar dene.</string>
     <string name="phone_identity_wait">%1$d saniye sonra tekrar dene.</string>
