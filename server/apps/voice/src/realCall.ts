@@ -102,7 +102,7 @@ import { callbackWords, asksForNumber,
   acceptsCancel,
 } from '@pickle/core/phone/realRules.js';
 import type { PhoneSessionDeps } from './phoneSession.js';
-import { BLOCKED_TEXT, cleanQuestion, heardPart, SaySentences, SentenceBuffer } from './text.js';
+import { BLOCKED_TEXT, cleanQuestion, heardPart, SaySentences, SentenceBuffer, WAKE_BYE_TEXT, wakeText } from './text.js';
 import { bufferedSound, hasSwitched } from './tts.js';
 import { END_SILENCE_MS } from './vad.js';
 import { answerHeard } from '@pickle/core/phone/realPhoneResult.js';
@@ -472,6 +472,8 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
 
   /** 신호가 가는 동안 만든다(명세 14 §8.7). 발신은 기다리지 않는다. 지금 할 말의 검사가 밀리지 않게 먼저 쓸 것부터 차례로 만든다. */
   function prepare(): void {
+    // 본인에게 거는 전화는 용건이 없다.
+    if (terms.wake) return;
     // 날짜가 여럿인 카드는 어느 날로 정해질지 몰라 날마다 만든다.
     const days = (terms.dates?.length ?? 0) > 1 ? terms.dates!.map((d) => (terms.slots ? termsOn(terms, d) : { ...terms, dates: [d] })) : [terms];
     const readBacks = kind === 'tell' ? [] : days.flatMap((t) => {
@@ -1648,8 +1650,22 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     return finish({ outcome: confirmation.pending ? 'done' : 'not_done', agreed: 'unclear' }, false);
   }
 
+  /** 본인에게 거는 정해 둔 전화: 할 말을 하고, 대답이 없으면 한 번 더 말한 뒤 끊는다. */
+  async function wake(): Promise<never> {
+    const text = wakeText(phone!.purpose);
+    ear.skip();
+    await speak(text, 'solid');
+    if (!(await next(REAL_TIMING.afterCheckMs))) {
+      await speak(text, 'solid');
+      await next(REAL_TIMING.afterCheckMs);
+    }
+    await speak(WAKE_BYE_TEXT, 'solid');
+    return end({ kind: 'result', result: { outcome: 'done', agreed: 'unclear' } });
+  }
+
   async function talk(): Promise<never> {
     const first = await next(REAL_TIMING.firstWordMs);
+    if (terms.wake) return wake();
     await purpose(await introduce(first));
     for (;;) {
       await converse(await listen());

@@ -156,6 +156,9 @@ export type PhoneCallKind = 'book' | 'change' | 'cancel' | 'ask' | 'tell';
 export type PhoneNumberSource = 'user' | 'web' | 'phonebook';
 export type PhoneAgreed = 'yes' | 'no' | 'unclear';
 
+/** 본인에게 거는 정해 둔 전화의 예약 이름. */
+export const WAKE_CALL_TITLE = '나에게 전화';
+
 /** 확정해도 되는 조건. 자유 글 칸은 없다. */
 export interface PhoneTerms {
   date?: string;
@@ -178,6 +181,8 @@ export interface PhoneTerms {
   slots?: PhoneSlot[];
   /** 사용자의 말(영어·일본어)로 쓴 용건. 카드·기록에만 보이고 상대에게 말하지 않는다. */
   shown?: string;
+  /** 본인에게 거는 정해 둔 전화(모닝콜). 서버만 둔다. */
+  wake?: boolean;
 }
 
 export type PhoneSlot = { date: string } & Pick<PhoneTerms, 'time' | 'timeTo' | 'timeFrom' | 'times' | 'anyTime'>;

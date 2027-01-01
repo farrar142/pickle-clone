@@ -25,7 +25,7 @@ import { Conversation, PHRASES, type Clock, type TurnRequest } from './conversat
 import { runRealCall } from './realCall.js';
 import { resultOf } from '@pickle/core/phone/phoneResult.js';
 import { phoneScriptLines } from './phoneScripts.js';
-import { BLOCKED_TEXT, cleanQuestion, SentenceBuffer } from './text.js';
+import { BLOCKED_TEXT, cleanQuestion, SentenceBuffer, WAKE_BYE_TEXT, wakeText } from './text.js';
 import { transcriber } from './transcriber.js';
 import type { CallTurnDeps } from './turn.js';
 import type { SecretVault } from '@pickle/vault';
@@ -103,6 +103,7 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
   if (!phone.practice) return runRealCall(deps, call, room, stop);
   const phoneCallId = phone.id;
   const terms = phone.terms as PhoneTerms;
+  const { purpose } = phone;
   const disclose = phone.disclose as string[];
   const keypad = phone.secrets;
 
@@ -421,6 +422,11 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
     if (!(await activateCall({ db, redis }, callId, deps.now().getTime()))) return finalize({ kind: 'external' });
     after(answeredAt + CALL_LIMITS.phoneMaxMs - deps.now().getTime(), () => void finalize({ kind: 'cut' }).catch(crashed));
     next(async () => {
+      if (terms.wake) {
+        await speak(wakeText(purpose));
+        await speak(WAKE_BYE_TEXT);
+        return finalize({ kind: 'result', result: resultOf(terms, { outcome: 'done' }) });
+      }
       await speak(greeting(ownerName));
       await ownTurn(OPENING);
     });

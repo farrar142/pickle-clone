@@ -65,6 +65,7 @@ import { ITEMS_MAX, spokenWhen } from './realRules.js';
 import { dateConflict } from './saidDates.js';
 import { scheduleCall, WHEN_ERROR, whenOf } from './scheduledCall.js';
 import { phoneSecrets, SECRETS_ERROR, SECRETS_FALLBACK } from './phoneSecrets.js';
+import { proposeWake, wakeRequest } from './wakeCall.js';
 import type { StoredCall } from '../schedule/storedCall.js';
 import type { ChatToolContext, ChatToolResult, ChatTools, FeatureDeps, TaskTools } from '../base/feature.js';
 import type { Handoff, PhoneLookup, PhoneRequestValues } from '../task/handoff.js';
@@ -435,7 +436,7 @@ async function bookingName(deps: FeatureDeps, userId: string, label: string, ter
 }
 
 export function realPhoneTools(opts: CallFeatureOptions) {
-  const { settings, computer, phonebookKey } = opts;
+  const { settings, computer, phonebookKey, queues } = opts;
   const sip = settings.phoneSip;
   if (settings.phoneLine !== 'sip' || !sip) return null;
   const config: RealPhoneConfig = { sip, plan: settings.phonePlan };
@@ -589,6 +590,8 @@ export function realPhoneTools(opts: CallFeatureOptions) {
     };
     const unsayable = unsayableText(call.input);
     if (unsayable) return say(unsayable);
+    const wake = wakeRequest(call.input);
+    if (wake) return proposeWake(deps, ctx, call, wake, { real: config, enqueue: (job) => queues.phone.add('call', job, { jobId: `phone-${job.phoneCallId}` }) }, inCall);
     const when = whenOf(call.input);
     if (when === null) return { call, ok: false, text: WHEN_ERROR, fallback: '언제 걸지 다시 말해 주세요.' };
     const checked = checkRealPhoneCall(call.input);
@@ -761,6 +764,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
   }
 
   return {
+    config,
     fire,
     async chatTools(deps: FeatureDeps, ctx: ChatToolContext, inCall: { callId: string } | null): Promise<ChatTools> {
       return {
