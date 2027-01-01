@@ -5,7 +5,7 @@ import type { UsageResponse } from './usage.js';
 import { validateEventSchema } from './schemas.js';
 
 export const SERVER_EVENT_TYPES = [
-  'hello', 'message.created', 'message.updated', 'message.ack', 'status.changed', 'pickle.ready', 'card.created', 'card.patch', 'artifact.created', 'artifact.deleted', 'device.request', 'autonomy.changed', 'contacts.changed', 'peer.changed', 'connection.updated', 'connection.failed', 'schedule.updated', 'memory.updated', 'call.changed', 'phone.changed', 'phone.line', 'pc.status', 'push', 'transfer.changed', 'messages.rewound', 'pickle.look', 'mcp.changed', 'usage.changed',
+  'hello', 'message.created', 'message.updated', 'message.ack', 'message.receipt', 'status.changed', 'pickle.ready', 'card.created', 'card.patch', 'artifact.created', 'artifact.deleted', 'device.request', 'autonomy.changed', 'contacts.changed', 'peer.changed', 'connection.updated', 'connection.failed', 'schedule.updated', 'memory.updated', 'call.changed', 'phone.changed', 'phone.line', 'pc.status', 'push', 'transfer.changed', 'messages.rewound', 'pickle.look', 'mcp.changed', 'usage.changed',
 ] as const;
 export const CLIENT_EVENT_TYPES = ['message.send', 'choice.select', 'permission.answer'] as const;
 
@@ -56,6 +56,8 @@ export type ServerEvent =
   | Envelope<'message.updated', { message: WireMessage }>
   | Envelope<'message.ack', { clientId: string; messageId: string }>
   | Envelope<'status.changed', { text: string | null }>
+  /** 내 말을 worker 가 집었다(delivered)·답을 만들기 시작했다(read). 번호가 없다. */
+  | Envelope<'message.receipt', { messageIds: string[]; state: 'delivered' | 'read' }>
   | Envelope<'pickle.ready', Record<string, never>>
   | Envelope<'card.created', { cardId: string; messageId: string; bundleRef: string; state: Record<string, unknown> }>
   | Envelope<'card.patch', { cardId: string; ops: PatchOp[] }>

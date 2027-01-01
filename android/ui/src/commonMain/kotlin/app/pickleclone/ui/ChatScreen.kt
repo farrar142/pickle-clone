@@ -62,6 +62,8 @@ import app.pickleclone.designsystem.Text
 import app.pickleclone.designsystem.isLargeText
 import app.pickleclone.protocol.ChatItem
 import app.pickleclone.protocol.ChatState
+import app.pickleclone.protocol.SendState
+import app.pickleclone.protocol.lastSendState
 import app.pickleclone.protocol.ConnectionState
 import app.pickleclone.ui.dictation.DictationInput
 import app.pickleclone.ui.dictation.rememberDictationInput
@@ -74,6 +76,12 @@ import app.pickleclone.ui.resources.chat_failed
 import app.pickleclone.ui.resources.chat_input_hint
 import app.pickleclone.ui.resources.chat_offline
 import app.pickleclone.ui.resources.chat_pending
+import app.pickleclone.ui.resources.send_delivered
+import app.pickleclone.ui.resources.send_queued
+import app.pickleclone.ui.resources.send_read
+import app.pickleclone.ui.resources.send_returned
+import app.pickleclone.ui.resources.send_sent
+import app.pickleclone.ui.resources.send_unconfirmed
 import app.pickleclone.ui.resources.chat_send
 import app.pickleclone.ui.resources.chat_takeover_needed
 import app.pickleclone.ui.resources.choice_picked
@@ -111,6 +119,7 @@ fun ChatTab(
     onInfo: (() -> Unit)? = null,
     /** 대화 알림을 꺼 두었다: 이름 옆에 종 표시를 둔다. */
     muted: Boolean = false,
+    rejections: SendRejections = SendRejections(),
 ) {
     val focus = LocalFocusManager.current
     val name = pickleName ?: appName()
@@ -123,6 +132,20 @@ fun ChatTab(
     LaunchedEffect(attachments, state.helloCount) { attachments?.tray?.refreshPolicy() }
     LaunchedEffect(asked) { if (asked != null && composing && draft.isBlank()) focus.clearFocus() }
     val dictation = rememberDictationInput(draft, onDraft)
+    // 서버가 거절한 말: 쓰던 것이 없으면 글과 첨부를 입력창에 되돌리고, 있으면 말풍선을 실패로 둔다(명세 21 §16.2).
+    var returned by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.rejected) {
+        val id = state.rejected ?: return@LaunchedEffect
+        val item = state.items.firstOrNull { it.clientId == id && it.failed }
+        if (item != null && draft.isBlank() && attachments?.tray?.state?.value?.items.orEmpty().isEmpty()) {
+            returned = item.text.orEmpty()
+            onDraft(item.text.orEmpty())
+            attachments?.tray?.restore(item.attachments)
+            rejections.onReturned(id)
+        } else {
+            rejections.onKept()
+        }
+    }
     val scope = rememberCoroutineScope()
     val notice = remember { ChatNotice(scope) }
     LaunchedEffect(notice.text) {
@@ -174,6 +197,14 @@ fun ChatTab(
                     modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal).semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
+            if (returned != null && returned == draft) {
+                Text(
+                    stringResource(Res.string.send_returned),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal).semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
             ReplyBar()
             if (attachments != null && tray != null) AttachmentTrayRow(tray, attachments)
             val onCall: (() -> Unit)? = if (startCall != null) {
@@ -198,7 +229,10 @@ fun ChatTab(
                     off = exhausted,
                     // 낮은 화면(가로 + 키보드)에서는 두 줄까지만 늘고 그 안에서 민다.
                     maxLines = if (low) 2 else COMPOSER_MAX_LINES,
-                ) { onSend(it) }
+                ) {
+                    returned = null
+                    onSend(it)
+                }
             }
         }
     }
@@ -206,6 +240,14 @@ fun ChatTab(
 }
 
 private const val NOTICE_MS = 2_500L
+
+/** 거절된 말을 처리한 결과를 알린다. */
+class SendRejections(
+    /** 입력창에 되돌렸다: 말풍선을 지운다. */
+    val onReturned: (clientId: String) -> Unit = {},
+    /** 말풍선에 실패로 남긴다. */
+    val onKept: () -> Unit = {},
+)
 
 /** 상단: 메뉴, 피클 그림·이름·상태 줄, 초대. */
 @Composable
@@ -265,18 +307,33 @@ internal fun MessageRow(item: ChatItem, state: ChatState, cards: CardsUi, onChoo
             extras(item)
             ReactionChips(item.reactions, rememberReact(item))
             MessageTime(item.createdAt)
-            if (item.pending) Text(stringResource(Res.string.chat_pending), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (mine) SendStateLine(item, state)
+            if (item.unconfirmed) RetryLine(stringResource(Res.string.send_unconfirmed)) { item.clientId?.let(onRetry) }
             if (item.attachmentsMissing) Text(stringResource(Res.string.attach_missing), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
-            else if (item.failed) {
-                Text(
-                    stringResource(Res.string.chat_failed),
-                    modifier = Modifier.heightIn(min = PickleTheme.sizes.touchTarget).clickable(role = Role.Button) { item.clientId?.let(onRetry) },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
+            else if (item.failed) RetryLine(stringResource(Res.string.chat_failed)) { item.clientId?.let(onRetry) }
         }
     }
+}
+
+@Composable
+private fun RetryLine(label: String, onClick: () -> Unit) {
+    Text(label, Modifier.heightIn(min = PickleTheme.sizes.touchTarget).clickable(role = Role.Button, onClick = onClick), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
+}
+
+/** 내 마지막 말 아래의 상태(보낼 차례·보냄·전달·읽음). */
+@Composable
+private fun SendStateLine(item: ChatItem, state: ChatState) {
+    val online = state.connection == ConnectionState.Online
+    val last = remember(state.items, state.receipts, online) { lastSendState(state.items, state.receipts, online) }
+    if (last?.first != item.key) return
+    val label = when (last.second) {
+        SendState.Queued -> Res.string.send_queued
+        SendState.Sending -> Res.string.chat_pending
+        SendState.Sent -> Res.string.send_sent
+        SendState.Delivered -> Res.string.send_delivered
+        SendState.Read -> Res.string.send_read
+    }
+    Text(stringResource(label), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
