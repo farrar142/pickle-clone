@@ -228,6 +228,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     // 통화의 실시간 소리(명세 07).
     implementation(libs.livekit.android)
+    implementation(libs.androidx.core.telecom)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
