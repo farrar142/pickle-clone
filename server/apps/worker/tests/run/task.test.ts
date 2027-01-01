@@ -82,7 +82,7 @@ describe('작업 넘김부터 완료까지', () => {
     // 이벤트 순서: 첫 한마디 → 카드 말풍선 → card.created → 준비·진행·단계·완료 패치 → 최종 답
     const seq = c.got.filter((g) => g.id !== undefined).map((g) => g.id!);
     expect(seq).toEqual([...seq].sort((a, b) => a - b)); // 번호는 순서대로
-    expect(types(c.got).filter((t) => t !== 'status.changed')).toEqual(['message.created', 'message.created', 'message.created', 'card.created', 'card.patch', 'card.patch', 'card.patch', 'message.created', 'card.patch']);
+    expect(types(c.got).filter((t) => t !== 'status.changed' && t !== 'message.receipt')).toEqual(['message.created', 'message.created', 'message.created', 'card.created', 'card.patch', 'card.patch', 'card.patch', 'message.created', 'card.patch']);
     expect(pickleTexts(c.got)).toEqual(['찾아볼게요.', '서울 맛집 세 곳을 찾았어요.']);
     const created = c.got.find((g) => g.type === 'card.created')!.payload as { bundleRef: string; state: TaskCardState };
     expect(created).toMatchObject({ bundleRef: 'task-card@5', state: { title: '데이트 코스 조사', status: 'queued', steps: [] } });
