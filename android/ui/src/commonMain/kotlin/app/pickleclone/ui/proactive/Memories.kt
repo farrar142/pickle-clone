@@ -1,5 +1,6 @@
 package app.pickleclone.ui.proactive
 
+import app.pickleclone.ui.saveFailure
 import kotlinx.datetime.LocalDate
 import app.pickleclone.ui.localOf
 import app.pickleclone.ui.monthDay
@@ -114,7 +115,7 @@ private fun LearnedMemories(server: ProactiveServer) {
     var version by remember { mutableIntStateOf(0) }
     var loaded by remember { mutableStateOf<List<Memory>?>(null) }
     var loadFailed by remember { mutableStateOf(false) }
-    var saveFailed by remember { mutableStateOf(false) }
+    var saveFailed by remember { mutableStateOf<StringResource?>(null) }
     var busy by remember { mutableStateOf(false) }
     var deletingAll by rememberSaveable { mutableStateOf(false) }
 
@@ -128,9 +129,10 @@ private fun LearnedMemories(server: ProactiveServer) {
     fun act(call: suspend (String) -> ApiResult<Unit>) {
         if (busy) return
         busy = true
-        saveFailed = false
+        saveFailed = null
         scope.launch {
-            saveFailed = server.sessions.authorized(call) !is ApiResult.Ok
+            val r = server.sessions.authorized(call)
+            saveFailed = if (r is ApiResult.Ok) null else saveFailure(r, Res.string.memories_save_failed)
             busy = false
             version++
         }
@@ -145,7 +147,7 @@ private fun LearnedMemories(server: ProactiveServer) {
         }
         list.isEmpty() -> EmptyView(stringResource(Res.string.memories_empty))
         else -> LazyColumn(Modifier.fillMaxSize()) {
-            if (saveFailed) item { ErrorBox(stringResource(Res.string.memories_save_failed), Modifier.padding(PickleTheme.spacing.screenHorizontal)) }
+            saveFailed?.let { item { ErrorBox(stringResource(it), Modifier.padding(PickleTheme.spacing.screenHorizontal)) } }
             items(list, key = { it.id }) { memory ->
                 MemoryRow(memory, !busy, onConfirm = { act { server.api.confirmMemory(it, memory.id) } }) {
                     act { server.api.deleteMemory(it, memory.id) }
@@ -234,7 +236,7 @@ private fun MarkedRules(server: ProactiveServer, modifier: Modifier) {
     val scope = rememberCoroutineScope()
     var version by remember { mutableIntStateOf(0) }
     var found by remember { mutableStateOf(RulesResponse(emptyList())) }
-    var saveFailed by remember { mutableStateOf(false) }
+    var saveFailed by remember { mutableStateOf<StringResource?>(null) }
     var busy by remember { mutableStateOf(false) }
 
     LaunchedEffect(server, version) {
@@ -244,9 +246,10 @@ private fun MarkedRules(server: ProactiveServer, modifier: Modifier) {
     fun act(call: suspend (String) -> ApiResult<Unit>) {
         if (busy) return
         busy = true
-        saveFailed = false
+        saveFailed = null
         scope.launch {
-            saveFailed = server.sessions.authorized(call) !is ApiResult.Ok
+            val r = server.sessions.authorized(call)
+            saveFailed = if (r is ApiResult.Ok) null else saveFailure(r, Res.string.memories_save_failed)
             busy = false
             version++
         }
@@ -284,7 +287,7 @@ private fun MarkedRules(server: ProactiveServer, modifier: Modifier) {
     }
 
     Column(modifier.verticalScroll(rememberScrollState())) {
-        if (saveFailed) ErrorBox(stringResource(Res.string.memories_save_failed), Modifier.padding(PickleTheme.spacing.screenHorizontal))
+        saveFailed?.let { ErrorBox(stringResource(it), Modifier.padding(PickleTheme.spacing.screenHorizontal)) }
         section(Res.string.rules_paused, paused, Res.string.rules_resume) { token, id -> server.api.resumeRule(token, id) }
         section(Res.string.rules_marked, marked, Res.string.memories_confirm) { token, id -> server.api.confirmRule(token, id) }
     }

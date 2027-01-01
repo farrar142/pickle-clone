@@ -1,5 +1,7 @@
 package app.pickleclone
 
+import okhttp3.mockwebserver.SocketPolicy
+import okhttp3.mockwebserver.MockResponse
 import android.app.Application
 import android.app.NotificationManager
 import androidx.compose.runtime.CompositionLocalProvider
@@ -198,5 +200,20 @@ class SchedulesScreenTest {
         val manager = context.getSystemService(NotificationManager::class.java)
         assertEquals("예약한 작업", manager.getNotificationChannel("schedule").name.toString())
         assertEquals(1, shadowOf(manager).size())
+    }
+
+    @Test
+    fun 저장_응답을_못_받으면_알_수_없다고_하고_항목에_대해_바로_묻는다() {
+        routes()
+        fake.handler = { r -> MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST).takeIf { r.method == "PATCH" } }
+        val said = mutableListOf<String>()
+        show { CompositionLocalProvider(app.pickleclone.ui.proactive.LocalSayInChat provides { said += it }) { SchedulesScreen {} } }
+        await("상영 시간표 찾기")
+        rule.onNodeWithText("상영 시간표 찾기").performClick()
+        await("완료")
+        rule.onNodeWithText("일시정지").performClick()
+        await("저장됐는지 알 수 없어요. 다시 시도해 확인해 주세요.")
+        rule.onNodeWithText("이 항목에 대해 묻기").performScrollTo().performClick()
+        assertEquals(listOf("「상영 시간표 찾기」에 대해 알려 줘"), said)
     }
 }

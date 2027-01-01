@@ -1,5 +1,6 @@
 package app.pickleclone.ui.peer
 
+import app.pickleclone.ui.resources.save_unknown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -118,7 +119,8 @@ private fun GroupForm(talks: ContactTalks, group: ContactGroup?, contacts: List<
     var error by remember { mutableStateOf<String?>(null) }
     var deleting by rememberSaveable { mutableStateOf(false) }
     val failed = stringResource(Res.string.group_save_failed)
-    fun refused(r: ApiResult<*>) = (r as? ApiResult.Failure)?.error?.message?.takeIf { it.isNotBlank() } ?: failed
+    val unknown = stringResource(Res.string.save_unknown)
+    fun refused(r: ApiResult<*>) = (r as? ApiResult.Failure)?.error?.message?.takeIf { it.isNotBlank() } ?: if (r is ApiResult.NetworkError) unknown else failed
     val side = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(vertical = PickleTheme.spacing.md)) {
         PickleField(name, { name = it.take(GROUP_NAME_MAX) }, stringResource(Res.string.group_name), side)

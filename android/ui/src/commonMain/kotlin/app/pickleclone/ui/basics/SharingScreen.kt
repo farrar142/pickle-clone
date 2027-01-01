@@ -1,5 +1,6 @@
 package app.pickleclone.ui.basics
 
+import app.pickleclone.ui.saveFailure
 import app.pickleclone.ui.resources.sharing_group_empty
 import app.pickleclone.ui.call.rememberPhoneIdentity
 import app.pickleclone.ui.proactive.LocalProactive
@@ -85,9 +86,9 @@ private fun SharingList(ui: ContactsUi, list: Contacts, reload: () -> Unit) {
         if (busy) return
         busy = true
         scope.launch {
-            val ok = call() is ApiResult.Ok
-            failed = if (ok) null else Res.string.error_save_failed
-            if (ok) done()
+            val r = call()
+            failed = if (r is ApiResult.Ok) null else saveFailure(r, Res.string.error_save_failed)
+            if (r is ApiResult.Ok) done()
             busy = false
         }
     }

@@ -1,5 +1,6 @@
 package app.pickleclone.ui
 
+import app.pickleclone.ui.resources.ask_about
 import app.pickleclone.designsystem.ClearFocusOnShow
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -270,6 +271,7 @@ private fun ArtifactMore(a: Artifact, actions: ArchiveActions, onShowInChat: (Lo
             danger = true,
         )
     }
+    val ask = rememberAskAbout(a.name)
     val save = stringResource(if (a.isMedia) Res.string.artifact_save_device else Res.string.artifact_save)
     Box {
         IconButton(onClick = { menu = true }) {
@@ -277,6 +279,7 @@ private fun ArtifactMore(a: Artifact, actions: ArchiveActions, onShowInChat: (Lo
         }
         PickleMenu(menu, { menu = false }) {
             PickleMenuItem(stringResource(Res.string.artifact_open), { menu = false; actions.open(a) })
+            ask?.let { PickleMenuItem(stringResource(Res.string.ask_about), { menu = false; it() }) }
             PickleMenuItem(stringResource(Res.string.artifact_share), { menu = false; actions.onShare(a) })
             PickleMenuItem(save, { menu = false; actions.onSave(a) })
             PickleMenuItem(stringResource(Res.string.artifact_copy), { menu = false; actions.onCopy(a) })

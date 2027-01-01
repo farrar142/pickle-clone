@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -54,6 +55,9 @@ data class ChatItem(
 
     /** 메일·일정 같은 바깥 내용이 든 피클의 말(명세 06 §6). */
     val external: Boolean get() = role == "pickle" && (body["external"] as? JsonPrimitive)?.content == "true"
+
+    /** 답 속의 보낼 글. 입력창에 넣을 수 있다. */
+    val drafts: List<String> get() = if (role != "pickle") emptyList() else (body["drafts"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
 
     /** 답이 도중에 끊긴 말풍선. */
     val interrupted: Boolean get() = role == "pickle" && (body["interrupted"] as? JsonPrimitive)?.content == "true"

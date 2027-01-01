@@ -35,4 +35,11 @@
     <string name="suggest_news">今日の主なニュースを要約して</string>
     <string name="suggest_schedule">明日の朝9時に予定を知らせて</string>
     <string name="unread_divider">ここから未読</string>
+    <string name="save_unknown">保存されたか分かりません。もう一度試して確認してください。</string>
+    <string name="list_fold">閉じる</string>
+    <string name="choice_more">その他の選択肢</string>
+    <string name="choice_less">選択肢を隠す</string>
+    <string name="draft_insert">本文に入れる</string>
+    <string name="ask_about">この項目について聞く</string>
+    <string name="ask_about_message">「%1$s」について教えて</string>
 </resources>

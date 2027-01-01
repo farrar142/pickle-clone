@@ -71,6 +71,8 @@ export interface PromptContext {
   rules?: Array<{ no: number; text: string }>;
   /** `set_*` 도구를 보이는 호출(대화 차례). */
   settingTools?: boolean;
+  /** 답에 든 보낼 글을 따로 표시하게 한다. */
+  drafts?: boolean;
   /** 계정 삭제를 켠 서버다(명세 16 §7). */
   accountDeletion?: boolean;
   /** 최근에 답을 받은 허락과 그 뒤 작업의 결과(서버 기록 한 줄씩). */
@@ -189,6 +191,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
   );
   if (ctx.call) lines.push(...CALL_GUIDES);
   if (ctx.settingTools) lines.push(SETTING_GUIDE);
+  if (ctx.drafts) lines.push('- 사용자가 그대로 보낼 메일·메시지·답장 글을 써 줄 때는 그 글만 ```초안 줄과 ``` 줄 사이에 둡니다. 설명과 되묻는 말은 밖에 둡니다.');
   if (ctx.settingTools && ctx.accountDeletion) lines.push(DELETION_REMAINS);
   if (ctx.settingTools || ctx.call) lines.push(...APP_FACTS);
   if (ctx.peer) lines.push(...peerLines(ctx.peer));
