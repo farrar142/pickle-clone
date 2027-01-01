@@ -115,11 +115,13 @@ export async function readUsage(db: Db, userId: string, now: Date = new Date(), 
   const [user] = await db.select({ auto: users.ticketAuto }).from(users).where(eq(users.id, userId));
   const [granted] = await db.select({ id: usageTickets.id }).from(usageTickets).where(and(eq(usageTickets.userId, userId), eq(usageTickets.reason, 'friends'))).limit(1);
   const [review] = await db.select({ status: reviewSubmissions.status }).from(reviewSubmissions).where(eq(reviewSubmissions.userId, userId)).orderBy(desc(reviewSubmissions.createdAt)).limit(1);
+  // 절반 티켓만 남아 시작할 때 자동으로 풀리면 소진으로 답하지 않는다. 절반 티켓을 모르는 앱도 입력을 막지 않는다.
+  const halfResumes = !period && (user?.auto ?? false) && have('full') === 0 && have('half') > 0 && used - Math.floor(settings.dailyUnits / 2) < settings.dailyUnits;
   return {
     enabled,
     percent: enabled ? percentOf(used, settings) : 0,
     resetAt: resetAt.toISOString(),
-    exhausted: standing !== 'ok',
+    exhausted: standing !== 'ok' && !halfResumes,
     tickets: have('full'),
     halfTickets: have('half'),
     auto: user?.auto ?? false,

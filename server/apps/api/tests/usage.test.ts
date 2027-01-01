@@ -166,12 +166,14 @@ describe('사용량 API', () => {
     await a.spend(daily * 1.6);
     const start = () => ensureUsage(h.t.db, h.redis, a.id, new Date(h.clock.now));
     expect(await start()).toBe(false);
-    expect((await a.usage()).halfTickets).toBe(1);
+    expect(await a.usage()).toMatchObject({ exhausted: true, halfTickets: 1 });
 
     const b = await person();
     await h.t.db.insert(usageTickets).values({ userId: b.id, reason: 'purchase', source: 'auto-b', kind: 'half' });
     await b.call('PUT', '/v1/usage/auto', { auto: true });
     await b.spend(daily * 1.2);
+    // 시작하면 풀리므로 입력을 막지 않게 소진으로 답하지 않는다.
+    expect(await b.usage()).toMatchObject({ percent: 100, exhausted: false, halfTickets: 1 });
     expect(await ensureUsage(h.t.db, h.redis, b.id, new Date(h.clock.now))).toBe(true);
     expect(await b.usage()).toMatchObject({ percent: 70, halfTickets: 0 });
   });
