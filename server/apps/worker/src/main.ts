@@ -1,4 +1,6 @@
 import { lt } from 'drizzle-orm';
+import { loadTravel } from '@pickle/core/travel/services.js';
+import { peerWhere } from '@pickle/core/travel/where.js';
 import { joinPeerApps, peerPhoneData } from '@pickle/core/peer/phoneData.js';
 import { createDb, databaseUrlFromEnv, isPcTask, staffAccessLogs } from '@pickle/db';
 import { checkLlmBaseUrl, checkLlmConfig, createModelRouter, loadLlmConfig, loadModelProviders } from '@pickle/agent';
@@ -113,6 +115,7 @@ const automations = connect.enabled ? [automationFeature({ enabled: process.env.
 // 번호 연락처는 연결·통화와 따로 켠다(명세 15 §6).
 const phonebookKey = process.env.PHONEBOOK_KEY?.trim() || undefined;
 // 목록은 예약·자동화 뒤에 둔다: 같은 응답에서 만들고 지운 것이 담긴다.
+const travelPlace = loadTravel(process.env).place;
 const featureList = [...(connect.enabled ? [...FEATURES, ...automations, scheduledListFeature] : [lookUpFeature]), ...(phonebookKey ? [phonebookFeature(phonebookKey)] : []), ...(calls.enabled ? callFeatures({ settings: calls, queues, computer: !!launcher, ...(phonebookKey ? { phonebookKey } : {}) }) : []), ...TOOL_FEATURES];
 const features: Features = { list: featureList, deps: { db: handle.db, redis, now: () => new Date(), router, push, connect, queues, phonebook: !!phonebookKey, finance, ...(vault ? { vault } : {}), ...(store ? { store } : {}), ...(extractor ? { extractor } : {}) } };
 const workers = startWorkers({
@@ -129,7 +132,7 @@ const workers = startWorkers({
     db: handle.db,
     redis,
     router,
-    ...(connect.enabled ? { connected: { providers: connect.personalDataProviders, read: (userId, args) => peerLookUp(features.deps, userId, args), apps: joinPeerApps(peerMcpApps(features.deps, mcpSettings), peerPhoneData(features.deps), peerFinance(features.deps)), ...(phonebookKey ? { contacts: peerPhoneContacts(handle.db, phonebookKey) } : {}) } } : {}),
+    ...(connect.enabled ? { connected: { providers: connect.personalDataProviders, read: (userId, args) => peerLookUp(features.deps, userId, args), ...(travelPlace ? { where: peerWhere(features.deps, travelPlace) } : {}), apps: joinPeerApps(peerMcpApps(features.deps, mcpSettings), peerPhoneData(features.deps), peerFinance(features.deps)), ...(phonebookKey ? { contacts: peerPhoneContacts(handle.db, phonebookKey) } : {}) } } : {}),
   }),
   peerTasks,
   ...(phonebookKey && phoneIdentityOn(process.env) ? { phoneIdentityKey: phonebookKey } : {}),
