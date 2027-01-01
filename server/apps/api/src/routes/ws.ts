@@ -3,7 +3,7 @@ import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { WebSocket } from 'ws';
 import { events, messages, sessions, users, notRewound } from '@pickle/db';
-import { answerOffer, changeAutonomyTx, clearPending, currentStatus, isSuspended, markPending, postMessage, publishEnvelope, touchCalendarDevice, waitNonePending, wasDeleted, type Envelope, type OfferChoice } from '@pickle/events';
+import { answerOffer, changeAutonomyTx, clearPending, currentStatus, isSuspended, markPending, postMessage, publishEnvelope, tellInviter, touchCalendarDevice, waitNonePending, wasDeleted, type Envelope, type OfferChoice } from '@pickle/events';
 import { ACCOUNT_DELETED, AUTONOMY_OPTIONS, isValidWireMessage, type AutonomyLevel, type ChoiceBody, dictatedSpans, localeOf, localizeDeep } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -212,10 +212,13 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
           .returning({ id: messages.id });
         if (!row) return null;
         // 화면·채팅에서 먼저 바꿨어도 나중에 누른 선택이 이긴다.
-        return { changed: await changeAutonomyTx(tx, userId, choiceId as AutonomyLevel) };
+        let inviter: string | undefined;
+        const changed = await changeAutonomyTx(tx, userId, choiceId as AutonomyLevel, (id) => (inviter = id));
+        return { changed, inviter };
       });
       if (won) {
         if (won.changed) await publishEnvelope(redis, userId, won.changed);
+        if (won.inviter) await tellInviter(db, redis, ctx.noticeQueue, won.inviter, userId);
         // 고른 것이 내 말풍선으로 남는다(관찰: 「제목: 설명」). 대화 차례는 만들지 않는다.
         const option = body.options.find((o) => o.id === choiceId)!;
         await postMessage(db, redis, { userId, role: 'user', kind: 'text', body: { text: `${option.title}: ${option.description}` }, clientId: `choice:${messageId}` });

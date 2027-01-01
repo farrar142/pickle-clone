@@ -55,12 +55,11 @@ describe('통화 API', () => {
 
   it('만들고 끝낸다. 끝내기는 여러 번 불러도 같고 call.changed 가 남는다', async () => {
     const me = await user(h);
-    expect((await me.call('GET', '/v1/calls/availability')).json()).toEqual({ enabled: true, blocked: null });
+    expect((await me.call('GET', '/v1/calls/availability')).json()).toEqual({ enabled: true });
     const made = await me.call('POST', '/v1/calls');
     const { callId, url, token } = made.json();
     expect({ status: made.statusCode, url, token }).toEqual({ status: 200, url: 'wss://rtc.pickle.test', token: `loopback:${callId}:user:${me.id}` });
     expect(voiceJobs).toContain(callId);
-    expect((await me.call('GET', '/v1/calls/availability')).json().blocked).toBe('call_active');
     expect((await me.call('POST', '/v1/calls')).json().error.code).toBe('call_active');
 
     const other = await user(h);
@@ -75,9 +74,17 @@ describe('통화 API', () => {
   it('하루 사용량이 소진이면 걸지 않는다', async () => {
     const me = await user(h);
     await chargeUsage(h.t.db, h.redis, me.id, usageSettings().dailyUnits, new Date(h.clock.now));
-    expect((await me.call('GET', '/v1/calls/availability')).json()).toEqual({ enabled: true, blocked: 'usage_exhausted' });
     const refused = await me.call('POST', '/v1/calls');
     expect([refused.statusCode, refused.json().error.code]).toEqual([429, 'usage_exhausted']);
+  });
+
+  it('월간 한도가 찼으면 그 한도와 다시 쓸 수 있는 때를 말한다', async () => {
+    vi.stubEnv('USAGE_MONTHLY_UNITS', '100');
+    const me = await user(h);
+    await chargeUsage(h.t.db, h.redis, me.id, 100, new Date(h.clock.now));
+    const refused = await me.call('POST', '/v1/calls');
+    expect(refused.json().error.message).toMatch(/^이번 달 한도를 다 썼어요\. .+ 뒤에 다시 쓸 수 있어요\.$/);
+    vi.unstubAllEnvs();
   });
 
   it('연결됐던 통화는 말이 없어도 채팅에 한 줄이 남고, 연결되지 못한 통화는 남기지 않는다', async () => {
@@ -123,7 +130,6 @@ describe('통화 API', () => {
     try {
       const res = await Promise.all([a.call('POST', '/v1/calls'), b.call('POST', '/v1/calls')]);
       expect(res.map((r) => r.statusCode).sort()).toEqual([200, 409]);
-      expect((await b.call('GET', '/v1/calls/availability')).json().blocked).not.toBe(null);
     } finally {
       gateway.maxSessions = undefined;
     }
@@ -138,17 +144,16 @@ describe('통화 API', () => {
       throw failure;
     };
     try {
-      expect((await me.call('GET', '/v1/calls/availability')).json().blocked).toBe('voice_unavailable');
       expect((await me.call('POST', '/v1/calls')).json().error.code).toBe('voice_unavailable');
       expect(await h.t.db.select().from(calls).where(eq(calls.userId, me.id))).toEqual([]);
       failure = new VoiceGatewayStatusError('/v1/health', 502);
-      await me.call('GET', '/v1/calls/availability');
+      await me.call('POST', '/v1/calls');
       failure = new DOMException('timed out', 'TimeoutError');
-      await me.call('GET', '/v1/calls/availability');
+      await me.call('POST', '/v1/calls');
       // 까닭의 종류와 걸린 시간만 남는다.
       const lines = warn.mock.calls.map(([line]) => JSON.parse(String(line))).filter((l) => l.event === 'voice_health_failed');
-      expect(lines.map((l) => Object.keys(l).sort().join())).toEqual(Array(4).fill('cause,event,ms'));
-      expect(lines.map((l) => l.cause)).toEqual(['connect', 'connect', 'status_502', 'timeout']);
+      expect(lines.map((l) => Object.keys(l).sort().join())).toEqual(Array(3).fill('cause,event,ms'));
+      expect(lines.map((l) => l.cause)).toEqual(['connect', 'status_502', 'timeout']);
     } finally {
       warn.mockRestore();
       gateway.health = health;
@@ -232,7 +237,7 @@ describe('통화가 꺼진 배포', () => {
 
   it('걸 수 없다', async () => {
     const me = await user(h);
-    expect((await me.call('GET', '/v1/calls/availability')).json()).toEqual({ enabled: false, blocked: null });
+    expect((await me.call('GET', '/v1/calls/availability')).json()).toEqual({ enabled: false });
     expect((await me.call('POST', '/v1/calls')).statusCode).toBe(404);
   });
 });

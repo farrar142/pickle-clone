@@ -1,6 +1,7 @@
 // 실제 전화 확인 카드 `phone-call-card@3` 의 상태와 글(명세 14 §6.4). 기록 상세의 줄도 같은 것을 쓴다.
 import { phoneTimeTerm, phoneWhen, type PhoneCallKind, type PhoneCallStatus, type PhoneResult, type PhoneTerms } from './calls.js';
 import type { PendingActionState } from './connect.js';
+import type { Translated } from './i18n.js';
 import { normalizePhoneNumber } from './phoneNumber.js';
 
 export const REAL_PHONE_TITLE = '전화 대행';
@@ -92,13 +93,15 @@ function termsText(t: PhoneTerms): string {
   return [when, t.items, t.people ? `${t.people}명` : '', t.name ? `${t.name} 이름으로` : ''].filter(Boolean).join(' · ');
 }
 
-/** 카드의 용건이 사용자의 말(`shown`)일 때, 통화에서 실제로 할 한국어 용건의 이름. */
+/** 카드의 용건과 통화에서 실제로 할 말의 언어가 다를 때, 할 말의 이름. */
 const SPOKEN_LABEL = '통화에서 할 말';
-const spokenApart = (v: { purpose: string; terms: PhoneTerms }) => !!v.terms.shown && v.terms.shown !== v.purpose;
+const spokenWords = (v: { purpose: string; terms: PhoneTerms }) => v.terms.spoken || v.purpose;
+const spokenApart = (v: { purpose: string; terms: PhoneTerms }) => spokenWords(v) !== (v.terms.shown || v.purpose);
+const LANGUAGE_NAMES: Record<Translated, string> = { en: 'English', ja: '日本語', 'zh-Hant': '繁體中文', tr: 'Türkçe' };
 
 /** 전화 기록의 용건 글. 사용자의 말로 보이면 통화에서 할 말을 둘째 줄에 붙인다. */
 export const phonePurpose = (v: { purpose: string; terms: PhoneTerms }): string =>
-  spokenApart(v) ? `${v.terms.shown}\n${SPOKEN_LABEL}: ${v.purpose}` : v.terms.shown || v.purpose;
+  spokenApart(v) ? `${v.terms.shown || v.purpose}\n${SPOKEN_LABEL}: ${spokenWords(v)}` : v.terms.shown || v.purpose;
 
 /** 용건 · 지금 예약(취소할 예약) · 확정해도 되는 것 · 알려 줄 것. */
 /** 통화에서 키패드로 누를, 사이트 없이 맡긴 항목(명세 21 §9). 값은 담지 않는다. */
@@ -118,10 +121,11 @@ export function phoneSecretRows(secrets: ReadonlyArray<Pick<PhoneSecret, 'label'
 }
 
 export function realPhoneRows(v: PhoneCardSource): PhoneRow[] {
-  // 카드에는 사용자의 말로 쓴 용건을 보인다. 통화는 `purpose`(한국어)로 하므로 그것도 함께 보인다.
+  // 카드에는 사용자의 말로 쓴 용건을 보인다. 통화 언어가 다르면 통화에서 할 말도 함께 보인다.
   const purpose = v.terms.shown || v.purpose;
   const rows: PhoneRow[] = [{ label: '용건', value: v.kind ? `${KIND_LABELS[v.kind]} · ${purpose}` : purpose, ...(v.kind ? { ours: true } : {}) }];
-  if (spokenApart(v)) rows.push({ label: SPOKEN_LABEL, value: v.purpose });
+  if (v.terms.language) rows.push({ label: '통화 언어', value: LANGUAGE_NAMES[v.terms.language], ours: true });
+  if (spokenApart(v)) rows.push({ label: SPOKEN_LABEL, value: spokenWords(v) });
   if ((v.kind === 'change' || v.kind === 'cancel') && v.existing) {
     const current = [cardWhen(v.existing.date, v.existing.time), v.existing.name && `${v.existing.name} 이름`].filter(Boolean).join(' · ');
     if (current) rows.push({ label: v.kind === 'cancel' ? '취소할 예약' : '지금 예약', value: current, ours: true });

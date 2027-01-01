@@ -1,21 +1,18 @@
 package app.pickleclone.widget
 
-import android.os.Build
-import android.app.LocaleManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.res.Configuration
-import android.content.res.Resources
 import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
 import android.widget.RemoteViews
 import app.pickleclone.R
+import app.pickleclone.inAppLanguage
 import app.pickleclone.protocol.PickleLook
 import app.pickleclone.protocol.WireJson
 import app.pickleclone.ui.widget.SoundAction
@@ -103,7 +100,8 @@ class LargeWidget : PickleWidget(R.layout.widget_large, hidesName = false)
 
 private fun widgetViews(context: Context, layout: Int, hidesName: Boolean): RemoteViews {
     val snapshot = runCatching { JSONObject(nameFile(context).readText()) }.getOrNull()
-    val phone = phoneLanguage(context)
+    // 런처는 레이아웃의 글자를 휴대폰 언어로 읽는다. 앱에서 고른 언어로 여기서 채운다.
+    val phone = context.inAppLanguage()
     val name = snapshot?.optString("name").orEmpty().ifBlank { phone.getString(R.string.widget_default_name) }
     val look = snapshot?.optJSONObject("look")
     val picture = pictureFile(context).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
@@ -112,6 +110,8 @@ private fun widgetViews(context: Context, layout: Int, hidesName: Boolean): Remo
         setInt(R.id.widget_root, "setBackgroundResource", background(look?.takeIf { it.optString("kind") == "plain" }?.optString("color")))
         if (picture != null) setImageViewBitmap(R.id.widget_picture, picture) else setImageViewResource(R.id.widget_picture, R.drawable.widget_pickle)
         setTextViewText(R.id.widget_name, name)
+        setTextViewText(R.id.widget_chat, phone.getString(R.string.widget_chat))
+        setTextViewText(R.id.widget_call, phone.getString(R.string.widget_call))
         val hidden = hidesName && context.resources.configuration.fontScale > NAME_MAX_FONT_SCALE
         setViewVisibility(R.id.widget_name, if (hidden) View.GONE else View.VISIBLE)
         setContentDescription(R.id.widget_chat, phone.getString(if (endsWithVowel(name)) R.string.widget_chat_desc_vowel else R.string.widget_chat_desc, name))
@@ -147,17 +147,6 @@ private fun RemoteViews.soundViews(context: Context, phone: Context, state: Soun
         R.id.widget_volume_up to SoundAction.VolumeUp,
         R.id.widget_timer to SoundAction.Timer,
     )) setOnClickPendingIntent(id, SoundService.intent(context, action))
-}
-
-/** 위젯의 문구는 앱에서 고른 언어가 아니라 휴대폰 언어를 따른다. 버튼 글자는 런처가 그렇게 읽는다. */
-internal fun phoneLanguage(context: Context): Context {
-    // 앱 언어를 고르면 이 프로세스의 `Resources.getSystem()` 도 그 언어가 된다. 13 부터는 휴대폰 언어를 따로 묻는다.
-    val locales = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        context.getSystemService(LocaleManager::class.java).systemLocales
-    } else {
-        Resources.getSystem().configuration.locales
-    }
-    return context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocales(locales) })
 }
 
 /** 받침 없는 한글로 끝나면 「와」를 쓴다. */

@@ -24,5 +24,5 @@
     <string name="report_expected">預期</string>
     <string name="report_actual">實際</string>
     <string name="report_problem_help">請用至少 10 個字寫下問題。</string>
-    <string name="report_thanks">感謝你的回報</string>
+    <string name="report_thanks">已送出。感謝你的回報</string>
 </resources>

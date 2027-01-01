@@ -701,6 +701,34 @@
       "when": 1798805594092,
       "tag": "0099_diary_edited",
       "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1798807695554,
+      "tag": "0100_ticket_purchase_refs",
+      "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1798811931606,
+      "tag": "0101_phone_line_shown",
+      "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1798812785826,
+      "tag": "0102_ticket_purchase_keep",
+      "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1798813458258,
+      "tag": "0103_wipe_deleted_phone_secrets",
+      "breakpoints": true
     }
   ]
 }

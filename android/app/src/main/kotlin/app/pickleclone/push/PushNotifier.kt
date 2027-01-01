@@ -1,5 +1,6 @@
 package app.pickleclone.push
 
+import android.provider.Settings
 import app.pickleclone.ui.call.isLivePhone
 import app.pickleclone.protocol.phoneCalls
 import app.pickleclone.protocol.SessionManager
@@ -145,6 +146,11 @@ class PushNotifier(
 
     override fun cancelRinging(phoneCallId: String) {
         NotificationManagerCompat.from(context).cancel(phoneCallId, PHONE_ID)
+    }
+
+    override fun blockedSettings(): (() -> Unit)? {
+        if (context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()) return null
+        return { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 
     override fun unblock(kind: NotificationKind): (() -> Unit)? {

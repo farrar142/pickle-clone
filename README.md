@@ -378,6 +378,7 @@ FEEDBACK_EMAIL=<의견 받을 메일 주소>
 | 음성 인식·합성 | `VOICE_API_URL` | 음성 게이트웨이: CPU 컨테이너(Whisper, Supertonic 3) 또는 Apple silicon mac(Whisper, Qwen3-TTS) | 서버 CPU 의 `voice-cpu` 컨테이너 |
 | 통화 합성 음성 | `VOICE_TTS_PROVIDER` | `edge`(Edge TTS, 안 되면 게이트웨이) · `mac`(게이트웨이) | `edge`. `start.sh` 로 CPU 음성을 켜면 `mac` 을 적는다 |
 | 푸시 알림 | `FCM_SERVICE_ACCOUNT_JSON` | Firebase Cloud Messaging | 앱이 켜져 있는 동안 WebSocket |
+| 개인정보 요청 메일·처리방침 | `PRIVACY_EMAIL`, `PRIVACY_POLICY_URL`(https) | 운영자의 메일 주소와 처리방침 페이지 | 「데이터와 개인 정보」에 그 줄이 없다. 남이 쓰는 서버의 운영자는 둘 다 넣는다 |
 
 메일·일정을 읽는 모델은 `PERSONAL_DATA_PROVIDERS` 에 적은 것만이고 비우면 `local` 이다. 로컬 모델 없이 쓰려면 `bridge`·`gemini`·`anthropic` 가운데 쓰는 것을 적는다.
 

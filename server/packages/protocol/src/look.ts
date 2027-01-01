@@ -1,6 +1,6 @@
 // 피클 모습(명세 19 §2). 앱의 `PickleLook` 과 같은 값이다.
 
-export const LOOK_COLORS = ['green', 'blue', 'purple', 'pink', 'red', 'orange', 'yellow', 'gray', 'brown', 'indigo', 'teal', 'olive'] as const;
+export const LOOK_COLORS = ['green', 'blue', 'purple', 'pink', 'red', 'orange', 'yellow', 'gray', 'brown', 'indigo', 'teal', 'olive', 'sky', 'mint', 'beige', 'lavender', 'lightpink', 'lightblue', 'grass'] as const;
 export const LOOK_SHAPES = [
   'ㄱ', 'ㄴ', 'ㄷ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅅ', 'ㅇ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ',
   'round', 'drop', 'bean', 'cloud', 'star', 'heart', 'square', 'flower',

@@ -48,6 +48,7 @@ import { guardedFetch } from '@pickle/core/mcp/fetch.js';
 import { findUserServer, isUserServerId, userServerConfig } from '@pickle/core/mcp/userServers.js';
 import { mcpSettings } from '@pickle/core/mcp/tools.js';
 import { financeProvider } from '@pickle/core/connect/finance/index.js';
+import { walletProvider } from '@pickle/core/purchase/wallet.js';
 import { peerFinance } from '@pickle/core/connect/finance/peer.js';
 import { revokeFinance } from '@pickle/core/connect/finance/token.js';
 import { listedServers } from '@pickle/core/mcp/listed.js';
@@ -109,6 +110,7 @@ const pc = pcDirectory ? { directory: pcDirectory, guardNaverSecurity: process.e
 const connect = loadConnectSettings(process.env);
 // 금융 계좌는 업체를 고른 배포에만(명세 21 §16.36).
 const finance = financeProvider(process.env);
+const wallet = walletProvider(process.env, redis);
 const calls = loadCallSettings(process.env);
 if (calls.phoneInvalid.length > 0) console.warn(`[phone] 회선 값이 빠졌거나 틀려 전화를 끕니다: ${calls.phoneInvalid.join(', ')}`);
 // 자동화는 연결과 같은 배포에만 올린다. 끈 채로도 올려야 안 끝난 실행을 닫는다(명세 11 §14).
@@ -122,6 +124,7 @@ const features: Features = { list: featureList, deps: { db: handle.db, redis, no
 const workers = startWorkers({
   db: handle.db,
   redis,
+  ...(wallet ? { wallet } : {}),
   chatConcurrency: config.chatConcurrency,
   push,
   features,
@@ -146,7 +149,7 @@ const workers = startWorkers({
   ...(pc ? { pc, pcQueue: queues.pcQueue } : {}),
   computer: launcher ? new LauncherComputer({ launcher, ...(store ? { outputsFor: (u) => storeOutputs(store, u) } : {}) }) : unavailableComputer,
   ...(launcher ? { workspace: launcherWorkspace(launcher) } : {}),
-  runTurn: createTurnRunner(router, { peer, vault: !!vault, ...(process.env.ACCOUNT_DELETION_ENABLED === '1' ? { accountDeletion: true } : {}), ...(store ? { files: { store, ...(extractor ? { extractor } : {}) } } : {}), features, ...(launcher ? { computerQueue: queues.computerQueue } : {}), ...(pc ? { pc: true } : {}) }),
+  runTurn: createTurnRunner(router, { peer, noticeQueue: queues.notice, vault: !!vault, ...(process.env.ACCOUNT_DELETION_ENABLED === '1' ? { accountDeletion: true } : {}), ...(store ? { files: { store, ...(extractor ? { extractor } : {}) } } : {}), features, ...(launcher ? { computerQueue: queues.computerQueue } : {}), ...(pc ? { pc: true } : {}) }),
 });
 
 // 용건의 만료·24시간 알림·빠진 차례(명세 05 §5).

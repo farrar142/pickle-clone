@@ -254,11 +254,14 @@ internal fun rememberDictationInput(
         },
         holding = holding,
         heldBar = {
-            Latest(
-                state.partial.ifEmpty { stringResource(if (cancelling) Res.string.dictation_release_cancel else Res.string.dictation_release_send) },
-                if (cancelling) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal),
-            )
+            Column(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)) {
+                if (state.partial.isNotEmpty()) Latest(state.partial, MaterialTheme.colorScheme.onSurface)
+                Text(
+                    stringResource(if (cancelling) Res.string.dictation_release_cancel else Res.string.dictation_release_send),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (cancelling) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         },
         bar = { ListeningBar(state, onStop = dictation::stop, onCancel = dictation::cancel) },
         notice = { Notice(state.notice, denied, onSettings = access::openSettings) { dictation.dismissNotice(); denied = null } },

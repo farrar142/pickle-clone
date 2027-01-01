@@ -16,7 +16,7 @@
 · PC'lere alınan dosyalar ve kurulan programlar
 · Erişim kaydı (1 yıl dolana kadar silinemez, yalnızca benim anahtarımla açılır), artık bağlanmayan cihazlardaki anahtarlar, eşitlenmemiş anahtar yedekleri
 · Model sağlayıcısına gönderilen metinler (sağlayıcının saklama politikasına göre)
-· Sunucu günlükleri (en fazla 30 gün), yedekler (en fazla 35 gün)</string>
+· Sunucu günlükleri (en fazla 30 gün), yedekler (en fazla 35 gün)\n· Ödeme kayıtları (muhasebe ve yasal yükümlülük gereği, hesap bilgisi olmadan)</string>
     <string name="deletion_running_title">Devam eden</string>
     <string name="deletion_running">Görev %1$d · Planlanan %2$d · Arama %3$d</string>
     <string name="deletion_revoke_title">Erişimi kaldır</string>

@@ -740,14 +740,14 @@ fun ChatHomeScreen(
     }
     if (taskOpen) {
         BackHandler(enabled = viewer == null) { closeTask() }
-        OverlayScreen {
+        OverlayScreen { CompositionLocalProvider(LocalSayInChat provides { closeTask(); askInChat(it) }) {
             TaskDetailScreen(taskId, taskCardId, taskTitle, state.cards, closeTask, onResult = { card ->
                 closeTask()
                 window.onClose()
                 resultFocus = RESULT_TARGET + card
                 tab = AppTab.Chat
             }, onOpenFile = archiveActions.onOpen, onViewBrowser = cards.takeover.onView.takeIf { cards.takeover.canOpen })
-        }
+        } }
     }
     if (viewer != null) {
         if (viewer is ViewerState.Outside) {

@@ -40,7 +40,11 @@ class LiveKitCallTransport(
         }
     }
 
-    private val room: Room = LiveKit.create(context.applicationContext, overrides = LiveKitOverrides(audioOptions = AudioOptions(audioHandler = audio)))
+    // 녹음 스레드는 마이크를 실제로 올릴 때 WebRTC 가 띄운다(미리 띄우기 끔, livekit/libwebrtc#358).
+    private val room: Room = LiveKit.create(
+        context.applicationContext,
+        overrides = LiveKitOverrides(audioOptions = AudioOptions(audioHandler = audio, disableAudioPrewarming = true)),
+    )
 
     override suspend fun connect(url: String, token: String, onEvent: (TransportEvent) -> Unit) {
         this.onEvent = onEvent

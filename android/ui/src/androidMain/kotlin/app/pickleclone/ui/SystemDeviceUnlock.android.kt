@@ -2,10 +2,12 @@ package app.pickleclone.ui
 
 import android.app.Activity
 import android.app.KeyguardManager
+import android.content.Intent
 import android.hardware.biometrics.BiometricManager.Authenticators
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -21,6 +23,12 @@ object SystemDeviceUnlock : DeviceUnlock {
     override fun secureCheck(): () -> Boolean {
         val context = LocalContext.current
         return { context.getSystemService(KeyguardManager::class.java).isDeviceSecure }
+    }
+
+    @Composable
+    override fun lockSettings(): (() -> Unit)? {
+        val context = LocalContext.current
+        return { context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 
     @Composable

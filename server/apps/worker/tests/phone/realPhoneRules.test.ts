@@ -2,7 +2,7 @@ import { buildRealPhoneContext } from '@pickle/agent';
 // 실제 전화의 서버 판정과 결과 글(명세 14 §8·§11). 순수 함수만 본다.
 import { phoneResultLabel, phoneWhen, realPhoneResultText, realPhoneRows, type PhoneTerms } from '@pickle/protocol';
 import { describe, expect, it } from 'vitest';
-import { asksToWait, asksWho, canConfirm, cardAnswer, cardValues, canPress, fixWeekdays, koreaDate, parseValues, readBackText, spokenTerms, isCheckAck, offersAgree, asksOtherTimeOnly, refusesOnly, Confirmation, hasAnnounceMarker, isHello, isTransfer, mergeProposed, realResult, offersCardTime } from '@pickle/core/phone/realRules.js';
+import { asksToWait, asksWho, canConfirm, cardAnswer, cardValues, canPress, fixWeekdays, koreaDate, parseValues, readBackText, spokenTerms, isCheckAck, offersAgree, asksOtherTimeOnly, refusesOnly, Confirmation, hasAnnounceMarker, hasMenuMarker, isClearYes, isHello, isTransfer, mergeProposed, realResult, offersCardTime } from '@pickle/core/phone/realRules.js';
 import { asksForNumber, callbackWords } from '@pickle/core/phone/realRules.js';
 import { realResultMessage, type RealResultInput } from '@pickle/core/phone/realPhoneResult.js';
 import { checkRealPhoneCall, missingTermsQuestion, parseRealPhoneCall, unsayableText } from '@pickle/core/phone/realPhoneTools.js';
@@ -501,4 +501,43 @@ describe('카드의 때를 대고 물은 차례', () => {
     [['7시 이후로 가능할까요?']],
     [['7시 예약으로 알고 있겠습니다.']],
   ])('%j 는 아니다', (turn) => expect(offersCardTime(turn, values)).toBe(false));
+});
+
+describe('다른 나라말의 안내·인사·가능 여부', () => {
+  it.each(['Press 1 for reservations', 'Please leave a message after the beep', '予約は1を押してください', 'ピーという音の後にメッセージをどうぞ', '訂位請按1', '請在嗶聲後留言', 'Rezervasyon için 1\'e basın', 'Sinyal sesinden sonra mesaj bırakın'])('「%s」 는 누르라는 말·녹음 안내다', (text) => {
+    expect(hasMenuMarker(text)).toBe(true);
+  });
+
+  it.each(['The person you are calling is not available', 'Your call has been forwarded to voicemail', 'おかけになった電話は、現在出ることができません', '您撥的電話無人接聽', 'Aradığınız kişiye şu anda ulaşılamıyor'])('「%s」 는 안내 방송이다', (text) => {
+    expect(hasAnnounceMarker(text)).toBe(true);
+  });
+
+  it.each(['Hello?', 'Yes, hello', 'Good afternoon', 'もしもし', 'はい、お電話ありがとうございます', '喂，你好', 'Alo, buyurun', 'Merhaba'])('「%s」 는 인사다', (text) => {
+    expect(isHello(text)).toBe(true);
+  });
+
+  it.each(['Yes, that works', 'Sure, that is fine', 'はい、大丈夫です', '可以的', '好的，沒問題', 'Evet, uygun', 'Tamam, olur'])('「%s」 는 분명한 된다는 답이다', (text) => {
+    expect(isClearYes(text)).toBe(true);
+  });
+
+  it.each(['Yes, but not at that time', 'はい、ただ満席です', '可以，但是要等', 'Evet ama dolu', 'Hello, how much is it?'])('「%s」 는 인사도 분명한 답도 아니다', (text) => {
+    expect(isClearYes(text)).toBe(false);
+    expect(isHello(text)).toBe(false);
+    expect(hasAnnounceMarker(text)).toBe(false);
+  });
+});
+
+describe('통화 언어를 고른 전화', () => {
+  it('부탁의 언어를 조건에 담고 카드에 통화 언어와 그 말의 용건을 보인다', () => {
+    const checked = checkRealPhoneCall({ kind: 'ask', contact: '치과', purpose: '영업 시간 묻기', language: 'en' });
+    expect('call' in checked && checked.call.terms).toEqual({ language: 'en' });
+    const rows = realPhoneRows({ kind: 'ask', purpose: '영업 시간 묻기', terms: { language: 'en', spoken: 'Asking opening hours' }, existing: null, disclose: [], leaveNumber: false });
+    expect(rows).toContainEqual({ label: '통화 언어', value: 'English', ours: true });
+    expect(rows).toContainEqual({ label: '통화에서 할 말', value: 'Asking opening hours' });
+  });
+
+  it('고르지 않았거나 한국어면 담지 않는다', () => {
+    const checked = checkRealPhoneCall({ kind: 'ask', contact: '치과', purpose: '영업 시간 묻기', language: 'ko' });
+    expect('call' in checked && checked.call.terms).toEqual({});
+  });
 });

@@ -219,6 +219,9 @@ describe('친구 요청', () => {
     expect((await me.call('POST', `/v1/friends/suggestions/${y.id}/add`)).statusCode).toBe(201);
     expect(await suggestions()).toEqual([]);
     expect(await requests(y)).toEqual([]);
+    // 아직 친구가 아닌 상대라 상세에서 친구 요청을 보낼 수 있다.
+    const added = (await me.call('GET', '/v1/contacts')).json().contacts as Array<{ friend?: string }>;
+    expect(added.map((c) => c.friend)).toContain('none');
   });
 
   it('보낸 사람이 상대를 지우면 요청을 거두고, 다시 보내도 알림은 30일에 한 번이다', async () => {

@@ -1,9 +1,9 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { StubPaymentWallet } from '@pickle/core/purchase/wallet.js';
+import { StubPaymentWallet, walletProvider, type PaymentWallet } from '@pickle/core/purchase/wallet.js';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 
 const open: Harness[] = [];
-const harness = async (wallet?: StubPaymentWallet) => {
+const harness = async (wallet?: PaymentWallet) => {
   const h = await createHarness({}, wallet ? { wallet } : {});
   open.push(h);
   return h;
@@ -41,5 +41,24 @@ describe('외부 간편결제', () => {
     wallet.answer = 'declined';
     expect(await wallet.approve(s.user.id, payment('p-2'))).toBe('declined');
     expect(wallet.asked.map((a) => a.requestId)).toEqual(['p-1', 'p-2']);
+  });
+
+  it('환경값이 없거나 모르는 이름이면 구현이 없다', async () => {
+    const h = await harness();
+    expect(walletProvider({}, h.redis)).toBeUndefined();
+    expect(walletProvider({ WALLET_PROVIDER: 'other' }, h.redis)).toBeUndefined();
+  });
+
+  it('환경값의 스텁은 한 프로세스에서 연결한 것을 다른 프로세스가 승인한다', async () => {
+    const base = await harness();
+    const env = { WALLET_PROVIDER: 'stub' };
+    const h = await harness(walletProvider(env, base.redis)!);
+    const s = await newSession(h);
+    const elsewhere = walletProvider(env, h.redis)!;
+    const payment = { requestId: 'p-1', title: '가짜 상점 주문', lines: [] };
+    expect(await elsewhere.approve(s.user.id, payment)).toBe('not_connected');
+    await h.app.inject({ method: 'POST', url: '/v1/wallet/connect', headers: bearer(s) });
+    expect(await elsewhere.status(s.user.id)).toEqual({ connected: true });
+    expect(await elsewhere.approve(s.user.id, payment)).toBe('approved');
   });
 });

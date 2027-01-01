@@ -71,7 +71,7 @@ async function friendNotice(o: { db: Db; push?: PushSender }, job: Extract<Notic
   if (!me || (job.what !== 'birthday' && !(request ? me.request : me.accept)) || (await isGone(db, job.peerId))) return;
   // 수락은 내가 그 사람을 부르는 별명으로, 요청은 상대의 이름에 별명 규칙을 걸어 부른다.
   const [mine] = await db.select({ alias: contacts.alias, muted: contacts.muted }).from(contacts).where(and(eq(contacts.userId, job.userId), eq(contacts.peerUserId, job.peerId)));
-  if (request ? !(await pendingFriendRequests(db, job.userId)).some((r) => r.fromUserId === job.peerId) : !mine) return;
+  if (request ? !(await pendingFriendRequests(db, job.userId)).some((r) => r.fromUserId === job.peerId) : job.what !== 'invite' && !mine) return;
   if (job.what === 'birthday' && mine?.muted) return;
   let name = mine?.alias;
   if (!name) {
@@ -80,6 +80,11 @@ async function friendNotice(o: { db: Db; push?: PushSender }, job: Extract<Notic
   }
   if (job.what === 'birthday') {
     await o.push?.sendNotice?.(job.userId, { type: 'friend_birthday', title: `오늘은 ${name} 님의 생일이에요` });
+    return;
+  }
+  if (job.what === 'invite') {
+    // 지난 앱도 여는 알림 종류다.
+    await o.push?.sendNotice?.(job.userId, { type: 'friend_accept', title: `${name} 님이 가입해서 티켓을 받았어요` });
     return;
   }
   await o.push?.sendNotice?.(

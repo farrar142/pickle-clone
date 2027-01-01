@@ -697,7 +697,7 @@
     <string name="tab_archive">Library</string>
     <string name="tab_my">My Pickle</string>
     <string name="my_connected_apps">Connected apps and services</string>
-    <string name="my_privacy">Privacy notice</string>
+    <string name="my_privacy">Your personal information is protected</string>
     <string name="my_payment">Linked payment methods</string>
     <string name="my_secrets">Other saved secrets</string>
     <string name="my_visibility">Information sharing scope</string>
@@ -844,6 +844,7 @@
     <string name="notifications_task_done">Task finished</string>
     <string name="notifications_progress">Task progress</string>
     <string name="notifications_device_off">Off on this device</string>
+    <string name="notifications_device_blocked">Notifications are blocked on this phone.</string>
     <string name="notifications_error">Could not load notification settings</string>
     <string name="notifications_save_error">Could not save. Please tap again.</string>
     <string name="notifications_quiet">Quiet hours</string>
@@ -1397,7 +1398,7 @@
     <string name="signed_out_remote">You were logged out from another device.</string>
     <string name="signed_out_limit">This device was logged out because too many devices are signed in.</string>
     <string name="signed_out_protection">You were logged out to protect your account</string>
-    <string name="signed_out_protection_hint">If this wasn't you, reset your password.</string>
+    <string name="signed_out_protection_hint">If this wasn't you, log in again and check your account security.</string>
     <string name="check_title">Confirm it's you</string>
     <string name="check_confirm">Confirm</string>
     <string name="check_prompt">Confirm to stay logged in</string>

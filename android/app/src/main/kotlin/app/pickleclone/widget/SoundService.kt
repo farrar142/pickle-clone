@@ -19,6 +19,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import app.pickleclone.BuildConfig
 import app.pickleclone.R
+import app.pickleclone.inAppLanguage
 import app.pickleclone.ui.widget.SoundAction
 import app.pickleclone.ui.widget.SoundController
 import app.pickleclone.ui.widget.SoundOutput
@@ -153,7 +154,7 @@ class SoundService : Service() {
     }
 
     private fun notification() = run {
-        val phone = phoneLanguage(this)
+        val phone = inAppLanguage()
         getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel(CHANNEL_ID, phone.getString(R.string.widget_sounds_channel), NotificationManager.IMPORTANCE_LOW))
         NotificationCompat.Builder(this, CHANNEL_ID)

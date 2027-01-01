@@ -1,7 +1,7 @@
 // 통화·연습 전화의 설정·한도·API·카드 상태(명세 07).
 
 import type { PendingActionState } from './connect.js';
-import type { Locale } from './i18n.js';
+import type { Locale, Translated } from './i18n.js';
 import { loadPhoneSettings, type PhonePlanSettings, type PhoneSipSettings } from './phoneSettings.js';
 
 export type PhoneLineMode = 'off' | 'practice' | 'stub' | 'sip';
@@ -16,13 +16,18 @@ export const EDGE_VOICES: readonly CallVoice[] = [
 ];
 
 /**
- * 한국어 목소리가 못 읽는 말을 쓰는 사람의 앱 통화 목소리. 고르는 목록에는 내지 않는다.
- * mac 합성에는 이 말의 목소리가 없다.
+ * 한국어가 아닌 말의 통화 목소리. 고르는 목록에는 내지 않는다.
+ * mac 합성에는 이 말의 목소리가 없어, mac 으로 넘어가면 통화를 끝내고 채팅으로 잇는다.
  */
 export const EDGE_LANGUAGE_VOICES: Readonly<Partial<Record<Locale, string>>> = {
+  en: 'en-US-AriaNeural',
+  ja: 'ja-JP-NanamiNeural',
   'zh-Hant': 'zh-TW-HsiaoChenNeural',
   tr: 'tr-TR-EmelNeural',
 };
+
+/** 로케일의 음성 인식 언어 코드. 인식기는 두 글자만 받는다. */
+export const sttLanguage = (locale: string): string => locale.slice(0, 2).toLowerCase();
 
 export interface CallVoice {
   id: string;
@@ -148,8 +153,6 @@ export type CallError = 'calls_busy' | 'voice_unavailable' | 'call_active' | 'ra
 /** `GET /v1/calls/availability`. */
 export interface CallAvailability {
   enabled: boolean;
-  /** 지금 걸 수 없는 까닭. 걸 수 있으면 null. */
-  blocked: CallError | null;
 }
 
 /** `POST /v1/calls`, `POST /v1/phone-calls/{id}/pick-up`. */
@@ -191,6 +194,10 @@ export interface PhoneTerms {
   slots?: PhoneSlot[];
   /** 사용자의 말(영어·일본어)로 쓴 용건. 카드·기록에만 보이고 상대에게 말하지 않는다. */
   shown?: string;
+  /** 사용자가 이 전화에서 쓰라고 분명히 말한 언어. 없으면 거는 번호의 나라말(한국어)이다. */
+  language?: Translated;
+  /** `language` 로 옮긴 용건. 카드에 보인다. */
+  spoken?: string;
   /** 본인에게 거는 정해 둔 전화(모닝콜). 서버만 둔다. */
   wake?: boolean;
 }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import org.jetbrains.compose.resources.stringResource
 import app.pickleclone.ui.elapsedMillis
+import app.pickleclone.ui.periodLimitText
 import app.pickleclone.ui.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -60,7 +61,7 @@ private fun CallNoticeBar(calls: CallController, ui: CallUi) {
         }
     }
     CallEndedLine(
-        stringResource(noticeText(ui.notice ?: CallNotice.Ended)),
+        periodLimitText()?.takeIf { ui.notice == CallNotice.UsageExhausted } ?: stringResource(noticeText(ui.notice ?: CallNotice.Ended)),
         calls::dismiss,
         onSettings = if (blocked) mic::openSettings else null,
     )
