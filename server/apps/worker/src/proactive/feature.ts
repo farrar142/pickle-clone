@@ -1,0 +1,66 @@
+// 먼저 말하기의 worker 모듈(명세 22 §4). 확인 자체는 자동화와 같은 연결 확인(`mailWatcher`)이 한다: 여기서는 때를 잡는다.
+import { and, eq, isNull, lte, or, sql } from 'drizzle-orm';
+import { logFailure } from '@pickle/agent';
+import type { WorkerFeature, FeatureDeps } from '@pickle/core/base/feature.js';
+import { connections, pendingActions, users } from '@pickle/db';
+import { CHECK_EVERY_MS } from './policy.js';
+import { postSuggestions, retireSuggestions } from './suggestions.js';
+
+/** 연결 확인의 임대. 자동화의 확인과 같은 것을 나눠 쓴다. */
+const LEASE_MS = 4 * 60_000;
+const CLAIM_BATCH = 100;
+/** 적고도 올리지 못한 제안은 이만큼 지나 다시 올린다. */
+const REPOST_AFTER_MS = 60_000;
+
+const free = (now: Date) => or(isNull(connections.watchLeaseUntil), lte(connections.watchLeaseUntil, now));
+
+async function claimMail(deps: FeatureDeps): Promise<void> {
+  const now = deps.now();
+  const due = await deps.db
+    .select({ id: connections.id, userId: connections.userId })
+    .from(connections)
+    .innerJoin(users, eq(users.id, connections.userId))
+    .where(
+      and(
+        eq(connections.mailOn, true),
+        eq(connections.status, 'connected'),
+        or(isNull(connections.nextWatchAt), lte(connections.nextWatchAt, now)),
+        free(now),
+        isNull(users.suspendedAt),
+        isNull(users.deletingAt),
+        isNull(users.deletedAt),
+      ),
+    )
+    .orderBy(sql`${connections.nextWatchAt} ASC NULLS FIRST`)
+    .limit(CLAIM_BATCH);
+  for (const c of due) {
+    try {
+      const claimed = await deps.db
+        .update(connections)
+        .set({
+          watchLeaseUntil: new Date(now.getTime() + LEASE_MS),
+          nextWatchAt: new Date(now.getTime() + CHECK_EVERY_MS),
+          proactiveSince: sql`COALESCE(${connections.proactiveSince}, ${now.toISOString()}::timestamptz)`,
+        })
+        .where(and(eq(connections.id, c.id), free(now)))
+        .returning({ id: connections.id });
+      if (claimed.length > 0) await deps.queues.automations.add('check', { kind: 'connection', userId: c.userId, connectionId: c.id, trigger: 'mail' }, { jobId: `watch-${c.id}-mail` });
+    } catch (e) {
+      logFailure('proactive_claim_failed', { connectionId: c.id }, e);
+    }
+  }
+}
+
+export const proactiveFeature: WorkerFeature = {
+  name: 'proactive',
+  async sweep(deps) {
+    await retireSuggestions(deps);
+    await claimMail(deps);
+    const createdBefore = new Date(deps.now().getTime() - REPOST_AFTER_MS);
+    const left = await deps.db
+      .selectDistinct({ userId: pendingActions.userId })
+      .from(pendingActions)
+      .where(and(eq(pendingActions.kind, 'suggestion'), eq(pendingActions.state, 'open'), sql`NOT ${pendingActions.payload} ? 'posted'`, lte(pendingActions.createdAt, createdBefore)));
+    for (const { userId } of left) await postSuggestions(deps, userId, { createdBefore });
+  },
+};

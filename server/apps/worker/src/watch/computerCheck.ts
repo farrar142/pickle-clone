@@ -5,7 +5,7 @@ import { DEFAULT_TIME_ZONE, everyText, wallTime } from '@pickle/protocol';
 import { isSeatWatch, seatEveryMs, webEveryMs } from '@pickle/core/automation/seats.js';
 import { and, eq, gt, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { firstSaidId, pauseAutomation, tellAutomation } from '@pickle/core/automation/engine.js';
-import { takeUsage } from '../automation/usage.js';
+import { takeUsage } from '../base/automationUsage.js';
 import type { FeatureDeps, Features } from '@pickle/core/base/feature.js';
 import { publishEvent } from '@pickle/events';
 import { runAutomationJob } from '@pickle/core/base/feature.js';
@@ -38,7 +38,7 @@ export async function runWatchJob(
   const { deps } = features;
   const { automationId, userId } = o.job;
   // 기능을 끈 배포에서는 남은 job 을 버린다.
-  if (!features.list.some((m) => m.automationJob) || (await o.userBusy())) return;
+  if (!features.list.some((m) => m.automationJob && !m.automationsOff) || (await o.userBusy())) return;
   const release = await o.seat.take(automationId);
   if (!release) return;
   try {

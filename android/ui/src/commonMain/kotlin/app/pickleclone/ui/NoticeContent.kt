@@ -54,7 +54,7 @@ suspend fun noticeContent(data: Map<String, String>): NoticeContent? {
             NoticeContent(value("requestId") ?: return null, type, getString(phrase), title, cardId)
         }
         "peer" -> NoticeContent(value("errandId") ?: return null, type, title ?: return null, value("body"), cardId, replies = data["ask"] != "1")
-        else -> NoticeContent(value("phoneCallId") ?: value("scheduleId") ?: value("connectionId") ?: type, type, title ?: return null, value("body"), cardId, replies = type == "schedule" || type == "briefing")
+        else -> NoticeContent(value("phoneCallId") ?: value("scheduleId") ?: value("connectionId") ?: type, type, title ?: return null, value("body"), cardId, replies = type == "schedule" || type == "briefing" || type == "suggestion")
     }
 }
 

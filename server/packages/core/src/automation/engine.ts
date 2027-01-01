@@ -336,6 +336,7 @@ export async function commitCheck(deps: FeatureDeps, loaded: AutomationRow[], re
       }
     }
   });
+  await result.after?.().catch((e) => logFailure('automation_after_failed', {}, e));
   // 「확인 중」이 끝난 것을 열린 화면이 다시 읽는다.
   for (const a of baselined) await updated(deps, a);
   for (const { automation, checked } of applied) {
@@ -349,8 +350,8 @@ export async function commitCheck(deps: FeatureDeps, loaded: AutomationRow[], re
   if (loaded.some((a) => optionsOf(a).closing)) await endDue(deps);
 }
 
-/** `automations` 큐의 확인 job 하나. 끝나면(던져도) 임대를 놓는다. */
-export async function runAutomationJob(deps: FeatureDeps, watchers: readonly Watcher[], job: AutomationJob): Promise<void> {
+/** `automations` 큐의 확인 job 하나. 끝나면(던져도) 임대를 놓는다. [automationsOn] 이 false 면 연결 확인에 자동화를 넣지 않는다. */
+export async function runAutomationJob(deps: FeatureDeps, watchers: readonly Watcher[], job: AutomationJob, automationsOn = true): Promise<void> {
   if (job.kind === 'login') return startLogin(deps, job);
   // 내가 시작할 때의 임대만 놓는다. 늦게 끝난 사이에 다른 job 이 새로 잡았으면 그대로 둔다.
   const [held] =
@@ -385,8 +386,10 @@ export async function runAutomationJob(deps: FeatureDeps, watchers: readonly Wat
     const watcher = watchers.find((w) => w.trigger === job.trigger);
     const [connection] = await deps.db.select().from(connections).where(and(eq(connections.id, job.connectionId), eq(connections.userId, job.userId), eq(connections.status, 'connected')));
     if (!watcher || watcher.trigger === 'web' || !connection) return;
-    const list = await deps.db.select().from(automations).where(and(eq(automations.userId, job.userId), eq(triggerType, job.trigger), onWhere));
-    if (list.length === 0 || !(job.trigger === 'mail' ? connection.mailOn : connection.calendarOn)) return;
+    const list = automationsOn ? await deps.db.select().from(automations).where(and(eq(automations.userId, job.userId), eq(triggerType, job.trigger), onWhere)) : [];
+    // 먼저 말하기는 자동화가 없어도 새 메일을 본다(명세 22 §4).
+    const proactive = job.trigger === 'mail' && !!connection.proactiveSince;
+    if ((list.length === 0 && !proactive) || !(job.trigger === 'mail' ? connection.mailOn : connection.calendarOn)) return;
     await commitCheck(deps, list, await watcher.check(deps, { connection: connection as ConnectionRow, automations: list }));
   } finally {
     await release();

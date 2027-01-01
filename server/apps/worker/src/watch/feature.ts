@@ -7,7 +7,7 @@ import { eq } from 'drizzle-orm';
 import { launcherUrlOf } from '@pickle/core/base/config.js';
 import { pageReader } from './computerReader.js';
 import { automationMarks } from '@pickle/core/base/automationMarks.js';
-import { takeUsage } from '../automation/usage.js';
+import { takeUsage } from '../base/automationUsage.js';
 import type { WorkerFeature } from '@pickle/core/base/feature.js';
 import { notifySchedule } from '@pickle/core/schedule/runs.js';
 import { pageFetcherOf } from './pageFetcher.js';

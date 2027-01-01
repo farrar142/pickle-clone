@@ -10,6 +10,8 @@ export type NoticePushData =
   | { type: 'friend_accept'; title: string }
   | { type: 'friend_birthday'; title: string }
   | { type: 'briefing'; title: string }
+  // 먼저 말하기의 제안(명세 22 §9). 제목은 고정 문구이고 메일·일정 글이 없다. 누르면 채팅이다. [refs] 는 밤에 건수를 세는 제안 id 들.
+  | { type: 'suggestion'; title: string; refs?: string }
   | { type: 'nearby'; title: string }
   | { type: 'schedule'; scheduleId: string; title: string }
   | { type: 'connection'; connectionId: string; title: string }

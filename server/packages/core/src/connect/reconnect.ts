@@ -49,6 +49,14 @@ export async function createConnectCardTx(
 
 export const CARD_ABOVE_TEXT = '위 연결 카드에서 연결해 주세요.';
 
+export const CARD: Record<Exclude<ConnectTarget, `phone:${string}`>, { title: string; body: string; buttonLabel: string }> = {
+  'device-calendar': { title: '휴대폰의 캘린더 접근을 허용해 주세요', body: '연결하면 이 휴대폰의 일정을 보고, 승인한 것을 만들고 바꿔요.', buttonLabel: '휴대폰 캘린더 연결' },
+  phonebook: { title: '주소록 연결', body: '연결하면 이름으로 번호를 찾아 전화를 걸어요.', buttonLabel: '주소록 연결' },
+  google: { title: '구글 연결이 필요해요', body: '연결하면 메일을 읽고, 승인한 일정을 캘린더에 넣을 수 있어요.', buttonLabel: '구글 연결' },
+  microsoft: { title: 'Microsoft 연결이 필요해요', body: '연결하면 메일을 읽고, 승인한 일정을 캘린더에 넣을 수 있어요.', buttonLabel: 'Microsoft 연결' },
+  naver: { title: '네이버 메일 연결이 필요해요', body: '연결하면 메일을 읽을 수 있어요.', buttonLabel: '네이버 메일 연결' },
+};
+
 /** 말에서 부른 연결 카드. 그 공급자의 열린 카드가 있으면 새로 만들지 않고 부탁만 거기에 맡긴다. */
 export async function offerConnectCard(
   deps: Pick<FeatureDeps, 'db' | 'redis'>,

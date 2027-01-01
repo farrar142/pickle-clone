@@ -23,6 +23,7 @@ class NoticeContentTest {
         assertNull(noticeContent(mapOf("type" to "task_progress", "taskId" to "t")))
         assertNull(noticeContent(mapOf("type" to "phone", "ended" to "1", "title" to "끝")))
         assertTrue(noticeContent(mapOf("type" to "schedule", "scheduleId" to "s", "title" to "물 마시기"))!!.replies)
+        assertTrue(noticeContent(mapOf("type" to "suggestion", "title" to "확인해 볼 것이 있어요"))!!.replies)
         assertEquals(false, noticeContent(mapOf("type" to "peer", "errandId" to "e", "title" to "확인", "ask" to "1"))!!.replies)
         assertEquals(false, noticeContent(mapOf("type" to "friend_request", "title" to "요청"))!!.replies)
     }

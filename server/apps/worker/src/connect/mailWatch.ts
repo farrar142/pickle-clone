@@ -16,6 +16,8 @@ export interface WatchedMail {
   skip: boolean;
   /** 지메일의 프로모션·소셜 분류. */
   bulk: boolean;
+  /** IMAP 의 `List-Unsubscribe` 메일. 자동화의 거르기는 보지 않고 먼저 말하기만 광고로 친다(명세 22 §4). */
+  listed?: boolean;
   /** 같은 대화를 가르는 값. */
   thread: string;
   body(): Promise<string>;
@@ -145,6 +147,7 @@ export function imapWatch(mail: NaverMail, accountEmail: string): MailWatch {
         date: m.date,
         skip: m.from?.address.toLowerCase() === me,
         bulk: false,
+        listed: m.listed,
         thread: m.threadRoot || `${found.uidValidity}:${m.uid}`,
         body: async () => m.text,
       }));

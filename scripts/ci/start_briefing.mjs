@@ -1,8 +1,9 @@
-// start_smoke.sh — 가짜 Google 연결 → 아침 브리핑(start_google.yaml). 브리핑 시각은 `/__dev/schedules/{id}/due` 로 당기고
+// start_smoke.sh — 가짜 Google 연결 → 아침 브리핑 → 약속 메일의 먼저 말하기(start_google.yaml). 브리핑 시각은 `/__dev/schedules/{id}/due` 로 당기고
 // worker 의 다음 정리를 기다린다. api 컨테이너 안에서 돈다.
 //   node scripts/ci/start_briefing.mjs <api 주소> <로그인 응답 JSON>
 import { createClient } from '../staging/client.mjs';
 import { freshBriefing, disconnect } from '../staging/connect.mjs';
+import { proactiveMail } from '../staging/proactiveMail.mjs';
 
 const [api, session] = process.argv.slice(2);
 // 전체 한도. 그 안에서는 사건을 기다린다.
@@ -15,7 +16,7 @@ const schedules = async () => (await c.call('GET', '/v1/schedules')).schedules;
 
 await c.vault.open();
 for (const s of await schedules()) await c.call('DELETE', `/v1/schedules/${s.id}`);
-await freshBriefing(c, { api, signal, account: 'ci@example.com' });
+const origin = await freshBriefing(c, { api, signal, account: 'ci@example.com' });
 console.log('가짜 Google: 연결하고 브리핑 켜짐');
 const { id } = (await schedules()).find((s) => s.kind === 'briefing');
 const from = c.frames.length;
@@ -27,6 +28,8 @@ check(summary?.lines.some((l) => l.includes('회의')) && state.note === null, `
 console.log('아침 브리핑: 메일 요약');
 
 await c.call('DELETE', `/v1/schedules/${id}`);
+await proactiveMail(c, { origin, signal, account: 'ci@example.com' });
+console.log('먼저 말하기: 약속 메일의 제안·알림, 밤에 온 것은 모아서');
 await disconnect(c);
 await c.vault.off();
 c.close();

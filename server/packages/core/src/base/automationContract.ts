@@ -47,6 +47,8 @@ export interface CheckResult {
   automations: Checked[];
   /** 커서 전진. 신호를 적는 트랜잭션에서 부른다. 신호가 0건이어도 부른다. */
   commit?: (tx: DbExecutor) => Promise<void>;
+  /** 그 트랜잭션이 끝난 뒤에 할 일(말풍선·푸시). */
+  after?: () => Promise<void>;
 }
 
 /**

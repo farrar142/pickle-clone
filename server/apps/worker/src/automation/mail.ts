@@ -16,19 +16,20 @@ import { isPrivateSubject, isSecretMail, isSensitiveMail, maskOutside, narrowing
 import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { notifySchedule } from '@pickle/core/schedule/runs.js';
 import type { AutomationRow, ConnectionRow, ConnectionWatcher, Signal } from '@pickle/core/base/automationContract.js';
+import { judgeMails, readable, type Found } from '../proactive/judge.js';
+import { postSuggestions, saveSuggestions } from '../proactive/suggestions.js';
 import { droppedSince, saveWatchCursor, watchCursor } from './cursor.js';
 import { readFailed } from './failure.js';
+import { JUDGE_BATCH, JUDGE_CALLS, JUDGED_MAILS_PER_DAY } from '../base/judgeLimits.js';
 import { WATCH_CONTEXT, watchSecret } from './secrets.js';
-import { takeUsage } from './usage.js';
+import { takeUsage } from '../base/automationUsage.js';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 export const MAIL_READ_MAX = 100;
 /** 끊긴 동안 온 메일은 이만큼 안의 것만 판정한다. */
 const JUDGE_WINDOW_MS = 24 * HOUR;
-export const JUDGE_BATCH = 10;
-export const JUDGE_CALLS = { owner: 100, invited: 40 };
-export const JUDGED_MAILS_PER_DAY = 100;
+export { JUDGE_BATCH, JUDGE_CALLS, JUDGED_MAILS_PER_DAY };
 export const CARDS_PER_DAY = 5;
 /** 읽는 모델이 이만큼 답하지 않으면 그 묶음을 건너뛴다. */
 const MODEL_GIVE_UP_MS = HOUR;
@@ -52,6 +53,8 @@ interface MailState {
   modelFailedAt?: string;
   /** 서비스가 잇따라 물러나라고 한 수. */
   refused?: number;
+  /** 먼저 말하기의 읽는 모델이 답하지 않기 시작한 때. */
+  proactiveFailedAt?: string;
 }
 
 const triggerOfMail = (a: AutomationRow) => a.trigger as MailTrigger;
@@ -174,14 +177,34 @@ const signalOf = (deps: FeatureDeps, connection: ConnectionRow, c: Candidate): S
   ...(c.automation.action === 'event_card' ? { card: cardOf(deps, connection, c) } : {}),
 });
 
+/**
+ * 같은 읽기에서 먼저 말할 약속을 가려낸다(명세 22 §4). 자동화 신호가 된 메일은 빼고 받는다.
+ * 모델이 답하지 않으면 `failedSince` 를 돌려준다: 커서를 두고 다음에 다시 하고, 한 시간이 넘으면 그 묶음은 건너뛴다.
+ */
+async function suggest(deps: FeatureDeps, connection: ConnectionRow, mails: WatchedMail[], state: MailState): Promise<{ found: Found[]; timeZone: string; failedSince?: string }> {
+  const now = deps.now();
+  const [u] = await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, connection.userId));
+  const timeZone = u?.timezone ?? DEFAULT_TIME_ZONE;
+  const wanted = connection.proactiveSince ? readable(mails, { since: connection.proactiveSince, now }) : [];
+  if (wanted.length === 0) return { found: [], timeZone };
+  try {
+    return { found: await judgeMails(deps, { userId: connection.userId, mails: wanted, timeZone, retry: !!state.proactiveFailedAt }), timeZone };
+  } catch (e) {
+    if (!(e instanceof ReaderError)) throw e;
+    logFailure('proactive_mail_judge_failed', { connectionId: connection.id }, e);
+    const since = state.proactiveFailedAt ?? now.toISOString();
+    return { found: [], timeZone, ...(now.getTime() - Date.parse(since) < MODEL_GIVE_UP_MS ? { failedSince: since } : {}) };
+  }
+}
+
 export const mailWatcher: ConnectionWatcher = {
   trigger: 'mail',
   async check(deps, { connection, automations }) {
     const now = deps.now();
     const state = watchCursor<MailState>(connection.cursors, 'mail') ?? {};
     const save = (value: MailState) => (tx: Parameters<typeof saveWatchCursor>[0]) => saveWatchCursor(tx, connection.id, 'mail', value);
-    // 보고 있던 자동화가 하나도 없으면 남은 위치를 잇지 않고 지금부터 본다.
-    const position = automations.some((a) => a.baselineAt) ? (state.position ?? null) : null;
+    // 보고 있던 자동화도 먼저 말하기도 없었으면 남은 위치를 잇지 않고 지금부터 본다.
+    const position = connection.proactiveSince || automations.some((a) => a.baselineAt) ? (state.position ?? null) : null;
 
     let read;
     try {
@@ -215,7 +238,7 @@ export const mailWatcher: ConnectionWatcher = {
     if (read.lost && position && now.getTime() - Date.parse(state.readAt ?? '') > JUDGE_WINDOW_MS) gap ??= automations.find((a) => a.baselineAt);
     if (gap) await tellOnce(deps, gap, 'gap', GAP_TEXT);
 
-    const next: MailState = { position: read.position, readAt: now.toISOString() };
+    let next: MailState = { position: read.position, readAt: now.toISOString() };
     let judged: Candidate[] = [];
     // 소진이면 뜻 조건은 보지 않고 건너뜀으로만 적은 뒤 위치를 넘긴다(명세 21 §3).
     const exhausted = meaning.length > 0 && (await usageStanding(deps.db, connection.userId, now)) !== 'ok';
@@ -245,7 +268,11 @@ export const mailWatcher: ConnectionWatcher = {
       }
     }
     const signals = [...plain, ...judged];
+    const alerted = new Set(signals.map((c) => c.mail));
+    const proactive = await suggest(deps, connection, read.mails.filter((m) => !alerted.has(m)), state);
+    if (proactive.failedSince) next = { ...state, proactiveFailedAt: proactive.failedSince };
     return {
+      after: () => postSuggestions(deps, connection.userId),
       automations: automations.map((a) => ({ automationId: a.id, signals: signals.filter((c) => c.automation === a).map((c) => signalOf(deps, connection, c)), waiting: null })),
       // 고친 자동화의 신호는 버려지므로 위치를 두고 다시 읽는다. 적힌 신호와 카드는 다시 나가지 않는다.
       commit: async (tx) => {
@@ -255,6 +282,7 @@ export const mailWatcher: ConnectionWatcher = {
           await tx.insert(automationEvents).values({ automationId: c.automation.id, dedupeKey, summary, status: 'skipped', createdAt: now }).onConflictDoNothing();
         }
         await save(next)(tx);
+        await saveSuggestions(tx, { userId: connection.userId, connectionId: connection.id, found: proactive.found, timeZone: proactive.timeZone, now });
       },
     };
   },

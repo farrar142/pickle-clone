@@ -1,0 +1,63 @@
+// 먼저 말하기의 약속 메일(명세 22): 가짜 Google 의 새 메일 → 확인 당기기 → 말풍선·일정 카드·알림, 밤에 온 것은 낮에 모음 알림 하나.
+// check.mjs 와 start_briefing.mjs 가 함께 쓴다. 서버에 DEV_CLOCK_ALLOW 와 PUSH_OVER_SOCKET 이 켜져 있어야 한다.
+const check = (ok, why) => {
+  if (!ok) throw new Error(why);
+};
+
+/** 지금이 [hour] 시쯤인 시간대. `Etc/GMT` 는 부호가 거꾸로다. */
+export function zoneAt(hour, now = new Date()) {
+  const offset = ((hour - now.getUTCHours() + 36) % 24) - 12;
+  return offset === 0 ? 'Etc/GMT' : `Etc/GMT${offset > 0 ? '-' : '+'}${Math.abs(offset)}`;
+}
+
+/** 내 연결의 확인을 지금 하게 한다. 첫 확인이 끝났으면 true. */
+export const pullCheck = async (c) => (await c.call('POST', '/__dev/proactive/check')).ready;
+
+/** 끝을 알리는 사건이 없는 것을 될 때까지 묻는다. */
+async function until(done, signal) {
+  while (!(await done())) await new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    const timer = setTimeout(resolve, 500);
+    signal.addEventListener('abort', () => (clearTimeout(timer), reject(signal.reason)), { once: true });
+  });
+}
+
+/** 첫 확인이 끝날 때까지. 그 뒤에 온 메일부터 본다. */
+export const watching = (c, signal) => until(() => pullCheck(c), signal);
+
+/** 가짜 Google 의 `account` 메일함에 새 메일을 넣는다. [mail] 은 `{ from, subject, body, labels? }`. */
+export async function sendMail(origin, signal, account, mail) {
+  const res = await fetch(`${origin}/__dev/mail`, { method: 'POST', signal, body: JSON.stringify({ account, ...mail }) });
+  check(res.ok, `가짜 Google /__dev/mail: ${res.status}`);
+}
+
+const APPOINTMENT = (who) => ({ from: `${who} <friend@example.com>`, subject: '점심 약속', body: '내일 오후 3시에 점심 약속 어때요?' });
+
+/** [origin] 은 `connect.mjs` 의 `google` 이 낸 가짜 Google 의 주소. 연결과 비밀 보관이 켜진 채로 부른다. */
+export async function proactiveMail(c, { origin, signal, account }) {
+  const zone = (hour) => c.call('GET', '/v1/me', undefined, { 'x-time-zone': zoneAt(hour) });
+  const bubble = (from, what) => c.next(from, (f) => f.type === 'message.created' && f.payload.message.role === 'pickle' && f.payload.message.body.record === '[기록] 제안함' && f.payload.message.body, what);
+  const push = (from, what) => c.next(from, (f) => f.type === 'push' && f.payload.data.type === 'suggestion' && f.payload.data, what);
+
+  await zone(12);
+  await watching(c, signal);
+  let from = c.frames.length;
+  await sendMail(origin, signal, account, APPOINTMENT('김하늘'));
+  await pullCheck(c);
+  const said = await bubble(from, '약속 메일의 제안 말풍선');
+  check(said.external === true, '제안 말풍선에 바깥 글 표시가 없다');
+  await c.next(from, (f) => f.type === 'card.created' && f.payload.bundleRef.startsWith('calendar-add-card@') && (f.payload.state.rows ?? []).some((r) => r.value.includes('15:00')), '15시 일정 카드');
+  await push(from, '제안 알림');
+
+  await zone(23);
+  from = c.frames.length;
+  await sendMail(origin, signal, account, { ...APPOINTMENT('이서준'), subject: '상담 약속', body: '모레 오전 10시 상담 약속입니다.' });
+  await pullCheck(c);
+  await bubble(from, '밤에 온 약속의 말풍선');
+  // 알림 관문은 말풍선 뒤에 돈다. 모인 것을 본 뒤에 낮으로 바꾼다.
+  await until(async () => (await c.call('POST', '/__dev/proactive/check')).held > 0, signal);
+  check(!c.frames.slice(from).some((f) => f.type === 'push' && f.payload.data.type === 'suggestion'), '밤인데 알림이 갔다');
+  await zone(12);
+  const held = await push(from, '밤에 모은 알림');
+  check(held.title.startsWith('밤사이'), `모음 알림의 제목: ${held.title}`);
+}

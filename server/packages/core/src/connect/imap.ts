@@ -59,6 +59,8 @@ export interface MailMessage {
   answerTo: MailAddress[];
   /** `References` 의 id. */
   references: string[];
+  /** `List-Unsubscribe` 머리가 있는가(광고·뉴스레터). */
+  listed?: boolean;
 }
 
 export interface MailFile {
@@ -267,6 +269,7 @@ async function parse(uid: number, date: Date, raw: Buffer): Promise<MailMessage>
     cc: addresses(mail?.cc),
     answerTo: addresses(mail?.replyTo),
     references: messageIds(mail?.references),
+    listed: !!mail?.headers?.some((h) => h.key === 'list-unsubscribe'),
   };
 }
 

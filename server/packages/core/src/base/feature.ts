@@ -144,6 +144,8 @@ export interface WorkerFeature {
   /** 자동화의 확인(명세 11 §5). 종류마다 하나. */
   watchers?: readonly Watcher[];
   automationJob?(deps: FeatureDeps, job: AutomationJob): Promise<void>;
+  /** 자동화를 끈 배포다. `automationJob` 은 먼저 말하기의 연결 확인만 돌린다. */
+  automationsOff?: boolean;
   /** 주 대화의 도구. null 이면 없다. */
   chatTools?(deps: FeatureDeps, ctx: ChatToolContext): Promise<ChatTools | null>;
   /** 작업의 도구. 부탁 작업에는 주지 않는다. */

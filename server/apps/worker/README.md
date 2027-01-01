@@ -12,6 +12,7 @@
 | `phone` | 전화 |
 | `peer` | 다른 피클과의 대화 |
 | `automation` | 자동화 |
+| `proactive` | 먼저 말하기 |
 | `schedule` | 예약 |
 | `connect` | 메일·캘린더 연결 |
 | `pc` | 내 PC |
@@ -28,6 +29,7 @@
 ```mermaid
 flowchart TD
   root --> account --> watch --> run --> chat --> phone --> peer --> automation
+  automation --> proactive --> connect
   automation --> schedule --> connect --> pc --> computer --> purchase --> task --> base --> notify
   task --> media --> base
   task --> mcp --> base

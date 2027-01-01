@@ -82,6 +82,27 @@ function judge(prompt: string): string {
 }
 
 /**
+ * 먼저 말하기의 제안 판정(명세 22): 약속의 낱말이 있는 메일만 약속으로 본다. 날짜는 「M월 D일」·「모레」·그 밖은 받은 다음 날,
+ * 시각은 「(오후) H시」·「H:mm」·없으면 종일. 이름은 제목이다. 광고로 보이는 것은 버림이다.
+ */
+function suggest(prompt: string): string {
+  const items = [...(prompt.split('[메일]')[1] ?? '').trim().matchAll(/^(\d+)\. ([\s\S]*?)(?=^\d+\. |(?![\s\S]))/gm)].flatMap((m) => {
+    const text = m[2]!;
+    const got = /받은 때: (\d{4})-(\d{2})-(\d{2})/.exec(text);
+    if (!got || !/약속|회의|미팅|상담|예약|방문|면담|meeting|appointment/i.test(text)) return [];
+    if (/\(광고\)/.test(text)) return [{ mail: Number(m[1]), drop: true }];
+    const named = /(\d{1,2})월 ?(\d{1,2})일/.exec(text);
+    const day = new Date(Date.UTC(Number(got[1]), named ? Number(named[1]) - 1 : Number(got[2]) - 1, named ? Number(named[2]) : Number(got[3]) + (/모레/.test(text) ? 2 : 1)));
+    if (named && day.getTime() < Date.UTC(Number(got[1]), Number(got[2]) - 1, Number(got[3]))) day.setUTCFullYear(day.getUTCFullYear() + 1);
+    const time = /(?:(아침|오전|낮|오후|저녁|밤) ?)?(\d{1,2})시(?!간)/.exec(text);
+    const clock = /\b([01]?\d|2[0-3]):([0-5]\d)\b/.exec(text.replace(/받은 때: \S+/, ''));
+    const at = time ? `T${two(hourOf(time[1], Number(time[2])))}:00` : clock ? `T${two(Number(clock[1]))}:${clock[2]}` : '';
+    return [{ mail: Number(m[1]), kind: 'event', start: `${day.toISOString().slice(0, 10)}${at}`, name: /제목: (.*)/.exec(text)?.[1]?.trim() ?? '약속', drop: false }];
+  });
+  return JSON.stringify({ items });
+}
+
+/**
  * 구조화 데이터가 없는 페이지의 값 뽑기. 값은 글의 첫 「…원」, 재고는 「품절」·「구매 가능」·「재고 있음」, 글은 페이지 글 앞 200자,
  * 목록은 첫 줄(제목)을 뺀 줄들(한 줄뿐이면 그 줄).
  */
@@ -96,7 +117,7 @@ function extract(prompt: string, system: string): string {
 }
 
 export const automationRules: FeatureRule = (r, said, system, tools) => {
-  const reads = system.startsWith('너는 새 메일이 사용자가 말한 조건에') ? judge : system.startsWith('너는 웹 페이지 글에서 정해진 값만 뽑는다') ? extract : null;
+  const reads = system.startsWith('너는 새 메일이 사용자가 말한 조건에') ? judge : system.startsWith('너는 새 메일에서 사용자에게 먼저 알릴 약속을') ? suggest : system.startsWith('너는 웹 페이지 글에서 정해진 값만 뽑는다') ? extract : null;
   if (reads) {
     const content = r.messages.at(-1)?.content;
     return [{ type: 'text', text: reads(typeof content === 'string' ? content : (content ?? []).map((b) => (b as { text?: string }).text ?? '').join('\n'), system) }];

@@ -18,7 +18,7 @@ import {
   type TriggerEdit,
 } from '@pickle/events';
 import { addsOtherSchedule, endsText, saidPeriod, spokenTitle, checkEveryText, everyText, SEATS_FOR_MS, conditionWords, parsePeriod, parseSwitchAt, usesInstruction, type AutomationAction, type AutomationPeriod, type AutomationTrigger } from '@pickle/protocol';
-import { CARD } from './link.js';
+import { CARD } from '../connect/reconnect.js';
 import { askedTopics } from '../connect/mask.js';
 import { offerConnectCard } from '../connect/reconnect.js';
 import type { ChatTools, ChatToolContext, ChatToolResult, FeatureDeps } from '../base/feature.js';

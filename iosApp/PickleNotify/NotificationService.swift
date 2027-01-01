@@ -13,7 +13,7 @@ final class NotificationService: UNNotificationServiceExtension {
         content.body = text.body
         let data = request.content.userInfo
         let type = data["type"] as? String ?? ""
-        if ["task_done", "schedule", "briefing"].contains(type) || (type == "peer" && data["ask"] as? String != "1") {
+        if ["task_done", "schedule", "briefing", "suggestion"].contains(type) || (type == "peer" && data["ask"] as? String != "1") {
             content.categoryIdentifier = "reply"
         }
         contentHandler(content)
