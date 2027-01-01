@@ -163,7 +163,7 @@ internal fun AccountEditor(field: String, onDone: () -> Unit) {
         failed?.let { ErrorBox(failureText(it)) }
         when (AccountField.valueOf(field)) {
             AccountField.Name -> TextEditor(values.name.orEmpty(), Res.string.account_name, 40, busy) { save(AccountPatch(name = it)) }
-            AccountField.PickleName -> TextEditor(values.pickleName.orEmpty(), Res.string.pickle_profile_name, 20, busy) { save(AccountPatch(pickleName = it)) }
+            AccountField.PickleName -> TextEditor(values.pickleName.orEmpty(), Res.string.pickle_profile_name, 40, busy) { save(AccountPatch(pickleName = it)) }
             AccountField.PickleId -> IdEditor(rememberPickleId(), busy) { save(AccountPatch(pickleId = it)) }
             AccountField.BirthDate -> BirthEditor(values.birthDate, busy) { save(AccountPatch(birthDate = it)) }
             AccountField.Country -> CountryEditor(values.country, busy) { save(AccountPatch(country = it)) }

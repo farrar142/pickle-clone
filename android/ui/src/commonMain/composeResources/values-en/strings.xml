@@ -675,7 +675,7 @@
     <string name="privacy_title">Privacy policy</string>
     <string name="privacy_body">The service collects and keeps only the minimum information needed to help with conversations.\n\nWhen you connect Google or Naver, mail and events within the scope you agreed to are read and used only for features shown on screen, such as chat answers, adding events, morning briefings, schedules and memory. They are not used for ads, sale or training general-purpose models.\n\nSo that AI can answer and do tasks, chats, memories and content read from connected accounts and your phone are processed by the AI providers the operator chooses. Chats, memories and content are not sold or used for ads.\n\nThe operator does not open your content without your consent. Connection tokens and content are encrypted in transit and at rest.\n\nUse and transfer of information received from Google APIs complies with the Google API Services User Data Policy, including the Limited Use requirements.</string>
     <string name="error_invalid_profile">Check your name and date of birth.</string>
-    <string name="error_invalid_pickle_name">Enter a Pickle name of up to 20 characters.</string>
+    <string name="error_invalid_pickle_name">Enter a Pickle name of up to 40 characters.</string>
     <string name="tab_chat">Chat</string>
     <string name="tab_explore">Explore</string>
     <string name="tab_contacts">Contacts</string>

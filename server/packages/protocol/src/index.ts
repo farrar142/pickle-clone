@@ -26,6 +26,7 @@ export * from './rules.js';
 export * from './schedules.js';
 export * from './scheduleRule.js';
 export * from './explore.js';
+export * from './diary.js';
 export * from './push.js';
 export * from './proactiveBundles.js';
 export * from './auth.js';

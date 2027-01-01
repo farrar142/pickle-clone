@@ -20,6 +20,10 @@
     <string name="look_color_orange">주황</string>
     <string name="look_color_yellow">노랑</string>
     <string name="look_color_gray">회색</string>
+    <string name="look_color_brown">갈색</string>
+    <string name="look_color_indigo">남색</string>
+    <string name="look_color_teal">청록</string>
+    <string name="look_color_olive">올리브</string>
     <string name="look_figure_round">동글</string>
     <string name="look_figure_drop">물방울</string>
     <string name="look_figure_bean">콩</string>
@@ -32,4 +36,12 @@
     <string name="look_material_jelly">젤리</string>
     <string name="look_material_knit">뜨개질</string>
     <string name="look_material_dots">점박이</string>
+    <string name="look_material_clay">고무찰흙</string>
+    <string name="look_material_metal">금속</string>
+    <string name="look_material_fuzz">솜털</string>
+    <string name="look_material_wool">울</string>
+    <string name="look_material_balloon">풍선</string>
+    <string name="look_material_glow">발광</string>
+    <string name="look_material_ice">얼음</string>
+    <string name="look_material_gem">보석</string>
 </resources>
