@@ -7,6 +7,7 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['패스키가 너무 많아요. 쓰지 않는 것을 지워 주세요.', 'Too many passkeys. Delete ones you don’t use.', 'パスキーが多すぎます。使っていないものを削除してください。'],
   ['[Pickle] 로그인 인증 코드 {0}. 5분 안에 넣어 주세요. 요청하지 않았다면 비밀번호를 바꿔 주세요.', '[Pickle] Your sign-in code is {0}. Enter it within 5 minutes. If you didn’t ask for it, change your password.', '[Pickle] ログイン認証コード {0}。5分以内に入力してください。心当たりがなければパスワードを変更してください。'],
   ['휴대폰 번호를 확인해 주세요.', 'Check the mobile number.', '携帯電話番号を確認してください。'],
+  ['오랜만이에요. 이 계정에서 쓰던 다른 방법으로 로그인해 주세요.', 'It’s been a while. Please sign in another way you’ve used for this account.', 'お久しぶりです。このアカウントで使っていた別の方法でログインしてください。'],
   ['지원하지 않는 나라예요.', 'This country isn’t supported.', '対応していない国です。'],
   ['이 기기에서 로그인한 지 7일이 지나면 번호를 바꿀 수 있어요.', 'You can change the number 7 days after signing in on this device.', 'この端末でログインしてから7日経つと番号を変更できます。'],
   ['가입한 로그인으로 들어온 기기에서만 번호를 바꿀 수 있어요.', 'You can change the number only on a device signed in with the method you signed up with.', '登録に使ったログイン方法でサインインした端末でのみ番号を変更できます。'],
