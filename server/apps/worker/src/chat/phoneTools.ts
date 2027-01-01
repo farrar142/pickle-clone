@@ -7,7 +7,7 @@ import { parseClockAsk, parseUploaded, PHONE_CLOCK, PHONE_PHOTO_LIMIT, PHONE_PHO
 import type { ChatToolResult, FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { saidWithAttachments } from '@pickle/core/chat/attachments.js';
 import { deviceDeps, phoneLines, readPhone } from '@pickle/core/connect/phoneData.js';
-import { DEVICE_NO_ANSWER_TEXT } from './deviceCalendar.js';
+import { DEVICE_NO_ANSWER_TEXT } from '../connect/deviceCalendar.js';
 
 /** 앱이 사진을 줄여 올리는 시간까지 기다린다. */
 const PHOTO_WAIT_MS = 60_000;

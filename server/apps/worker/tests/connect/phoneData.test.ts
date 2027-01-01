@@ -8,7 +8,7 @@ import { loadConnectSettings, type PhoneKind } from '@pickle/protocol';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { joinPeerApps, peerPhoneData } from '@pickle/core/peer/phoneData.js';
 import { searchConnections } from '../../src/connect/lookUp.js';
-import { phoneToolsFeature, runClock, runPhotos } from '../../src/connect/phoneTools.js';
+import { phoneToolsFeature, runClock, runPhotos } from '../../src/chat/phoneTools.js';
 import { scriptedRouter, textReply } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 

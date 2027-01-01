@@ -1,7 +1,9 @@
 // 켠 휴대폰에서 읽어 읽는 모델에 줄 줄로 만든다(명세 21 §16.31). 읽은 것은 저장하지 않는다.
+import { and, eq } from 'drizzle-orm';
 import { material } from '@pickle/agent';
+import { phoneShares, type Db } from '@pickle/db';
 import { askPhoneDevices, type DeviceDeps } from '@pickle/events';
-import { PHONE_ITEM_LIMIT, PHONE_READ, parsePhoneItems, type PhoneItem, type PhoneReadKind } from '@pickle/protocol';
+import { PHONE_ITEM_LIMIT, PHONE_READ, parsePhoneItems, type PhoneItem, type PhoneReadKind, type PhoneShareKind } from '@pickle/protocol';
 import type { FeatureDeps } from '../base/feature.js';
 import { maskOutside, outsideLine } from './mask.js';
 
@@ -33,3 +35,9 @@ export const PHONE_KIND_NAMES: Record<PhoneReadKind, string> = { reminders: '미
 
 export const phoneLines = (kind: PhoneReadKind, items: PhoneItem[]): string[] =>
   items.map((i) => `- [${PHONE_KIND_NAMES[kind]}]${i.at ? ` ${i.at}` : ''} ${material(maskOutside(`${outsideLine(i.title, 200)}${i.detail ? ` · ${outsideLine(i.detail, 200)}` : ''}`))}`);
+
+/** 주인이 「공개 범위에 따라」로 둔 휴대폰 데이터인가. */
+export async function isPhoneShared(db: Db, userId: string, kind: PhoneShareKind): Promise<boolean> {
+  const [row] = await db.select({ kind: phoneShares.kind }).from(phoneShares).where(and(eq(phoneShares.userId, userId), eq(phoneShares.kind, kind))).limit(1);
+  return !!row;
+}

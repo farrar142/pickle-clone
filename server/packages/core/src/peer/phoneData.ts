@@ -1,16 +1,11 @@
 // 상대와 말하는 피클의 휴대폰 데이터 읽기(명세 21 §16.10·§16.31): 주인이 「공개 범위에 따라」로 둔 종류만.
-import { and, eq } from 'drizzle-orm';
-import { phoneShares, type Db } from '@pickle/db';
+import { eq } from 'drizzle-orm';
+import { phoneShares } from '@pickle/db';
 import { phoneKinds } from '@pickle/events';
-import { PHONE_READ_KINDS, type PhoneReadKind, type PhoneShareKind } from '@pickle/protocol';
+import { PHONE_READ_KINDS, type PhoneReadKind } from '@pickle/protocol';
 import type { FeatureDeps } from '../base/feature.js';
 import { PHONE_KIND_NAMES, phoneLines, readPhone } from '../connect/phoneData.js';
 import type { PeerApp, PeerApps } from '../mcp/peer.js';
-
-export async function isPhoneShared(db: Db, userId: string, kind: PhoneShareKind): Promise<boolean> {
-  const [row] = await db.select({ kind: phoneShares.kind }).from(phoneShares).where(and(eq(phoneShares.userId, userId), eq(phoneShares.kind, kind))).limit(1);
-  return !!row;
-}
 
 const toolName = (kind: PhoneReadKind) => `mcp__phone__${kind}`;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;

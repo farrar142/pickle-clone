@@ -40,7 +40,7 @@ import {
 import { peerMemories } from './memories.js';
 import type { ConnectedRead } from '../connect/read.js';
 import type { PeerApp, PeerApps } from '../mcp/peer.js';
-import { isPhoneShared } from './phoneData.js';
+import { isPhoneShared } from '../connect/phoneData.js';
 import { hasCalendarDevice } from '@pickle/events';
 import type { PeerContacts } from './phoneContacts.js';
 
