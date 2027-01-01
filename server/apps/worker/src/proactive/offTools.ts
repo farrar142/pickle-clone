@@ -5,7 +5,7 @@ import { isOff, proactiveOf, type Mute, type Proactive } from '@pickle/core/base
 import { QUOTE_MISMATCH_TEXT } from '@pickle/core/base/settings.js';
 import { applyProactive, type Change } from './off.js';
 
-const NAMES: Record<ProactiveKind, string> = { mail: '메일 제안', calendar: '일정 제안', deadline: '마감 알림', followup: '다시 꺼내기', reply_check: '답장 확인', greeting: '안부', briefing: '아침 브리핑' };
+const NAMES: Record<ProactiveKind, string> = { mail: '메일 제안', calendar: '일정 제안', deadline: '마감 알림', followup: '다시 꺼내기', reply_check: '답장 확인', briefing: '아침 브리핑' };
 
 export const OFF_TEXT = '말씀하신 것은 이제 먼저 말하지 않을게요. 정해 두신 알림과 자동화는 그대로예요.';
 export const ON_TEXT = '다시 켰어요.';

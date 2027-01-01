@@ -1,7 +1,7 @@
 // 먼저 말하기의 끄기·켜기 규칙(명세 22 §9). 「아무것도 먼저 말하지 마」·「그만 제안해」·「… 메일은 알리지 마」·「다시 제안해」.
 import type { FeatureRule } from './devLlmFeatures.js';
 
-const ALL = ['mail', 'calendar', 'deadline', 'followup', 'reply_check', 'greeting', 'briefing'];
+const ALL = ['mail', 'calendar', 'deadline', 'followup', 'reply_check', 'briefing'];
 const RULES: ReadonlyArray<[RegExp, boolean, string[]]> = [
   [/아무것도 먼저 말하지 ?마/, false, ALL],
   [/다시 먼저 말해/, true, ALL],
