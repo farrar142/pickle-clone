@@ -14,7 +14,7 @@ let handler: (p: Prompt) => unknown = () => textReply('좋아요.');
 const scripted = scriptedRouter((p) => handler(p));
 /** 사용자의 데이터를 안내에 싣는 기능. */
 let remembered = false;
-const memory: WorkerFeature = { chatTools: async () => (remembered ? { tools: {}, guides: ['[기억] 땅콩 알레르기'], run: async () => [] } : null) };
+const memory: WorkerFeature = { name: 'memory', chatTools: async () => (remembered ? { tools: {}, guides: ['[기억] 땅콩 알레르기'], run: async () => [] } : null) };
 
 beforeAll(async () => {
   e = await createEnv();
