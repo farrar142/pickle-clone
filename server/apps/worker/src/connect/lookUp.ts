@@ -79,7 +79,7 @@ export async function searchConnections(deps: FeatureDeps, userId: string, args:
   if (isPhoneLook(args.kind)) {
     const got = await readPhone(deps, userId, args.kind, args);
     if (got.status !== 'done') throw new DeviceUnread(got.status, true);
-    return phoneLines(args.kind, got.items);
+    return phoneLines(args.kind, got.items, timeZone);
   }
   const on = args.kind === 'mail' ? connections.mailOn : connections.calendarOn;
   const rows = await deps.db.select({ id: connections.id }).from(connections).where(and(eq(connections.userId, userId), eq(connections.status, 'connected'), eq(on, true), ...(forPeer ? [eq(connections.peerShare, 'by_level')] : [])));

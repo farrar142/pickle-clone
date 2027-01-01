@@ -1,9 +1,9 @@
 // 휴대폰의 알람·타이머와 사진 가져오기(명세 21 §16.31). 켠 휴대폰이 있을 때만 도구를 준다.
 import { and, eq, isNotNull, isNull, like } from 'drizzle-orm';
 import { PHONE_CLOCK_TOOL, PHONE_PHOTOS_TOOL, phoneToolSet, type AgentCall } from '@pickle/agent';
-import { artifacts } from '@pickle/db';
+import { artifacts, users } from '@pickle/db';
 import { askPhoneDevices, phoneKinds, postMessage } from '@pickle/events';
-import { parseClockAsk, parseUploaded, PHONE_CLOCK, PHONE_PHOTO_LIMIT, PHONE_PHOTOS, type ClockAsk } from '@pickle/protocol';
+import { DEFAULT_TIME_ZONE, parseClockAsk, parseUploaded, PHONE_CLOCK, PHONE_PHOTO_LIMIT, PHONE_PHOTOS, type ClockAsk } from '@pickle/protocol';
 import type { ChatToolResult, FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { saidWithAttachments } from '@pickle/core/chat/attachments.js';
 import { deviceDeps, phoneLines, readPhone } from '@pickle/core/connect/phoneData.js';
@@ -18,7 +18,9 @@ const photoLimit = (env: NodeJS.ProcessEnv): number => {
   return Number.isSafeInteger(n) && n > 0 ? n : PHONE_PHOTO_LIMIT;
 };
 
-type Outcome = Pick<ChatToolResult, 'ok' | 'text'>;
+type Outcome = Pick<ChatToolResult, 'ok' | 'text' | 'opens'>;
+
+const zoneOfUser = async (deps: FeatureDeps, userId: string): Promise<string> => (await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId)).limit(1))[0]?.timezone ?? DEFAULT_TIME_ZONE;
 
 const unread = (status: 'no_device' | 'no_answer' | 'failed'): Outcome => ({
   ok: false,
@@ -44,7 +46,7 @@ export async function runPhotos(deps: FeatureDeps, userId: string, messageId: st
     const got = await readPhone(deps, userId, 'photos', { from: date(i.from), to: date(i.to) });
     if (got.status !== 'done') return unread(got.status);
     if (!got.items.length) return { ok: true, text: '그 기간의 사진이 없다.' };
-    const lines = phoneLines('photos', got.items).map((line, n) => `${line} (id: ${got.items[n]!.id ?? ''})`);
+    const lines = phoneLines('photos', got.items, await zoneOfUser(deps, userId)).map((line, n) => `${line} (id: ${got.items[n]!.id ?? ''})`);
     return { ok: true, text: `${lines.join('\n')}${got.truncated ? '\n더 있다. 기간을 좁힌다.' : ''}\n필요한 것만 골라 bring 으로 가져온다. 한 번에 ${limit}장까지다.` };
   }
   const ids = Array.isArray(i.ids) ? [...new Set(i.ids.filter((v): v is string => typeof v === 'string' && v.length > 0))].slice(0, limit) : [];
@@ -53,6 +55,7 @@ export async function runPhotos(deps: FeatureDeps, userId: string, messageId: st
   const got = await askPhoneDevices({ ...deviceDeps(deps), waitMs: Math.max(deps.connect.deviceWaitMs ?? 0, PHOTO_WAIT_MS) }, { userId, phoneKind: 'photos', kind: PHONE_PHOTOS, params: { ids } });
   if (got.status !== 'done') return unread(got.status);
   const brought: string[] = [];
+  const opens: string[] = [];
   for (const artifactId of parseUploaded(got.result).slice(0, limit)) {
     // 방금 올렸고 아직 어느 말에도 붙지 않은 내 사진만 받는다.
     const [file] = await deps.db
@@ -64,8 +67,9 @@ export async function runPhotos(deps: FeatureDeps, userId: string, messageId: st
     const { message } = await postMessage(deps.db, deps.redis, { userId, role: 'pickle', kind: 'file', body, clientId: `photo:${messageId}:${file.id}`, tainted: true });
     await deps.db.update(artifacts).set({ messageId: message.id, tainted: true }).where(eq(artifacts.id, file.id));
     brought.push(saidWithAttachments({ attachments: [{ artifactId: file.id, name: file.name }] }));
+    opens.push(file.id);
   }
-  return brought.length ? { ok: true, text: `채팅에 가져왔다. open_attachment 로 열어 본다.\n${brought.join('\n')}` } : { ok: false, text: '사진을 가져오지 못했다.' };
+  return brought.length ? { ok: true, text: `채팅에 가져왔다. 아래 내용을 보고 답한다.\n${brought.join('\n')}`, opens } : { ok: false, text: '사진을 가져오지 못했다.' };
 }
 
 export const phoneToolsFeature: WorkerFeature = {

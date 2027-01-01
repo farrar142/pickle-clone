@@ -1,8 +1,8 @@
 // 상대와 말하는 피클의 휴대폰 데이터 읽기(명세 21 §16.10·§16.31): 주인이 「공개 범위에 따라」로 둔 종류만.
 import { eq } from 'drizzle-orm';
-import { phoneShares } from '@pickle/db';
+import { phoneShares, users } from '@pickle/db';
 import { phoneKinds } from '@pickle/events';
-import { PHONE_READ_KINDS, type PhoneReadKind } from '@pickle/protocol';
+import { DEFAULT_TIME_ZONE, PHONE_READ_KINDS, type PhoneReadKind } from '@pickle/protocol';
 import type { FeatureDeps } from '../base/feature.js';
 import { PHONE_KIND_NAMES, phoneLines, readPhone } from '../connect/phoneData.js';
 import type { PeerApp, PeerApps } from '../mcp/peer.js';
@@ -38,7 +38,9 @@ export function peerPhoneData(deps: FeatureDeps): PeerApps {
       const i = (args ?? {}) as { from?: unknown; to?: unknown };
       const date = (v: unknown) => (typeof v === 'string' && DATE.test(v) ? v : undefined);
       const got = await readPhone(deps, userId, kind, { from: date(i.from), to: date(i.to) });
-      return got.status === 'done' ? phoneLines(kind, got.items).join('\n') : '(읽지 못했습니다)';
+      if (got.status !== 'done') return '(읽지 못했습니다)';
+      const [owner] = await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId)).limit(1);
+      return phoneLines(kind, got.items, owner?.timezone ?? DEFAULT_TIME_ZONE).join('\n');
     },
   };
 }

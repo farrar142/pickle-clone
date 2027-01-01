@@ -3,7 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import { material } from '@pickle/agent';
 import { phoneShares, type Db } from '@pickle/db';
 import { askPhoneDevices, type DeviceDeps } from '@pickle/events';
-import { PHONE_ITEM_LIMIT, PHONE_READ, parsePhoneItems, type PhoneItem, type PhoneReadKind, type PhoneShareKind } from '@pickle/protocol';
+import { PHONE_ITEM_LIMIT, PHONE_READ, parsePhoneItems, wallTime, type PhoneItem, type PhoneReadKind, type PhoneShareKind } from '@pickle/protocol';
 import type { FeatureDeps } from '../base/feature.js';
 import { maskOutside, outsideLine } from './mask.js';
 
@@ -33,8 +33,14 @@ export async function readPhone(deps: FeatureDeps, userId: string, kind: PhoneRe
 
 export const PHONE_KIND_NAMES: Record<PhoneReadKind, string> = { reminders: '미리 알림', photos: '사진', music: '음악', steps: '걸음 수', screen_time: '스크린 타임' };
 
-export const phoneLines = (kind: PhoneReadKind, items: PhoneItem[]): string[] =>
-  items.map((i) => `- [${PHONE_KIND_NAMES[kind]}]${i.at ? ` ${i.at}` : ''} ${material(maskOutside(`${outsideLine(i.title, 200)}${i.detail ? ` · ${outsideLine(i.detail, 200)}` : ''}`))}`);
+/** 날짜만 온 것은 그대로, 순간은 사용자의 시간대로 적는다. */
+function phoneTime(at: string, timeZone: string): string {
+  if (at.length === 10 || Number.isNaN(Date.parse(at))) return at;
+  return wallTime(new Date(at), timeZone).toISOString().slice(0, 16).replace('T', ' ');
+}
+
+export const phoneLines = (kind: PhoneReadKind, items: PhoneItem[], timeZone: string): string[] =>
+  items.map((i) => `- [${PHONE_KIND_NAMES[kind]}]${i.at ? ` ${phoneTime(i.at, timeZone)}` : ''} ${material(maskOutside(`${outsideLine(i.title, 200)}${i.detail ? ` · ${outsideLine(i.detail, 200)}` : ''}`))}`);
 
 /** 주인이 「공개 범위에 따라」로 둔 휴대폰 데이터인가. */
 export async function isPhoneShared(db: Db, userId: string, kind: PhoneShareKind): Promise<boolean> {

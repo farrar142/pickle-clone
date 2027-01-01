@@ -92,6 +92,8 @@ describe('사진', () => {
       return { ok: true, result: { artifactIds: [file!.id] } };
     };
     const list = await runPhotos(deps, userId, 'm1', { action: 'list', from: '2026-12-31', to: '2026-12-31' });
+    // 시각은 주인의 시간대로 보인다.
+    expect(list.text).toContain('2026-12-31 19:00');
     expect(list.text).toContain('(id: A/1)');
     const got = await runPhotos(deps, userId, 'm1', { action: 'bring', ids: ['A/1', 'B', 'C'] }, { PHONE_PHOTO_LIMIT: '2' });
     expect(asked.at(-1)).toEqual({ kind: 'phone.photos', params: { ids: ['A/1', 'B'] } });
