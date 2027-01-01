@@ -5,8 +5,8 @@ import { DEV_MCP_TOOLS } from '../../server/apps/api/dist/dev/devMcp.js';
 /** 이 항목이 초대 코드로 가입하는 사용자 이름. 둘째는 남의 목록을 본다. */
 export const users = ['mcp-user', 'mcp-user-other'];
 
-/** 서버(api·worker)가 부르는 가짜 MCP 주소. */
-const ADDRESS = 'http://dev-mcp:8095/mcp';
+/** 서버가 부르는 가짜 MCP 주소. 가짜 MCP 가 제 출처로 알리는 것(`DEV_MCP_URL`)과 같아야 api 의 출처 검사를 지난다. */
+const ADDRESS = 'https://dev-mcp.test/mcp';
 const REPLY = '서버에서 확인했어요';
 /** 카드 제목에 실리는 도구의 제목. */
 const titleOf = (name) => DEV_MCP_TOOLS.find((t) => t.name === name).title;
