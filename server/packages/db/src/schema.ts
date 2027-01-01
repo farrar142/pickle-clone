@@ -453,6 +453,8 @@ export const cards = pgTable(
     // 용건 하나에 주인마다 번들 이름별로 하나.
     uniqueIndex('cards_peer_card_key').on(t.peerErrandId, t.userId, sql`split_part(${t.bundleRef}, '@', 1)`).where(sql`${t.peerErrandId} IS NOT NULL`),
     index('cards_user_idx').on(t.userId),
+    // 브리핑을 보낼 때마다 「이 실행의 카드가 있나」를 본다.
+    index('cards_briefing_run_idx').on(t.briefingRunId).where(sql`${t.briefingRunId} IS NOT NULL`),
   ],
 );
 
