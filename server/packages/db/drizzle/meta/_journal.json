@@ -547,6 +547,13 @@
       "when": 1798781062828,
       "tag": "0077_sign_in_security",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1798781659906,
+      "tag": "0078_naver_setup",
+      "breakpoints": true
     }
   ]
 }
