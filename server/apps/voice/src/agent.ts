@@ -1,9 +1,9 @@
 // 통화 하나를 맡는다: 방에 들어가 양쪽이 모이면 듣고 말하고, 끝낼 일이 생기면 닫는다(명세 07 §4·§5).
 import { errorKind } from '@pickle/agent';
 import { and, eq } from 'drizzle-orm';
-import { calls, cards, phoneCalls, pickles, tasks } from '@pickle/db';
-import { activateCall, agentCallTimeout, closeCall, heartbeatCall, postMessage, type Subscriber } from '@pickle/events';
-import { CALL_LIMITS, maskCardNumbers, type CallEndReason } from '@pickle/protocol';
+import { calls, cards, phoneCalls, pickles, tasks, users } from '@pickle/db';
+import { activateCall, agentCallTimeout, closeCall, heartbeatCall, postMessage, usageSettings, type Subscriber } from '@pickle/events';
+import { CALL_LIMITS, localize, maskCardNumbers, type CallEndReason, type UsageSettings } from '@pickle/protocol';
 import { AGENT_IDENTITY, userIdentity, type PhoneLine, type RealtimeTransport, type RoomSession, type SpeechToText, type SttSession, type TextToSpeech } from '@pickle/voice';
 import type { VoiceJob } from '@pickle/queues';
 import { Conversation, PHRASES, type Clock } from './conversation.js';
@@ -14,7 +14,8 @@ import { runPhoneSession, type PhoneSessionDeps } from './phoneSession.js';
 import { transcriber } from './transcriber.js';
 import { FallbackTextToSpeech, sentenceKind, withVoice } from './tts.js';
 import { CARD_TEXT } from '@pickle/core/phone/cardText.js';
-import type { CallTurn, CallTurnDeps } from './turn.js';
+import { meterCall } from './callTime.js';
+import { USAGE_BYE_TEXT, type CallTurn, type CallTurnDeps } from './turn.js';
 import type { SpeechDetector } from './vad.js';
 
 export type AgentTransport = Pick<RealtimeTransport, 'createRoom' | 'join' | 'deleteRoom'>;
@@ -30,6 +31,8 @@ export interface AgentDeps extends CallTurnDeps {
   /** 시험(`/__dev/calls/{id}/say`)의 글. 켜지 않은 배포에는 없다. 돌려주는 함수로 그만 듣는다. */
   typed?: (callId: string, onText: (text: string) => void) => Promise<() => Promise<void>>;
   phrases: PhraseCache;
+  /** 사용량 한도. 없으면 서버의 환경값. */
+  usage?: UsageSettings;
   /** 실제 전화의 회선. 회선 설정이 없는 서버에는 없다. */
   sipLine?(room: RoomSession): PhoneLine;
   /** 실제 전화의 플랜 한도와 번호 해시 키. */
@@ -37,6 +40,8 @@ export interface AgentDeps extends CallTurnDeps {
 }
 
 export const HEARTBEAT_MS = 10_000;
+/** 사용량이 다했을 때 하던 답을 기다리는 가장 긴 시간. */
+const USAGE_CUT_GRACE_MS = 30_000;
 
 async function synthAll(tts: TextToSpeech, voice: string | null, text: string, ended?: AbortSignal): Promise<Int16Array[]> {
   const out: Int16Array[] = [];
@@ -122,6 +127,7 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
     finish = (reason, phrase) => resolve({ reason, ...(phrase ? { phrase } : {}) });
   });
   const cancels: Array<() => void> = [];
+  let stopMeter = async () => {};
   const onShutdown = () => finish('restart', PHRASES.restart);
   shutdown.addEventListener('abort', onShutdown, { once: true });
   if (shutdown.aborted) onShutdown();
@@ -207,7 +213,28 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
         joined = true;
         cancelJoin();
         if (!(await activateCall({ db, redis }, callId, deps.now().getTime()))) return finish(null);
-        talk.start();
+        const settings = deps.usage ?? usageSettings();
+        if (settings.dailyUnits === 0) talk.start();
+        else {
+          const [u] = await db.select({ locale: users.locale }).from(users).where(eq(users.id, userId));
+          const locale = u?.locale ?? 'ko';
+          const bye = () => finish('usage_exhausted', localize(locale, USAGE_BYE_TEXT));
+          stopMeter = meterCall({
+            db,
+            redis,
+            clock,
+            now: deps.now,
+            userId,
+            settings,
+            warn: () => void talk.say(localize(locale, PHRASES.warn)),
+            // 하던 답은 마친다. 말이 이어지면 잠깐만 더 기다린다.
+            exhausted: () => {
+              cancels.push(clock.after(USAGE_CUT_GRACE_MS, bye));
+              talk.whenIdle(bye);
+            },
+            maxed: () => finish('max_length'),
+          });
+        }
         open.catch((e) => {
           console.warn('[voice] 인식을 열지 못했다', errorKind(e));
           finish('voice_unavailable', PHRASES.unavailable);
@@ -237,6 +264,7 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
     const { reason, phrase } = await finished;
     over.abort();
     for (const cancel of cancels) cancel();
+    await stopMeter();
     await conversation?.stop(phrase);
     phoneStop.abort(phrase);
     await phoneRun;

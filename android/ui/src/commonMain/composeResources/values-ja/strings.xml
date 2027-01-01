@@ -709,7 +709,7 @@
     <string name="call_ended">通話が終了しました</string>
     <string name="call_ended_phone">電話がかかってきたため通話を終了しました</string>
     <string name="call_ended_silence">声がないため通話を終了しました</string>
-    <string name="call_ended_max_length">通話は30分までです</string>
+    <string name="call_ended_max_length">通話時間の上限になりました</string>
     <string name="call_ended_lost">接続が切れて通話が終了しました</string>
     <string name="call_ended_not_joined">通話がつながりませんでした</string>
     <string name="call_ended_restart">しばらくしてからかけ直してください</string>

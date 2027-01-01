@@ -2,7 +2,7 @@
 import { and, asc, eq, ne } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { calls, cards, messages, phoneBlocks, phoneCalls, phoneUsage } from '@pickle/db';
-import { blockPhoneNumber, forgetBlockEvidence, insertPhoneCallCard, markPhoneDialed, phoneMinutes, phoneNumberHash, settlePhoneUsage, saveMyPhoneNumber } from '@pickle/events';
+import { blockPhoneNumber, checkRealPhone, forgetBlockEvidence, insertPhoneCallCard, markPhoneDialed, phoneMinutes, phoneNumberHash, settlePhoneUsage, saveMyPhoneNumber } from '@pickle/events';
 import { loadCallSettings, PHONE_NIGHT_CARD_TEXT, PHONE_NOT_CONNECTED_TEXT, PHONE_NUMBER_CHANGED_CARD_TEXT } from '@pickle/protocol';
 import { StubVoiceGateway } from '@pickle/voice/testing';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
@@ -253,6 +253,17 @@ describe('동시 통화', () => {
     await e.t.db.update(calls).set({ status: 'ended' }).where(eq(calls.id, made.callId!));
     await job(second);
     expect(await statuses(second)).toEqual(['cancelled']);
+  });
+
+  it('내 하루 통수는 새벽 4시에, 같은 번호의 상한은 0시에 새로 센다', async () => {
+    const userId = await newSettingUser(e);
+    for (let n = 0; n < plan.perDay; n++) await phone({ userId, status: 'completed', dialedAt: kst('2026-12-22T23:00:00') });
+    for (let n = 0; n < 3; n++) await phone({ number: '025551111', status: 'completed', dialedAt: kst('2026-12-22T23:00:00') });
+    const check = (who: string, number: string, at: string) =>
+      checkRealPhone(e.t.db, { userId: who, number, source: 'user', now: kst(at), terms: {}, existing: null, nightOk: true }, { sip: { number: '07000000000', numberHashKey: 'hash-key' }, plan });
+    expect(await check(userId, '025552222', '2026-12-23T03:59:00')).toMatchObject({ ok: false, reason: 'user_day' });
+    expect(await check(userId, '025552222', '2026-12-23T04:00:00')).toMatchObject({ ok: true });
+    expect(await check(await newSettingUser(e), '025551111', '2026-12-23T00:00:00')).toMatchObject({ ok: true });
   });
 
   it('같이 걸어도 차단한 번호는 걸지 않는다', async () => {
