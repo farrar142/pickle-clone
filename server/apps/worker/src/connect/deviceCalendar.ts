@@ -1,17 +1,23 @@
 // 휴대폰 캘린더 읽기: 켠 기기의 앱에 시키고 답을 받는다(명세 15 §7). 일정은 저장하지 않는다.
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
-import { askCalendarDevices, requestDevice, type DeviceDeps } from '@pickle/events';
+import { deviceDeps } from '@pickle/core/base/device.js';
+import { askCalendarDevices, requestDevice } from '@pickle/events';
 import { CALENDAR_LIST, DEVICE_EVENT_LIMIT, instantOf, parseCalendarList, type DeviceCalendarEvent, type DeviceCalendarInfo } from '@pickle/protocol';
 import type { CalendarEvent, CalendarSource } from './mail.js';
 
 export const DEVICE_NO_ANSWER_TEXT = '휴대폰에서 피클 앱을 열어 주세요';
 export const DEVICE_FAILED_TEXT = '휴대폰 캘린더를 읽지 못했어요. 휴대폰의 캘린더 권한을 확인해 주세요.';
 export const PHONE_UNREAD_TEXT = '휴대폰 일정은 확인하지 못했어요';
+export const PHONE_DATA_FAILED_TEXT = '휴대폰에서 읽지 못했어요. 휴대폰의 권한을 확인해 주세요.';
 
-export const deviceDeps = (deps: FeatureDeps): DeviceDeps => ({ db: deps.db, redis: deps.redis, now: () => deps.now().getTime(), waitMs: deps.connect.deviceWaitMs });
+export { deviceDeps };
 
 export class DeviceUnread extends Error {
-  constructor(readonly reason: 'no_answer' | 'failed' | 'no_device') {
+  constructor(
+    readonly reason: 'no_answer' | 'failed' | 'no_device',
+    /** 캘린더가 아닌 휴대폰 데이터를 읽다 난 것. */
+    readonly phone = false,
+  ) {
     super(reason);
     this.name = 'DeviceUnread';
   }
@@ -25,6 +31,8 @@ const at = (value: string, allDay: boolean, timeZone: string): Date => (allDay ?
 export class DeviceCalendarSource implements CalendarSource {
   /** 마지막으로 답한 기기와 그 캘린더. */
   deviceId: string | null = null;
+  /** 마지막에 읽은 앱이 반복 일정 전체를 다룰 줄 안다. */
+  series = false;
   calendars: DeviceCalendarInfo[] = [];
   truncated = false;
 
@@ -46,6 +54,7 @@ export class DeviceCalendarSource implements CalendarSource {
     if (!parsed) throw new DeviceUnread('failed');
     this.deviceId = got.deviceId;
     this.calendars = parsed.calendars;
+    this.series = parsed.series;
     this.truncated = parsed.truncated;
     const words = wordsOf(text ?? '');
     const found = parsed.events

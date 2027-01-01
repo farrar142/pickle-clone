@@ -23,7 +23,7 @@ class FakeServer {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 requests += request
-                if (request.path!!.startsWith("/v1/messages")) return MockResponse().setHeader("content-type", "application/json").setBody(history)
+                if (request.method == "GET" && request.path!!.startsWith("/v1/messages")) return MockResponse().setHeader("content-type", "application/json").setBody(history)
                 handler?.invoke(request)?.let { return it }
                 return routes["${request.method} ${request.path}"] ?: MockResponse().setResponseCode(404).setBody("""{"error":{"code":"not_found"}}""")
             }

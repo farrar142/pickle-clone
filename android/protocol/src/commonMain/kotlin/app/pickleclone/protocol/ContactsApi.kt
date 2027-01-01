@@ -48,6 +48,8 @@ data class Contact(
     val fromPhonebook: Boolean = false,
     val phonebook: LinkedPhonebook? = null,
     val look: PickleLook? = null,
+    /** 친구가 아직 아니다: `pending`(보낸 요청을 기다리는 중)·`none`. 친구면 null. */
+    val friend: String? = null,
 ) {
     /** 화면에 보이는 이름. */
     val shownName: String get() = phonebook?.name ?: alias
@@ -57,12 +59,41 @@ data class Contact(
 @Serializable
 data class PhonebookAsk(val id: String, val name: String, val kind: String)
 
+/** 받은 친구 요청(명세 21 §6). */
+@Serializable
+data class FriendRequest(val id: String, val name: String, val look: PickleLook? = null)
+
+@Serializable
+data class FriendRequests(val items: List<FriendRequest> = emptyList())
+
+/** 친구의 생일(명세 21 §16.16). */
+@Serializable
+data class FriendBirthday(val contactId: String, val name: String, val month: Int, val day: Int)
+
+@Serializable
+data class FriendBirthdays(val items: List<FriendBirthday> = emptyList())
+
+/** 추천 친구. [mutual] 은 함께 아는 친구의 수. */
+@Serializable
+data class FriendSuggestion(val id: String, val name: String, val mutual: Int = 1, val look: PickleLook? = null)
+
+@Serializable
+data class FriendSuggestions(val items: List<FriendSuggestion> = emptyList())
+
 @Serializable
 data class Contacts(val contacts: List<Contact>, val inboxCount: Int = 0, val asks: List<PhonebookAsk> = emptyList())
 
 /** 새 연락처의 기본 공개 범위(명세 16 §8). */
 @Serializable
-data class SharingDefaults(val invite: String, val phonebook: String? = null)
+data class SharingDefaults(
+    val invite: String,
+    val phonebook: String? = null,
+    /** 「추천에 나 보이기」. 미성년·생년월일 없는 계정과 옛 서버에는 없다. */
+    val suggestMe: Boolean? = null,
+    /** 「생일을 친구에게 보이기」. 생년월일 없는 계정과 옛 서버에는 없다. */
+    val birthdayVisible: Boolean? = null,
+    val needsBirthDate: Boolean = false,
+)
 
 @Serializable
 data class BlockedPerson(val id: String, val name: String)
@@ -118,6 +149,8 @@ data class Conversation(
     /** 진행 중이면 지우지 못한다. */
     val active: Boolean = false,
     val inbound: Boolean = false,
+    /** 전화가 끝난 모양: `done`·`no_answer`·`declined`·`failed`·`cancelled`. */
+    val outcome: String? = null,
 )
 
 @Serializable
@@ -162,7 +195,11 @@ interface ContactsService {
     suspend fun errands(contact: String): ApiResult<List<ErrandSummary>>
     suspend fun proposals(errandId: String): ApiResult<List<ErrandProposal>>
     suspend fun neverItems(): ApiResult<List<NeverItem>>
-    suspend fun addNever(text: String): ApiResult<Unit>
+    /** [contactId] 가 있으면 그 사람에게만 말하지 않는다. */
+    suspend fun addNever(text: String, contactId: String? = null): ApiResult<Unit>
+
+    /** 그 사람에게만 말하지 않는 것. 옛 서버는 404 다. */
+    suspend fun contactNever(contactId: String): ApiResult<List<NeverItem>>
     suspend fun deleteNever(id: String): ApiResult<Unit>
     suspend fun facts(): ApiResult<List<Fact>>
     suspend fun updateFact(id: String, text: String, category: String, minLevel: String): ApiResult<Unit>
@@ -175,9 +212,24 @@ interface ContactsService {
     /** 「주소록에서 온 사람」의 기본 공개 범위. */
     suspend fun setPhonebookLevel(level: String): ApiResult<SharingDefaults>
 
+    suspend fun setSuggestMe(on: Boolean): ApiResult<SharingDefaults>
+    suspend fun setBirthdayVisible(on: Boolean): ApiResult<SharingDefaults>
+
     /** 「이 사람이 아니에요」: 연락처만 지우고 주소록의 번호는 남긴다. */
     suspend fun unlink(id: String): ApiResult<Unit>
     suspend fun answerAsk(id: String, accept: Boolean): ApiResult<Unit>
+
+    /** 옛 서버는 404 다. */
+    suspend fun friendRequests(): ApiResult<List<FriendRequest>>
+    /** 수락했으면 새 연락처를 준다. */
+    suspend fun answerFriendRequest(id: String, accept: Boolean): ApiResult<Contact?>
+
+    /** 연락처에 있지만 친구가 아닌 상대에게 다시 요청한다. */
+    suspend fun requestFriend(id: String): ApiResult<Unit>
+    suspend fun birthdays(): ApiResult<List<FriendBirthday>>
+    suspend fun suggestions(): ApiResult<List<FriendSuggestion>>
+    suspend fun addSuggestion(id: String): ApiResult<Unit>
+    suspend fun dismissSuggestion(id: String): ApiResult<Unit>
     suspend fun deleteFact(id: String): ApiResult<Unit>
 }
 
@@ -222,9 +274,30 @@ class ContactsApi(
     override suspend fun setPhonebookLevel(level: String) =
         call("PATCH", "v1/contacts/defaults", body("phonebook" to level)) { decode(SharingDefaults.serializer(), it) }
 
+    override suspend fun setSuggestMe(on: Boolean) =
+        call("PATCH", "v1/contacts/defaults", body("suggestMe" to on)) { decode(SharingDefaults.serializer(), it) }
+
+    override suspend fun setBirthdayVisible(on: Boolean) =
+        call("PATCH", "v1/contacts/defaults", body("birthdayVisible" to on)) { decode(SharingDefaults.serializer(), it) }
+
     override suspend fun unlink(id: String) = call("POST", "v1/contacts/$id/unlink", JsonObject(emptyMap())) { }
 
     override suspend fun answerAsk(id: String, accept: Boolean) = call("POST", "v1/phonebook/links/$id", body("accept" to accept)) { }
+
+    override suspend fun friendRequests() = get("v1/friend-requests") { decode(FriendRequests.serializer(), it).items }
+
+    override suspend fun answerFriendRequest(id: String, accept: Boolean): ApiResult<Contact?> =
+        call("POST", "v1/friend-requests/$id/${if (accept) "accept" else "decline"}", JsonObject(emptyMap())) { if (accept) decode(Contact.serializer(), it) else null }
+
+    override suspend fun requestFriend(id: String) = call("POST", "v1/contacts/$id/request", JsonObject(emptyMap())) { }
+
+    override suspend fun birthdays() = get("v1/friends/birthdays") { decode(FriendBirthdays.serializer(), it).items }
+
+    override suspend fun suggestions() = get("v1/friends/suggestions") { decode(FriendSuggestions.serializer(), it).items }
+
+    override suspend fun addSuggestion(id: String) = call("POST", "v1/friends/suggestions/$id/add", JsonObject(emptyMap())) { }
+
+    override suspend fun dismissSuggestion(id: String) = call("DELETE", "v1/friends/suggestions/$id") { }
 
     override suspend fun block(contact: String) = call("POST", "v1/blocks", body("contact" to contact)) { }
 
@@ -239,14 +312,17 @@ class ContactsApi(
 
     override suspend fun neverItems() = get("v1/peer/never") { list(NeverItem.serializer(), it) }
 
-    override suspend fun addNever(text: String) = call("POST", "v1/peer/never", body("text" to text)) { }
+    override suspend fun addNever(text: String, contactId: String?) =
+        call("POST", "v1/peer/never", body("text" to text, "contactId" to contactId)) { }
+
+    override suspend fun contactNever(contactId: String) = get("v1/contacts/$contactId/never") { list(NeverItem.serializer(), it) }
 
     override suspend fun deleteNever(id: String) = call("DELETE", "v1/peer/never/$id") { }
 
     override suspend fun facts() = get("v1/facts") { list(Fact.serializer(), it) }
 
     override suspend fun updateFact(id: String, text: String, category: String, minLevel: String) =
-        call("PATCH", "v1/facts/$id", body("text" to text, "category" to category, "minLevel" to minLevel)) { }
+        call("PATCH", "v1/facts/$id", body("text" to text, "category" to category, "minLevel" to minLevel, "chosen" to true)) { }
 
     override suspend fun deleteFact(id: String) = call("DELETE", "v1/facts/$id") { }
 

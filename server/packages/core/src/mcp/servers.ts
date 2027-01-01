@@ -1,5 +1,7 @@
 // MCP 서버 설정: 운영자가 정한 목록(명세 18 §9)과 사용자가 더한 서버의 설정(명세 19 §4).
 import { readFileSync } from 'node:fs';
+import type { AuthorizationServerMetadata } from '@modelcontextprotocol/sdk/shared/auth.js';
+import { knownServers } from './known.js';
 
 export interface McpServerConfig {
   id: string;
@@ -11,6 +13,9 @@ export interface McpServerConfig {
   /** 동적 등록이 없는 서버: 운영자가 등록한 값을 담은 환경 변수 이름. */
   clientIdEnv?: string;
   clientSecretEnv?: string;
+  /** 기본 목록의 서버만: 인증 서버를 찾지 않고 쓰는 값과 요청할 범위. 파일에는 적을 수 없다. */
+  metadata?: AuthorizationServerMetadata;
+  scope?: string;
 }
 
 export interface McpSettings {
@@ -20,6 +25,8 @@ export interface McpSettings {
   env: Record<string, string | undefined>;
   /** 사용자가 더한 서버: 켜짐(`MCP_USER_SERVERS`, `0` 이면 끔)과 주소 검사에서 뺄 호스트(`MCP_USER_ALLOW_HOSTS`). */
   user: { enabled: boolean; allowHosts: ReadonlySet<string> };
+  /** 기본 목록에서 짝의 한쪽이 비어 숨긴 항목의 빠진 환경값 이름. */
+  missing: string[];
 }
 
 const ID = /^[a-z0-9-]{1,16}$/;
@@ -62,16 +69,26 @@ function parseServers(text: string, allowHosts: ReadonlySet<string>): McpServerC
   });
 }
 
-/** `MCP_SERVERS_FILE` 이 없거나 빈 파일이면 빈 목록. 읽지 못하거나 형식이 틀리면 이유를 적어 던진다(서버가 뜨지 않는다). */
+/**
+ * 운영자 파일(`MCP_SERVERS_FILE`)의 목록 뒤에 켜진 기본 항목을 붙인다. 파일이 없거나 비면 기본 항목만이고,
+ * 읽지 못하거나 형식이 틀리면 이유를 적어 던진다(서버가 뜨지 않는다).
+ */
 export function loadMcpSettings(env: Record<string, string | undefined>): McpSettings {
   const hosts = (text: string | undefined) => new Set((text ?? '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean));
   const allowHosts = hosts(env.MCP_ALLOW_HOSTS);
   const user = { enabled: env.MCP_USER_SERVERS?.trim() !== '0', allowHosts: hosts(env.MCP_USER_ALLOW_HOSTS) };
   const file = env.MCP_SERVERS_FILE?.trim();
-  if (!file) return { servers: [], allowHosts, env, user };
+  let listed: McpServerConfig[] = [];
   try {
-    return { servers: parseServers(readFileSync(file, 'utf8'), allowHosts), allowHosts, env, user };
+    if (file) listed = parseServers(readFileSync(file, 'utf8'), allowHosts);
   } catch (e) {
     throw new Error(`MCP_SERVERS_FILE(${file}) 을 읽지 못했다: ${(e as Error).message}`, { cause: e });
   }
+  const known = knownServers(env, new Set(listed.map((s) => s.id)));
+  return { servers: [...listed, ...known.servers], missing: known.missing, allowHosts, env, user };
+}
+
+/** 서버가 뜰 때 한 번: 값은 적지 않고 빠진 환경값의 이름만 남긴다. */
+export function warnMissingMcpEnv({ missing }: McpSettings): void {
+  if (missing.length) console.warn('MCP 기본 목록에서 숨긴 항목이 있다. 빠진 환경값:', missing.join(', '));
 }

@@ -1,9 +1,9 @@
 /** 저장하지 않는 것: 이 job 이 읽어 온 행, 컴퓨터 세션, 로그인 상태, 이번 job 동안만 뜻이 있는 표시. job 하나에 하나. */
 import { and, eq, isNull } from 'drizzle-orm';
-import { LauncherError, PageStalledError, stepLabel, type PressGate, type ToolOutcome, type VaultMark } from '@pickle/computer';
+import { LauncherError, PageStalledError, stepLabel, type PressGate, type ToolOutcome, type VaultMark, type UploadFile } from '@pickle/computer';
 import { cards, permissionRequests, tasks, taskSteps } from '@pickle/db';
 import { COMPUTER_CLOSED_TEXT, DEFAULT_PROVIDER, logFailure, pickRouter, runAgentStep, type AgentCall, type PcTabsSupport } from '@pickle/agent';
-import { closeTask, patchCard, waitNonePending, PEER_TASK_DONE_TEXT, PEER_TASK_NOT_DONE_TEXT } from '@pickle/events';
+import { closeTask, patchCard, usagePromptLine, waitNonePending, PEER_TASK_DONE_TEXT, PEER_TASK_NOT_DONE_TEXT } from '@pickle/events';
 import type { TransitionExtra } from '@pickle/core/task/taskState.js';
 import { ComputerStuckError, type ComputerSession } from '../../computer/computer.js';
 import { keepLoginState, type ComputerLoginState } from '../../computer/loginState.js';
@@ -22,6 +22,7 @@ import { ComputerOpenError, DEFAULT_LOGIN_STATE_SAVE_MS, DEFAULT_MAX_MODEL_CALLS
 import type { Pause } from './pause.js';
 import type { Step } from './route.js';
 import type { State } from './state.js';
+import { watchSession } from '../../task/liveView.js';
 
 export type Desk = NonNullable<Awaited<ReturnType<typeof openDesk>>>;
 
@@ -76,6 +77,9 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
     loginState: null as ComputerLoginState | null,
     /** 직접 조작 뒤 컨테이너를 내렸다: 새 컨테이너를 열지 않고 지금까지의 결과로 마무리한다. */
     computerGone: false,
+    /** 사용자가 시작한 직접 조작: 이번 모델 차례에 열어 봤다 · 마지막에 열지 못했다. */
+    askTried: false,
+    askRefused: false,
     /** 첫 단계 앞에서 멈춰 컨테이너를 새로 띄운 적이 있다. 작업마다 한 번만. */
     restarted: false,
     /** `running` 이 되기 전에는 도구를 하나도 실행하지 않아 처음으로 되돌려도 된다. */
@@ -87,6 +91,8 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
     /** 칸이 없어 작업을 줄로 되돌렸다: `full` 은 이 worker, `busy` 는 launcher. */
     parked: null as NoSlot | null,
     system: '',
+    /** 프롬프트의 사용량 줄. job 에 한 번만 읽는다(호출마다 바꾸면 프롬프트 캐시가 깨진다). */
+    usage: peer ? undefined : await usagePromptLine(db, userId, now()),
     /** 이 PC 가 내 탭을 다룰 수 있는가. 작업 중에 PC 를 고를 수 있어 프롬프트를 만들 때마다 다시 본다. */
     pcTabs: 'none' as PcTabsSupport,
     feature: null as unknown as Awaited<ReturnType<typeof loadTaskTools>>,
@@ -99,7 +105,7 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
     /** 끝 상태와 카드를 함께 쓴다. 이미 끝난 작업이면 false. */
     close: (to: 'succeeded' | 'failed', extra: TransitionExtra, ops: Parameters<typeof patchCard>[2]['ops']) => closeTask(db, redis, to, { userId, taskId, ...extra, ops }),
     // 부탁 작업의 알림은 고정 문구다: 답·화면의 글을 싣지 않는다.
-    notify: (ok: boolean, summary: string, notDone = false) => push.sendTaskDone({ userId, taskId, cardId: card.id, title: task.title ?? '작업', ok, summary: peer ? (ok && !notDone ? PEER_TASK_DONE_TEXT : PEER_TASK_NOT_DONE_TEXT) : summary }).catch(() => {}),
+    notify: (ok: boolean, summary: string, notDone = false) => push.sendTaskDone({ userId, taskId, cardId: card.id, title: task.title ?? '작업', ok: peer ? ok && !notDone : ok, summary: peer ? (ok && !notDone ? PEER_TASK_DONE_TEXT : PEER_TASK_NOT_DONE_TEXT) : summary }).catch(() => {}),
     follow: async (): Promise<void> => {
       if (runId && deps.features) await followRun(deps.features.deps, taskId).catch((e) => logFailure('schedule_run_not_followed', { taskId }, e));
     },
@@ -165,6 +171,7 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
           const keeping = { store: deps.loginStates, vault: opened.vault, db, redis, userId, title: task.title ?? '작업', now, onRestore, onSaved };
           d.loginState = await withStall(startStallMs, 'login_state_watch', () => keepLoginState(keeping)).catch((le) => (logFailure('login_state_unavailable', { taskId }, le), null));
         }
+        if (deps.live) await watchSession(redis, deps.live, taskId, opened);
         return opened;
       } catch (e) {
         // 여는 도중 멈췄으면 여는 쪽이 자기 흔적을 못 지우니 여기서 뒷정리를 부탁한다.
@@ -201,7 +208,7 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
     /**
      * 컴퓨터 도구 하나. 첫 단계 앞의 누르기·입력이 아닌 도구는 짧은 한도를 두고, 넘으면 새 컨테이너에서 한 번 더 한다.
      */
-    runTool: async (call: AgentCall, seq: number, isAction: boolean, gate?: PressGate): Promise<ToolOutcome> => {
+    runTool: async (call: AgentCall, seq: number, isAction: boolean, gate?: PressGate, file?: UploadFile): Promise<ToolOutcome> => {
       const failed = (text: string) => ({ ok: false, label: stepLabel(call.name, call.input, { failed: true }), text });
       if (d.computerGone) return failed(COMPUTER_CLOSED_TEXT);
       if (!d.session) {
@@ -215,7 +222,7 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
       const current = d.session!;
       const where = (): string => `tool:${call.name}${current.waitingAt ? `:${current.waitingAt()}` : ''}`;
       try {
-        return await withStall(first ? startStallMs : stallMs, where, () => ((d.attempting ||= isAction), current.run(call.name, call.input, { seq, ...(gate ? { gate } : {}) })));
+        return await withStall(first ? startStallMs : stallMs, where, () => ((d.attempting ||= isAction), current.run(call.name, call.input, { seq, ...(gate ? { gate } : {}), ...(file ? { file } : {}) })));
       } catch (cause) {
         // 값을 가리려고 물은 것이 돌아오지 않았다: 멈춤으로 보고, 어느 호출이었는지 남긴다(#337).
         const e = cause instanceof PageStalledError ? new StalledError(cause.message, `tool:${call.name}:redact:${cause.at}`) : cause;
@@ -226,7 +233,7 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
         d.session = null;
         await current.close().catch((ce) => console.error('[worker] 컴퓨터 내리기 실패', { taskId }, ce));
         d.session = await d.openSession();
-        return d.runTool(call, seq, isAction, gate);
+        return d.runTool(call, seq, isAction, gate, file);
       }
     },
   };

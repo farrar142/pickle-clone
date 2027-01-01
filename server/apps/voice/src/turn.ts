@@ -1,4 +1,6 @@
+import { historyClean, promptClean } from '@pickle/core/base/sample.js';
 // 통화 차례(명세 07 §4·§6·§7, #513). 음성 에이전트(#511)는 이 모양만 부른다.
+import { authoredBy, rememberUrls } from '@pickle/core/base/seenUrls.js';
 import type { ModelMessage } from 'ai';
 import { contactRefusals } from '@pickle/core/base/contactGate.js';
 import { historyMarks, joinMarks, NO_MARKS, readNow, type Marks } from '@pickle/core/base/marks.js';
@@ -33,12 +35,13 @@ import {
   SHOW_PHONE_NUMBER,
   NO_OPEN_CARD_NOTE,
 } from '@pickle/agent';
-import { hasOpenPhoneCard } from '@pickle/events';
+import { hasOpenPhoneCard, usagePromptLine, ensureUsage, periodStopText } from '@pickle/events';
 import { messages, users, type Db, notRewound } from '@pickle/db';
-import { languageOf, loadCallSettings, loadConnectSettings, maskCardNumbers } from '@pickle/protocol';
+import { languageOf, localize, loadCallSettings, loadConnectSettings, maskCardNumbers } from '@pickle/protocol';
 import { DEFAULT_PREFIX, type Queues } from '@pickle/queues';
 import { confirmedAppointments } from '@pickle/core/base/appointments.js';
 import { launcherUrlOf } from '@pickle/core/base/config.js';
+import { billUsage } from '@pickle/core/base/usage.js';
 import { loadChatTools, type ChatToolResult, type Features } from '@pickle/core/base/feature.js';
 import { runScreenTools, screenOptions, usesIphone } from '@pickle/core/chat/screen.js';
 import { doneWork, promptState } from '@pickle/core/chat/promptState.js';
@@ -48,7 +51,9 @@ import { LockBusy, UserLock } from '@pickle/core/base/userLock.js';
 import { vaultSecrets } from '@pickle/core/purchase/vaultInput.js';
 import { CARD_TEXT } from '@pickle/core/phone/cardText.js';
 import { callFeatures } from '@pickle/core/phone/features.js';
-import { allowedInCall, CALL_TASK_TOOLS, callControlToolSet, HANG_UP, PHONE_CALL_TOOL, STOP_CALL_TASK, stopCallTasks } from './tools.js';
+import { travelFeature } from '@pickle/core/travel/feature.js';
+import { minioConfigFromEnv, MinioStore } from '@pickle/storage';
+import { allowedInCall, CALL_READ_TOOLS, CALL_TASK_TOOLS, callControlToolSet, HANG_UP, PHONE_CALL_TOOL, STOP_CALL_TASK, stopCallTasks } from './tools.js';
 
 export interface CallTurnDeps {
   db: Db;
@@ -80,6 +85,8 @@ export interface CallTurnInput {
    * 도구는 이것을 기다린 뒤에 실행한다. 말풍선(`call:{callId}:{n}`·`…:reply`)은 음성 에이전트가 저장한다.
    */
   confirmed: Promise<string>;
+  /** 이 답은 개선용 표본에 담아도 된다(명세 21 §16.23). */
+  clean?: () => void;
   /** 이 답을 다 말한 뒤 통화를 끊는다. */
   hangUp?: () => void;
   /** 이 답의 말풍선에 남길 글. 연습 전화를 건 차례는 고정 문구만 남긴다(명세 07 §8). */
@@ -95,6 +102,10 @@ export const STARTED_TEXT = '네, 바로 시작할게요. 화면에서 볼 수 �
 export const STOPPED_TEXT = '네, 그만둘게요.';
 export const NOTHING_TO_STOP_TEXT = '이번 통화에서 맡긴 일은 없어요.';
 export const BYE_TEXT = '네, 끊을게요.';
+/** 하루 사용량이 다하면 지금 답을 마치고 이 말 뒤에 끊는다(명세 21 §3). */
+export const USAGE_BYE_TEXT = '오늘 사용량을 다 써서 끊을게요';
+/** 주·월·년 한도에 닿았을 때. */
+export const USAGE_PERIOD_BYE_TEXT = '이만 끊을게요.';
 export const REFUSED_TEXT = '그건 채팅에 적거나 카드를 눌러 주세요.';
 
 export const LOCK_TIMING = { retryMs: 500, noticeMs: 2_000, giveUpMs: 20_000 } as const;
@@ -163,9 +174,10 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
   const vault = deps.vault ?? !!process.env.VAULT_GATE_URL?.trim();
   const sleep = deps.sleep ?? sleepFor;
   const phonebookKey = process.env.PHONEBOOK_KEY?.trim() || undefined;
+  const minio = minioConfigFromEnv();
   const features: Features = deps.features ?? {
-    list: [...(phonebookKey ? [phonebookFeature(phonebookKey)] : []), ...callFeatures({ settings: loadCallSettings(process.env), queues: deps.queues, ...(phonebookKey ? { phonebookKey } : {}) })],
-    deps: { db, redis, now: deps.now, router: deps.router, push: createPush(db, process.env, redis), connect: loadConnectSettings(process.env), queues: deps.queues },
+    list: [travelFeature, ...(phonebookKey ? [phonebookFeature(phonebookKey)] : []), ...callFeatures({ settings: loadCallSettings(process.env), queues: deps.queues, ...(phonebookKey ? { phonebookKey } : {}) })],
+    deps: { db, redis, now: deps.now, router: deps.router, push: createPush(db, process.env, redis), connect: loadConnectSettings(process.env), queues: deps.queues, ...(minio ? { store: new MinioStore(minio) } : {}) },
   };
   // 채팅과 같은 잠금. 잠겨 있으면 줄 서지 않고 바로 돌아와 시한을 센다.
   const lock = new UserLock(redis, { prefix: deps.prefix ?? DEFAULT_PREFIX, queue: false });
@@ -200,25 +212,31 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
       ...callControlToolSet(),
       ...appScreenToolSet({ ...screenOptions(), ios: await usesIphone(db, userId) }),
     });
+    const done = await doneWork(db, userId);
+    const active = await activeTasks({ db, redis }, userId);
+    const secrets = vault ? await vaultSecrets(db, userId) : [];
+    let dirty = !historyClean(rows.filter((r) => r !== now)) || done.hidden > 0 || !promptClean(feature.plainGuides, [state.records, state.addresses, state.waiting, appointments, done.lines, active, secrets]);
     const system = buildSystemPrompt({
       call: true,
-      said: languageOf(text) ?? u.locale,
+      said: languageOf(text, u.locale) ?? u.locale,
       locale: u.locale,
+      country: u.country,
       userName: u.name ?? '사용자',
       pickleName: state.pickleName,
       speechStyle: state.speechStyle,
       computer,
+      usage: await usagePromptLine(db, userId),
       autonomy: state.autonomy,
       rules: state.rules,
       records: state.records,
       addresses: state.addresses,
       waiting: state.waiting,
       appointments,
-      done: await doneWork(db, userId),
-      activeTasks: await activeTasks({ db, redis }, userId),
+      done,
+      activeTasks: active,
       connected: feature.connected,
       guides: feature.guides,
-      ...(vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: computer } } : {}),
+      ...(vault ? { vault: { secrets, turn: computer } } : {}),
     });
 
     let said = false;
@@ -255,8 +273,10 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
       const calls = step.truncated ? [] : step.calls.filter((c) => Object.hasOwn(tools, c.name));
       if (calls.length === 0) {
         if (!said) say(step.calls.length > 0 ? REFUSED_TEXT : '');
+        if (!dirty && !marks.tainted && step.calls.length === 0) input.clean?.();
         return correct();
       }
+      dirty = true;
       // 도구는 말이 확정된 뒤에 실행한다.
       const messageId = await confirmedId(input);
       if (!messageId) return;
@@ -266,6 +286,11 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
         changed ||= stopped > 0;
         fixed(stopped > 0 ? STOPPED_TEXT : NOTHING_TO_STOP_TEXT);
       }
+      const theirs = calls.filter((c) => feature.has(c.name));
+      // 말은 `quote` 의 근거가 아니라서 `userText` 는 빈 글이다(명세 07 §7).
+      const runTheirs = async (some: typeof theirs): Promise<ChatToolResult[]> => (some.length > 0 ? (await loadChatTools(features, { userId, messageId, userText: '', said: text, marks, call: true })).run(some) : []);
+      // 읽는 도구는 먼저 돌린다: 작업에 넘길 때 그 결과를 함께 넘긴다.
+      const read = await runTheirs(theirs.filter((c) => CALL_READ_TOOLS.includes(c.name)));
       const wanted = calls.filter((c) => CALL_TASK_TOOLS.includes(c.name));
       const blocked = contactRefusals(wanted, text, Object.hasOwn(tools, PHONE_CALL_TOOL));
       const toTask = blocked.length > 0 ? [] : wanted;
@@ -282,17 +307,15 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
           apartFrom: state.open.map((w) => w.requestId),
           marks,
           messageSeq: m!.seq!,
-          handoff: { provider, messages: [...history, ...step.responseMessages], calls: toTask, ...(appointments.length > 0 ? { appointments: appointments.map((a) => a.id) } : {}) },
+          handoff: { provider, messages: [...history, ...step.responseMessages], calls: toTask, ...(read.length > 0 ? { doneResults: read.map((r) => ({ call: r.call, ok: r.ok, text: r.text })) } : {}), ...(appointments.length > 0 ? { appointments: appointments.map((a) => a.id) } : {}) },
         });
         fixed(STARTED_TEXT);
       }
-      const theirs = calls.filter((c) => feature.has(c.name));
-      // 말은 `quote` 의 근거가 아니라서 `userText` 는 빈 글이다(명세 07 §7).
-      const results: ChatToolResult[] = [...(theirs.length > 0 ? await (await loadChatTools(features, { userId, messageId, userText: '', said: text, marks, call: true })).run(theirs) : []), ...(await runScreenTools({ db, redis, userId, said: text }, calls.filter((c) => c.name === OPEN_SCREEN))), ...blocked];
-      changed ||= toTask.length > 0 || results.some((r) => r.ok && r.call.name !== OPEN_SCREEN && r.call.name !== LOOK_UP && r.call.name !== SHOW_SCHEDULED && r.call.name !== FIND_PHONEBOOK && r.call.name !== SHOW_PHONE_NUMBER);
+      const results: ChatToolResult[] = [...read, ...(await runTheirs(theirs.filter((c) => !CALL_READ_TOOLS.includes(c.name)))), ...(await runScreenTools({ db, redis, userId, said: text }, calls.filter((c) => c.name === OPEN_SCREEN))), ...blocked];
+      changed ||= toTask.length > 0 || results.some((r) => r.ok && r.call.name !== OPEN_SCREEN && r.call.name !== LOOK_UP && r.call.name !== SHOW_SCHEDULED && !CALL_READ_TOOLS.includes(r.call.name) && r.call.name !== SHOW_PHONE_NUMBER);
       // 연락처에서 찾은 것은 모델이 읽고 이어서 말하거나 건다. 그 뒤의 일에는 바깥 글의 표시를 단다.
       if (results.some((r) => r.call.name === FIND_PHONEBOOK)) Object.assign(marks, joinMarks(marks, await readNow(db)));
-      const spoke = results.filter((r) => r.call.name !== FIND_PHONEBOOK && (r.noticed || r.endsTurn || r.ok));
+      const spoke = results.filter((r) => !CALL_READ_TOOLS.includes(r.call.name) && (r.noticed || r.endsTurn || r.ok));
       if (spoke.length > 0) fixed(spoke.findLast((r) => r.fallback)?.fallback ?? CARD_TEXT);
       const phone = spoke.find((r) => r.call.name === PHONE_CALL_TOOL);
       if (phone?.fallback) input.keepOnly?.(phone.fallback);
@@ -304,10 +327,20 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
       }
       // 도구가 실패했으면 모델이 까닭을 보고 다시 말한다.
       if (toTask.length > 0 || results.length === 0 || spoke.length > 0) return correct();
+      await rememberUrls(db, userId, results.map((r) => r.text), authoredBy([...history, ...step.responseMessages]));
       history = [...history, ...step.responseMessages, toolResultMessage(results)];
       if (n === MAX_MODEL_CALLS && !said && blocked[0]) say(blocked[0].fallback);
     }
     correct();
+  }
+
+  async function endIfExhausted(input: CallTurnInput, say: (chunk: string) => void, spoke: boolean): Promise<boolean> {
+    if (await ensureUsage(deps.db, deps.redis, input.userId, deps.now())) return false;
+    const [u] = await deps.db.select({ locale: users.locale }).from(users).where(eq(users.id, input.userId));
+    const stop = await periodStopText(deps.db, input.userId, deps.now());
+    say(`${spoke ? '\n' : ''}${localize(u?.locale ?? 'ko', stop ? `${stop}\n${USAGE_PERIOD_BYE_TEXT}` : USAGE_BYE_TEXT)}`);
+    input.hangUp?.();
+    return true;
   }
 
   async function locked(input: CallTurnInput, say: (chunk: string) => void): Promise<void> {
@@ -315,7 +348,13 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
     let told = false;
     while (!input.signal.aborted) {
       try {
-        return await lock.run(input.userId, () => answer(input, say));
+        // 앱 안 통화의 차례는 사용량에서 깎는다(전화 대행의 모델은 통수로 센다).
+        // 앞에서 이미 다 썼으면 모델을 부르지 않는다.
+        if (await endIfExhausted(input, say, false)) return;
+        let spoke = false;
+        await billUsage(deps, input.userId, () => lock.run(input.userId, () => answer(input, (chunk) => ((spoke = true), say(chunk)))));
+        if (!input.signal.aborted) await endIfExhausted(input, say, spoke);
+        return;
       } catch (e) {
         if (!(e instanceof LockBusy)) throw e;
       }

@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.protocol.InMemorySessionStore
 import app.pickleclone.protocol.PickleApi
@@ -26,7 +27,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** 명세 18 §10: 보관함 + 는 서버에 있는 것만 보인다. */
+/** 명세 21 §16.5: 보관함 + 는 무엇을 만들지 묻고, 문서·그림은 서버에 있을 때만 보인다. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class ArchiveAddMenuTest {
@@ -47,7 +48,7 @@ class ArchiveAddMenuTest {
         rule.setContent {
             PickleTheme {
                 CompositionLocalProvider(LocalProactive provides ProactiveUi(server = server)) {
-                    ArchiveTab(ArchiveState(loaded = true), ArchiveActions(), onAsk = { asked += it })
+                    ArchiveTab(ArchiveState(loaded = true), ArchiveActions(), onAsk = { asked += it }, pickleName = "콩이")
                 }
             }
         }
@@ -66,9 +67,15 @@ class ArchiveAddMenuTest {
     }
 
     @Test
-    fun 만들_수_있는_것이_없으면_단추가_없다() {
+    fun 무엇을_만들지_묻고_직접_적어_보낸다() {
         show("{}")
+        rule.onNodeWithContentDescription("만들기").performClick()
+        rule.onNodeWithText("콩이, 함께 무엇을 만들까요?").assertExists()
+        rule.onNodeWithText("웹 페이지 만들기").assertExists()
+        rule.onNodeWithText("그림 만들기").assertDoesNotExist()
+        rule.onNodeWithText("직접 적기").performTextInput("가게 소개 글")
+        rule.onNodeWithText("만들기 요청").performClick()
         rule.waitForIdle()
-        rule.onNodeWithContentDescription("만들기").assertDoesNotExist()
+        assertEquals(listOf("가게 소개 글"), asked)
     }
 }

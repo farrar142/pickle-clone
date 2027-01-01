@@ -1,5 +1,8 @@
 package app.pickleclone.ui.proactive
 
+import app.pickleclone.ui.resources.ask_about
+import app.pickleclone.ui.rememberAskAbout
+import app.pickleclone.ui.resources.save_unknown
 import app.pickleclone.ui.monthDayWithYear
 import app.pickleclone.ui.monthDayTime
 import app.pickleclone.ui.localOf
@@ -250,6 +253,7 @@ private fun ScheduleDetail(server: ProactiveServer, s: Schedule, version: Int, r
     var runs by remember(s.id) { mutableStateOf<List<ScheduleRun>?>(null) }
     var runsFailed by remember(s.id) { mutableStateOf(false) }
     val failedText = stringResource(Res.string.schedules_save_failed)
+    val unknownText = stringResource(Res.string.save_unknown)
 
     LaunchedEffect(s.id, version) {
         val r = server.sessions.authorized { server.api.scheduleRuns(it, s.id) }
@@ -267,7 +271,7 @@ private fun ScheduleDetail(server: ProactiveServer, s: Schedule, version: Int, r
             if (r is ApiResult.Ok) {
                 done()
             } else {
-                error = serverMessage(r) ?: failedText
+                error = serverMessage(r) ?: if (r is ApiResult.NetworkError) unknownText else failedText
                 reload()
             }
         }
@@ -302,22 +306,10 @@ private fun ScheduleDetail(server: ProactiveServer, s: Schedule, version: Int, r
                     if (editable) PickleButton(stringResource(Res.string.schedules_edit), onEdit, Modifier.weight(1f), ButtonKind.Outline)
                 }
             }
+            rememberAskAbout(s.title)?.let { PickleButton(stringResource(Res.string.ask_about), it, Modifier.align(Alignment.CenterHorizontally), ButtonKind.Text) }
             PickleButton(stringResource(Res.string.schedules_delete), { deleting = true }, Modifier.align(Alignment.CenterHorizontally), ButtonKind.TextDanger, !busy)
         }
-        SectionTitle(stringResource(Res.string.schedules_history))
-        val history = runs
-        val side = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md)
-        when {
-            history == null -> if (runsFailed) ScheduleNote(stringResource(Res.string.schedules_load_failed), side)
-            history.isEmpty() -> ScheduleNote(stringResource(Res.string.schedules_history_empty), side)
-            else -> for (run in history) {
-                Column(side.fillMaxWidth(), Arrangement.spacedBy(PickleTheme.spacing.xxs)) {
-                    ResultLine(runKind(run.status), runStatus(run.status))
-                    ScheduleNote(localTime(run.finishedAt ?: run.startedAt ?: run.scheduledAt))
-                }
-                HorizontalDivider(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal), color = MaterialTheme.colorScheme.outlineVariant)
-            }
-        }
+        RunHistory(runs?.map { it.status to (it.finishedAt ?: it.startedAt ?: it.scheduledAt) }, runsFailed)
     }
     if (deleting) {
         PickleConfirmDialog(
@@ -353,6 +345,7 @@ private fun EditSchedule(server: ProactiveServer, s: Schedule, onSaved: () -> Un
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val failedText = stringResource(Res.string.schedules_save_failed)
+    val unknownText = stringResource(Res.string.save_unknown)
 
     val rule = draftRule(every, time, date, weekday, day, if (briefing) BriefingInclude(mail, calendar, decisions) else null)
     val text = instruction.trim()
@@ -381,7 +374,7 @@ private fun EditSchedule(server: ProactiveServer, s: Schedule, onSaved: () -> Un
         scope.launch {
             val r = server.sessions.authorized { server.api.updateSchedule(it, s.id, s.version, rule = newRule, instruction = newText) }
             busy = false
-            if (r is ApiResult.Ok) onSaved() else error = serverMessage(r) ?: failedText
+            if (r is ApiResult.Ok) onSaved() else error = serverMessage(r) ?: if (r is ApiResult.NetworkError) unknownText else failedText
         }
     }
 
@@ -481,6 +474,24 @@ private fun Choice(label: String, selected: Boolean, modifier: Modifier = Modifi
         ) {
             if (check && selected) Icon(painterResource(Res.drawable.ic_check), null, Modifier.padding(end = PickleTheme.spacing.xs).size(PickleTheme.sizes.iconSm))
             Text(label, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+/** 실행 기록. 줄은 (상태, 시각)이고, 아직 읽지 못했으면 [history] 가 null 이다. */
+@Composable
+internal fun RunHistory(history: List<Pair<String, String?>>?, failed: Boolean) {
+    SectionTitle(stringResource(Res.string.schedules_history))
+    val side = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md)
+    when {
+        history == null -> if (failed) ScheduleNote(stringResource(Res.string.schedules_load_failed), side)
+        history.isEmpty() -> ScheduleNote(stringResource(Res.string.schedules_history_empty), side)
+        else -> for ((status, at) in history) {
+            Column(side.fillMaxWidth(), Arrangement.spacedBy(PickleTheme.spacing.xxs)) {
+                ResultLine(runKind(status), runStatus(status))
+                ScheduleNote(localTime(at))
+            }
+            HorizontalDivider(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal), color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
 }

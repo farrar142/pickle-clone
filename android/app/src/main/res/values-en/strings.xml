@@ -18,6 +18,7 @@
     <string name="push_input_secret">Secret information</string>
     <string name="push_input_access">Access is off</string>
     <string name="push_input_card_site">First time filling here</string>
+    <string name="push_input_item_site">First time filling here</string>
     <string name="vault_unlock_again">Unlock</string>
     <string name="push_hidden">Check in the app</string>
 </resources>

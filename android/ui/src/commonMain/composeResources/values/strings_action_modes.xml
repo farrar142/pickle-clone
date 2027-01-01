@@ -1,0 +1,21 @@
+<resources>
+    <string name="action_allow">허용</string>
+    <string name="action_ask">먼저 묻기</string>
+    <string name="action_event_add">일정 넣기</string>
+    <string name="action_event_change">일정 고치기</string>
+    <string name="action_event_delete">일정 지우기</string>
+    <string name="action_invite_reply">초대에 답하기</string>
+    <string name="action_mail_organize">메일 정리(보관·라벨·읽음)</string>
+    <string name="action_mail_trash">메일 휴지통</string>
+    <string name="mail_change_failed">메일을 바꾸지 못했어요. 다시 눌러 주세요</string>
+    <string name="mail_send_from">보내는 계정</string>
+    <string name="mail_send_to">받는 사람</string>
+    <string name="mail_send_cc">참조</string>
+    <string name="mail_send_bcc">숨은 참조</string>
+    <string name="mail_send_subject">제목</string>
+    <string name="mail_send_attachments">첨부</string>
+    <string name="mail_send_pick">받는 주소를 골라 주세요</string>
+    <string name="mail_send_failed">메일을 보내지 못했어요. 다시 눌러 주세요</string>
+    <string name="action_drive_upload">드라이브에 올리기</string>
+    <string name="action_drive_edit">드라이브 문서 고치기</string>
+</resources>

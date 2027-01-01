@@ -8,10 +8,13 @@ import kotlinx.serialization.json.put
 
 /** 답장이 가리키는 말 한 줄. */
 @Serializable
-data class ReplyQuote(val messageId: String, val seq: Long? = null, val text: String, val deleted: Boolean = false)
+data class ReplyQuote(val messageId: String, val seq: Long? = null, val text: String, val deleted: Boolean = false, val role: String? = null)
 
 @Serializable
-data class Features(val documents: Boolean = false, val imageGeneration: Boolean = false, val mediaReading: Boolean = false, val pickleLook: Boolean = false, val mcpUserServers: Boolean = false, val vaultForgotId: Boolean = false)
+data class ReactionRequest(val emoji: String, val on: Boolean)
+
+@Serializable
+data class Features(val documents: Boolean = false, val imageGeneration: Boolean = false, val mediaReading: Boolean = false, val pickleLook: Boolean = false, val mcpUserServers: Boolean = false, val vaultForgotId: Boolean = false, val connectRequests: Boolean = false)
 
 /** 직접 추가한 서버의 읽기 도구. */
 @Serializable
@@ -33,7 +36,7 @@ data class McpUserConnect(val kind: String, val serverId: String? = null, val ur
 
 /** [status] 는 `none`·`connected`·`reconnect`, [auth] 는 `oauth`·`token`·`device`·`none`. */
 @Serializable
-data class McpServer(val id: String, val name: String, val auth: String, val status: String, val user: Boolean = false, val host: String? = null, val description: String? = null, val readTools: List<McpReadTool> = emptyList(), val skippedTools: Int = 0, val askTools: List<McpToolInfo> = emptyList())
+data class McpServer(val id: String, val name: String, val auth: String, val status: String, val user: Boolean = false, val host: String? = null, val description: String? = null, val readTools: List<McpReadTool> = emptyList(), val skippedTools: Int = 0, val askTools: List<McpToolInfo> = emptyList(), val peerShare: String? = null)
 
 @Serializable
 data class McpServers(val servers: List<McpServer> = emptyList())
@@ -51,8 +54,18 @@ suspend fun PickleApi.rewind(accessToken: String, messageId: String): ApiResult<
 suspend fun PickleApi.voicePreview(accessToken: String, voice: String, lang: String): ApiResult<ByteArray> =
     getBytes("v1/pickle/voice/$voice/preview", accessToken, mapOf("lang" to lang))
 
+/** 목록에 없는 서비스의 연결을 부탁한다. */
+suspend fun PickleApi.requestConnection(accessToken: String, name: String): ApiResult<Unit> =
+    post("v1/connection-requests", buildJsonObject { put("name", name) }.toString(), accessToken) { }
+
 suspend fun PickleApi.setPeerShare(accessToken: String, connectionId: String, peerShare: String): ApiResult<Unit> =
     patch("v1/connections/$connectionId", buildJsonObject { put("peerShare", peerShare) }.toString(), accessToken) { }
+
+suspend fun PickleApi.setMcpPeerShare(accessToken: String, serverId: String, peerShare: String): ApiResult<Unit> =
+    patch("v1/mcp/$serverId", buildJsonObject { put("peerShare", peerShare) }.toString(), accessToken) { }
+
+suspend fun PickleApi.setPhonebookPeerShare(accessToken: String, peerShare: String): ApiResult<Unit> =
+    patch("v1/phonebook", buildJsonObject { put("peerShare", peerShare) }.toString(), accessToken) { }
 
 suspend fun PickleApi.mcpServers(accessToken: String): ApiResult<McpServers> =
     get("v1/mcp/servers", accessToken) { WireJson.decodeFromString<McpServers>(it) }
@@ -71,7 +84,7 @@ suspend fun PickleApi.connectUserMcp(accessToken: String, serverId: String, appC
         appChallenge?.let { put("appChallenge", it) }
         token?.let { put("token", it) }
     }
-    return post("v1/mcp/$serverId/connect", body.toString(), accessToken) { WireJson.decodeFromString<McpUserConnect>(it) }
+    return postWaiting("v1/mcp/$serverId/connect", body.toString(), accessToken) { WireJson.decodeFromString<McpUserConnect>(it) }
 }
 
 suspend fun PickleApi.completeMcp(accessToken: String, ticket: String, appVerifier: String): ApiResult<Unit> {
@@ -89,7 +102,7 @@ suspend fun PickleApi.addUserMcp(accessToken: String, actionId: String, appChall
         appChallenge?.let { put("appChallenge", it) }
         token?.let { put("token", it) }
     }
-    return post("v1/mcp/user-servers", body.toString(), accessToken) { WireJson.decodeFromString<McpUserConnect>(it) }
+    return postWaiting("v1/mcp/user-servers", body.toString(), accessToken) { WireJson.decodeFromString<McpUserConnect>(it) }
 }
 
 suspend fun PickleApi.setMcpAllowed(accessToken: String, serverId: String, tools: List<McpAllowedTool>): ApiResult<Unit> =

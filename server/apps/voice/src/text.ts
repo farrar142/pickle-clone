@@ -85,3 +85,8 @@ export function heardPart(sentence: string, playedSamples: number): string {
   const cut = sentence.lastIndexOf(' ', Math.floor(sentence.length * ratio));
   return cut > 0 ? sentence.slice(0, cut) : '';
 }
+
+/** 본인에게 거는 정해 둔 전화의 말. */
+export const wakeText = (purpose: string) => `안녕하세요, 피클이에요. ${purpose}`;
+export const WAKE_BYE_TEXT = '좋은 하루 보내세요.';
+export const WAKE_OFF_TEXT = '전화를 그만 걸라고 하셔서 끊었어요. 예약해 둔 전화를 끌까요?';

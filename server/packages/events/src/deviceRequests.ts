@@ -1,7 +1,7 @@
-import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, lt, notExists, or, sql, exists } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { calendarDevices, cards, deviceRequests, pendingActions, sessions, type Db, type DbExecutor } from '@pickle/db';
-import type { PatchOp } from '@pickle/protocol';
+import { calendarDevices, cards, deviceRequests, devices, pendingActions, phoneDataDevices, sessions, userLocations, type Db, type DbExecutor } from '@pickle/db';
+import type { PatchOp, PhoneKind } from '@pickle/protocol';
 import { eventChannel, type Envelope } from './bus.js';
 import { patchCardTx } from './cards.js';
 
@@ -172,4 +172,71 @@ export async function disableCalendarDevice(db: DbExecutor, userId: string, devi
     }
     return envs;
   });
+}
+
+/** 켠 행 가운데 지금 로그인해 있는 휴대폰의 것. 로그아웃한 휴대폰은 다시 로그인할 때까지 꺼진 것으로 본다. */
+export const signedInPhone = (db: DbExecutor) =>
+  exists(
+    db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(and(eq(sessions.userId, phoneDataDevices.userId), eq(sessions.deviceId, phoneDataDevices.deviceId), isNull(sessions.revokedAt))),
+  );
+
+/** 그 사용자의 휴대폰 가운데 하나라도 켠 것. */
+export async function phoneKinds(db: DbExecutor, userId: string): Promise<Set<PhoneKind>> {
+  const rows = await db.select({ kind: phoneDataDevices.kind }).from(phoneDataDevices).where(and(eq(phoneDataDevices.userId, userId), signedInPhone(db)));
+  return new Set(rows.map((r) => r.kind as PhoneKind));
+}
+
+/** [phoneKind] 를 켠 기기에 시킨다. 마지막으로 쓴 기기가 먼저고, [retry] 는 답이 없으면 다음 기기에 한 번 더(읽기만). */
+export async function askPhoneDevices(
+  deps: DeviceDeps,
+  ask: DeviceAsk & { phoneKind: PhoneKind; retry?: boolean },
+): Promise<DeviceOutcome | { status: 'no_device' }> {
+  const rows = await deps.db
+    .select({ deviceId: phoneDataDevices.deviceId })
+    .from(phoneDataDevices)
+    .innerJoin(devices, eq(devices.id, phoneDataDevices.deviceId))
+    .where(and(eq(phoneDataDevices.userId, ask.userId), eq(phoneDataDevices.kind, ask.phoneKind), signedInPhone(deps.db)))
+    .orderBy(sql`${devices.lastSeenAt} DESC NULLS LAST`, desc(phoneDataDevices.createdAt))
+    .limit(ask.retry ? 2 : 1);
+  let outcome: DeviceOutcome | { status: 'no_device' } = { status: 'no_device' };
+  for (const { deviceId } of rows) {
+    outcome = await requestDevice(deps, { userId: ask.userId, deviceId, kind: ask.kind, params: ask.params });
+    if (outcome.status !== 'no_answer') break;
+  }
+  return outcome;
+}
+
+/** 기기에서 한 가지를 끈다. 그 종류를 기다리는 요청은 닫는다. */
+export async function disablePhoneData(db: DbExecutor, userId: string, deviceId: string, kind: PhoneKind): Promise<void> {
+  // 위치를 끄면 백그라운드 위치도 꺼진다. 저장한 위치는 켠 행을 따라 지워진다.
+  const gone: PhoneKind[] = kind === 'location' ? ['location', 'location_background'] : [kind];
+  await db.transaction(async (tx) => {
+    await tx.delete(phoneDataDevices).where(and(eq(phoneDataDevices.userId, userId), eq(phoneDataDevices.deviceId, deviceId), inArray(phoneDataDevices.kind, gone)));
+    const asked = kind === 'alarm' ? sql`${deviceRequests.kind} = 'phone.clock'` : sql`${deviceRequests.kind} = 'phone.read' AND ${deviceRequests.params}->>'kind' = ${kind}`;
+    await tx
+      .update(deviceRequests)
+      .set({ state: 'expired' })
+      .where(and(eq(deviceRequests.userId, userId), eq(deviceRequests.deviceId, deviceId), eq(deviceRequests.state, 'open'), asked));
+  });
+}
+
+/** 새 위치가 오지 않으면 이만큼 뒤에 지운다. */
+export const LOCATION_KEEP_MS = 24 * 60 * 60_000;
+
+/** 로그아웃한 휴대폰이 올린 위치를 지운다. */
+export async function forgetLocation(db: DbExecutor, userId: string, deviceIds: string[]): Promise<void> {
+  if (deviceIds.length === 0) return;
+  await db.delete(userLocations).where(and(eq(userLocations.userId, userId), inArray(userLocations.deviceId, deviceIds)));
+}
+
+/** 오래된 위치와, 다른 길로 로그아웃된 휴대폰의 위치를 지운다. */
+export async function sweepLocations(db: DbExecutor, now: Date): Promise<void> {
+  const signedIn = db
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(and(eq(sessions.userId, userLocations.userId), eq(sessions.deviceId, userLocations.deviceId), isNull(sessions.revokedAt), gt(sessions.expiresAt, now)));
+  await db.delete(userLocations).where(or(lt(userLocations.at, new Date(now.getTime() - LOCATION_KEEP_MS)), notExists(signedIn)));
 }

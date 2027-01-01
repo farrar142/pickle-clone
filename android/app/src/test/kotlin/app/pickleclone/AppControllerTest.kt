@@ -1,5 +1,6 @@
 package app.pickleclone
 
+import app.pickleclone.ui.Incoming
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -95,6 +96,16 @@ class AppControllerTest {
     }
 
     @Test
+    fun 로그인해_있지_않으면_밖에서_온_것을_버린다() = runBlocking {
+        c.onLink("pickle://draft?text=hi")
+        assertEquals(Incoming.Draft::class, c.incoming.value!!::class)
+        c.consumed(c.incoming.value!!)
+        c.onLink("${fake.baseUrl}/app/ticket")
+        c.onLink("pickle://call")
+        assertNull(c.incoming.value)
+    }
+
+    @Test
     fun 티켓으로_돌아오면_교환해_세션을_저장한다() = runBlocking {
         fake.on("POST", "/v1/auth/ticket/redeem", """{"accessToken":"a1","refreshToken":"r1","expiresIn":900,"user":{"id":"u1","name":null,"onboardingStep":"terms"}}""")
         fake.on("GET", "/v1/me", """{"user":{"id":"u1"},"pickle":null,"onboardingStep":"terms"}""")
@@ -132,6 +143,17 @@ class AppControllerTest {
             c.onLink("${fake.baseUrl}/app/ticket?error=$code")
             assertEquals(code, expected, c.screen.value)
         }
+    }
+
+    @Test
+    fun 프로필_링크는_남의_프로필을_열고_다른_서버_링크는_버린다() = runBlocking {
+        c.onLink("https://other.example/u/abcdefghij12")
+        c.onLink("${fake.baseUrl}/u/short")
+        assertNull(c.openProfile.value)
+        c.onLink("${fake.baseUrl}/u/abcdefghij12")
+        assertEquals("abcdefghij12", c.openProfile.value)
+        c.closeProfile()
+        assertNull(c.openProfile.value)
     }
 
     @Test

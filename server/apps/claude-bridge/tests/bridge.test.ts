@@ -123,6 +123,8 @@ describe('claude-bridge', () => {
     const post = await start();
     await post(ask('fake-ok'));
     const { args, env } = seen();
+    // macOS 가 자식 프로세스에 스스로 넣는 값이다.
+    delete env.__CF_USER_TEXT_ENCODING;
     expect(args).toEqual([
       '-p', '--model', 'fake-ok', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
       '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--permission-mode', 'dontAsk',
@@ -195,7 +197,7 @@ describe('claude-bridge', () => {
         expect(out[2].delta).toEqual({ type: 'text_delta', text: '{"blocked":"none"}' });
         expect(out[4].delta.stop_reason).toBe('end_turn');
       } else {
-        expect(await res.json()).toMatchObject({ content: [{ type: 'text', text: '{"blocked":"none"}' }], stop_reason: 'end_turn', usage: { input_tokens: 11, output_tokens: 7 } });
+        expect(await res.json()).toMatchObject({ content: [{ type: 'text', text: '{"blocked":"none"}' }], stop_reason: 'end_turn', usage: { input_tokens: 11, output_tokens: 7, cache_creation_input_tokens: 5, cache_read_input_tokens: 3 } });
       }
     }
   });

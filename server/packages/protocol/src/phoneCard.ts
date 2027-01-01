@@ -1,6 +1,7 @@
 // 실제 전화 확인 카드 `phone-call-card@3` 의 상태와 글(명세 14 §6.4). 기록 상세의 줄도 같은 것을 쓴다.
 import { phoneTimeTerm, phoneWhen, type PhoneCallKind, type PhoneCallStatus, type PhoneResult, type PhoneTerms } from './calls.js';
 import type { PendingActionState } from './connect.js';
+import type { Translated } from './i18n.js';
 import { normalizePhoneNumber } from './phoneNumber.js';
 
 export const REAL_PHONE_TITLE = '전화 대행';
@@ -67,6 +68,7 @@ export interface PhoneCardSource {
   terms: PhoneTerms;
   existing: { date?: string; time?: string; name?: string } | null;
   disclose: string[];
+  secrets?: ReadonlyArray<Pick<PhoneSecret, 'label'>>;
   /** 내 번호를 남겨 달라는 부탁. */
   leaveNumber?: boolean;
 }
@@ -91,20 +93,39 @@ function termsText(t: PhoneTerms): string {
   return [when, t.items, t.people ? `${t.people}명` : '', t.name ? `${t.name} 이름으로` : ''].filter(Boolean).join(' · ');
 }
 
-/** 카드의 용건이 사용자의 말(`shown`)일 때, 통화에서 실제로 할 한국어 용건의 이름. */
+/** 카드의 용건과 통화에서 실제로 할 말의 언어가 다를 때, 할 말의 이름. */
 const SPOKEN_LABEL = '통화에서 할 말';
-const spokenApart = (v: { purpose: string; terms: PhoneTerms }) => !!v.terms.shown && v.terms.shown !== v.purpose;
+const spokenWords = (v: { purpose: string; terms: PhoneTerms }) => v.terms.spoken || v.purpose;
+const spokenApart = (v: { purpose: string; terms: PhoneTerms }) => spokenWords(v) !== (v.terms.shown || v.purpose);
+const LANGUAGE_NAMES: Record<Translated, string> = { en: 'English', ja: '日本語', 'zh-Hant': '繁體中文', tr: 'Türkçe' };
 
 /** 전화 기록의 용건 글. 사용자의 말로 보이면 통화에서 할 말을 둘째 줄에 붙인다. */
 export const phonePurpose = (v: { purpose: string; terms: PhoneTerms }): string =>
-  spokenApart(v) ? `${v.terms.shown}\n${SPOKEN_LABEL}: ${v.purpose}` : v.terms.shown || v.purpose;
+  spokenApart(v) ? `${v.terms.shown || v.purpose}\n${SPOKEN_LABEL}: ${spokenWords(v)}` : v.terms.shown || v.purpose;
 
 /** 용건 · 지금 예약(취소할 예약) · 확정해도 되는 것 · 알려 줄 것. */
+/** 통화에서 키패드로 누를, 사이트 없이 맡긴 항목(명세 21 §9). 값은 담지 않는다. */
+export interface PhoneSecret {
+  id: string;
+  label: string;
+  /** 이 통화에서 눌렀다(항목마다 한 번). */
+  pressedAt?: string;
+}
+
+export function phoneSecretRows(secrets: ReadonlyArray<Pick<PhoneSecret, 'label'>> | null | undefined): PhoneRow[] {
+  if (!secrets?.length) return [];
+  return [
+    { label: '키패드로 누를 값', value: secrets.map((s) => s.label).join(' · ') },
+    { label: '주의', value: '전화 상대가 이 값을 받아요', ours: true },
+  ];
+}
+
 export function realPhoneRows(v: PhoneCardSource): PhoneRow[] {
-  // 카드에는 사용자의 말로 쓴 용건을 보인다. 통화는 `purpose`(한국어)로 하므로 그것도 함께 보인다.
+  // 카드에는 사용자의 말로 쓴 용건을 보인다. 통화 언어가 다르면 통화에서 할 말도 함께 보인다.
   const purpose = v.terms.shown || v.purpose;
   const rows: PhoneRow[] = [{ label: '용건', value: v.kind ? `${KIND_LABELS[v.kind]} · ${purpose}` : purpose, ...(v.kind ? { ours: true } : {}) }];
-  if (spokenApart(v)) rows.push({ label: SPOKEN_LABEL, value: v.purpose });
+  if (v.terms.language) rows.push({ label: '통화 언어', value: LANGUAGE_NAMES[v.terms.language], ours: true });
+  if (spokenApart(v)) rows.push({ label: SPOKEN_LABEL, value: spokenWords(v) });
   if ((v.kind === 'change' || v.kind === 'cancel') && v.existing) {
     const current = [cardWhen(v.existing.date, v.existing.time), v.existing.name && `${v.existing.name} 이름`].filter(Boolean).join(' · ');
     if (current) rows.push({ label: v.kind === 'cancel' ? '취소할 예약' : '지금 예약', value: current, ours: true });
@@ -112,6 +133,7 @@ export function realPhoneRows(v: PhoneCardSource): PhoneRow[] {
   rows.push({ label: '확정해도 되는 것', value: v.kind === 'cancel' ? KIND_LABELS.cancel : termsText(v.terms) || (v.kind === 'tell' ? '전하기만 해요' : '묻기만 해요'), ours: true });
   const number = v.leaveNumber ? '내 번호(「내 번호를 알려 줘도 돼요」를 켜면 남겨요)' : '';
   rows.push({ label: '알려 줄 것', value: [...v.disclose, number].filter(Boolean).join(' · ') || '없음', ours: true });
+  rows.push(...phoneSecretRows(v.secrets));
   return rows;
 }
 
@@ -181,9 +203,9 @@ export function realPhoneResultText(kind: PhoneCallKind | null, result: PhoneRes
 }
 
 /** 전화 기록 목록의 짧은 결과. 말할 것이 없으면 null. */
-export function phoneResultLabel(p: { kind: PhoneCallKind | null; status: PhoneCallStatus; result: PhoneResult | null; answered: boolean }): string | null {
-  if (p.status === 'no_answer') return '안 받음';
-  if (p.status === 'declined') return '거절';
+export function phoneResultLabel(p: { kind: PhoneCallKind | null; status: PhoneCallStatus; result: PhoneResult | null; answered: boolean; busy?: boolean }): string | null {
+  if (p.status === 'no_answer') return '응답 없음';
+  if (p.status === 'declined') return p.busy ? '통화 중이라 못 받음' : '안 받음';
   if (p.status === 'cancelled') return '취소';
   if (p.status === 'failed') return p.answered ? '중간에 끊김' : null;
   if (p.status !== 'completed' || !p.result) return null;
@@ -206,6 +228,14 @@ export function phoneResultLabel(p: { kind: PhoneCallKind | null; status: PhoneC
 export function ownMobileNumber(raw: string): string | null {
   const number = normalizePhoneNumber(raw);
   return number && /^010\d{8}$/.test(number) ? number : null;
+}
+
+/** 국가 번호를 고른 휴대폰 번호의 저장 꼴. 한국은 `010…`, 다른 나라는 `+국가번호…`. */
+export function mobileNumberOf(raw: string, country: string): string | null {
+  if (country === '82') return ownMobileNumber(raw);
+  const digits = raw.replace(/[\s()-]/g, '');
+  const local = digits.replace(/^0/, '');
+  return /^\d+$/.test(digits) && /^\d{6,14}$/.test(local) ? `+${country}${local}` : null;
 }
 
 /** 숫자만 있는 번호에 하이픈을 넣는다(`normalizePhoneNumber` 의 결과). */

@@ -15,7 +15,11 @@ data class CurrentSetting(val setting: Setting, val lastMs: Long, val lastOnDays
 /** 사용 기록의 이름이 말하는 것. [name] 은 접두어를 뗀 이름, [kinds] 는 종류별 이벤트 수. */
 data class EventRecord(val name: String, val timeMs: Long, val kinds: Map<String, Int>, val bodyHash: String)
 
-enum class AccessCategory { LOGIN, CODE, CARD, SECRET, STATE, SETTING, CONNECTION, OTHER }
+/** [REQUEST] 는 노드가 연결한 앱·메일에 보낸 요청, [ACCOUNT] 는 그 앱의 로그인을 받고 갱신하고 끊은 일이다. */
+enum class AccessCategory { LOGIN, CODE, CARD, SECRET, STATE, SETTING, CONNECTION, REQUEST, ACCOUNT, OTHER }
+
+/** 최근 7일 요약과 줄이 말하는 일. */
+enum class AccessAction { READ, SEND, DELETE, CHANGE }
 
 /** 설정이 바뀐 줄의 [AccessEntry.type]. [AccessEntry.field] 는 유지 기간(일). */
 const val SETTING_TURNED_ON = "setting_on"
@@ -24,6 +28,10 @@ const val SETTING_PERIOD = "setting_period"
 
 private const val SAME_TASK_GAP_MS = 5 * 60_000L
 private val CARD_FIELDS = setOf("card_number", "card_cvc")
+private const val PROVIDER_REQUEST = "provider_request"
+private const val MAIL_REQUEST = "mail_request"
+private val ACCOUNT_EVENTS = setOf("token_exchange", "token_merge", "token_refresh", "token_revoke")
+private const val DAY_MS = 86_400_000L
 private val TASK_MEMO = Regex("^「(.*)」 작업에서 ")
 
 /** 로그인 상태 기록의 메모가 말하는 작업 제목. */
@@ -32,6 +40,10 @@ val AccessEntry.task: String?
 
 private val AccessEntry.isCardFill: Boolean
     get() = verified && category == AccessCategory.CARD && field in CARD_FIELDS && recordId != null && origin.isNotEmpty() && context.isNotEmpty()
+
+private fun AccessEntry.sameRequest(other: AccessEntry) =
+    verified && other.verified && category == AccessCategory.REQUEST && other.category == AccessCategory.REQUEST &&
+        provider == other.provider && service == other.service && action == other.action && context == other.context
 
 private fun AccessEntry.sameFill(other: AccessEntry) =
     other.isCardFill && recordId == other.recordId && origin == other.origin && context == other.context
@@ -42,13 +54,20 @@ private fun AccessEntry.sameFill(other: AccessEntry) =
  * 카드 번호와 CVC 를 넣은 기록은 작업 메모·카드·주소가 같고 5분 안이면 결제 한 번이다. 같은 칸을 또 넣었으면 다른 번이다.
  * 확인하지 못한 기록과 주소가 다른 기록은 묶지 않는다.
  *
+ * 앱에 보낸 요청은 바로 붙어 있고 날짜([sameDay]), 앱, 한 일, 메모가 같으면 한 줄이다.
+ *
  * 로그인 상태 줄은 같은 작업의 것을 모은다. 기록에는 작업을 가를 값이 없어(메모의 제목은 다른 작업도 같을 수 있다), 바로 붙어 있고 제목이 같고 5분 안인 줄만
  * 묶는다. 작업은 상태를 끝날 때 남기므로, 남긴 뒤에 되살린 줄은 다음 작업의 것이다. 메모를 모르는 줄은 혼자다.
  */
-fun foldRows(entries: List<AccessEntry>): List<List<AccessEntry>> {
+fun foldRows(
+    entries: List<AccessEntry>,
+    sameDay: (Long, Long) -> Boolean = { a, b -> a / DAY_MS == b / DAY_MS },
+): List<List<AccessEntry>> {
     val rows = mutableListOf<MutableList<AccessEntry>>()
     for (entry in entries) {
-        val row = if (entry.isCardFill) rows.lastOrNull { entry.sameFill(it.first()) }?.takeIf {
+        val row = if (entry.category == AccessCategory.REQUEST) rows.lastOrNull()?.takeIf {
+            entry.sameRequest(it.last()) && sameDay(entry.timeMs, it.last().timeMs)
+        } else if (entry.isCardFill) rows.lastOrNull { entry.sameFill(it.first()) }?.takeIf {
             it.none { other -> other.field == entry.field } && it.last().timeMs - entry.timeMs <= SAME_TASK_GAP_MS
         } else rows.lastOrNull()?.takeIf {
             val later = it.last()
@@ -74,16 +93,22 @@ data class AccessEntry(
     val recordId: String? = null,
     val origin: String = "",
     val context: String = "",
+    val provider: String = "",
+    /** 제공자 안의 제품(`gmail` 처럼). 모르면 [provider]. */
+    val service: String = "",
+    val action: AccessAction? = null,
+    /** 보낸 요청의 방법(메일은 한 일의 이름)과 호스트+경로. */
+    val method: String = "",
+    val target: String = "",
 )
 
-/** [unverified] 는 「확인하지 못한 기록이 있어요」. */
-data class AccessEntries(val entries: List<AccessEntry>, val unverified: Boolean)
+/** [missing] 은 서명한 목록에는 있는데 내용을 받지 못한 건수, [unverified] 는 받은 내용이 이름과 맞지 않는 건수. */
+data class AccessEntries(val entries: List<AccessEntry>, val missing: Int, val unverified: Int)
 
 /** 최근 7일의 횟수. [atLeast] 면 숫자 옆에 「이상」. */
-data class AccessUsage(val login: Int, val card: Int, val secret: Int, val atLeast: Boolean)
+data class AccessUsage(val read: Int, val send: Int, val delete: Int, val change: Int, val atLeast: Boolean)
 
 private const val RTIME_TOP = 9_999_999_999_999L
-private const val DAY_MS = 86_400_000L
 private const val SETTING_ON_DAYS = 364
 private const val MAX_EVENTS = 128
 private const val MAX_BODY_BYTES = 1_048_576
@@ -205,56 +230,64 @@ class AccessLog(private val keys: AccountKeys) {
                 else -> events.filterNot { it.text("t")!!.startsWith(UNUSED_PREFIX) || it.text("t") in NOT_USES }.map { entryOf(record, it) }
             }
         }
-        return AccessEntries(entries, opened.any { it.second == null })
+        var missing = 0
+        var unverified = 0
+        for ((record, events) in opened) {
+            if (events != null || record.name in unused) continue
+            val count = record.kinds.filterKeys { !it.startsWith(UNUSED_PREFIX) && it !in NOT_USES }.values.sum()
+            if (bodies[record.name] == null) missing += count else unverified += count
+        }
+        return AccessEntries(entries, missing, unverified)
     }
 
     private fun entryOf(record: EventRecord, event: JsonObject): AccessEntry {
         val type = event.text("t")!!
+        val provider = event.text("provider").orEmpty()
+        val method = event.text(if (type == MAIL_REQUEST) "action" else "method").orEmpty()
+        val host = event.text("host").orEmpty()
+        val path = event.text("path").orEmpty()
+        val context = event.text("context").orEmpty()
         return AccessEntry(
             record = record.name,
-            timeMs = record.timeMs,
-            category = categoryOf(type, event.text("name").orEmpty(), event.text("kind").orEmpty(), event.text("context").orEmpty()),
+            // 초 단위 시각은 노드가 적은 일의 시각이다. 없으면 기록의 시각.
+            timeMs = event.long("time_ms")?.takeIf { it > 0 } ?: record.timeMs,
+            category = categoryOf(type, event.text("name").orEmpty(), event.text("kind").orEmpty(), context),
             type = type,
             verified = true,
             field = event.text("field").orEmpty(),
             recordId = event.text("record_id"),
             origin = event.text("origin").orEmpty(),
-            context = event.text("context").orEmpty().removePrefix(CODE_MARK),
+            context = context.removePrefix(CODE_MARK),
+            provider = provider,
+            service = serviceOf(provider, host, path),
+            action = actionOf(type, method, host, path, context),
+            method = method,
+            target = host + path,
         )
     }
 
-    /**
-     * 최근 7일의 로그인·카드·비밀 정보 횟수. [names] 는 그 기간까지 읽은 사용 목록, [complete] 는 목록을
-     * 끝(또는 기간 밖)까지 읽었는지. 비밀 정보와 로그인은 이름만으로 나눌 수 없어 내용을 연다.
-     */
+    /** 최근 7일의 읽기·보내기·지우기·바꾸기 횟수. [names] 는 그 기간까지 읽은 사용 목록, [complete] 는 목록을 끝(또는 기간 밖)까지 읽었는지. */
     fun usage(names: List<String>, bodies: Map<String, String?>, nowMs: Long, complete: Boolean): AccessUsage {
         val unused = mutableSetOf<String>()
         val opened = open(names, bodies, unused).filter { it.first.timeMs >= nowMs - 7 * DAY_MS }
-        var login = 0
-        // 카드는 화면의 줄처럼 결제 한 번을 하나로 센다.
-        val cards = mutableListOf<AccessEntry>()
-        var secret = 0
+        val counts = IntArray(AccessAction.entries.size)
         var atLeast = !complete
         for ((record, events) in opened) {
             if (record.name in unused) continue
             if (events == null) {
-                // 인증번호는 이름만으로 안다. 나머지는 셀 수 없다.
-                login += maxOf(0, (record.kinds[TOTP] ?: 0) - (record.kinds[UNUSED_PREFIX + TOTP] ?: 0))
-                atLeast = true
+                // 값을 꺼낸 것은 이름만으로 읽기다. 보낸 요청은 무엇을 했는지 알 수 없다.
+                for (kind in listOf(RELEASE, TOTP)) {
+                    counts[AccessAction.READ.ordinal] += maxOf(0, (record.kinds[kind] ?: 0) - (record.kinds[UNUSED_PREFIX + kind] ?: 0))
+                }
+                if (PROVIDER_REQUEST in record.kinds || MAIL_REQUEST in record.kinds) atLeast = true
                 continue
             }
-            for (event in events) {
-                val type = event.text("t")
-                if (type != RELEASE && type != TOTP) continue
-                when (categoryOf(type, event.text("name").orEmpty(), event.text("kind").orEmpty(), event.text("context").orEmpty())) {
-                    AccessCategory.LOGIN, AccessCategory.CODE -> login++
-                    AccessCategory.CARD -> cards += entryOf(record, event)
-                    AccessCategory.SECRET -> secret++
-                    AccessCategory.STATE, AccessCategory.SETTING, AccessCategory.CONNECTION, AccessCategory.OTHER -> {}
-                }
-            }
+            for (event in events) entryOf(record, event).action?.let { counts[it.ordinal]++ }
         }
-        return AccessUsage(login, foldRows(cards).size, secret, atLeast)
+        return AccessUsage(
+            counts[AccessAction.READ.ordinal], counts[AccessAction.SEND.ordinal],
+            counts[AccessAction.DELETE.ordinal], counts[AccessAction.CHANGE.ordinal], atLeast,
+        )
     }
 
     /** 최신부터. `no_<kind>` 가 가리키는 기록은 [unused] 에 담는다. */
@@ -267,6 +300,8 @@ class AccessLog(private val keys: AccountKeys) {
 
     /** 저장한 값의 이름 접두어가 먼저고, 그다음 이벤트와 항목의 종류. */
     private fun categoryOf(type: String, name: String, kind: String, context: String): AccessCategory = when {
+        type == PROVIDER_REQUEST || type == MAIL_REQUEST -> AccessCategory.REQUEST
+        type in ACCOUNT_EVENTS -> AccessCategory.ACCOUNT
         // 연결한 서비스의 기록(명세 06 §7). 만든 줄(`secret_store`)도 여기다.
         name.startsWith("CONN_") -> AccessCategory.CONNECTION
         name.startsWith("LOGIN_") -> AccessCategory.LOGIN
@@ -277,6 +312,37 @@ class AccessLog(private val keys: AccountKeys) {
         type == TOTP -> AccessCategory.CODE
         kind == RecordKind.VAULT_CARD.wire -> AccessCategory.CARD
         else -> AccessCategory.OTHER
+    }
+
+    /** 업스트림 공개 프로그램과 같은 가름. 값을 꺼낸 일은 읽기다. */
+    private fun actionOf(type: String, method: String, host: String, path: String, context: String): AccessAction? = when (type) {
+        RELEASE, TOTP -> AccessAction.READ
+        MAIL_REQUEST -> if (method == "submit") AccessAction.SEND else AccessAction.READ
+        PROVIDER_REQUEST -> when {
+            path.endsWith("/send") || path.endsWith("/sendMail") || path == "/api/chat.postMessage" -> AccessAction.SEND
+            method == "POST" && path.endsWith("/messages") && ("/chats/" in path || "/channels/" in path) -> AccessAction.SEND
+            host == "api.link.com" && method == "POST" && path.startsWith("/spend_requests") -> AccessAction.CHANGE
+            method == "GET" || READ_MEMOS.any(context::startsWith) -> AccessAction.READ
+            method == "DELETE" -> AccessAction.DELETE
+            else -> AccessAction.CHANGE
+        }
+        else -> null
+    }
+
+    private fun serviceOf(provider: String, host: String, path: String): String = when (provider) {
+        "google_workspace" -> when {
+            host == "gmail.googleapis.com" -> "gmail"
+            path.startsWith("/calendar/") -> "google_calendar"
+            path.startsWith("/drive/") || path.startsWith("/upload/drive/") -> "google_drive"
+            else -> provider
+        }
+        "microsoft", "microsoft_graph" -> when {
+            "/chats/" in path || "/teams/" in path || "/joinedTeams" in path -> "teams"
+            "/messages" in path || "/mailFolders" in path || "/sendMail" in path -> "outlook_mail"
+            "/events" in path || "/calendar" in path -> "outlook_calendar"
+            else -> provider
+        }
+        else -> provider
     }
 
     /** `front.tag` 의 `tag` 가 이 키의 것이면 접두어를 뗀 이름의 조각들. */
@@ -297,5 +363,6 @@ class AccessLog(private val keys: AccountKeys) {
 
     private companion object {
         val KIND = Regex("[a-z0-9_]{1,32}")
+        val READ_MEMOS = listOf("git fetch ", "gh GET ", "gh HEAD ", "gh graphql read ")
     }
 }

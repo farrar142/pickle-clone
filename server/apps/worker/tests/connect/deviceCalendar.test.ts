@@ -40,6 +40,8 @@ beforeAll(async () => {
     if (env.type !== 'device.request' || !answering) return;
     const { requestId, deviceId, kind, params } = env.payload;
     if (kind === 'calendar.write') writes.push(params);
+    // 만든 일정은 다시 읽힌다.
+    if (kind === 'calendar.write' && params.op === 'create') events = [...events, { ...dentist, id: '99', title: params.values!.title, start: params.values!.start, end: params.values!.end, recurring: false }];
     const answer = kind === 'calendar.write' ? writeReply : { ok: true, result: { events, calendars: [{ id: '1', name: '내 캘린더', writable: true, primary: true }], truncated: false } };
     void answerDeviceRequest(e.t.db, e.redis, { userId: channel.split(':').at(-1)!, deviceId, requestId, ...answer, now: clock });
   });
@@ -95,8 +97,8 @@ describe('휴대폰 캘린더 고치기·지우기', () => {
       { label: '캘린더', value: '내 캘린더' },
       { label: '제목', value: '치과' },
       { label: '시각', value: '12월 24일 (목) 15:00 ~ 16:00 → 12월 24일 (목) 16:00 ~ 17:00' },
-      { label: '반복', value: '이번 한 번만' },
-      { label: '주의', value: '되돌릴 수 없어요' },
+      { label: '반복', value: '이번 한 번만', ours: true },
+      { label: '주의', value: '되돌릴 수 없어요', ours: true },
     ]);
     await press(userId);
     expect(writes).toEqual([
@@ -146,12 +148,12 @@ describe('휴대폰 캘린더 고치기·지우기', () => {
 describe('휴대폰 캘린더 만들기와 읽기', () => {
   const add = { quote: '휴대폰에 치과', title: '치과', start: '2026-12-24T15:00', calendar: '휴대폰' };
 
-  it('「휴대폰에」는 휴대폰의 기본 캘린더에 넣고, 같은 일정이 있으면 만들지 않는다', async () => {
+  it('「휴대폰에」는 휴대폰의 기본 캘린더에 바로 넣고 「되돌리기」로 지운다. 같은 일정이 있으면 만들지 않는다', async () => {
     const { userId } = await phoneUser();
     await say(userId, 'add_event', add, '휴대폰에 치과 넣어 줘');
-    await press(userId);
     expect(writes[0]).toMatchObject({ op: 'create', calendarId: '1', values: { title: '치과', start: '2026-12-24T06:00:00.000Z', allDay: false } });
-    events = [dentist];
+    await press(userId);
+    expect(writes[1]).toMatchObject({ op: 'delete', eventId: '99', calendarId: '1' });
     await say(userId, 'add_event', add, '휴대폰에 치과 넣어 줘');
     expect(await actions(userId)).toHaveLength(1);
     expect(await bubbles(userId)).toContain('같은 일정이 이미 있어요');

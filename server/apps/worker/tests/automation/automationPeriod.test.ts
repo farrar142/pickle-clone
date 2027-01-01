@@ -4,7 +4,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { automations, connections, events, messages, users } from '@pickle/db';
-import { toWireAutomation, updateAutomation } from '@pickle/events';
+import { toWireAutomation, updateAutomation, ON_LIMIT_TEXT, SCHEDULE_LIMITS } from '@pickle/events';
 import { loadConnectSettings } from '@pickle/protocol';
 import type { Watcher } from '@pickle/core/base/automationContract.js';
 import { runAutomationJob, sweepAutomations } from '@pickle/core/automation/engine.js';
@@ -203,6 +203,17 @@ describe('자동화의 끝나는 때', () => {
     expect(said).toHaveLength(3);
     expect(said[2]).toContain('까지라 끝냈어요.');
     expect((await only(userId)).state).toBe('ended');
+  });
+
+  it('바꿔 만들기가 켜기 한도에 걸리면 옛 자동화가 그대로 남는다', async () => {
+    const { userId } = await connected();
+    const old = await only(userId);
+    await e.t.db.update(automations).set({ trigger: { type: 'mail', from: [], about: '결제 관련 메일' } }).where(eq(automations.id, old.id));
+    const others = Array.from({ length: SCHEDULE_LIMITS.on }, (_, k) => ({ userId, title: `다른 일 ${k}`, instruction: '할 일', trigger: { type: 'mail' as const, from: [`a${k}@example.com`] }, action: 'notify' as const, options: { repeat: 'every' as const, ringAtNight: false } }));
+    await e.t.db.insert(automations).values(others);
+    expect(await call(userId, SAID, 'create_automation', ASKED)).toMatchObject({ text: expect.stringContaining(ON_LIMIT_TEXT) });
+    const [kept] = await e.t.db.select().from(automations).where(eq(automations.id, old.id));
+    expect(kept).toMatchObject({ deletedAt: null, state: 'on', instruction: old.instruction });
   });
 
   it('메일 내용이 있어야 하는 일과 금액 기준을 버린 글 지켜보기는 만들지 않는다', async () => {
@@ -433,5 +444,32 @@ describe('말에서 읽는 끝나는 때', () => {
     expect(withoutWhen('매주 월요일 9시에 주간 보고 쓰라고 알려줘')).toBe('주간 보고 쓰라고 알려줘');
     expect(withoutWhen('내일의 날씨 알려줘')).toBe('내일의 날씨 알려줘');
     expect(withoutWhen('매일 9시에')).toBe('매일 9시에');
+  });
+});
+
+describe('취소표 지켜보기를 만든다', () => {
+  let e: Env;
+  let deps: FeatureDeps;
+  beforeAll(async () => {
+    e = await createEnv();
+    deps = { db: e.t.db, redis: e.redis, now: () => at(START), connect: loadConnectSettings({}), queues: e.queues } as unknown as FeatureDeps;
+  });
+  afterAll(async () => {
+    await e.close();
+  });
+
+  it('5분마다 보고, 한 번 나면 끝나며, 끝나는 때를 말하지 않으면 7일이다', async () => {
+    const userId = await newSettingUser(e);
+    const words = 'https://ticket.test/show/1 매진인데 취소표 나오면 알려줘';
+    const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: words } });
+    const chat = (await automationChatTools(deps, { userId, messageId: message.id, userText: words, marks: NO_MARKS }, ['web']))!;
+    const [made] = await chat.run([{ id: 'c1', name: 'create_automation', input: { quotes: ['매진인데 취소표 나오면 알려줘'], trigger: { type: 'web', url: 'https://ticket.test/show/1', watch: 'stock', seats: true }, action: 'notify' } }]);
+    expect(made!.ok, made!.text).toBe(true);
+    const [row] = await e.t.db.select().from(automations).where(eq(automations.userId, userId));
+    expect(row!.trigger).toMatchObject({ seats: true });
+    expect(row!.options).toMatchObject({ repeat: 'once', endsAt: new Date(at(START).getTime() + 7 * 24 * 60 * 60_000).toISOString() });
+    const said = (await e.t.db.select({ body: messages.body }).from(messages).where(eq(messages.userId, userId))).map((m) => (m.body as { text: string }).text).join('\n');
+    expect(said).toContain('자리가 나면');
+    expect(said).toContain('5분마다 확인');
   });
 });

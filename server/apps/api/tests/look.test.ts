@@ -27,15 +27,19 @@ describe('피클 모습', () => {
   it('저장하면 /v1/me 와 상대의 연락처에 보이고, 차단하면 빠진다', async () => {
     const [a, b] = [await person('가나'), await person('다라')];
     await b.call('POST', '/v1/contacts', { contactId: a.contactId });
-    const look = { kind: 'shape', shape: 'ㅎ', color: 'blue', material: 'knit' };
+    const look = { kind: 'shape', shape: 'ㅎ', color: 'indigo', material: 'gem' };
     expect((await a.call('PUT', '/v1/pickle/look', { look })).statusCode).toBe(200);
     expect((await a.call('GET', '/v1/me')).json().pickle.look).toEqual(look);
     expect(await types(a.id)).toContain('pickle.look');
     expect((await types(b.id)).filter((t) => t === 'contacts.changed').length).toBeGreaterThan(1);
     expect((await b.call('GET', '/v1/contacts')).json().contacts[0].look).toEqual(look);
     expect((await b.call('POST', '/v1/contacts/lookup', { contactId: a.contactId })).json().look).toEqual(look);
+    const lookup = async () => (await b.call('POST', '/v1/contacts/lookup', { contactId: a.contactId })).json().look;
+    // 상대가 나를 차단한 것은 드러나지 않는다(명세 21 §6).
     await h.t.db.execute(`insert into blocks (user_id, peer_user_id) values ('${a.id}', '${b.id}') on conflict do nothing`);
-    expect((await b.call('POST', '/v1/contacts/lookup', { contactId: a.contactId })).json().look).toBeUndefined();
+    expect(await lookup()).toEqual(look);
+    await h.t.db.execute(`insert into blocks (user_id, peer_user_id) values ('${b.id}', '${a.id}') on conflict do nothing`);
+    expect(await lookup()).toBeUndefined();
   });
 
   it('삭제한 사용자의 모습은 연락처에 없다', async () => {

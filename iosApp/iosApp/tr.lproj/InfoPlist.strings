@@ -1,0 +1,16 @@
+"NSCameraUsageDescription" = "Sohbet için fotoğraf çekmek ve bilgisayar bağlamak ya da kişi eklemek üzere QR kodu taramak için kullanılır.";
+"NSPhotoLibraryAddUsageDescription" = "Seçtiğin fotoğraf ve videoları Fotoğraflar uygulamasına kaydetmek için kullanılır.";
+"NSFaceIDUsageDescription" = "Uygulamanın kilidini açarken ve ödeme yöntemleri ile gizli bilgileri görüntülerken sen olduğunu doğrulamak için kullanılır.";
+"NSBluetoothAlwaysUsageDescription" = "Kasa anahtarlarını taşırken iki cihazın yakın olduğunu kontrol etmek için kullanılır.";
+"NSContactsUsageDescription" = "Rehberi bağladığında kişilerin adları ve telefon numaraları okunur ve Pickle sunucusunda saklanır.";
+"NSMicrophoneUsageDescription" = "Pickle ile konuşurken veya sesle yazarken mikrofon kullanılır.";
+"NSSpeechRecognitionUsageDescription" = "Söylediklerini yazıya çevirmek için kullanılır.";
+"NSCalendarsFullAccessUsageDescription" = "Telefon takvimini bağladığında etkinlikler okunur; onayladıkların oluşturulur veya değiştirilir. Etkinlik içeriği sunucudan ve model sağlayıcısından geçer.";
+"NSLocalNetworkUsageDescription" = "Aynı ağdaki bir test sunucusuna bağlanmak için kullanılır.";
+"NSRemindersFullAccessUsageDescription" = "İzin verirsen bir görev gerektirdiğinde anımsatıcılar okunur. Okunanlar sunucudan ve model sağlayıcısından geçer.";
+"NSPhotoLibraryUsageDescription" = "İzin verirsen bir görev gerektirdiğinde fotoğraf listesi okunur ve seçilen fotoğraflar sohbete getirilir. Fotoğraflar sunucudan ve model sağlayıcısından geçer.";
+"NSAppleMusicUsageDescription" = "İzin verirsen bir görev gerektirdiğinde müzik arşivin ve son çalınan şarkılar okunur. Okunanlar sunucudan ve model sağlayıcısından geçer.";
+"NSMotionUsageDescription" = "İzin verirsen bir görev gerektirdiğinde adım sayın okunur. Okunanlar sunucudan ve model sağlayıcısından geçer.";
+"NSAlarmKitUsageDescription" = "İstediğin alarmları kurup kapatmak ve zamanlayıcı çalıştırmak için kullanılır.";
+"NSLocationWhenInUseUsageDescription" = "Erişime izin verirseniz “yakınımda” soruları ve yol tarifi için mevcut konumunuz kullanılır. Konum sunucudan, model sağlayıcısından ve harita sağlayıcısından geçer.";
+"NSLocationAlwaysAndWhenInUseUsageDescription" = "Erişime izin verirseniz uygulama kapalıyken de konumunuz okunur; bir yere vardığınızda, oradan ayrıldığınızda veya uzağa gittiğinizde size mesaj gönderilir.";

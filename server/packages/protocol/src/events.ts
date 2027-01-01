@@ -1,10 +1,11 @@
 import type { ReplyQuote } from './remaining.js';
 import type { CallEndReason, CallStatus, PhoneCallStatus } from './calls.js';
 import type { PickleLook } from './look.js';
+import type { UsageResponse } from './usage.js';
 import { validateEventSchema } from './schemas.js';
 
 export const SERVER_EVENT_TYPES = [
-  'hello', 'message.created', 'message.updated', 'message.ack', 'status.changed', 'pickle.ready', 'card.created', 'card.patch', 'artifact.created', 'artifact.deleted', 'device.request', 'autonomy.changed', 'contacts.changed', 'peer.changed', 'connection.updated', 'connection.failed', 'schedule.updated', 'memory.updated', 'call.changed', 'phone.changed', 'phone.line', 'pc.status', 'push', 'transfer.changed', 'messages.rewound', 'pickle.look', 'mcp.changed',
+  'hello', 'message.created', 'message.updated', 'message.ack', 'message.receipt', 'status.changed', 'pickle.ready', 'card.created', 'card.patch', 'artifact.created', 'artifact.deleted', 'device.request', 'autonomy.changed', 'contacts.changed', 'peer.changed', 'connection.updated', 'connection.failed', 'schedule.updated', 'memory.updated', 'call.changed', 'phone.changed', 'phone.line', 'pc.status', 'push', 'transfer.changed', 'messages.rewound', 'pickle.look', 'mcp.changed', 'usage.changed',
 ] as const;
 export const CLIENT_EVENT_TYPES = ['message.send', 'choice.select', 'permission.answer'] as const;
 
@@ -32,6 +33,10 @@ export interface WireArtifact {
   createdAt: string;
   /** 보관함 목록에만: 「채팅에서 보기」가 여는 말의 번호. */
   messageSeq?: number;
+  /** 파일 검사 결과. 없으면 검사하지 않은 파일이다(명세 21 §16.5). */
+  scan?: 'clean' | 'flagged';
+  /** 브라우저로 받은 파일의 출처 호스트(명세 21 §16.18). */
+  source?: string;
 }
 
 export interface PatchOp {
@@ -55,6 +60,8 @@ export type ServerEvent =
   | Envelope<'message.updated', { message: WireMessage }>
   | Envelope<'message.ack', { clientId: string; messageId: string }>
   | Envelope<'status.changed', { text: string | null }>
+  /** 내 말을 worker 가 집었다(delivered)·답을 만들기 시작했다(read). 번호가 없다. */
+  | Envelope<'message.receipt', { messageIds: string[]; state: 'delivered' | 'read' }>
   | Envelope<'pickle.ready', Record<string, never>>
   | Envelope<'card.created', { cardId: string; messageId: string; bundleRef: string; state: Record<string, unknown> }>
   | Envelope<'card.patch', { cardId: string; ops: PatchOp[] }>
@@ -68,11 +75,13 @@ export type ServerEvent =
   | Envelope<'pickle.look', { look: PickleLook }>
   /** 내 MCP 연결이 바뀌었다. 앱은 다시 조회한다(명세 19 §4). */
   | Envelope<'mcp.changed', Record<string, never>>
+  /** 사용량 비율이 1% 바뀌었거나 소진·초기화(명세 21 §3). */
+  | Envelope<'usage.changed', UsageResponse>
   // 앱은 받으면 다시 조회한다(명세 05 §11).
   | Envelope<'contacts.changed', Record<string, never>>
   | Envelope<'peer.changed', { errandId: string }>
   // 연결·예약·기억이 바뀌었다. 앱은 받으면 다시 조회한다(명세 06 §11).
-  | Envelope<'connection.updated', { connectionId: string; linked?: 'google' | 'naver' }>
+  | Envelope<'connection.updated', { connectionId: string; linked?: 'google' | 'microsoft' | 'naver'; naverSetup?: string }>
   | Envelope<'connection.failed', { provider: string; reason: string }>
   | Envelope<'schedule.updated', { scheduleId: string }>
   | Envelope<'memory.updated', Record<string, never>>

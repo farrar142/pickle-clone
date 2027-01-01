@@ -19,7 +19,7 @@ export const noAppLink = (platform: AppPlatform | null): string => (platform ? '
 export function openAppPage(href: string | null, message = '', extra = ''): string {
   return `<!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>피클</title>
-<style>body{font-family:system-ui,sans-serif;background:#FBF9F4;color:#1B1C19;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;margin:0;gap:16px;padding:24px;text-align:center}a.open{background:#1E6B45;color:#fff;border-radius:12px;padding:14px 28px;text-decoration:none;font-size:18px}a{color:#1E6B45}code{font-size:22px;letter-spacing:2px}</style></head>
+<style>body{font-family:"Apple SD Gothic Neo","Hiragino Sans",system-ui,sans-serif;background:#FBF9F4;color:#1B1C19;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;margin:0;gap:16px;padding:24px;text-align:center}a.open{background:#1E6B45;color:#fff;border-radius:12px;padding:14px 28px;text-decoration:none;font-size:18px}a{color:#1E6B45}code{font-size:22px;letter-spacing:2px}</style></head>
 <body>${message ? `<p>${escapeHtml(message)}</p>` : ''}${href === null ? '' : `<a class="open" href="${escapeHtml(href)}">앱에서 열기</a>`}${extra}</body></html>`;
 }
 
@@ -47,7 +47,7 @@ export function registerAppTicketRoutes(app: FastifyInstance, ctx: AppContext): 
   app.get('/.well-known/apple-app-site-association', async (_req, reply) => {
     if (!config.iosAppId) return reply.status(404).send();
     return reply.header('cache-control', 'public, max-age=300').send({
-      applinks: { details: [{ appIDs: [config.iosAppId], components: ['/app/ticket', '/app/connect', '/add/*', '/join/*'].map((path) => ({ '/': path })) }] },
+      applinks: { details: [{ appIDs: [config.iosAppId], components: ['/app/ticket', '/app/connect', '/add/*', '/join/*', '/u/*'].map((path) => ({ '/': path })) }] },
       webcredentials: { apps: [config.iosAppId] },
     });
   });
@@ -55,7 +55,8 @@ export function registerAppTicketRoutes(app: FastifyInstance, ctx: AppContext): 
   app.get('/.well-known/assetlinks.json', async (_req, reply) =>
     reply.header('cache-control', 'public, max-age=300').send([
       {
-        relation: ['delegate_permission/common.handle_all_urls'],
+        // 패스키를 쓰는 서버는 앱이 이 도메인의 로그인 정보를 쓰게 한다.
+        relation: ['delegate_permission/common.handle_all_urls', ...(config.passkey ? ['delegate_permission/common.get_login_creds'] : [])],
         target: { namespace: 'android_app', package_name: config.androidPackage, sha256_cert_fingerprints: config.assetlinksFingerprints },
       },
     ]),

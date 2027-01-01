@@ -32,8 +32,11 @@ import app.pickleclone.ui.resources.vault_create_key
 import app.pickleclone.ui.resources.vault_error_network
 import app.pickleclone.ui.resources.vault_key_failed
 import app.pickleclone.ui.resources.vault_key_mismatch_detail
+import app.pickleclone.ui.resources.vault_account_other
+import app.pickleclone.ui.resources.sign_out
 import app.pickleclone.ui.resources.vault_key_mismatch_title
 import app.pickleclone.ui.resources.vault_key_searching
+import app.pickleclone.ui.resources.vault_key_sync_wait
 import app.pickleclone.ui.resources.vault_load_failed
 import app.pickleclone.ui.resources.vault_new_key
 import app.pickleclone.ui.resources.vault_new_key_confirm
@@ -56,7 +59,8 @@ sealed interface SetupState {
     data object Reading : SetupState
     data object Creating : SetupState
     data object Replaced : SetupState
-    data class Shown(val key: KeyState) : SetupState
+    /** [otherAccount] 면 이 기기의 키는 다른 계정의 것이다. */
+    data class Shown(val key: KeyState, val otherAccount: Boolean = false) : SetupState
 
     /** `creating` 이면 「다시 시도」가 키 만들기를 다시 한다. */
     data class Failed(val error: VaultError, val creating: Boolean) : SetupState
@@ -86,7 +90,7 @@ fun KeySetupScreen(vault: Vault, onSignInAgain: () -> Unit) {
         state = SetupState.Reading
         when (val r = vault.status()) {
             is VaultResult.Failed -> state = SetupState.Failed(r.error, creating = false)
-            is VaultResult.Ok -> if (r.value.key == KeyState.Ready) vault.closeSetup() else state = SetupState.Shown(r.value.key)
+            is VaultResult.Ok -> if (r.value.key == KeyState.Ready) vault.closeSetup() else state = SetupState.Shown(r.value.key, r.value.otherAccount)
         }
     }
 
@@ -119,6 +123,11 @@ fun KeySetupScreen(vault: Vault, onSignInAgain: () -> Unit) {
         onReplace = { confirming = true },
         onClose = vault::dismissSetup,
         onReceive = { receiving = true },
+        synced = vault.keysSynced,
+        onSignOut = {
+            vault.closeSetup()
+            onSignInAgain()
+        },
     )
 
     if (confirming) {
@@ -143,10 +152,13 @@ fun KeySetupContent(
     onReplace: () -> Unit,
     onClose: () -> Unit,
     onReceive: () -> Unit = {},
+    synced: Boolean = false,
+    onSignOut: () -> Unit = {},
 ) {
     val wide = Modifier.fillMaxWidth()
     val dock: @Composable ColumnScope.() -> Unit = {
         if (state == SetupState.Replaced) PickleButton(stringResource(Res.string.confirm), onClose, wide)
+        if (state is SetupState.Shown && state.otherAccount) PickleButton(stringResource(Res.string.sign_out), onSignOut, wide)
         if (state is SetupState.Shown && state.key == KeyState.NoServerKey) PickleButton(stringResource(Res.string.vault_create_key), onCreate, wide)
         if (state is SetupState.Shown && state.key == KeyState.Mismatch) PickleButton(stringResource(Res.string.vault_receive), onReceive, wide)
         if (state is SetupState.Shown && state.key != KeyState.NoServerKey) PickleButton(stringResource(Res.string.vault_new_key), onReplace, wide, ButtonKind.OutlineDanger)
@@ -170,6 +182,7 @@ fun KeySetupContent(
             SetupState.Reading -> {
                 Progress()
                 Headline(Res.string.vault_key_searching)
+                if (synced) Note(Res.string.vault_key_sync_wait)
             }
             SetupState.Creating -> Progress()
             SetupState.Replaced -> {
@@ -177,6 +190,7 @@ fun KeySetupContent(
                 Headline(Res.string.vault_new_key_done)
             }
             is SetupState.Shown -> if (state.key == KeyState.NoServerKey) {
+                if (state.otherAccount) Note(Res.string.vault_account_other)
                 PickleDisc(PickleTheme.sizes.pickleKey)
                 Headline(
                     when (subject) {
@@ -186,13 +200,15 @@ fun KeySetupContent(
                     },
                 )
             } else {
-                Headline(Res.string.vault_key_mismatch_title)
                 Text(
-                    stringResource(Res.string.vault_key_mismatch_detail),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
+                    stringResource(Res.string.vault_key_mismatch_title, deviceName()),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
                 )
+                if (state.otherAccount) Note(Res.string.vault_account_other)
+                Note(Res.string.vault_key_mismatch_detail)
+                if (synced) Note(Res.string.vault_key_sync_wait)
             }
             is SetupState.Failed -> Unit
         }
@@ -207,6 +223,11 @@ private fun failureText(failed: SetupState.Failed): String = stringResource(
         else -> if (failed.creating) Res.string.vault_key_failed else Res.string.vault_load_failed
     },
 )
+
+@Composable
+private fun Note(text: StringResource) {
+    Text(stringResource(text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+}
 
 @Composable
 private fun Headline(text: StringResource) {

@@ -1,5 +1,9 @@
 package app.pickleclone
 
+import org.robolectric.Shadows.shadowOf
+import androidx.test.core.app.ApplicationProvider
+import android.content.Intent
+import android.app.Application
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +63,13 @@ class ReplyRewindTest {
             }
         }
         rule.onNodeWithText("↩ 지운 메시지").assertExists()
+
+        rule.onNodeWithText("내일 회의").performSemanticsAction(SemanticsActions.OnLongClick)
+        rule.onNodeWithText("공유").performClick()
+        rule.runOnIdle {
+            val chooser = shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivity
+            assertEquals("내일 회의", chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)!!.getStringExtra(Intent.EXTRA_TEXT))
+        }
 
         rule.onNodeWithText("내일 회의").performSemanticsAction(SemanticsActions.OnLongClick)
         rule.onNodeWithText("답장").performClick()

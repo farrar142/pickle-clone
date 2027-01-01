@@ -28,6 +28,7 @@ import app.pickleclone.designsystem.resources.ic_language
 import app.pickleclone.designsystem.resources.ic_menu
 import app.pickleclone.designsystem.resources.ic_mic
 import app.pickleclone.designsystem.resources.ic_more_vert
+import app.pickleclone.designsystem.resources.ic_notifications_off
 import app.pickleclone.designsystem.resources.ic_search
 import app.pickleclone.designsystem.resources.ic_send
 import app.pickleclone.designsystem.resources.ic_share
@@ -64,6 +65,7 @@ object PickleIcons {
     val Menu = Res.drawable.ic_menu
     val Close = Res.drawable.ic_close
     val MoreVert = Res.drawable.ic_more_vert
+    val NotificationsOff = Res.drawable.ic_notifications_off
     val ChevronRight = Res.drawable.ic_chevron_right
     val ArrowBack = Res.drawable.ic_arrow_back
     val Share = Res.drawable.ic_share

@@ -90,6 +90,13 @@ actual fun rememberAttachmentPicker(onPicked: (List<PickSource>) -> Unit): Attac
     }
 }
 
+/**
+ * 다른 앱이 공유한 것. `content://` 만 읽는다: 우리 파일 주소나 `file://` 을 넘겨 앱의 것을 첨부하게 만들 수 없다.
+ */
+fun sharedSources(context: Context, uris: List<Uri>): List<PickSource> = uris
+    .filter { it.scheme == "content" && it.authority?.substringAfter('@')?.startsWith(context.packageName) == false }
+    .map { sourceOf(context.applicationContext, it) }
+
 private fun sourceOf(context: Context, uri: Uri): PickSource {
     val resolver = context.contentResolver
     val name = runCatching {
@@ -171,7 +178,7 @@ private suspend fun load(context: Context, uri: Uri, name: String, mime: String,
 }
 
 /** 사진을 긴 변 1600px JPEG 로 다시 써 위치·기기 정보를 없앤다. 못 읽으면 null(원본을 올리지 않는다). */
-private fun shrink(file: File, name: String): PickedFile? {
+internal fun shrink(file: File, name: String): PickedFile? {
     val bitmap = decodeUpright(file, LONG_SIDE) ?: return null
     file.writeBytes(jpeg(bitmap, PHOTO_BYTES))
     val jpegName = name.substringBeforeLast('.').ifBlank { "photo" } + ".jpg"

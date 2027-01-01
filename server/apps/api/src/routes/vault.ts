@@ -1,11 +1,14 @@
 import { randomBytes, randomUUID, createHash } from 'node:crypto';
-import { and, asc, eq, lte } from 'drizzle-orm';
+import { and, asc, eq, lte, ne } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { permissionRequests, tasks, vaultCardSites, vaultItems, vaultKeys, vaultOneTime, type DbExecutor } from '@pickle/db';
-import { announcePermissionAnswer, applyVaultAnswerTx, clearPending, markPending, waitNonePending, type VaultAnswer } from '@pickle/events';
+import { announcePermissionAnswer, applyVaultAnswerTx, clearPending, markPending, postMessage, waitNonePending, type VaultAnswer } from '@pickle/events';
+import { LOGIN_CODE_MASK } from '@pickle/protocol';
 import {
   cardSiteBindBytes,
+  itemSiteBindBytes,
   keyProofBytes,
+  sameServiceSites,
   VaultError,
   VAULT_LIMITS,
   verifyVaultSignature,
@@ -48,7 +51,8 @@ const LOG_NAME = /^(?!\.{1,2}$)[A-Za-z0-9_~.-]{1,900}$/;
 const CHALLENGE_TTL_SECONDS = 300;
 /** 노드가 맡긴 값을 지우는 가장 늦은 시각. */
 const ONE_TIME_TTL_MS = 24 * 3600_000;
-const ONE_TIME_PER_ACCOUNT = 8;
+/** 남용을 막는 상한. 금고 노드의 것(`deploy/vault-node` 의 패치)과 같다. */
+const ONE_TIME_PER_ACCOUNT = 100;
 
 const NODE_STATUS: Partial<Record<VaultErrorCode, number>> = {
   not_allowed: 403,
@@ -89,7 +93,7 @@ const itemView = (r: typeof vaultItems.$inferSelect): VaultItemView => ({
   label: r.label,
   sites: r.sites,
   allowPlain: r.allowPlain,
-  card: r.cardLast4 === null ? null : { last4: r.cardLast4, exp: r.cardExp ?? '', holder: r.cardHolder ?? '' },
+  card: r.cardLast4 === null ? null : { last4: r.cardLast4, exp: r.cardExp ?? '', holder: r.cardHolder ?? '', ...(r.cardZip ? { zip: r.cardZip } : {}) },
   hasTotp: r.totpRecord !== null,
   record: r.record as VaultRecord,
   totpRecord: r.totpRecord as VaultRecord | null,
@@ -325,6 +329,17 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
     return row;
   };
 
+  /** 그 로그인으로 남긴 상태를 지운다. 같은 서비스의 나라별 사이트의 것도 그 로그인의 것이지만, 따로 저장한 로그인이 있는 곳은 그 로그인의 것이다. */
+  const forgetLogin = async (userId: string, vault: VaultAdapters, row: { id: string; site: string | null }) => {
+    const others = await db.select({ site: vaultItems.site }).from(vaultItems).where(and(eq(vaultItems.userId, userId), eq(vaultItems.kind, 'login'), ne(vaultItems.id, row.id)));
+    const kept = new Set(others.map((o) => registrableDomain(o.site!)));
+    const peers = sameServiceSites(row.site!).map(registrableDomain).filter((d) => !kept.has(d));
+    for (const domain of new Set([registrableDomain(row.site!), ...peers])) {
+      await revokeLoginState(redis, userId, domain);
+      await vault.loginStates.delete({ userId, domain });
+    }
+  };
+
   route('PUT', '/v1/vault/items/:id', limits.saves, async ({ userId, vault, body, params }) => {
     const row = await myItem(userId, params.id!);
     const owner = await ownerOf(userId);
@@ -332,8 +347,7 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
     if (row.kind !== item.kind) throw badRequest();
     // 사이트나 아이디가 바뀌면 옛 계정의 로그인 상태는 남기지 않는다.
     if (item.kind === 'login' && (row.site !== item.site || row.username !== item.username)) {
-      await revokeLoginState(redis, userId, registrableDomain(row.site!));
-      await vault.loginStates.delete({ userId, domain: registrableDomain(row.site!) });
+      await forgetLogin(userId, vault, row);
     }
     try {
       await db.transaction((tx) => updateItem(tx, owner, row.id, item, new Date(now())));
@@ -349,8 +363,7 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
     const row = await myItem(userId, params.id!);
     // 연결 끊기는 그 사이트에서 로그아웃이다. 상태를 먼저 지워 실패하면 다시 누를 수 있게 한다.
     if (row.kind === 'login') {
-      await revokeLoginState(redis, userId, registrableDomain(row.site!));
-      await vault.loginStates.delete({ userId, domain: registrableDomain(row.site!) });
+      await forgetLogin(userId, vault, row);
     }
     await db.delete(vaultItems).where(eq(vaultItems.id, row.id));
     return {};
@@ -397,8 +410,8 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
   }
 
   /** 맡긴 값의 표시를 남긴다. 값은 앱이 노드 명령(`deposit`)으로 이미 맡겼다. */
-  async function keepOneTime(tx: DbExecutor, owner: VaultOwner, o: { id: string; taskId: string; label: string; site: string }): Promise<void> {
-    // 키 행을 잠가 개수를 센다(동시에 맡겨도 8개를 넘지 않는다).
+  async function keepOneTime(tx: DbExecutor, owner: VaultOwner, o: { id: string; taskId: string | null; label: string; site: string | null }): Promise<void> {
+    // 키 행을 잠가 개수를 센다(동시에 맡겨도 상한을 넘지 않는다).
     await tx.select({ keyId: vaultKeys.keyId }).from(vaultKeys).where(eq(vaultKeys.userId, owner.userId)).for('update');
     const at = now();
     await tx.delete(vaultOneTime).where(and(eq(vaultOneTime.userId, owner.userId), lte(vaultOneTime.expiresAt, new Date(at))));
@@ -429,11 +442,11 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
 
     const owner = await ownerOf(userId);
 
-    if (data.form === 'card_site') {
+    if (data.form === 'card_site' || data.form === 'item_site') {
       const bind = isObject(body) && onlyKeys(body, ['bind']) ? body.bind : undefined;
       if (typeof bind !== 'string') throw badRequest();
-      // 서명은 요청에 적힌 카드 기록과 체인으로 확인한다. 앱이 보낸 값은 서명뿐이다.
-      const signedBytes = cardSiteBindBytes({ userId, recordId: data.recordId!, chain: data.chain! });
+      // 서명은 요청에 적힌 항목 기록과 체인으로 확인한다. 앱이 보낸 값은 서명뿐이다.
+      const signedBytes = (data.form === 'card_site' ? cardSiteBindBytes : itemSiteBindBytes)({ userId, recordId: data.recordId!, chain: data.chain! });
       if (!verifyVaultSignature(owner.signPk, signedBytes, bind)) throw new ApiError(400, 'bad_bind', '서명이 맞지 않아요.');
       if (replay) return done();
       const out = await answer(
@@ -441,10 +454,17 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
         request.id,
         async (tx, open) => {
           if (!open) return false;
-          const [card] = await tx.select({ record: vaultItems.record }).from(vaultItems).where(and(eq(vaultItems.id, data.itemId!), eq(vaultItems.userId, userId))).for('update').limit(1);
-          // 카드를 띄운 사이에 카드가 바뀌었거나 지워졌다.
-          if ((card?.record as VaultRecord | undefined)?.id !== data.recordId) return false;
           const content = { bind, confirmedAt: new Date(now()) };
+          // 맡긴 값의 확인은 그 행에 둔다(값과 함께 지워진다).
+          if (!UUID.test(data.itemId!)) {
+            const [held] = await tx.select({ confirmed: vaultOneTime.confirmed }).from(vaultOneTime).where(and(eq(vaultOneTime.id, data.itemId!), eq(vaultOneTime.userId, userId))).for('update').limit(1);
+            if (!held) return false;
+            await tx.update(vaultOneTime).set({ confirmed: [...held.confirmed, { chain: data.chain!, bind }] }).where(eq(vaultOneTime.id, data.itemId!));
+            return true;
+          }
+          const [card] = await tx.select({ record: vaultItems.record }).from(vaultItems).where(and(eq(vaultItems.id, data.itemId!), eq(vaultItems.userId, userId))).for('update').limit(1);
+          // 카드를 띄운 사이에 항목이 바뀌었거나 지워졌다.
+          if ((card?.record as VaultRecord | undefined)?.id !== data.recordId) return false;
           await tx.insert(vaultCardSites).values({ itemId: data.itemId!, chain: data.chain!, ...content }).onConflictDoUpdate({ target: [vaultCardSites.itemId, vaultCardSites.chain], set: content });
           return true;
         },
@@ -452,24 +472,29 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
           kept
             ? { result: 'confirmed', status: 'done', doneText: data.purchase ? '결제하고 이곳에 넣기로 했어요' : '이곳에 넣기로 했어요', answerText: '이곳에 넣기' }
             : // 거절이 아니다: 모델이 다시 부르면 새 카드 기록으로 다시 묻는다.
-              { result: 'expired', status: 'expired', doneText: null, answerText: '카드가 바뀜' },
+              { result: 'expired', status: 'expired', doneText: null, answerText: data.form === 'card_site' ? '카드가 바뀜' : '저장한 값이 바뀜' },
       );
       return ended(out.open && out.written);
     }
 
     if (data.form === 'code' || (data.form === 'secret' && data.once)) {
-      const oneTimeId = isObject(body) && onlyKeys(body, ['oneTimeId']) ? body.oneTimeId : undefined;
-      if (typeof oneTimeId !== 'string' || !ONE_TIME_ID.test(oneTimeId) || data.site === null) throw badRequest();
+      // `chat`: 사용자가 채팅에 적은 번호를 앱이 암호화해 맡긴 것. 대화에는 가린 말만 남긴다.
+      const typedInChat = isObject(body) && body.chat === true && data.form === 'code';
+      const oneTimeId = isObject(body) && onlyKeys(body, ['oneTimeId', 'chat']) ? body.oneTimeId : undefined;
+      // 인증번호는 그 화면의 사이트에만 쓴다. 비밀 값은 사이트 없이도 맡긴다(작업에 묶지 않고 하루 둔다).
+      if (typeof oneTimeId !== 'string' || !ONE_TIME_ID.test(oneTimeId) || (data.form === 'code' && data.site === null)) throw badRequest();
       if (replay) return done();
       const code = data.form === 'code';
       const out = await answer(
         userId,
         request.id,
         async (tx, open) => {
-          if (open) await keepOneTime(tx, owner, { id: oneTimeId, taskId: request.taskId, label: data.label ?? '인증번호', site: storedSiteOf(data.site!) });
+          const site = data.site === null ? null : storedSiteOf(data.site);
+          if (open) await keepOneTime(tx, owner, { id: oneTimeId, taskId: site === null ? null : request.taskId, label: data.label ?? '인증번호', site });
         },
         () => ({ result: 'ready', status: 'done', doneText: code ? '보냈어요' : '맡겼어요', answerText: code ? '확인' : '맡김', itemId: oneTimeId }),
       );
+      if (typedInChat && out.open) await postMessage(db, redis, { userId, role: 'user', kind: 'text', body: { text: LOGIN_CODE_MASK }, clientId: `login-code:${request.id}` });
       return ended(out.open);
     }
 
@@ -478,7 +503,6 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
     // 카드에 보인 호스트가 아닌 곳에 쓰일 값으로 답할 수 없다.
     const site = data.site === null ? null : storedSiteOf(data.site);
     if (item.kind === 'login' && (site === null || item.site !== site)) throw badRequest();
-    if (item.kind === 'secret' && site !== null && !item.sites.includes(site)) throw badRequest();
     if (replay) return done(data.itemId);
     const out = await answer(
       userId,

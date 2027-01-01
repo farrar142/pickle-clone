@@ -22,7 +22,7 @@ import {
 import { instantOf, isMissed, MISS_AFTER_MS, parseScheduleRule } from '@pickle/protocol';
 import type { AutomationRow } from '../base/automationContract.js';
 import { automationMarks } from '../base/automationMarks.js';
-import { isQuiet, quietEnd } from '../notify/quiet.js';
+import { isQuiet, quietEnd, type QuietHours } from '../notify/quiet.js';
 import type { FeatureDeps } from '../base/feature.js';
 import { actionsDone } from '../task/interrupt.js';
 import { ACTIVE_STATUSES, transitionTask } from '../task/taskState.js';
@@ -38,9 +38,9 @@ export const RUN_LIMIT_MS = 15 * 60_000;
 export const COMPUTER_RUNS_PER_DAY = 5;
 export const LOOK_UPS_PER_RUN = 3;
 export const EXPIRED_TEXT = '시간이 지나 하지 않았어요';
-/** 대기가 만료하는 때. 조용한 시간에 뜬 자동화의 카드는 08:00 부터 센다(명세 11 §11). */
-export function waitDeadline(askedAt: Date, o: { automation: boolean; timeZone: string }): Date {
-  const from = o.automation && isQuiet(askedAt, o.timeZone) ? quietEnd(askedAt, o.timeZone) : askedAt;
+/** 대기가 만료하는 때. 조용한 시간에 뜬 자동화의 카드는 그 시간이 끝난 때부터 센다(명세 11 §11). */
+export function waitDeadline(askedAt: Date, o: { automation: boolean; timeZone: string; quiet?: QuietHours }): Date {
+  const from = o.automation && isQuiet(askedAt, o.timeZone, o.quiet) ? quietEnd(askedAt, o.timeZone, o.quiet) : askedAt;
   return new Date(from.getTime() + WAIT_EXPIRE_MS);
 }
 export const COMPUTER_LIMIT_TEXT = `오늘 예약한 작업이 컴퓨터를 쓸 수 있는 횟수(${COMPUTER_RUNS_PER_DAY}번)를 다 썼다. 컴퓨터를 쓰지 않고 지금까지의 결과로 마무리한다.`;
@@ -140,6 +140,7 @@ interface TaskRun {
   run: ScheduleRunRow;
   owner: { id: string; userId: string; title: string; marks: Marks; schedule: ScheduleRow | null };
   timezone: string;
+  quiet: QuietHours;
   status: string;
 }
 
@@ -152,7 +153,7 @@ const headingOf = (r: TaskRun): string => (r.owner.schedule ? runHeading(r.owner
 
 async function taskRunsWhere(db: Db, ...where: Parameters<typeof and>): Promise<TaskRun[]> {
   const rows = await db
-    .select({ run: scheduleRuns, schedule: schedules, automation: automations, timezone: users.timezone, status: tasks.status })
+    .select({ run: scheduleRuns, schedule: schedules, automation: automations, timezone: users.timezone, quiet: { quietOn: users.quietOn, quietFrom: users.quietFrom, quietTo: users.quietTo }, status: tasks.status })
     .from(scheduleRuns)
     .innerJoin(tasks, eq(tasks.id, scheduleRuns.taskId))
     .innerJoin(users, eq(users.id, tasks.userId))
@@ -160,9 +161,9 @@ async function taskRunsWhere(db: Db, ...where: Parameters<typeof and>): Promise<
     .leftJoin(automations, eq(automations.id, scheduleRuns.automationId))
     .where(and(...where))
     .orderBy(asc(scheduleRuns.slot));
-  return rows.map(({ run, schedule, automation, timezone, status }) => {
+  return rows.map(({ run, schedule, automation, timezone, quiet, status }) => {
     const of = (schedule ?? automation)!;
-    return { run, timezone, status, owner: { id: of.id, userId: of.userId, title: of.title, marks: schedule ?? automationMarks(automation as AutomationRow), schedule } };
+    return { run, timezone, quiet, status, owner: { id: of.id, userId: of.userId, title: of.title, marks: schedule ?? automationMarks(automation as AutomationRow), schedule } };
   });
 }
 
@@ -221,7 +222,7 @@ export async function sweepTaskRuns(deps: FeatureDeps): Promise<void> {
       }
       if (r.status === 'awaiting_permission') {
         const [open] = await openRequestOf(deps.db, taskId);
-        if (open && now >= waitDeadline(open.createdAt, { automation: !!run.automationId, timeZone: r.timezone })) {
+        if (open && now >= waitDeadline(open.createdAt, { automation: !!run.automationId, timeZone: r.timezone, quiet: r.quiet })) {
           await finishRun(deps, run.id, 'expired');
           continue;
         }

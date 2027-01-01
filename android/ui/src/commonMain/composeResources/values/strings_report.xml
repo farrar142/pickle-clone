@@ -13,13 +13,16 @@
     <string name="report_kind_privacy">개인정보·공개 범위</string>
     <string name="report_kind_account">계정</string>
     <string name="report_kind_other">기타</string>
-    <string name="report_body">설명</string>
-    <string name="report_body_help">어떻게 했는지, 무엇을 기대했는지, 실제로 무엇이 됐는지 10자 이상 적어 주세요.</string>
     <string name="report_attach">이 글 함께 보내기</string>
     <string name="report_send">보내기</string>
-    <string name="report_sent">보냈어요</string>
     <string name="report_failed">보내지 못했어요</string>
     <string name="report_limit">신고는 하루에 5건까지 보낼 수 있어요</string>
     <string name="report_files_add">스크린샷·녹화 붙이기</string>
     <string name="report_files_too_many">5개까지 붙일 수 있어요</string>
+    <string name="report_problem">문제</string>
+    <string name="report_repro">재현</string>
+    <string name="report_expected">기대</string>
+    <string name="report_actual">실제</string>
+    <string name="report_problem_help">무엇이 문제인지 10자 이상 적어 주세요.</string>
+    <string name="report_thanks">보냈어요. 보내 주셔서 고마워요</string>
 </resources>

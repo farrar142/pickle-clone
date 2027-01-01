@@ -1,7 +1,7 @@
 // 만들 문서의 `content`(명세 18 §3). 모양과 한도를 여기서 본다. 모델이 쓴 코드는 실행하지 않는다.
 import { ExtractFailure } from '../error.js';
 
-export const FORMATS = ['pptx', 'docx', 'xlsx', 'pdf'] as const;
+export const FORMATS = ['pptx', 'docx', 'xlsx', 'pdf', 'hwpx'] as const;
 export type Format = (typeof FORMATS)[number];
 
 export const MAKE_LIMITS = { chars: 100_000, slides: 30, sheets: 10, cells: 50_000, columns: 20, cellChars: 32_767, bytes: 20 * 1024 * 1024 };
@@ -27,10 +27,10 @@ export interface Sheet {
   rows: Cell[][];
 }
 
-export type Lang = 'ko' | 'en' | 'ja';
+export type Lang = 'ko' | 'en' | 'ja' | 'zh-Hant' | 'tr';
 
 export type MakeRequest = { title: string; lang: Lang } & (
-  | { format: 'docx' | 'pdf'; blocks: Block[] }
+  | { format: 'docx' | 'pdf' | 'hwpx'; blocks: Block[] }
   | { format: 'pptx'; slides: Slide[] }
   | { format: 'xlsx'; sheets: Sheet[] }
 );
@@ -58,7 +58,7 @@ export function parseRequest(bytes: Uint8Array): MakeRequest {
   }
   const body = record(raw);
   const format = FORMATS.find((f) => f === body.format) ?? bad();
-  const lang = body.lang === 'ja' || body.lang === 'en' ? body.lang : 'ko';
+  const lang = (['en', 'ja', 'zh-Hant', 'tr'] as const).find((l) => l === body.lang) ?? 'ko';
   const content = record(body.content);
 
   let chars = 0;

@@ -1,7 +1,8 @@
 import { and, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
-import { authCodes, authIdentities, authTickets, devices, passwordCredentials, pcPairings, pcs, phoneCalls, recoveryCodes, sessions, tasks, trustedDevices, users, vaultKeys, type Db, type DbExecutor } from '@pickle/db';
+import { authCodes, authIdentities, authTickets, devices, mfaChallenges, passwordCredentials, pcPairings, pcs, phoneCalls, recoveryCodes, sessions, tasks, trustedDevices, users, vaultKeys, type Db, type DbExecutor } from '@pickle/db';
 import { cancelRequested, cutLive, publishSessionCut } from '@pickle/events';
 import type { Redis } from 'ioredis';
+import { ApiError } from '../http.js';
 import { clearTransfer } from '../vaultTransfer.js';
 
 /**
@@ -10,6 +11,13 @@ import { clearTransfer } from '../vaultTransfer.js';
  */
 export async function lockUser(tx: DbExecutor, userId: string): Promise<void> {
   await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('no key update');
+}
+
+/** 잠근 뒤에 다시 본다: 확인하는 사이에 끊긴 세션으로는 쓰지 못한다. */
+export async function lockLiveSession(tx: DbExecutor, userId: string, sessionId: string): Promise<void> {
+  await lockUser(tx, userId);
+  const [live] = await tx.select({ id: sessions.id }).from(sessions).where(and(eq(sessions.id, sessionId), isNull(sessions.revokedAt))).limit(1);
+  if (!live) throw new ApiError(401, 'unauthorized', '로그인이 필요해요.');
 }
 
 /**
@@ -21,7 +29,7 @@ export async function cutSignIns(tx: DbExecutor, userId: string, at: Date, keepS
   const kept = keepSessionId ? (await tx.select({ deviceId: sessions.deviceId }).from(sessions).where(eq(sessions.id, keepSessionId)).limit(1))[0]?.deviceId : null;
   const revoked = await tx
     .update(sessions)
-    .set({ revokedAt: at })
+    .set({ revokedAt: at, endReason: 'protection' })
     .where(and(eq(sessions.userId, userId), isNull(sessions.revokedAt), keepSessionId ? ne(sessions.id, keepSessionId) : undefined))
     .returning({ id: sessions.id });
   await tx.update(devices).set({ fcmToken: null }).where(and(eq(devices.userId, userId), kept ? ne(devices.id, kept) : undefined));
@@ -29,6 +37,7 @@ export async function cutSignIns(tx: DbExecutor, userId: string, at: Date, keepS
   const [identity] = await tx.select({ subject: authIdentities.subject }).from(authIdentities).where(and(eq(authIdentities.userId, userId), eq(authIdentities.provider, 'password'))).limit(1);
   await tx.delete(authCodes).where(identity ? or(eq(authCodes.userId, userId), eq(authCodes.email, identity.subject)) : eq(authCodes.userId, userId));
   await tx.delete(authTickets).where(eq(authTickets.userId, userId));
+  await tx.delete(mfaChallenges).where(eq(mfaChallenges.userId, userId));
   return revoked.map((r) => r.id);
 }
 
@@ -70,13 +79,14 @@ export async function removeEmailLogin(tx: DbExecutor, userId: string, email: st
   if (others.length === 0 || others.length === identities.length) return null;
   const revoked = await tx
     .update(sessions)
-    .set({ revokedAt: at })
+    .set({ revokedAt: at, endReason: 'protection' })
     .where(and(eq(sessions.userId, userId), isNull(sessions.revokedAt), or(isNull(sessions.method), eq(sessions.method, 'password'))))
     .returning({ id: sessions.id, deviceId: sessions.deviceId });
   const deviceIds = revoked.flatMap((r) => (r.deviceId ? [r.deviceId] : []));
   if (deviceIds.length > 0) await tx.update(devices).set({ fcmToken: null }).where(and(eq(devices.userId, userId), inArray(devices.id, deviceIds)));
   await tx.delete(trustedDevices).where(eq(trustedDevices.userId, userId));
   await tx.delete(recoveryCodes).where(eq(recoveryCodes.userId, userId));
+  await tx.delete(mfaChallenges).where(and(eq(mfaChallenges.userId, userId), eq(mfaChallenges.method, 'password')));
   await tx.delete(authCodes).where(or(eq(authCodes.userId, userId), eq(authCodes.email, email)));
   await tx.delete(passwordCredentials).where(eq(passwordCredentials.userId, userId));
   await tx.delete(authIdentities).where(and(eq(authIdentities.userId, userId), eq(authIdentities.provider, 'password')));

@@ -1,4 +1,5 @@
 // 첨부 올리기·작은 그림·정책과 `DELETE /v1/artifacts/{id}`(명세 15 §3, §9).
+import { HEAD_BYTES, sniff, type Sniffed } from '@pickle/storage';
 import { statfs } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import type { Socket } from 'node:net';
@@ -7,11 +8,10 @@ import { pipeline } from 'node:stream/promises';
 import { and, eq, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { artifacts, uploadReservations } from '@pickle/db';
-import { deleteArtifact, RESERVATION_BEAT_MS, RESERVATION_STALE_MS, toWireArtifact } from '@pickle/events';
+import { deleteArtifact, fileScanner, scanFile, RESERVATION_BEAT_MS, RESERVATION_STALE_MS, toWireArtifact } from '@pickle/events';
 import type { ObjectStore } from '@pickle/storage';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
-import { HEAD_BYTES, sniff, type Sniffed } from '../attachments/sniff.js';
 import { ApiError, sendError } from '../http.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -157,12 +157,15 @@ export function registerAttachmentRoutes(app: FastifyInstance, ctx: AppContext):
       if (body.destroyed || (e as { code?: string }).code === 'ERR_STREAM_PREMATURE_CLOSE') throw broken();
       throw e;
     }
+    const scanner = fileScanner();
+    const stored = scanner ? await store.get(reservation.objectKey) : null;
+    const scan = stored ? await scanFile(stored, name, scanner) : null;
     const row = await db.transaction(async (tx) => {
       const [held] = await tx.delete(uploadReservations).where(eq(uploadReservations.id, reservation.id)).returning({ id: uploadReservations.id });
       if (!held) return null;
       const [created] = await tx
         .insert(artifacts)
-        .values({ userId, clientId, name, mime: found.mime, size, objectKey: reservation.objectKey })
+        .values({ userId, clientId, name, mime: found.mime, size, objectKey: reservation.objectKey, scan })
         .onConflictDoNothing()
         .returning();
       return created ?? null;

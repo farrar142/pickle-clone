@@ -1,5 +1,10 @@
 package app.pickleclone
 
+import app.pickleclone.ui.Incoming
+import app.pickleclone.protocol.PHONE_LOCATION
+import app.pickleclone.protocol.AccountSecurity
+import app.pickleclone.protocol.QuietHours
+import app.pickleclone.protocol.DeepLink
 import app.pickleclone.designsystem.pickleLookPng
 import app.pickleclone.protocol.PickleLook
 import app.pickleclone.protocol.WireJson
@@ -19,6 +24,7 @@ import kotlinx.datetime.todayIn
 import kotlin.time.Clock
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.CoroutineStart
@@ -28,6 +34,8 @@ import app.pickleclone.protocol.ReportRequest
 import app.pickleclone.protocol.AccountPatch
 import app.pickleclone.protocol.saveAccount
 import app.pickleclone.protocol.ACCOUNT_DELETED
+import app.pickleclone.protocol.ACCOUNT_SUSPENDED
+import app.pickleclone.protocol.AccountSuspension
 import app.pickleclone.protocol.ACCOUNT_DELETING
 import app.pickleclone.protocol.AccountDeletionPreview
 import app.pickleclone.protocol.accountDeletion
@@ -37,13 +45,27 @@ import app.pickleclone.ui.AccountSave
 import app.pickleclone.ui.AccountValues
 import app.pickleclone.ui.deviceRegion
 import app.pickleclone.protocol.PasswordRequest
+import app.pickleclone.protocol.PhoneLoginCodeRequest
+import app.pickleclone.protocol.PhoneLoginRequest
 import app.pickleclone.protocol.PasswordResponse
+import app.pickleclone.protocol.passkeyLoginOptions
+import app.pickleclone.protocol.passkeyLogin
+import app.pickleclone.protocol.mfaSignIn
+import app.pickleclone.protocol.mfaAsk
+import app.pickleclone.protocol.MfaRequest
+import app.pickleclone.protocol.MfaChallenge
 import app.pickleclone.protocol.RedeemResponse
 import app.pickleclone.protocol.ApiResult
+import app.pickleclone.protocol.ProfileEdit
+import app.pickleclone.protocol.WaitlistRequest
+import app.pickleclone.protocol.myProfile
+import app.pickleclone.protocol.saveProfile
+import app.pickleclone.protocol.setPickleVoice
 import app.pickleclone.protocol.AppVerifier
 import app.pickleclone.protocol.ApiDictationServer
 import app.pickleclone.protocol.ArchiveEngine
 import app.pickleclone.protocol.AttachmentLibrary
+import app.pickleclone.protocol.LinkPreviews
 import app.pickleclone.protocol.AttachmentTray
 import app.pickleclone.ui.AttachmentUi
 import app.pickleclone.protocol.BundleStore
@@ -53,10 +75,15 @@ import app.pickleclone.protocol.AuthLinkResult
 import app.pickleclone.protocol.ChatEngine
 import app.pickleclone.protocol.DeviceRequests
 import app.pickleclone.protocol.calendarTasks
+import app.pickleclone.protocol.PhoneAppTime
+import app.pickleclone.protocol.phoneDataTasks
+import app.pickleclone.ui.proactive.PhoneDataPlatform
+import app.pickleclone.ui.proactive.PhoneDataUi
 import app.pickleclone.ui.proactive.PhoneCalendarPlatform
 import app.pickleclone.protocol.ChatEvent
 import app.pickleclone.protocol.ConnectFlow
 import app.pickleclone.protocol.ContactLink
+import app.pickleclone.protocol.ProfileLink
 import app.pickleclone.protocol.JoinLink
 import app.pickleclone.protocol.Device
 import app.pickleclone.protocol.DictationServer
@@ -96,6 +123,7 @@ class AppController(
     val bundles: BundleStore = BundleStore(api, store),
     /** 보낸 첨부 다시 읽기와, 입력칸에 올리는 중인 것. */
     val attachmentLibrary: AttachmentLibrary = AttachmentLibrary(api, sessions),
+    val linkPreviews: LinkPreviews = LinkPreviews(api, sessions),
     val attachments: AttachmentTray = AttachmentTray(api, sessions, scope, attachmentLibrary),
     /** 브라우저 직접 조작. live 주소가 없으면 카드의 「직접 하기」가 열리지 않는다. */
     val takeovers: Takeovers = Takeovers(api, sessions, scope, liveUrl = ""),
@@ -106,14 +134,44 @@ class AppController(
     /** 휴대폰 캘린더. 서버가 시키는 읽기·쓰기를 한다. */
     val phoneCalendar: PhoneCalendarPlatform? = null,
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    /** 휴대폰 데이터와 알람. 서버가 시키는 읽기와 알람을 한다. */
+    phoneData: PhoneDataPlatform? = null,
     /** 세팅 화면을 남은 만큼만 더 보일 때 쓴다(시험은 바꿔 끼운다). */
     private val pause: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
     /** 위젯이 읽는 사본을 쓰는 곳. 위젯이 없는 빌드는 null. */
     private val widget: WidgetSnapshot? = null,
     val widgetPin: WidgetPin? = null,
     private val renderLook: (PickleLook) -> ByteArray = { pickleLookPng(it) },
+    /** 기기의 나라. 가입을 받는 지역인지 본다(시험은 바꿔 끼운다). */
+    private val region: () -> String? = { deviceRegion() },
 ) {
     val appVersion: String get() = install.appVersion
+
+    val phoneDataUi: PhoneDataUi? = phoneData?.let { PhoneDataUi(it, PhoneAppTime(it, now)) }
+
+    private val _updateRequired = MutableStateFlow<UpdateRequired?>(null)
+    val updateRequired: StateFlow<UpdateRequired?> = _updateRequired
+
+    /** 켤 때 한 번 묻는다. 못 받으면 막지 않는다. */
+    suspend fun checkVersion(platform: String) {
+        val policy = (api.appVersion(platform) as? ApiResult.Ok)?.value ?: return
+        val minimum = policy.minVersion ?: return
+        if (versionBelow(appVersion, minimum)) _updateRequired.value = UpdateRequired(policy.updateUrl)
+    }
+
+    private val _suspension = MutableStateFlow<AccountSuspension?>(null)
+
+    /** 정지된 계정이면 그 까닭. 화면 전체를 대신한다. */
+    val suspension: StateFlow<AccountSuspension?> = _suspension
+
+    /** 정지 상태를 읽는다. 정지가 풀렸으면 서버의 현재 단계로 다시 들어간다. 못 받으면 그대로 둔다. */
+    suspend fun checkSuspension() {
+        if (sessions.current() == null) return
+        val state = (sessions.authorized { api.suspension(it) } as? ApiResult.Ok)?.value ?: return
+        val was = _suspension.value
+        _suspension.value = state.takeIf { it.suspended }
+        if (was != null && !state.suspended) enterSignedIn()
+    }
 
     /** 세팅 화면에 들어온 시각. 세팅이 일찍 끝나도 이 화면을 [SETTING_MIN_MS] 는 보인다. */
     private var settingSince: Long? = null
@@ -126,6 +184,21 @@ class AppController(
     val look: StateFlow<PickleLook?> = _look
 
     val widgetRequests = WidgetRequests()
+
+    private val _incoming = MutableStateFlow<Incoming?>(null)
+
+    /** 화면이 한 번 쓰고 [consumed] 로 비운다. */
+    val incoming: StateFlow<Incoming?> = _incoming.asStateFlow()
+
+    /** 로그인해 있지 않으면 버린다. */
+    fun receive(incoming: Incoming) {
+        val current = _screen.value
+        if (current is Screen.Chat || current == Screen.Loading || current == Screen.Offline) _incoming.value = incoming
+    }
+
+    fun consumed(incoming: Incoming) {
+        _incoming.compareAndSet(incoming, null)
+    }
 
     private fun applyLook(look: PickleLook?) {
         store.setPickleLookCache(look?.let { WireJson.encodeToString(PickleLook.serializer(), it) })
@@ -186,6 +259,19 @@ class AppController(
     /** 링크로 받은 피클 ID. 채팅에 들어와 있으면 연락처 탭이 「추가 확인」을 띄우고 [contactLinkShown] 으로 비운다. */
     val pendingContact: StateFlow<String?> = _pendingContact
 
+    /** 프로필 링크로 열 남의 프로필(공개 값). 가입 전에 받았으면 대화 화면에 오면 뜬다. */
+    private val _openProfile = MutableStateFlow<String?>(null)
+    val openProfile: StateFlow<String?> = _openProfile
+
+    fun closeProfile() {
+        _openProfile.value = null
+    }
+
+    /** 친구 알림을 눌렀다: 연락처 목록을 연다. 빈 ID 는 「추가 확인」 없이 목록이다. 기다리는 추가 링크는 덮지 않는다. */
+    fun showContacts() {
+        if (_pendingContact.value == null) _pendingContact.value = ""
+    }
+
     fun contactLinkShown() {
         setPendingContact(null)
     }
@@ -222,7 +308,8 @@ class AppController(
     init {
         scope.launch(start = CoroutineStart.UNDISPATCHED) { sessions.accountDeleted.collect { if (it) leaveDeleted() } }
         scope.launch(start = CoroutineStart.UNDISPATCHED) { chat.artifacts.collect { archive.onCreated(it) } }
-        val deviceRequests = DeviceRequests(api, sessions, store, scope, phoneCalendar?.let { calendarTasks(it) }.orEmpty())
+        val tasks = phoneCalendar?.let { calendarTasks(it) }.orEmpty() + phoneDataUi?.let { phoneDataTasks(it.platform, it.appTime, api, sessions) }.orEmpty()
+        val deviceRequests = DeviceRequests(api, sessions, store, scope, tasks)
         scope.launch(start = CoroutineStart.UNDISPATCHED) { chat.deviceRequests.collect(deviceRequests::handle) }
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             chat.deletedArtifacts.collect {
@@ -233,7 +320,12 @@ class AppController(
         sessions.addOnCleared {
             _look.value = null
             widgetRequests.clear()
+            _incoming.value = null
             widget?.clear()
+            phoneDataUi?.let {
+                it.platform.enabled = emptySet()
+                it.appTime.clear()
+            }
         }
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             chat.proactive.collect { ev ->
@@ -243,7 +335,10 @@ class AppController(
             }
         }
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            _screen.collect { if (it !is Screen.Chat && it != Screen.Loading && it != Screen.Offline) widgetRequests.clear() }
+            _screen.collect { if (it !is Screen.Chat && it != Screen.Loading && it != Screen.Offline) {
+                widgetRequests.clear()
+                _incoming.value = null
+            } }
         }
         widget?.let { snapshot ->
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -286,11 +381,16 @@ class AppController(
         archive.clear()
         attachments.clear()
         attachmentLibrary.clear()
+        linkPreviews.clear()
         _focusCard.value = null
         setPendingContact(null)
         accountLogin.clear()
+        twoStep.clear()
         proactive.connect.clear()
         pickleName = null
+        welcome = emptyList()
+        inviterName = null
+        _suspension.value = null
     }
 
     /** 서버가 계정 삭제를 켰는가. 못 받았으면 false. */
@@ -343,12 +443,45 @@ class AppController(
         enterSignedIn()
     }
 
+    private val _waitlisted = MutableStateFlow(store.waitlistToken() != null)
+
+    /** 이 기기에서 대기 신청을 했다. */
+    val waitlisted: StateFlow<Boolean> = _waitlisted
+
+    /** 지금 지역에서 가입을 받는가. 서버가 가리지 않거나 지역을 모르면 받는다. */
+    fun regionSupported(countries: List<String>): Boolean = countries.isEmpty() || (region()?.uppercase() ?: return true) in countries
+
+    /** 「대기 신청」: 번호 인증 화면을 연다. */
+    fun startWaitlist() {
+        _screen.value = Screen.Phone(inviteToken = null, waitlist = true)
+    }
+
+    private fun setWaitlistToken(token: String?) {
+        store.setWaitlistToken(token)
+        _waitlisted.value = token != null
+    }
+
+    /** 「신청 취소」. 서버에서 지우지 못하면 신청됨으로 남는다. */
+    suspend fun leaveWaitlist() {
+        val token = store.waitlistToken() ?: return
+        val r = api.leaveWaitlist(token)
+        // 400 은 서버가 모르는 값이다: 남겨 둘 것이 없다.
+        if (r is ApiResult.Ok || (r as? ApiResult.Failure)?.status == 400) setWaitlistToken(null)
+        else _screen.value = Screen.Invite(error = UiError.Network)
+    }
+
+    /** 초대 코드를 낸 사람. 가입 흐름에서 연락처에 넣고 알린다. */
+    private var inviter: String? = null
+    private var inviterName: String? = null
+    private var welcome: List<WelcomeStep> = emptyList()
+
     suspend fun submitInvite(code: String) {
         _screen.value = Screen.Invite(busy = true)
         _screen.value = when (val r = api.checkInvite(code.trim(), install.deviceId)) {
             is ApiResult.Ok -> {
-                // 만든 사람은 가입을 마치고 들어온 채팅에서 「추가 확인」으로 묻는다. 자동으로 추가하지 않는다.
-                r.value.inviterContactId?.let(::setPendingContact)
+                // 새로 가입하면 가입 흐름에서 추가한다. 이미 가입한 사람에게는 채팅에서 「추가 확인」으로 묻는다.
+                inviter = r.value.inviterContactId
+                inviter?.let(::setPendingContact)
                 Screen.Login(inviteToken = r.value.inviteToken)
             }
             is ApiResult.Failure -> Screen.Invite(error = inviteError(r.error?.code))
@@ -376,6 +509,8 @@ class AppController(
     /** 「나의 피클」 → 「로그인」. */
     val signInReturn = SignInReturn { sessions.current()?.userId }
 
+    val twoStep by lazy { TwoStep(api, sessions) }
+
     val accountLogin by lazy { AccountLogin(api, sessions, store, serverBaseUrl, ::device) }
 
     private fun emailError(r: ApiResult<*>) = EmailError((r as? ApiResult.Failure)?.let { it.error?.message.orEmpty() })
@@ -385,14 +520,71 @@ class AppController(
         val cur = _screen.value as? Screen.Login ?: return
         if (cur.busy) return
         _screen.value = cur.copy(busy = true, error = null, emailError = null)
-        val request = PasswordRequest(device(), email = email.trim(), password = password, trustToken = store.trustToken(serverBaseUrl))
+        val request = PasswordRequest(device(), email = email.trim(), password = password, trustToken = store.trustToken(serverBaseUrl), mfa = true)
         val r = api.password("login", request)
         val body = (r as? ApiResult.Ok)?.value
         val session = body?.session()
         when {
             session != null -> enter(session, body.trustToken)
+            body?.mfa != null -> startMfa(cur.inviteToken, body.mfa!!)
             body?.flowId != null -> _screen.value = Screen.Email(cur.inviteToken, EmailStep.DeviceCode(email.trim(), body.flowId!!, body.mail))
             else -> _screen.value = cur.copy(busy = false, error = null, emailError = emailError(r))
+        }
+    }
+
+    fun startPhone() {
+        val cur = _screen.value as? Screen.Login ?: return
+        _screen.value = Screen.Phone(cur.inviteToken)
+    }
+
+    /** 단계의 「뒤로」: 코드 단계면 번호로, 번호 단계면 로그인 화면으로. */
+    fun leavePhone() {
+        val cur = _screen.value as? Screen.Phone ?: return
+        _screen.value = when {
+            cur.codeId != null -> cur.copy(codeId = null, busy = false, error = null)
+            cur.waitlist -> Screen.Invite()
+            else -> Screen.Login(cur.inviteToken)
+        }
+    }
+
+    /** 코드를 보낸다(번호 단계와 「다시 보내기」). 서버는 번호가 등록돼 있지 않아도 같은 답을 준다. */
+    suspend fun sendPhoneLoginCode(number: String, country: String) {
+        val cur = _screen.value as? Screen.Phone ?: return
+        if (cur.busy) return
+        val busy = cur.copy(number = number.trim(), country = country, busy = true, error = null)
+        _screen.value = busy
+        val r = api.phoneLoginCode(PhoneLoginCodeRequest(busy.number, country, device()))
+        if (_screen.value != busy) return
+        val codeId = (r as? ApiResult.Ok)?.value?.codeId
+        _screen.value = if (codeId != null) busy.copy(codeId = codeId, busy = false) else busy.copy(busy = false, error = emailError(r))
+    }
+
+    suspend fun submitPhoneCode(code: String) {
+        val cur = _screen.value as? Screen.Phone ?: return
+        val codeId = cur.codeId ?: return
+        if (cur.busy) return
+        val busy = cur.copy(busy = true, error = null)
+        _screen.value = busy
+        if (cur.waitlist) {
+            val joined = api.joinWaitlist(WaitlistRequest(codeId, code.filterNot(Char::isWhitespace), cur.number, cur.country))
+            if (_screen.value != busy) return
+            if (joined is ApiResult.Ok) {
+                setWaitlistToken(joined.value.token)
+                _screen.value = Screen.Invite()
+            } else {
+                _screen.value = busy.copy(busy = false, error = emailError(joined))
+            }
+            return
+        }
+        val r = api.phoneLogin(PhoneLoginRequest(codeId, code.filterNot(Char::isWhitespace), cur.number, cur.country, device(), cur.inviteToken, mfa = true))
+        val body = (r as? ApiResult.Ok)?.value
+        val session = body?.session()
+        when {
+            session != null -> enter(session, null)
+            body?.mfa != null -> startMfa(cur.inviteToken, body.mfa!!)
+            // 이 번호의 계정이 없고 초대도 없다: 초대 코드부터 받는다.
+            (r as? ApiResult.Failure)?.error?.code == "invite_required" -> _screen.value = Screen.Invite(error = UiError.InviteRequired)
+            else -> _screen.value = busy.copy(busy = false, error = emailError(r))
         }
     }
 
@@ -425,6 +617,7 @@ class AppController(
             flowId = step.flowId.takeIf { !recovery },
             code = code.trim().takeIf { !recovery },
             recoveryCode = code.trim().takeIf { recovery },
+            mfa = true,
         )
         showRecovery(cur, api.password("reset/complete", request))
     }
@@ -433,9 +626,9 @@ class AppController(
     private fun showRecovery(cur: Screen.Email, r: ApiResult<PasswordResponse>) {
         val body = (r as? ApiResult.Ok)?.value
         val session = body?.session()
-        _screen.value = if (session != null) {
+        _screen.value = if (session != null || body?.mfa != null) {
             body.trustToken?.let { store.setTrustToken(serverBaseUrl, it) }
-            cur.copy(step = EmailStep.Recovery(body.recoveryCodes, session, body.keyTaken), busy = false, error = null)
+            cur.copy(step = EmailStep.Recovery(body.recoveryCodes, session, body.keyTaken, body.mfa), busy = false, error = null)
         } else {
             cur.copy(busy = false, error = emailError(r))
         }
@@ -464,11 +657,19 @@ class AppController(
                 _screen.value = if (token != null) cur.copy(step = EmailStep.NewPassword(step.email, token), busy = false, error = null) else cur.copy(busy = false, error = emailError(r))
             }
             is EmailStep.DeviceCode -> {
-                val request = PasswordRequest(device(), flowId = step.flowId, code = code.takeIf { !recovery }, recoveryCode = code.trim().takeIf { recovery })
+                val request = PasswordRequest(device(), flowId = step.flowId, code = code.takeIf { !recovery }, recoveryCode = code.trim().takeIf { recovery }, mfa = true)
                 val r = api.password("login/verify", request)
                 val body = (r as? ApiResult.Ok)?.value
                 val session = body?.session()
-                if (session != null) enter(session, body.trustToken) else _screen.value = cur.copy(busy = false, error = emailError(r))
+                val second = body?.mfa
+                when {
+                    session != null -> enter(session, body.trustToken)
+                    second != null -> {
+                        body.trustToken?.let { store.setTrustToken(serverBaseUrl, it) }
+                        startMfa(cur.inviteToken, second)
+                    }
+                    else -> _screen.value = cur.copy(busy = false, error = emailError(r))
+                }
             }
             else -> _screen.value = cur.copy(busy = false)
         }
@@ -482,7 +683,108 @@ class AppController(
 
     suspend fun recoverySaved() = emailStep { cur ->
         val step = cur.step as? EmailStep.Recovery ?: return@emailStep
-        enter(step.session, null)
+        val session = step.session
+        if (session != null) enter(session, null) else step.mfa?.let { startMfa(cur.inviteToken, it) }
+    }
+
+    /** 2단계 화면. 기본 방식으로 열고, 문자면 코드를 바로 보낸다. */
+    private suspend fun startMfa(inviteToken: String?, challenge: MfaChallenge) {
+        val sms = challenge.defaultMethod == "sms"
+        // 문자로 들어온 계정은 인증 앱이 없으면 2단계에서 고를 코드가 복구 코드뿐이다.
+        val step = if (sms) MfaStep.Sms else if ("totp" in challenge.methods) MfaStep.Totp else MfaStep.Backup
+        _screen.value = Screen.Mfa(inviteToken, challenge, step)
+        if (sms) mfaSendSms()
+    }
+
+    private fun mfaRequest(cur: Screen.Mfa, code: String? = null, backup: String? = null) = MfaRequest(cur.challenge.token, device(), code, backup)
+
+    /** 2단계의 다른 길로. 문자는 코드를 보내고, 승인은 로그인한 기기에 묻는다. */
+    suspend fun mfaChoose(step: MfaStep) {
+        val cur = _screen.value as? Screen.Mfa ?: return
+        if (cur.busy) return
+        _screen.value = cur.copy(step = step, error = null, denied = false)
+        if (step == MfaStep.Sms) mfaSendSms()
+        // 요청을 못 보냈으면 기다릴 것이 없다: 있던 길로 돌아간다.
+        if (step == MfaStep.Approval && !mfaAskFor("approval")) {
+            (_screen.value as? Screen.Mfa)?.let { _screen.value = it.copy(step = cur.step) }
+        }
+    }
+
+    suspend fun mfaSendSms() {
+        mfaAskFor("sms")
+    }
+
+    private suspend fun mfaAskFor(path: String): Boolean {
+        val cur = _screen.value as? Screen.Mfa ?: return false
+        _screen.value = cur.copy(busy = true, error = null)
+        val r = api.mfaAsk(path, mfaRequest(cur))
+        val now = _screen.value as? Screen.Mfa ?: return false
+        if (r is ApiResult.Ok) _screen.value = now.copy(busy = false) else mfaFailed(now, r)
+        return r is ApiResult.Ok
+    }
+
+    suspend fun mfaSubmit(code: String) {
+        val cur = _screen.value as? Screen.Mfa ?: return
+        if (cur.busy) return
+        _screen.value = cur.copy(busy = true, error = null)
+        val backup = cur.step == MfaStep.Backup
+        val r = api.mfaSignIn("verify", mfaRequest(cur, code = code.filterNot(Char::isWhitespace).takeIf { !backup }, backup = code.trim().takeIf { backup }))
+        val session = (r as? ApiResult.Ok)?.value?.session()
+        if (session != null) return enter(session, null)
+        // 그 사이에 취소했으면 늦게 온 답으로 화면을 덮지 않는다.
+        val now = _screen.value as? Screen.Mfa ?: return
+        if (now.challenge.token == cur.challenge.token) mfaFailed(now, r)
+    }
+
+    /** 승인을 한 번 확인한다. 화면이 떠 있는 동안 되풀이해 부른다. */
+    suspend fun mfaPoll() {
+        val cur = _screen.value as? Screen.Mfa ?: return
+        if (cur.step != MfaStep.Approval || cur.busy || cur.denied) return
+        val r = api.mfaSignIn("approval/result", mfaRequest(cur))
+        // 그 사이에 다른 길로 갔으면 답을 버리지 않고는 못 쓴다: 세션은 받는다.
+        val body = (r as? ApiResult.Ok)?.value
+        val session = body?.session()
+        when {
+            session != null -> enter(session, null)
+            _screen.value != cur -> Unit
+            body?.status == "denied" -> _screen.value = cur.copy(denied = true)
+            r is ApiResult.Failure -> mfaFailed(cur, r)
+        }
+    }
+
+    suspend fun mfaCancel() {
+        val cur = _screen.value as? Screen.Mfa ?: return
+        _screen.value = Screen.Login(cur.inviteToken)
+        api.mfaAsk("cancel", mfaRequest(cur))
+    }
+
+    private fun mfaFailed(cur: Screen.Mfa, r: ApiResult<*>) {
+        _screen.value = if ((r as? ApiResult.Failure)?.error?.code == "mfa_expired") {
+            Screen.Login(cur.inviteToken, UiError.LoginExpired)
+        } else {
+            cur.copy(busy = false, error = emailError(r))
+        }
+    }
+
+    /** 패스키 로그인. 2단계를 또 묻지 않는다. */
+    suspend fun passkeyLogin(passkeys: Passkeys) {
+        val cur = _screen.value as? Screen.Login ?: return
+        if (cur.busy) return
+        _screen.value = cur.copy(busy = true, error = null, emailError = null)
+        val options = api.passkeyLoginOptions()
+        val ready = (options as? ApiResult.Ok)?.value
+        if (ready == null) {
+            _screen.value = cur.copy(busy = false, emailError = emailError(options))
+            return
+        }
+        val answer = passkeys.get(ready.options.toString())
+        if (answer == null) {
+            _screen.value = cur.copy(busy = false)
+            return
+        }
+        val r = api.passkeyLogin(ready.flowId, device(), WireJson.parseToJsonElement(answer))
+        val session = (r as? ApiResult.Ok)?.value?.session()
+        if (session != null) enter(session, null) else _screen.value = cur.copy(busy = false, emailError = emailError(r))
     }
 
     private suspend fun emailStep(work: suspend (Screen.Email) -> Unit) {
@@ -497,10 +799,24 @@ class AppController(
         trustToken?.let { store.setTrustToken(serverBaseUrl, it) }
         if (!sessions.signIn(session)) return failLogin(UiError.Network)
         store.setPendingInvite(null)
+        // 계정이 생기면 서버가 대기 신청을 지운다.
+        setWaitlistToken(null)
+        welcome = emptyList()
         enterSignedIn()
     }
 
     /** 로그인된 기기 목록. 못 받으면 null. */
+    val signedOutBy get() = sessions.signedOutBy
+
+    fun dismissSignOutReason() = sessions.dismissSignOutReason()
+
+    /** [id] 가 null 이면 다른 기기 모두. */
+    suspend fun signOutDevice(id: String?): Boolean =
+        sessions.authorized { if (id == null) api.signOutOtherDevices(it) else api.signOutDevice(it, id) } is ApiResult.Ok
+
+    /** 못 받았거나 옛 서버면 null. */
+    suspend fun accountSecurity(): AccountSecurity? = (sessions.authorized { api.accountSecurity(it) } as? ApiResult.Ok)?.value
+
     suspend fun devices(): List<LoggedInDevice>? = (sessions.authorized { api.devices(it) } as? ApiResult.Ok)?.value?.items
 
     /** 계정의 값. 못 받았거나 바꾸는 API 가 없는 옛 서버면 null. */
@@ -522,10 +838,12 @@ class AppController(
             AccountSave.Saved
         }
         is ApiResult.Failure -> AccountSave.Failed(r.error?.code, r.error?.minAge)
-        is ApiResult.NetworkError -> AccountSave.Failed(null, null)
+        is ApiResult.NetworkError -> AccountSave.Failed(null, null, unknown = true)
     }
 
     /** 「의견 보내기」 받는 주소. 서버에 없거나 못 받으면 null. */
+    suspend fun storeReviewEnabled(): Boolean = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.storeReview == true
+
     suspend fun feedbackEmail(): String? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.feedbackEmail
 
     val deviceModel: String get() = install.model
@@ -534,6 +852,13 @@ class AppController(
     suspend fun notifyAll(): Boolean? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.settings?.notifyAll
 
     suspend fun setNotifyAll(on: Boolean): Boolean = sessions.authorized { api.saveNotificationSettings(it, all = on) } is ApiResult.Ok
+
+    /** 조용한 시간. 못 받았거나 서버에 없으면 null. */
+    suspend fun quietHours(): QuietHours? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.settings?.let { s ->
+        QuietHours(s.notifyQuiet ?: return null, s.quietFrom ?: return null, s.quietTo ?: return null)
+    }
+
+    suspend fun setQuietHours(quiet: QuietHours): Boolean = sessions.authorized { api.saveNotificationSettings(it, quiet = quiet.on, quietFrom = quiet.from, quietTo = quiet.to) } is ApiResult.Ok
 
     /** 「작업 진행」 알림이 켜져 있는가. 못 받았거나 서버에 없으면 null. */
     suspend fun notifyProgress(): Boolean? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.settings?.notifyProgress
@@ -556,6 +881,27 @@ class AppController(
 
     suspend fun setNotifyPeer(on: Boolean): Boolean = sessions.authorized { api.saveNotificationSettings(it, peer = on) } is ApiResult.Ok
 
+    /** 「새 친구 요청」 알림. 옛 서버면 null. */
+    suspend fun notifyFriendRequest(): Boolean? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.settings?.notifyFriendRequest
+
+    suspend fun setNotifyFriendRequest(on: Boolean): Boolean = sessions.authorized { api.saveNotificationSettings(it, friendRequest = on) } is ApiResult.Ok
+
+    /** 「친구 요청 수락됨」 알림. 옛 서버면 null. */
+    suspend fun notifyFriendAccept(): Boolean? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.settings?.notifyFriendAccept
+
+    suspend fun setNotifyFriendAccept(on: Boolean): Boolean = sessions.authorized { api.saveNotificationSettings(it, friendAccept = on) } is ApiResult.Ok
+
+    /** 대화 정보의 알림 스위치. 옛 서버면 null. */
+    /** 광고성 정보 수신. 옛 서버면 null. */
+    suspend fun marketing(): Boolean? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.settings?.marketing
+
+    suspend fun setMarketing(on: Boolean): Boolean = sessions.authorized { api.saveNotificationSettings(it, marketing = on) } is ApiResult.Ok
+
+    /** 대화 정보의 알림 스위치. 옛 서버면 null. */
+    suspend fun notifyChat(): Boolean? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.settings?.notifyChat
+
+    suspend fun setNotifyChat(on: Boolean): Boolean = sessions.authorized { api.saveNotificationSettings(it, chat = on) } is ApiResult.Ok
+
     /** 권한 설정의 지금 값. 못 받으면 null. 비었으면 서버가 쓰는 기본(`ask_always`). */
     suspend fun autonomy(): String? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.pickle?.let { it.autonomy ?: "ask_always" }
 
@@ -563,6 +909,7 @@ class AppController(
 
     /** 로그아웃: 서버 세션을 폐기하고(실패해도) 저장소를 비운 뒤 `next` 화면으로. */
     suspend fun signOut(next: Screen = Screen.Invite()) {
+        welcome = emptyList()
         leaveSession()
         sessions.signOut()
         store.setPendingVerifier(null)
@@ -583,7 +930,15 @@ class AppController(
     /** App Link 로 돌아왔을 때(또는 `/app/ticket` 페이지의 「앱에서 열기」). 로그인 복귀 주소가 아니면 무시한다. */
     suspend fun onLink(url: String?) {
         if (proactive.connect.onLink(url)) return
+        when (val link = DeepLink.parse(url)) {
+            DeepLink.Chat -> return receive(Incoming.Chat)
+            DeepLink.Call -> return receive(Incoming.Call)
+            DeepLink.Account -> return receive(Incoming.Account)
+            is DeepLink.Draft -> return receive(Incoming.Draft(link.text))
+            null -> Unit
+        }
         ContactLink.parse(url, serverBaseUrl)?.let { return setPendingContact(it) }
+        ProfileLink.parse(url, serverBaseUrl)?.let { _openProfile.value = it; return }
         JoinLink.parse(url, serverBaseUrl)?.let { return onJoinLink(it) }
         when (val link = AuthLink.parse(url, serverBaseUrl)) {
             AuthLinkResult.NotAuthLink -> Unit
@@ -619,19 +974,30 @@ class AppController(
         }
         val previous = _screen.value as? Screen.Login
         _screen.value = (previous ?: Screen.Login(null)).copy(busy = true, error = null)
-        val res = api.redeem(RedeemRequest(ticket, verifier, Device(install.deviceId, install.model, install.appVersion)))
+        val res = api.redeem(RedeemRequest(ticket, verifier, Device(install.deviceId, install.model, install.appVersion), mfa = true))
         when (res) {
             is ApiResult.Ok -> {
                 store.setPendingVerifier(null)
+                res.value.mfa?.let { return startMfa(previous?.inviteToken, it) }
                 store.setPendingInvite(null)
-                if (!sessions.signIn(res.value)) return failLogin(UiError.Network)
+                val session = res.value.session() ?: return failLogin(UiError.LoginFailed)
+                if (!sessions.signIn(session)) return failLogin(UiError.Network)
+                setWaitlistToken(null)
                 // 로그인 응답에는 피클 이름이 없다. /v1/me 로 이름과 단계를 함께 받는다(F7).
                 enterSignedIn()
             }
             is ApiResult.Failure -> {
                 store.setPendingVerifier(null)
                 val deleting = deletingUser
-                if (res.error?.code == ACCOUNT_DELETING && deleting != null) sessions.markDeleted(deleting) else failLogin(UiError.LoginExpired)
+                // 기기·설치 확인에 막힌 까닭은 서버의 글로 보인다.
+                val refused = res.error?.takeIf { it.code.startsWith("integrity_") }
+                if (res.error?.code == ACCOUNT_DELETING && deleting != null) {
+                    sessions.markDeleted(deleting)
+                } else if (refused != null) {
+                    _screen.value = Screen.Login(previous?.inviteToken, emailError = EmailError(refused.message))
+                } else {
+                    failLogin(UiError.LoginExpired)
+                }
             }
             is ApiResult.NetworkError -> failLogin(UiError.Network, keepVerifier = true)
         }
@@ -647,6 +1013,12 @@ class AppController(
             is ApiResult.Failure -> {
                 // 세션이 더는 안 된다(갱신 토큰이 거부돼 저장소가 비었다).
                 if (sessions.accountDeleted.value) return
+                if (me.error?.code == ACCOUNT_SUSPENDED) {
+                    // 까닭을 못 받아도 정지 화면에 둔다.
+                    if (_suspension.value == null) _suspension.value = AccountSuspension(suspended = true)
+                    checkSuspension()
+                    return
+                }
                 if (sessions.current() == null) _screen.value = Screen.Invite() else _screen.value = Screen.Login(null, UiError.LoginFailed)
             }
             is ApiResult.NetworkError -> {
@@ -688,6 +1060,12 @@ class AppController(
             OnboardingStep.SETTING -> Screen.Setting(pickleName.orEmpty())
             else -> Screen.Chat(pickleName)
         }
+        // 가입 흐름이 남았으면 그 화면을 먼저 보인다. 세팅은 뒤에서 계속된다.
+        if (welcome.isNotEmpty() && (next is Screen.Setting || next is Screen.Chat)) {
+            _screen.value = Screen.Welcome(welcome.first(), pickleName.orEmpty(), inviterName)
+            chat.start()
+            return
+        }
         if (next is Screen.Setting) {
             if (_screen.value !is Screen.Setting) settingSince = now()
         } else if (_screen.value is Screen.Setting) {
@@ -704,7 +1082,13 @@ class AppController(
         if (step == OnboardingStep.SETTING || _screen.value is Screen.Chat) chat.start()
     }
 
-    suspend fun agreeTerms(version: String) = submit({ Screen.Terms(it, busy = false) }, { Screen.Terms(busy = true) }) { t -> api.agreeTerms(t, version) }
+    suspend fun agreeTerms(version: String, marketing: Boolean = false) = submit({ Screen.Terms(it, busy = false) }, { Screen.Terms(busy = true) }) { t -> api.agreeTerms(t, version, marketing) }
+
+    /** 이름·생년월일과 약관을 한 화면에서 낸다. 서버의 단계는 약관 → 프로필 순서 그대로다. */
+    suspend fun signUpProfile(name: String, birthDate: String, version: String, marketing: Boolean) {
+        if (_screen.value is Screen.Terms) agreeTerms(version, marketing)
+        if (_screen.value is Screen.Profile) saveProfile(name, birthDate)
+    }
 
     suspend fun saveProfile(name: String, birthDate: String, country: String? = deviceRegion()) {
         val n = name.trim()
@@ -716,28 +1100,63 @@ class AppController(
         submit({ Screen.Profile(it) }, { Screen.Profile(busy = true) }) { t -> api.saveProfile(t, n, birth, country) }
     }
 
-    suspend fun namePickle(name: String) {
+    suspend fun namePickle(name: String, voice: String? = null) {
         val n = name.trim()
-        if (n.isEmpty() || n.length > 20) {
+        if (n.isEmpty() || n.length > 40) {
             _screen.value = Screen.PickleName(error = UiError.InvalidPickleName)
             return
         }
         pickleName = n
-        submit({ Screen.PickleName(it) }, { Screen.PickleName(busy = true) }) { t -> api.namePickle(t, n) }
+        submit({ Screen.PickleName(it) }, { Screen.PickleName(busy = true) }, onOk = { prepareWelcome(voice) }) { t -> api.namePickle(t, n) }
+    }
+
+    /** 피클이 생긴 직후: 고른 목소리를 두고 남은 단계를 정한다. 못 하는 것은 건너뛴다. */
+    private suspend fun prepareWelcome(voice: String?) {
+        if (voice != null) sessions.authorized { api.setPickleVoice(it, voice) }
+        inviterName = inviter?.let { id -> (sessions.authorized { api.addInviter(it, id) } as? ApiResult.Ok)?.value }
+        // 넣었으면 채팅에서 다시 묻지 않는다.
+        if (inviterName != null && _pendingContact.value == inviter) setPendingContact(null)
+        inviter = null
+        welcome = listOfNotNull(
+            // 광고성 정보 항목을 주지 않는 지난 서버는 세팅 중에 모습을 받지 않는다.
+            WelcomeStep.Look.takeIf { lookEnabled() && marketing() != null },
+            WelcomeStep.Intro,
+            WelcomeStep.Inviter.takeIf { inviterName != null },
+            WelcomeStep.Contacts,
+            WelcomeStep.Location.takeIf { phoneDataUi?.platform?.supports(PHONE_LOCATION) == true },
+        )
+    }
+
+    /** 가입 흐름의 한 단계를 마치거나 건너뛰었다. */
+    suspend fun welcomeDone(step: WelcomeStep) {
+        if (welcome.firstOrNull() != step) return
+        welcome = welcome.drop(1)
+        val next = welcome.firstOrNull()
+        if (next != null) _screen.value = Screen.Welcome(next, pickleName.orEmpty(), inviterName) else enterSignedIn()
+    }
+
+    /** 「소개 만들기」의 저장. */
+    suspend fun saveIntro(bio: String): Boolean {
+        val mine = (sessions.authorized { api.myProfile(it) } as? ApiResult.Ok)?.value ?: return false
+        return sessions.authorized { api.saveProfile(it, ProfileEdit(mine.version, mine.name, mine.pronouns, bio.trim(), mine.lightIntro)) } is ApiResult.Ok
     }
 
     /** 온보딩 호출 하나. 서버가 409(단계 어긋남)로 답하면 서버의 현재 단계 화면으로 맞춘다. */
     private suspend fun submit(
         onError: (UiError) -> Screen,
         busy: () -> Screen,
+        onOk: suspend () -> Unit = {},
         call: suspend (String) -> ApiResult<app.pickleclone.protocol.StepResponse>,
     ) {
         _screen.value = busy()
         when (val r = sessions.authorized(call)) {
-            is ApiResult.Ok -> route(r.value.onboardingStep)
+            is ApiResult.Ok -> {
+                onOk()
+                route(r.value.onboardingStep)
+            }
             is ApiResult.Failure -> when {
                 r.status == 409 && r.error?.currentStep != null -> route(r.error?.currentStep.orEmpty())
-                r.status == 401 -> enterSignedIn()
+                r.status == 401 || r.error?.code == ACCOUNT_SUSPENDED -> enterSignedIn()
                 r.error?.code == "underage" -> _screen.value = Screen.Profile(UiError.Underage, minAge = r.error?.minAge)
                 r.error?.code == "offensive" -> _screen.value = onError(UiError.Offensive)
                 r.status == 400 -> _screen.value = onError(errorFor400())

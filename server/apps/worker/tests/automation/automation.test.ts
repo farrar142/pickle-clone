@@ -1,3 +1,4 @@
+import { chargeUsage, usageSettings } from '@pickle/events';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { automationEvents, automations, automationUsage, connections, heldNotices, messages, scheduleRuns, tasks, users } from '@pickle/db';
@@ -12,7 +13,7 @@ import { automationChatTools, saidUrls, triggerFrom } from '@pickle/core/automat
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { sweepSchedules } from '../../src/schedule/engine.js';
 import { finishRun } from '@pickle/core/schedule/runs.js';
-import { createModelRouter, loadLlmConfig, type ModelRouter } from '@pickle/agent';
+import { createModelRouter, loadLlmConfig, type ModelRouter, withUsageCharge } from '@pickle/agent';
 import { DEV_LLM_API_KEY, startDevLlm } from '../../../api/src/dev/devLlm.js';
 import { automationFeature } from '../../src/automation/feature.js';
 import { createTurnRunner } from '@pickle/core/chat/turn.js';
@@ -196,6 +197,21 @@ describe('자동화', () => {
     expect(await e.t.db.select().from(heldNotices).where(eq(heldNotices.userId, userId))).toHaveLength(1);
   });
 
+  it('사용량이 소진이면 작업·일정 카드를 만들지 않고 건너뜀으로 적는다', async () => {
+    const userId = await newSettingUser(e);
+    clock = at('2026-12-24T01:00:00Z');
+    await chargeUsage(e.t.db, e.redis, userId, usageSettings().dailyUnits, clock);
+    for (const action of ['task', 'event_card'] as const) {
+      const a = await make(userId, { type: 'mail', from: [] }, { action });
+      const [event] = await e.t.db.insert(automationEvents).values({ automationId: a.id, dedupeKey: action, summary: '회의 초대', status: 'new', createdAt: clock }).returning();
+      await dispatchEvent(deps, event!.id, async () => {
+        throw new Error('부르지 않는다');
+      });
+      expect((await e.t.db.select({ status: automationEvents.status }).from(automationEvents).where(eq(automationEvents.id, event!.id)))[0]).toEqual({ status: 'skipped' });
+    }
+    expect(await e.t.db.select().from(tasks).where(eq(tasks.userId, userId))).toEqual([]);
+  });
+
   it('읽기가 꺼지면 한 번 알리고 기다리며, 연결이 없으면 멈춘다', async () => {
     const userId = await newSettingUser(e);
     await connect(userId, false);
@@ -283,7 +299,8 @@ describe('자동화', () => {
     });
     const say = async (userId: string, text: string) => {
       const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text } });
-      await createTurnRunner(router, { features: { list: [automationFeature({ enabled: true, watchers: [] })], deps }, now: () => clock })(deps, userId, message.id);
+      const run = createTurnRunner(router, { features: { list: [automationFeature({ enabled: true, watchers: [] })], deps }, now: () => clock });
+      await withUsageCharge(async () => {}, () => run(deps, userId, message.id));
     };
 
     it('하루 20번을 넘는 주기 부탁에는 서버가 어느 한도인지와 할 일을 말한다', async () => {

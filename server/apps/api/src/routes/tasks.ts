@@ -1,10 +1,11 @@
 // 작업 목록·상세·취소 `/v1/tasks` 와 「한 일」 `/v1/history`(명세 16 §5). 남의 작업은 없는 것(404)이다.
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
+import { giveUpSetup } from '@pickle/core/connect/setupTask.js';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { artifacts, automations, cards, contacts, messages, pendingActions, peerErrands, phoneCalls, schedules, scheduleRuns, tasks, taskSteps, notRewound } from '@pickle/db';
 import { ACTIVE_STATUSES, interruptTask, peerNameOf, taskOutcome } from '@pickle/events';
-import { phoneResultLabel, type HistoryItem, type HistoryPage, type TaskDetail, type TaskViewStatus } from '@pickle/protocol';
+import { liveLeaseKey, phoneResultLabel, type HistoryItem, type HistoryPage, type TaskDetail, type TaskViewStatus } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { unpaidPurchase } from '@pickle/core/purchase/purchase.js';
 import { requireAuth } from '../auth.js';
@@ -133,16 +134,19 @@ export function registerTaskRoutes(app: FastifyInstance, ctx: AppContext): void 
       files,
       reason: typeof reason === 'string' ? reason : task.status === 'succeeded' && task.errorCode ? (task.errorCode === 'partial' ? '일부만 끝냈어요' : '하지 못했어요') : null,
       keepsCall: ACTIVE_STATUSES.some((s) => s === task.status) && (await keepsCall(task.id)),
+      browserView: !!ctx.config.live && (await ctx.redis.exists(liveLeaseKey(task.id))) === 1,
     };
   });
 
   route('POST', '/v1/tasks/:id/cancel', async (_req, reply, userId, id) => {
     const task = await own(userId, id);
+    // 네이버 메일 설정은 끝난 뒤에도 휴대폰이 받기 전이면 그만둘 수 있다.
+    const gaveUp = await giveUpSetup({ db, redis }, userId, id);
     // 요청을 한 번 적었으면 몇 번을 불러도 받아들인다.
     if (task.cancelRequestedAt) return reply.status(204).send();
     const deps = { db, redis, computerQueue, log: (event: string, c: Record<string, unknown>, e: unknown) => app.log.error({ ...c, err: e }, event) };
     const reached = await interruptTask(deps, { userId, taskId: id, kind: 'cancel', text: CANCEL_TEXT });
-    if (!reached && !(await own(userId, id)).cancelRequestedAt) throw new ApiError(409, 'task_ending', '이미 끝나서 취소하지 못했어요.');
+    if (!reached && !gaveUp && !(await own(userId, id)).cancelRequestedAt) throw new ApiError(409, 'task_ending', '이미 끝나서 취소하지 못했어요.');
     return reply.status(204).send();
   });
 
@@ -168,7 +172,7 @@ export function registerTaskRoutes(app: FastifyInstance, ctx: AppContext): void 
       .limit(HISTORY_PAGE + 1);
     const all: HistoryItem[] = [
       ...made.map((t): HistoryItem => ({ kind: 'task', id: t.id, title: t.title ?? UNTITLED, status: viewStatus(t, ended.get(t.id)), at: t.queuedAt.toISOString() })),
-      ...called.map((p): HistoryItem => ({ kind: 'phone', id: p.id, title: p.title ?? p.label, status: p.status, resultLabel: phoneResultLabel({ kind: p.kind, status: p.status, result: p.result, answered: !!p.answeredAt }), at: (p.calledAt ?? p.createdAt).toISOString() })),
+      ...called.map((p): HistoryItem => ({ kind: 'phone', id: p.id, title: p.title ?? p.label, status: p.status, resultLabel: phoneResultLabel({ kind: p.kind, status: p.status, result: p.result, answered: !!p.answeredAt, busy: p.outcome === 'busy' }), at: (p.calledAt ?? p.createdAt).toISOString() })),
     ].sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
     const items = all.slice(0, HISTORY_PAGE);
     const last = items.at(-1);

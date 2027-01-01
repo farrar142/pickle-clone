@@ -1,5 +1,6 @@
 // 새 메일 확인 어댑터 `MailWatch`(명세 11 §7·§16): 지메일 history 와 IMAP UID. 위치 뒤의 것을 한 번에 정한 수까지 읽고,
 // 남으면 위치를 남은 것 앞에 둔다. 조회만 한다.
+import type { AuthedFetch } from '@pickle/core/connect/authed.js';
 import { bodyOf, get, GoogleApiError, header, unescape, withQuery, type GmailMessage } from './gmail.js';
 import type { NaverMail } from '@pickle/core/connect/imap.js';
 
@@ -26,6 +27,9 @@ export interface MailPosition {
   pending?: string[];
   v?: number;
   uid?: number;
+  /** Outlook 은 마지막으로 읽은 메일의 받은 시각과, 그 시각의 id. */
+  t?: string;
+  ids?: string[];
 }
 
 export interface MailRead {
@@ -51,16 +55,16 @@ interface History {
   nextPageToken?: string;
 }
 
-export function gmailWatch(baseUrl: string, token: string): MailWatch {
+export function gmailWatch(baseUrl: string, call: AuthedFetch): MailWatch {
   const api = `${baseUrl.replace(/\/+$/, '')}/gmail/v1/users/me`;
   const missing = (e: unknown) => e instanceof GoogleApiError && e.status === 404;
-  const now = async (): Promise<string> => (await get<{ historyId: string }>(new URL(`${api}/profile`), token)).historyId;
+  const now = async (): Promise<string> => (await get<{ historyId: string }>(new URL(`${api}/profile`), call)).historyId;
 
   const one = async (id: string): Promise<WatchedMail | null> => {
     const url = `${api}/messages/${encodeURIComponent(id)}`;
     let m: GmailMessage;
     try {
-      m = await get<GmailMessage>(withQuery(url, [['format', 'metadata'], ['metadataHeaders', 'From'], ['metadataHeaders', 'Subject']]), token);
+      m = await get<GmailMessage>(withQuery(url, [['format', 'metadata'], ['metadataHeaders', 'From'], ['metadataHeaders', 'Subject']]), call);
     } catch (e) {
       if (missing(e)) return null;
       throw e;
@@ -75,7 +79,7 @@ export function gmailWatch(baseUrl: string, token: string): MailWatch {
       skip: !labels.includes('INBOX') || labels.includes('SENT') || labels.includes('DRAFT'),
       bulk: labels.includes('CATEGORY_PROMOTIONS') || labels.includes('CATEGORY_SOCIAL'),
       thread: m.threadId,
-      body: async () => bodyOf((await get<GmailMessage>(withQuery(url, [['format', 'full']]), token)).payload),
+      body: async () => bodyOf((await get<GmailMessage>(withQuery(url, [['format', 'full']]), call)).payload),
     };
   };
   const read = async (ids: string[]): Promise<WatchedMail[]> => {
@@ -90,7 +94,7 @@ export function gmailWatch(baseUrl: string, token: string): MailWatch {
     let page: string | undefined;
     let last = h;
     for (;;) {
-      const got = await get<History>(withQuery(`${api}/history`, [['startHistoryId', h], ['historyTypes', 'messageAdded'], ['labelId', 'INBOX'], ...(page ? [['pageToken', page] as [string, string]] : [])]), token);
+      const got = await get<History>(withQuery(`${api}/history`, [['startHistoryId', h], ['historyTypes', 'messageAdded'], ['labelId', 'INBOX'], ...(page ? [['pageToken', page] as [string, string]] : [])]), call);
       for (const record of got.history ?? []) {
         const added = (record.messagesAdded ?? []).map((a) => a.message.id).filter((id) => !ids.has(id));
         if (ids.size > 0 && ids.size + added.length > max) return { ids: [...ids], h: last };
@@ -115,7 +119,7 @@ export function gmailWatch(baseUrl: string, token: string): MailWatch {
       }
       const h = await now();
       const q = `in:inbox after:${Math.floor(since.getTime() / 1000)}`;
-      const found = await get<{ messages?: Array<{ id: string }> }>(withQuery(`${api}/messages`, [['q', q], ['maxResults', String(SEARCH_MAX)]]), token);
+      const found = await get<{ messages?: Array<{ id: string }> }>(withQuery(`${api}/messages`, [['q', q], ['maxResults', String(SEARCH_MAX)]]), call);
       // 새것부터 오므로 오래된 것부터 읽는다.
       const ids = (found.messages ?? []).map((m) => m.id).reverse();
       return { mails: await read(ids.slice(0, max)), position: rest(h, ids), lost: true };

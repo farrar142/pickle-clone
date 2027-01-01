@@ -38,6 +38,8 @@ export interface VoiceHealth {
   /** 게이트웨이의 자리 수(`VOICE_MAX_SESSIONS`)와 지금 쓰는 수. */
   maxSessions?: number;
   sessions?: number;
+  /** 게이트웨이가 긴 받아쓰기와 중간 글을 안다. 지난 게이트웨이는 알리지 않는다. */
+  dictationStream?: boolean;
 }
 
 export interface VoiceGateway {
@@ -90,7 +92,9 @@ export interface DialRequest {
 
 export type DialResult =
   | { kind: 'answered'; participantIdentity: string }
-  | { kind: 'no_answer' | 'declined' }
+  | { kind: 'no_answer' }
+  /** `busy` 는 상대가 통화 중이라 못 받은 것이다. */
+  | { kind: 'declined'; busy?: boolean }
   | { kind: 'failed'; reason: 'unknown_number' | 'auth' | 'capacity' | 'network' };
 
 /** 통화 하나에 하나를 만든다. */

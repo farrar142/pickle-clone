@@ -11,6 +11,7 @@ import { taskRunLock } from '../../src/run/userLocks.js';
 import { startWorkers } from '../../src/workers.js';
 import { resumeTask, runTask, type TaskDeps } from '../../src/run/task.js';
 import { CARD_REJECTED_TEXT } from '@pickle/core/purchase/vaultInput.js';
+import { StubPaymentWallet } from '@pickle/core/purchase/wallet.js';
 import { NEEDS_PERMISSION_TEXT, WRONG_FIELD_TEXT } from '../../src/purchase/vaultFill.js';
 import { CODE_BUSY_TEXT } from '@pickle/core/task/permission.js';
 import { FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply, type Prompt } from '../computerHelpers.js';
@@ -423,6 +424,23 @@ describe('한 구매에 허락은 한 번', () => {
     await runTask(deps(), taskId);
     await press(taskId, option);
     expect(scripted.seen.at(-1)!.json).toContain(NEEDS_PERMISSION_TEXT);
+    expect(releases()).toHaveLength(0);
+  });
+
+  it('간편결제를 고른 결제에는 확인한 곳이어도 저장한 카드를 넣지 않는다', async () => {
+    const userId = await newUser();
+    const card = await addCard(userId);
+    await confirm(userId, card, ['shop.example']);
+    const wallet = new StubPaymentWallet();
+    await wallet.connect(userId);
+    const taskId = await start(userId);
+    script([payAsk('p1')], [fill('f1', card.itemId, 'card_number')]);
+    await runTask({ ...deps(), wallet }, taskId);
+    const [open] = await requestsOf(taskId);
+    await e.t.db.update(permissionRequests).set({ status: 'answered', optionId: 'o3', answerText: '버튼', answeredBy: 'button', answeredAt: new Date() }).where(eq(permissionRequests.id, open!.id));
+    await resumeTask({ ...deps(), wallet }, taskId, open!.id);
+
+    expect(scripted.seen.at(-1)!.json).toContain('저장한 카드를 넣지 않았다');
     expect(releases()).toHaveLength(0);
   });
 

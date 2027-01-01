@@ -46,7 +46,10 @@ import app.pickleclone.protocol.taskIdOfCard
 import app.pickleclone.ui.localOf
 import app.pickleclone.ui.monthDayTime
 import app.pickleclone.ui.proactive.LocalProactive
+import app.pickleclone.ui.rememberAskAbout
 import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.ask_about
+import app.pickleclone.ui.resources.takeover_view
 import app.pickleclone.ui.resources.task_cancel
 import app.pickleclone.ui.resources.task_cancel_confirm
 import app.pickleclone.ui.resources.task_cancel_failed
@@ -104,6 +107,7 @@ internal fun TaskDetailScreen(
     onBack: () -> Unit,
     onResult: (cardId: String) -> Unit,
     onOpenFile: (artifactId: String, name: String) -> Unit,
+    onViewBrowser: ((taskId: String) -> Unit)? = null,
 ) {
     val server = LocalProactive.current.server ?: return
     val scope = rememberCoroutineScope()
@@ -196,6 +200,9 @@ internal fun TaskDetailScreen(
             }
             if (cancelFailed) ErrorBox(refused ?: stringResource(Res.string.task_cancel_failed), side)
             task.reason?.let { ErrorBox(it, side) }
+            if (task.browserView && onViewBrowser != null) {
+                PickleButton(stringResource(Res.string.takeover_view), { onViewBrowser(task.id) }, side.fillMaxWidth(), ButtonKind.Outline)
+            }
             task.steps.forEach { step ->
                 Column(side.fillMaxWidth()) {
                     Text(step.label, style = MaterialTheme.typography.bodyLarge)
@@ -204,6 +211,9 @@ internal fun TaskDetailScreen(
             }
             task.files.forEach { file -> ListRow(file.name, onClick = { onOpenFile(file.id, file.name) }) }
             task.resultCardId?.let { result -> PickleButton(stringResource(if (task.status == "cancelled") Res.string.task_in_chat else Res.string.task_result), { onResult(result) }, side.fillMaxWidth(), ButtonKind.Text) }
+            if (task.status !in CANCELLABLE && task.status != "cancelling") {
+                rememberAskAbout(task.title)?.let { PickleButton(stringResource(Res.string.ask_about), it, side.fillMaxWidth(), ButtonKind.Text) }
+            }
         }
     }
     if (asking) {

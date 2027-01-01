@@ -21,12 +21,15 @@ fun cardTypes(ready: Boolean): Set<String> = if (ready) KNOWN_TYPES else KNOWN_T
 /** 번들 이름으로 그 카드의 파일을 고른다. 다른 카드는 null. */
 fun proactiveCardFor(bundleName: String): (@Composable (ProactiveCard) -> Unit)? = when (bundleName) {
     "connect-card" -> { card -> ConnectCard(card) }
+    "profile-intro-card" -> { card -> ProfileIntroCard(card) }
     "mcp-add-card" -> { card ->
         val vault = card.vault
         // 금고가 없는 곳은 번들의 글을 보인다.
         if (vault != null) McpAddCard(card, vault) else BundleCardFrame(card.state.cardStatus()) { BundleView(card.bundle, card.state, card.now, onAction = {}, frame = it, types = KNOWN_TYPES) }
     }
     "calendar-add-card" -> { card -> CalendarAddCard(card) }
+    "mail-change-card" -> { card -> MailChangeCard(card) }
+    "mail-send-card" -> { card -> MailSendCard(card) }
     "briefing-card" -> { card -> BriefingCard(card) }
     "offer-card" -> { card -> OfferCard(card) }
     "phone-call-card" -> { card -> PhoneCallCard(card) }

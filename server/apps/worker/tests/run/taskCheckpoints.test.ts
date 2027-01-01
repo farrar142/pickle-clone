@@ -178,7 +178,7 @@ describe('저장해 둔 체크포인트 잇기', () => {
     const userId = await newSettingUser(e);
     const taskId = await graphTask(userId);
     script([{ id: 't1', name: 'request_takeover', input: { reason: '사람인지 확인하는 화면이에요' } }]);
-    const live = { host: new FakeComputerHost(), stream: new FakeLiveStream(), holdSeconds: 600, driveSeconds: 600, maxPerTask: 3 };
+    const live = { host: new FakeComputerHost(), stream: new FakeLiveStream(), holdSeconds: 600, driveSeconds: 600 };
     let onHeld!: () => void;
     const held = new Promise<void>((r) => (onHeld = r));
     const running = runTask(deps({ live, permission: { maxHolding: 100, slots: 101, pollMs: 5 }, onHeld }), taskId);

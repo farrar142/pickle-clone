@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # 운영 compose 검사 — `docker compose config` 가 통과하고, 바깥에 여는 포트가 127.0.0.1 하나뿐이며(직접 조작을 켜면 api·live 둘,
 # 통화를 켜면 LiveKit 신호의 127.0.0.1 과 소리 포트 둘이 더해진다), 호스트 망은 coturn 뿐이고,
-# .env.example 의 키가 명세(01 §11 + 02 §13 + 04 §11 + 06 §14 + 07 §16 + 08 §17) 목록과 같고 compose 가 쓰는 필수 키를 다 갖췄는지 본다.
+# .env.example 의 키가 명세(01 §11 + 02 §13 + 04 §11 + 06 §14 + 07 §16 + 08 §17 …, 21 §17) 목록과 같고 compose 가 쓰는 필수 키를 다 갖췄는지 본다.
 # 비밀 보관은 네트워크 분리·서비스별 비밀값·노드 이미지 고정을 본다(03 §14).
 #   bash scripts/ci/compose_check.sh
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-# 1) .env.example 키 == 첫 조각 명세 §11 + 둘째 조각 명세 §13·넷째 조각 명세 §11·여섯째 조각 명세 §14·일곱째 조각 명세 §16·여덟째 조각 명세 §17·아홉째 조각 명세 §5·§7·열째 조각 명세 §12·열한째 조각 명세 §16·열넷째 조각 명세 §15·열다섯째 조각 명세 §3.2·§6·열여섯째 조각 명세 §10 ·열일곱째 조각 명세 §9·열여덟째 조각 명세 §4·§9 + 작업 엔진 설계의 키 목록
+# 1) .env.example 키 == 첫 조각 명세 §11 + 둘째 조각 명세 §13·넷째 조각 명세 §11·여섯째 조각 명세 §14·일곱째 조각 명세 §16·여덟째 조각 명세 §17·아홉째 조각 명세 §5·§7·열째 조각 명세 §12·열한째 조각 명세 §16·열넷째 조각 명세 §15·열다섯째 조각 명세 §3.2·§6·열여섯째 조각 명세 §10 ·열일곱째 조각 명세 §9·열여덟째 조각 명세 §4·§9·스물한째 조각 명세 §17 + 작업 엔진 설계의 키 목록
 keys_in() { # keys_in <명세> <제목 정규식> <몇 번째 ``` 에서 멈추나>
   awk -v head="$2" -v end="$3" '$0 ~ head {f=1} f&&/^```$/{n++; if(n==end) exit} f&&/^[A-Z][A-Z0-9_]*=/{sub(/=.*/,""); print}' "$1"
 }
@@ -43,7 +43,16 @@ eighteenth_keys="$(grep -oE '\b(IMAGE_(PROVIDER|API_KEY)|MEDIA_READER_(PROVIDER|
 # 열아홉째 조각의 사용자 MCP 키.
 nineteenth_keys="$(grep -oE '\bMCP_USER_(SERVERS|ALLOW_HOSTS)' docs/spec/19-look-widget.md | sort -u)"
 [ -n "$nineteenth_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
-spec_keys="$(printf '%s\n' "$first_keys" "$second_keys" "$fourth_keys" "$sixth_keys" "$seventh_keys" "$eighth_keys" "$ninth_keys" "$tenth_keys" "$eleventh_keys" "$thirteenth_keys" "$fourteenth_keys" "$fifteenth_keys" "$sixteenth_keys" "$seventeenth_keys" "$eighteenth_keys" "$nineteenth_keys" | sort -u)"
+# 명세 21 §3 의 사용량 한도 키.
+usage_keys="$(grep -oE '\bUSAGE_[A-Z_]+' docs/spec/21-match-original.md | sort -u)"
+[ -n "$usage_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
+# 명세 21 §16.18 의 취소표 지켜보기 키.
+seat_keys="$(grep -oE '\bSEAT_WATCH_[A-Z_]*SECONDS' docs/spec/21-match-original.md | sort -u)"
+[ -n "$seat_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
+# 스물한째 조각 §17 환경값 표: 첫 칸의 키.
+match_keys="$(awk '/^## 17[.] /{f=1;next} f&&/^## /{exit} f&&/^\| `/' docs/spec/21-match-original.md | sed -n 's/^| `\([A-Z][A-Z0-9_]*\)` |.*/\1/p')"
+[ -n "$match_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
+spec_keys="$(printf '%s\n' "$first_keys" "$second_keys" "$fourth_keys" "$sixth_keys" "$seventh_keys" "$eighth_keys" "$ninth_keys" "$tenth_keys" "$eleventh_keys" "$thirteenth_keys" "$fourteenth_keys" "$fifteenth_keys" "$sixteenth_keys" "$seventeenth_keys" "$eighteenth_keys" "$nineteenth_keys" "$usage_keys" "$seat_keys" "$match_keys" | sort -u)"
 env_keys="$(sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' .env.example | sort)"
 [ -n "$spec_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
 if [ "$spec_keys" != "$env_keys" ]; then
@@ -130,7 +139,10 @@ const members = Object.entries(c.services).filter(([, s]) => "vault-node" in (s.
 if (members.join() !== "vault-gate,vault-node") fail("vault-node 네트워크에는 vault-gate 와 vault-node 만: " + members);
 if (c.networks["vault-node"]?.internal !== true) fail("vault-node 네트워크는 internal 이어야 한다");
 const node = c.services["vault-node"];
-if (Object.keys(node.networks).join() !== "vault-node" || node.network_mode) fail("vault-node 는 internal 네트워크에만 있어야 한다");
+if (Object.keys(node.networks).sort().join() !== "vault-node,vault-out" || node.network_mode) fail("vault-node 는 노드 네트워크와 바깥으로 나가는 네트워크에만 있어야 한다");
+const out = Object.entries(c.services).filter(([, s]) => "vault-out" in (s.networks ?? {})).map(([n]) => n);
+if (out.join() !== "vault-node") fail("vault-out 네트워크에는 vault-node 만: " + out);
+if (c.networks["vault-out"]?.internal === true) fail("노드가 바깥에 닿아야 한다");
 if (node.image !== process.argv[2]) fail("vault-node 이미지가 deploy/vault-node/image 와 다르다");
 
 // 비밀값의 표지가 정해진 서비스 밖에 있으면 안 된다.
@@ -239,7 +251,8 @@ for (const [s, extra, redis] of [[plain, [], "redis://redis:6379"], [both, ["liv
   for (const n of ["api", "worker"]) for (const d of ["livekit", "voice"]) if (!s[n].depends_on[d]) fail(`${n} 가 ${d} 에 걸려 있지 않다`);
   if (s.voice.environment.REDIS_URL !== redis) fail("voice 의 REDIS_URL 이 다르다: " + s.voice.environment.REDIS_URL);
   if (s.voice.image !== process.argv[3] + "-voice" || s.voice.build) fail("voice 는 release 가 올린 같은 커밋의 이미지를 받기만 한다");
-  if (s.voice.volumes || !("claude-bridge" in s.voice.networks)) fail("voice 는 볼륨 없이 모델 다리에 닿아야 한다");
+  // voice 의 볼륨은 만든 연락처 키를 두는 appkeys 하나뿐이다(21 §16.16).
+  if ((s.voice.volumes ?? []).map((v) => v.source + ":" + v.target).join() !== "appkeys:/var/lib/pickle-keys" || !("claude-bridge" in s.voice.networks)) fail("voice 는 appkeys 볼륨만 두고 모델 다리에 닿아야 한다");
 }
 ' "$plain_cfg" "$both_cfg" "$APP_IMAGE"
 
@@ -375,6 +388,10 @@ if (new Set(subnets).size !== 4) fail("운영과 스테이징의 fetcher 서브�
 if (s["egress-guard"] && s["egress-guard"].environment.FETCHER_SUBNET_POOL !== pool) fail("egress-guard 의 대역 기본값이 방화벽 스크립트와 다르다");
 ' "$cfg" "$staging_cfg" "$pool"
 
+# 시험 CA 를 믿는 금고 노드는 스테이징에서만 쓴다. 태그는 deploy/vault-node 의 입력 해시다.
+test_node="ghcr.io/farrar142/pickle-clone:$(bash deploy/vault-node/tag.sh --test-ca)"
+grep -qxF "    image: $test_node" docker-compose.staging.yml || { echo "✗ 스테이징의 vault-node 이미지가 $test_node 가 아니다" >&2; exit 1; }
+if grep -nE 'vault-node-testca|TEST_CA|test-ca' docker-compose.prod.yml docker-compose.live.yml docker-compose.voice.yml compose.yaml >&2; then echo "✗ 운영·기본 compose 는 시험 CA 가 든 금고 노드를 쓰지 않는다" >&2; exit 1; fi
 # voice 파일 없이 겹쳐도 해석된다(갱신 스크립트가 아직 voice 파일을 모를 때).
 LIVE_BIND_IP=127.0.0.1 docker compose -p pickle-staging -f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.staging.yml --project-directory "$tmp" config --quiet
 # 스테이징에 새 필수 값을 두지 않는다.
@@ -385,6 +402,7 @@ node -e '
 const fail = (m) => { console.error("✗ " + m); process.exit(1); };
 const [plain, all] = process.argv.slice(1).map((v) => JSON.parse(v).services);
 for (const n of ["proxy", "egress-guard", "stub-llm"]) if (plain[n]) fail(n + " 는 profile 을 켠 때만 뜬다");
+for (const n of ["api", "worker"]) if (plain[n].environment.DEV_AUTHORIZE_OPEN !== "") fail(`운영 ${n} 의 DEV_AUTHORIZE_OPEN 은 비어 있어야 한다`);
 for (const n of ["api", "worker", "voice"]) if (plain[n].environment.PHONE_FAKE_ALLOW !== "" || plain[n].environment.DEV_CLOCK_ALLOW) fail(`운영 ${n} 에 가짜 상대·시험 시계가 열려 있다`);
 if (Object.values(plain).some((s) => s.environment?.DEV_LLM_ALLOW === "1")) fail("가짜 모델 문이 기본으로 열려 있다");
 const open = (s) => Object.entries(s).flatMap(([n, v]) => (v.ports ?? []).filter((p) => p.host_ip !== "127.0.0.1").map((p) => `${n}:${p.target}`)).sort();

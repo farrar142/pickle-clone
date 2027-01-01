@@ -2,20 +2,22 @@
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { putSealedSetup } from '@pickle/core/connect/setupSealed.js';
 import { connectFlows, connections, pendingActions, syncJobs, users, vaultKeys } from '@pickle/db';
 import { loadConnectSettings } from '@pickle/protocol';
 import { itemBindBytes } from '@pickle/vault';
-import { fakeRecord, FakeLoginStateStore, FakeSecretVault, FakeUseLogReader } from '@pickle/vault/testing';
+import { fakeRecord, FakeConnectedVault, FakeLoginStateStore, FakeSecretVault, FakeUseLogReader } from '@pickle/vault/testing';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 
 let h: Harness;
 const secrets = new FakeSecretVault();
 const jobs: unknown[] = [];
+const settings = loadConnectSettings({ CONNECTIONS_ENABLED: '1', VAULT_GATE_URL: 'http://gate', PUBLIC_BASE_URL: 'https://pickle.test', GOOGLE_CLIENT_ID: 'c', GOOGLE_AUTH_URL: 'https://google.test/auth', MICROSOFT_CLIENT_ID: 'm', MICROSOFT_AUTH_URL: 'https://microsoft.test/authorize' });
 
 beforeAll(async () => {
-  h = await createHarness({}, {
+  h = await createHarness({ live: { publicUrl: 'https://live.pickle.test', internalToken: 'fake-internal-token', turnUrls: ['turn:turn.example.test:3478'], turnSecret: 'fake-turn-secret', driveSeconds: 900 } }, {
     vault: { secrets, loginStates: new FakeLoginStateStore(), logs: new FakeUseLogReader() },
-    connect: loadConnectSettings({ CONNECTIONS_ENABLED: '1', VAULT_GATE_URL: 'http://gate', PUBLIC_BASE_URL: 'https://pickle.test', GOOGLE_CLIENT_ID: 'c', GOOGLE_AUTH_URL: 'https://google.test/auth' }),
+    connect: settings,
     connectQueue: { add: (async (_n: string, data: unknown) => void jobs.push(data)) as never },
   });
 });
@@ -44,7 +46,32 @@ describe('start·callback·complete', () => {
     const { res } = await started(await newUser());
     const url = new URL(res.json<{ url: string }>().url);
     expect(Object.fromEntries(url.searchParams)).toMatchObject({ access_type: 'offline', prompt: 'consent', code_challenge_method: 'S256', redirect_uri: 'https://pickle.test/connect/google/callback' });
-    expect(url.searchParams.get('scope')).toBe('openid email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/calendar.events.owned');
+    expect(url.searchParams.get('scope')).toBe('openid email https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.events.owned https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events.readonly');
+  });
+
+  it('Microsoft 는 제 scope 와 callback 으로 시작하고 흐름에 서비스를 적는다', async () => {
+    const s = await newUser();
+    const res = await post(s, '/v1/connections/microsoft/start', { appChallenge: s256(verifier()) });
+    const url = new URL(res.json<{ url: string }>().url);
+    expect(url.origin + url.pathname).toBe('https://microsoft.test/authorize');
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({ prompt: 'select_account', redirect_uri: 'https://pickle.test/connect/microsoft/callback' });
+    expect(url.searchParams.get('scope')).toContain('offline_access');
+    const [flow] = await h.t.db.select().from(connectFlows).where(eq(connectFlows.state, url.searchParams.get('state')!));
+    expect(flow).toMatchObject({ provider: 'microsoft' });
+  });
+
+  it('노드를 거치는 배포는 노드가 준 동의 주소와 state 로 시작하고, verifier 를 두지 않는다', async () => {
+    Object.assign(secrets, { connected: new FakeConnectedVault().connected });
+    try {
+      const s = await newUser();
+      const { res, state } = await started(s);
+      const url = new URL(res.json<{ url: string }>().url);
+      expect([url.host, url.searchParams.get('access_type'), url.searchParams.get('code_challenge')]).toEqual(['provider.example', 'offline', null]);
+      expect(await h.t.db.select().from(connectFlows).where(eq(connectFlows.state, state))).toMatchObject([{ userId: s.user.id, codeVerifier: 'vault-node' }]);
+      expect((await callback({ state, code: 'code-1' })).headers.location).toContain('t=');
+    } finally {
+      Reflect.deleteProperty(secrets, 'connected');
+    }
   });
 
   it('callback 은 연결을 만들지 않고 표만 내며, 시작한 세션만 한 번 끝낸다', async () => {
@@ -144,7 +171,20 @@ describe('연결 바꾸기·끊기', () => {
     expect(jobs).toEqual([{ kind: 'disconnect', userId: s.user.id, connectionId: id, deleteMemories: true }]);
     expect(await sync(id)).toEqual([{ status: 'cancelled' }]);
     const list = await h.app.inject({ method: 'GET', url: '/v1/connections', headers: bearer(s) });
-    expect(list.json()).toMatchObject({ available: ['google', 'naver'], connections: [{ id, status: 'disconnecting' }] });
+    expect(list.json()).toMatchObject({ available: ['google', 'microsoft', 'naver'], connections: [{ id, status: 'disconnecting' }] });
+  });
+
+  it('같은 서비스의 계정은 함께 끊고, 다른 서비스는 둔다', async () => {
+    const s = await newUser();
+    const first = await connectionOf(s);
+    const add = async (provider: 'google' | 'naver') => (await h.t.db.insert(connections).values({ userId: s.user.id, provider, accountEmail: 'second@example.test', accountKey: `${provider}:${s.user.id}-2` }).returning({ id: connections.id }))[0]!.id;
+    const second = await add('google');
+    const other = await add('naver');
+    jobs.length = 0;
+    expect((await h.app.inject({ method: 'DELETE', url: `/v1/connections/${first}`, headers: bearer(s) })).statusCode).toBe(202);
+    expect((jobs as Array<{ connectionId: string }>).map((j) => j.connectionId).sort()).toEqual([first, second].sort());
+    const rows = await h.t.db.select({ id: connections.id, status: connections.status }).from(connections).where(eq(connections.userId, s.user.id));
+    expect(rows.find((r) => r.id === other)!.status).toBe('connected');
   });
 });
 
@@ -166,6 +206,57 @@ describe('네이버', () => {
     const [flow] = await h.t.db.select().from(connectFlows).where(eq(connectFlows.userId, s.user.id));
     expect(JSON.parse(flow!.code!)).toEqual({ email: 'me@naver.com', record, bind });
     expect(jobs).toEqual([{ kind: 'complete', userId: s.user.id, flowState: flow!.state }]);
+
+    // 노드만 여는 기록은 노드를 거치는 서버만 받는다.
+    const held = fakeRecord({ id: `held-${keyId}`, userId: s.user.id, keyId, kind: 'app_password' });
+    const heldBind = sign(null, itemBindBytes({ userId: s.user.id, recordIds: [held.id], sites: ['naver.com'], allowPlain: false }), privateKey).toString('base64url');
+    const naverNode = async () => (await h.app.inject({ method: 'GET', url: '/v1/connections', headers: bearer(s) })).json<{ naverNode?: boolean }>().naverNode;
+    expect([await naverNode(), (await submit({ record: held, bind: heldBind })).statusCode]).toEqual([undefined, 400]);
+    Object.assign(secrets, { connected: new FakeConnectedVault().connected });
+    try {
+      expect([await naverNode(), (await submit({ record: held, bind: heldBind })).statusCode]).toEqual([true, 202]);
+    } finally {
+      Reflect.deleteProperty(secrets, 'connected');
+    }
+  });
+});
+
+describe('네이버 설정 맡기기', () => {
+  it('켠 서버만 목록에 알리고 받는다. 키와 접근이 있어야 작업을 줄 세운다', async () => {
+    const s = await newUser();
+    const list = async () => (await h.app.inject({ method: 'GET', url: '/v1/connections', headers: bearer(s) })).json<{ naverSetup?: { taskId: string | null } }>().naverSetup;
+    const publicKey = 'A'.repeat(43);
+    const ask = () => post(s, '/v1/connections/naver/setup', { publicKey });
+    expect([await list(), (await ask()).statusCode]).toEqual([undefined, 404]);
+
+    settings.naverSetup = { mailSettingsUrl: 'https://mail.example/settings', securityUrl: 'https://id.example/security' };
+    try {
+      expect(await list()).toEqual({ taskId: null });
+      jobs.length = 0;
+      const first = await ask();
+      expect(first.statusCode).toBe(202);
+      const { taskId } = first.json<{ taskId: string }>();
+      expect(first.json()).toEqual({ taskId, publicKey });
+      expect((await post(s, '/v1/connections/naver/setup', {})).statusCode).toBe(400);
+      // 다른 휴대폰이 다시 눌러도 처음 부탁한 키가 남는다.
+      expect((await post(s, '/v1/connections/naver/setup', { publicKey: 'B'.repeat(43) })).json()).toEqual({ taskId, publicKey });
+
+      const sealedUrl = { method: 'GET' as const, url: `/v1/connections/naver/setup/${taskId}`, headers: bearer(s) };
+      expect((await h.app.inject(sealedUrl)).statusCode).toBe(404);
+      const sealed = { email: null, enc: 'e', ct: 'c', connectionId: null };
+      await putSealedSetup(h.redis, { userId: s.user.id, taskId, cardId: 'card', sealed });
+      expect((await h.app.inject(sealedUrl)).json()).toEqual(sealed);
+      expect((await h.app.inject({ ...sealedUrl, headers: bearer(await newSession(h)) })).statusCode).toBe(404);
+      expect((await h.app.inject({ ...sealedUrl, method: 'DELETE' })).statusCode).toBe(204);
+      expect((await h.app.inject(sealedUrl)).statusCode).toBe(404);
+      expect(jobs).toEqual([{ kind: 'naver_setup', userId: s.user.id, taskId }]);
+      // 진행 중인 설정 작업은 하나이고 목록에 싣는다(취소할 때 쓴다).
+      expect([(await ask()).json(), jobs.length, await list()]).toEqual([{ taskId, publicKey }, 1, { taskId }]);
+      secrets.off.add(s.user.id);
+      expect((await ask()).json()).toMatchObject({ error: { code: 'access_off' } });
+    } finally {
+      delete settings.naverSetup;
+    }
   });
 });
 
@@ -180,6 +271,15 @@ describe('연결의 공개 범위', () => {
     const before = await version();
 
     for (const bad of [{ peerShare: 'all' }, { peerShare: true }, { mailOn: 'by_level' }]) expect((await patch(bad)).statusCode).toBe(400);
+
+    // 동작별 설정(명세 21 §7): 처음 값은 초대 응답만 묻고, 보낸 칸만 바뀐다. 휴대폰 캘린더는 따로 둔다.
+    const defaults = { eventAdd: 'allow', eventChange: 'allow', eventDelete: 'allow', inviteReply: 'ask', mailOrganize: 'allow', mailTrash: 'ask', driveUpload: 'ask', driveEdit: 'ask' };
+    for (const bad of [{ actions: {} }, { actions: { eventAdd: 'never' } }, { actions: { mailSend: 'allow' } }]) expect((await patch(bad)).statusCode).toBe(400);
+    await patch({ actions: { eventAdd: 'ask' } });
+    expect((await patch({ actions: { inviteReply: 'allow' } })).json()).toMatchObject({ actions: { ...defaults, eventAdd: 'ask', inviteReply: 'allow' } });
+    const phone = await h.app.inject({ method: 'PATCH', url: '/v1/connections/phone', headers: bearer(s), payload: { actions: { eventDelete: 'ask' } } });
+    expect(phone.json()).toEqual({ phoneActions: { ...defaults, eventDelete: 'ask' } });
+    expect((await h.app.inject({ method: 'GET', url: '/v1/connections', headers: bearer(s) })).json()).toMatchObject({ phoneActions: { eventDelete: 'ask' } });
     expect((await patch({ peerShare: 'by_level' })).json()).toMatchObject({ peerShare: 'by_level' });
     expect(await version()).toBe(before);
     expect((await patch({ peerShare: 'never' })).json()).toMatchObject({ peerShare: 'never' });

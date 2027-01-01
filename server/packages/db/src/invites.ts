@@ -1,7 +1,7 @@
 import { createHash, randomInt } from 'node:crypto';
 import { and, eq, gt, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { DbExecutor } from './client.js';
-import { invites, sessions } from './schema.js';
+import { invites, sessions, signupWaitlist } from './schema.js';
 
 /** 안 썼고, 취소하지 않았고, 만료 전인 초대. */
 export function usableInvite(now: Date) {
@@ -26,7 +26,9 @@ export async function consumeInvite(db: DbExecutor, inviteId: string, userId: st
     .set({ usedBy: userId, usedAt: now })
     .where(and(eq(invites.id, inviteId), usableInvite(now)))
     .returning({ id: invites.id });
-  return rows.length === 1;
+  if (rows.length !== 1) return false;
+  await db.delete(signupWaitlist).where(eq(signupWaitlist.inviteId, inviteId));
+  return true;
 }
 
 // 헷갈리는 글자(0 O 1 I)를 뺀 32자. 12자 = 60비트.

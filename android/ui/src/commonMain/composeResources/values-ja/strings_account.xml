@@ -7,7 +7,9 @@
     <string name="account_country">利用する国</string>
     <string name="account_country_search">国を検索</string>
     <string name="account_unset">未設定</string>
-    <string name="account_birth_locked">19歳未満は変更できません。誤って入力した場合はご意見を送ってお知らせください。</string>
+    <string name="account_birth_locked">19歳未満は変更できません。誤って入力した場合はPickle IDを添えてメールでご依頼ください。</string>
+    <string name="account_birth_locked_report">19歳未満は変更できません。誤って入力した場合はご意見にPickle IDを添えてお知らせください。</string>
+    <string name="account_birth_mail_subject">生年月日・国の訂正依頼</string>
     <string name="account_save">保存</string>
     <string name="account_save_failed">保存できませんでした。</string>
     <string name="account_id_taken">使用中のIDです。</string>
@@ -15,4 +17,8 @@
     <string name="pickle_profile_name">名前</string>
     <string name="error_underage">満%1$d歳から利用できます</string>
     <string name="error_offensive">使用できない表現です。</string>
+    <string name="birth_confirm_title">生年月日を確認してください</string>
+    <string name="birth_confirm_message">%1$sで保存しますか？19歳未満の場合、保存後は生年月日と利用国を変更できません。</string>
+    <string name="birth_confirm_save">保存</string>
+    <string name="birth_confirm_back">もう一度確認</string>
 </resources>

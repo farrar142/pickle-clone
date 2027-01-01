@@ -1,20 +1,21 @@
 // 자동화를 만들고 「만든 말풍선」을 내는 곳. 대화의 도구와, 연결 카드로 연결을 마친 뒤(명세 11 §4)가 함께 쓴다.
 import { isDeepStrictEqual } from 'node:util';
 import { and, eq, inArray, lte, ne, or, sql } from 'drizzle-orm';
-import { connections, pendingActions, users } from '@pickle/db';
+import { connections, pendingActions } from '@pickle/db';
 import { conditionText, createAutomation, listAutomations, postMessage, ScheduleError, triggerOf, type AutomationRecord, type NewAutomation } from '@pickle/events';
 import type { PendingAutomation } from '../connect/reconnect.js';
-import { automationCondition, CHECK_EVERY, checkEveryText, cycleRunsPerDay, type AutomationTrigger, type ConnectProvider, type MailTopic } from '@pickle/protocol';
+import { automationCondition, CHECK_EVERY, checkEveryText, everyText, cycleRunsPerDay, isOAuthProvider, type AutomationTrigger, type ConnectProvider, type MailTopic } from '@pickle/protocol';
 import { askedTopics } from '../connect/mask.js';
 import type { FeatureDeps } from '../base/feature.js';
 import { COMPUTER_RUNS_PER_DAY } from '../schedule/taskRun.js';
 import { logFailure } from '@pickle/agent';
+import { isSeatWatch, seatEveryMs } from './seats.js';
+import { timeZoneOf } from '../base/timeZone.js';
 
 export type { PendingAutomation };
 export const PENDING_KEEP_MS = 24 * 60 * 60_000;
 
-export const timeZoneOf = async (deps: FeatureDeps, userId: string): Promise<string> =>
-  (await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId)))[0]!.timezone;
+export { timeZoneOf };
 
 type Asked = Pick<NewAutomation, 'instruction' | 'trigger' | 'action'>;
 
@@ -43,10 +44,12 @@ function privateText({ trigger, action }: NewAutomation): string[] {
 }
 
 /** 「5분마다 확인」. 말한 간격이 실제와 다르면 그 간격은 못 정한다고 함께 말한다. */
-function everyPart(type: AutomationTrigger['type'], saidMs: number | undefined): string[] {
-  const every = checkEveryText(type);
+function everyPart(trigger: AutomationTrigger, saidMs: number | undefined): string[] {
+  const { type } = trigger;
+  const seats = isSeatWatch(trigger);
+  const every = seats ? `${everyText(seatEveryMs('fetch'))}마다 확인` : checkEveryText(type);
   if (!every) return [];
-  const actual = type === 'web' ? CHECK_EVERY.fetch : CHECK_EVERY[type as 'mail' | 'calendar'];
+  const actual = seats ? seatEveryMs('fetch') : type === 'web' ? CHECK_EVERY.fetch : CHECK_EVERY[type as 'mail' | 'calendar'];
   if (!saidMs || saidMs === actual) return [every];
   const said = saidMs % 3_600_000 === 0 ? `${saidMs / 3_600_000}시간` : `${saidMs / 60_000}분`;
   return [`${said}마다는 못 정해서 ${every}해요`];
@@ -77,7 +80,7 @@ export async function createAndAnnounce(deps: FeatureDeps, input: NewAutomation 
   // 메일·일정·페이지가 바뀌면 할 일은 이름에 없다.
   const work = input.action === 'task' && input.trigger.type !== 'cycle' ? [`할 일: 「${made.instruction}」`] : input.action === 'event_card' ? ['일정 카드로 물어봐요'] : [];
   const once = input.options.repeat === 'once' ? [input.action === 'task' ? '한 번 하면 끝나요' : '한 번 알리면 끝나요'] : [];
-  const parts = [...named, ...work, ...privateText(input), ...once, ...everyPart(input.trigger.type, input.saidEveryMs), ...(await computerPart(deps, input)), ...(input.trigger.type === 'web' ? ['지금 한 번 확인할게요'] : [])];
+  const parts = [...named, ...work, ...privateText(input), ...once, ...everyPart(input.trigger, input.saidEveryMs), ...(await computerPart(deps, input)), ...(input.trigger.type === 'web' ? ['지금 한 번 확인할게요'] : [])];
   await postMessage(deps.db, deps.redis, {
     userId: input.userId,
     role: 'pickle',
@@ -123,7 +126,7 @@ async function makeOne(deps: FeatureDeps, userId: string, p: PendingAutomation):
   const request: Omit<PendingAutomation, 'until'> & { until?: string } = { ...p };
   delete request.until;
   const rows = await deps.db.select({ provider: connections.provider, mailOn: connections.mailOn, calendarOn: connections.calendarOn }).from(connections).where(and(eq(connections.userId, userId), ne(connections.status, 'disconnecting')));
-  const unread = p.trigger.type === 'mail' && !rows.some((r) => r.mailOn) ? '메일' : (p.trigger.type === 'calendar' || p.action === 'event_card') && !rows.some((r) => r.provider === 'google' && r.calendarOn) ? '일정' : null;
+  const unread = p.trigger.type === 'mail' && !rows.some((r) => r.mailOn) ? '메일' : (p.trigger.type === 'calendar' || p.action === 'event_card') && !rows.some((r) => isOAuthProvider(r.provider) && r.calendarOn) ? '일정' : null;
   const say = (text: string) => postMessage(deps.db, deps.redis, { userId, role: 'pickle', kind: 'text', body: { text }, clientId: `automation-pending:${p.until}` });
   if (unread) return void (await say(`${unread} 읽기를 허용하지 않아 자동화는 만들지 않았어요: ${p.instruction}`));
   if (await sameAutomation(deps, userId, p)) return;

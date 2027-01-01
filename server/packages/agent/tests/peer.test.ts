@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MockLanguageModelV4 } from 'ai/test';
 import { CONTACT_LEVELS, type ContactLevel } from '@pickle/protocol';
-import { buildPeerContext, checkOutbound, hitsNever, peerToolSet, type PeerContextInput } from '../src/peer.js';
+import { buildPeerContext, checkOutbound, DECIDED_RULE, hitsNever, peerToolSet, type PeerContextInput } from '../src/peer.js';
 import type { ModelRouter } from '../src/router.js';
 
 const facts: PeerContextInput['facts'] = [
@@ -30,6 +30,10 @@ const input = (over: Partial<PeerContextInput> = {}): PeerContextInput => ({
 const all = (i: PeerContextInput) => JSON.stringify(buildPeerContext(i));
 
 describe('buildPeerContext', () => {
+  it('말을 옮길 때 정해진 것과 아닌 것, 조건을 함께 지키게 한다', () => {
+    expect(buildPeerContext(input({})).system).toContain(DECIDED_RULE);
+  });
+
   it.each<[ContactLevel, string[]]>([
     ['stranger', []],
     ['acquaintance', ['커피를 좋아해']],

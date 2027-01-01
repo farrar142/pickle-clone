@@ -6,7 +6,7 @@ import { publishEvent } from '@pickle/events';
 import { GROUP_NAME_MAX, GROUPS_MAX, type ContactGroupDto, type ContactGroupsResponse } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
-import { ApiError, sendError } from '../http.js';
+import { ApiError, handled } from '../http.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MEMBERS_MAX = 500;
@@ -59,14 +59,7 @@ export function registerGroupRoutes(app: FastifyInstance, ctx: AppContext): void
       method,
       url,
       preHandler: auth,
-      handler: async (req, reply) => {
-        try {
-          return await handler(req, reply, req.auth!.userId);
-        } catch (e) {
-          if (e instanceof ApiError) return sendError(reply, e);
-          throw e;
-        }
-      },
+      handler: handled((req, reply) => handler(req, reply, req.auth!.userId)),
     });
 
   const changed = (userId: string) => publishEvent(db, redis, userId, 'contacts.changed', {});

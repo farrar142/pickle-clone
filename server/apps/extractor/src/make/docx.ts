@@ -9,6 +9,8 @@ export const EAST_ASIA_FONT: Record<Lang, { font: string; tag: string }> = {
   ko: { font: 'Malgun Gothic', tag: 'ko-KR' },
   ja: { font: 'Yu Gothic', tag: 'ja-JP' },
   en: { font: 'Malgun Gothic', tag: 'ko-KR' },
+  'zh-Hant': { font: 'Microsoft JhengHei', tag: 'zh-TW' },
+  tr: { font: 'Malgun Gothic', tag: 'tr-TR' },
 };
 
 /** 줄바꿈이 있는 글은 한 문단 안의 줄바꿈으로. */

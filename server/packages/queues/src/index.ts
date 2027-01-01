@@ -57,6 +57,8 @@ export interface ComputerJob {
 /** 용건 하나의 차례. 누구 차례인지는 DB 를 본다. */
 export interface PeerJob {
   errandId: string;
+  /** 끝난 용건의 답을 채팅으로 옮기는 일. */
+  report?: true;
 }
 
 export interface PeerNotifyJob {
@@ -70,8 +72,18 @@ export type ConnectJob =
   | { kind: 'complete'; userId: string; flowState: string }
   | { kind: 'disconnect'; userId: string; connectionId: string; deleteMemories: boolean }
   | { kind: 'calendar_add'; userId: string; actionId: string }
+  | { kind: 'mail_change'; userId: string; actionId: string }
+  | { kind: 'mail_send'; userId: string; actionId: string }
+  /** 네이버 메일 설정 맡기기 작업을 만든다(명세 21 §10). */
+  | { kind: 'naver_setup'; userId: string; taskId: string }
+  /** 휴대폰이 잠긴 앱 비밀번호를 받지 않은 채 시간이 지났는지 본다. */
+  | { kind: 'naver_setup_expire'; userId: string; taskId: string }
   /** 버리는 MCP 토큰 기록(명세 18 §9). `record` 는 봉한 암호문이다. */
   | { kind: 'mcp_release'; userId: string; serverId: string; record: object; revoke: boolean; server?: { url: string; name: string } }
+  /** 노드가 토큰을 받은 MCP 연결의 도구를 읽고 마무리한다(명세 03 §11). */
+  | { kind: 'mcp_probe'; userId: string; serverId: string }
+  | { kind: 'finance_link'; userId: string; state: string }
+  | { kind: 'finance_unlink'; userId: string; connectionId: string }
   /** 승인을 기다리는 device grant 를 한 번 묻는다(명세 19 §4). `round` 가 흐름 행과 같을 때만 한다. */
   | { kind: 'mcp_device_poll'; userId: string; flowId: string; round: number };
 
@@ -114,8 +126,13 @@ export interface VoiceJob {
   userId: string;
 }
 
-/** 보관함 키를 가져간 뒤의 일. 하나가 실패해도 다른 것은 간다. */
-export type NoticeJob = { userId: string; requestId: string } & ({ kind: 'push' } | { kind: 'record'; keyId: string; model: string });
+/** 보관함 키를 가져간 뒤의 일(`push`·`record`, 하나가 실패해도 다른 것은 간다)과 친구 요청·초대 가입 알림(`friend`, `userId` 가 받는 사람), 새 기기의 로그인 요청 알림(`login`), 위치에 따른 말 걸기(`location`). */
+export type NoticeJob =
+  | ({ userId: string; requestId: string } & ({ kind: 'push' } | { kind: 'record'; keyId: string; model: string }))
+  | { kind: 'friend'; what: 'request' | 'accept' | 'birthday' | 'invite'; userId: string; peerId: string }
+  | { kind: 'login'; userId: string }
+  | { kind: 'location'; userId: string; event: 'arrive' | 'leave' | 'move'; at: string }
+  | { kind: 'new_login'; userId: string };
 
 export interface NoticeMailJob {
   userId: string;

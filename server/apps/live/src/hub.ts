@@ -112,7 +112,7 @@ class Session {
     if (this.closing || !this.signaling) return;
     if (m.t === 'answer') this.signaling.answer(m.sdp);
     else if (m.t === 'candidate') this.signaling.candidate(m.candidate);
-    else if (m.t !== 'auth' && m.t !== 'ping') {
+    else if (m.t !== 'auth' && m.t !== 'ping' && !this.opened.viewOnly) {
       // 어느 화면인지 모르면 보내지 않는다.
       if (!this.host) return;
       const { send, activity } = this.gate.pass(m);
@@ -137,7 +137,9 @@ class Session {
     const signaling = this.signaling;
     this.signaling = null;
     this.closing = signaling ? signaling.close() : this.connecting;
-    this.hub.forget(this);
+    const current = this.hub.forget(this);
+    // 보던 사람이 없어졌다.
+    if (current && reason === 'dropped' && this.opened.viewOnly) void this.hub.left(this.requestId);
     this.page.close();
     this.hub.log(`session ${reason}`, this.requestId);
     return this.closing;
@@ -208,7 +210,11 @@ export class Hub {
       page.close();
       return null;
     }
-    if (gone()) return null;
+    if (gone()) {
+      // api 는 이 세션을 보는 중으로 알렸다.
+      if (opened.viewOnly) void this.left(opened.requestId);
+      return null;
+    }
     const before = this.sessions.get(opened.requestId);
     if (before && before.number > opened.session) {
       page.send({ t: 'closed', reason: 'replaced' });
@@ -233,8 +239,20 @@ export class Hub {
     await session.end('gone');
   }
 
-  forget(session: Session): void {
-    if (this.sessions.get(session.requestId) === session) this.sessions.delete(session.requestId);
+  /** 보는 사람이 없으면 알린다. 여는 중인 연결이 있으면 그 결과를 보고 정한다. */
+  async left(requestId: string): Promise<void> {
+    if (this.opening.size) {
+      await Promise.allSettled([...this.opening]);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    if (this.sessions.has(requestId)) return;
+    await this.o.api.left({ requestId }).catch(() => this.log('left not sent', requestId));
+  }
+
+  forget(session: Session): boolean {
+    if (this.sessions.get(session.requestId) !== session) return false;
+    this.sessions.delete(session.requestId);
+    return true;
   }
 
   async close(): Promise<void> {

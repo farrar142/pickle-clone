@@ -1,0 +1,67 @@
+diff --git a/enclave/src/vault/release.rs b/enclave/src/vault/release.rs
+index ab8b589..1578232 100644
+--- a/enclave/src/vault/release.rs
++++ b/enclave/src/vault/release.rs
+@@ -136,7 +136,7 @@ async fn released(node: &Node, request: Request) -> Result<Response, ApiError> {
+         let value = match kind {
+             Kind::VaultSecret => {
+                 let secret = NamedSecret::read(&plaintext)?;
+-                if !secret.reach.admits(&origin) {
++                if !secret.admits(&origin) {
+                     return Err(ApiError::with_message(
+                         ProtocolError::NotAllowed,
+                         "the value is not bound to this origin",
+diff --git a/protocol/src/lib.rs b/protocol/src/lib.rs
+index 5011cba..882d1d6 100644
+--- a/protocol/src/lib.rs
++++ b/protocol/src/lib.rs
+@@ -211,7 +211,8 @@ pub mod limits {
+     /// Longest one-time value, in bytes.
+     pub const ONE_TIME_VALUE_BYTES: usize = 1_024;
+     /// Most one-time values one `user_id` leaves with one node.
+-    pub const ONE_TIME_PER_ACCOUNT: usize = 8;
++    // Modified by pickle-clone: raised from 8.
++    pub const ONE_TIME_PER_ACCOUNT: usize = 100;
+     /// How long a one-time value stays from its first use on a node, in milliseconds
+     /// (`ONE_TIME_USE_MS`).
+     pub const ONE_TIME_USE_MS: u64 = 3_600_000;
+diff --git a/protocol/src/vault.rs b/protocol/src/vault.rs
+index fcf35b1..3bc09f1 100644
+--- a/protocol/src/vault.rs
++++ b/protocol/src/vault.rs
+@@ -256,6 +256,35 @@ pub struct NamedSecret {
+ }
+ 
+ impl NamedSecret {
++    /// Modified by pickle-clone: the password of a saved login (a name that starts with
++    /// `LOGIN_`) is also handed out for the country sites of the same service as a place it
++    /// names. The table of the services is `same-service.json`, compiled into the node, so
++    /// whoever asks a node cannot add a site to it.
++    pub fn admits(&self, origin: &Origin) -> bool {
++        if self.reach.admits(origin) {
++            return true;
++        }
++        let Sites::Places(places) = &self.reach.sites else {
++            return false;
++        };
++        if !self.name.starts_with("LOGIN_") || origin.is_shell() || origin.phone().is_some() {
++            return false;
++        }
++        let Ok(groups) =
++            serde_json::from_str::<Vec<Vec<String>>>(include_str!("same-service.json"))
++        else {
++            return false;
++        };
++        groups.iter().any(|group| {
++            places.iter().any(|site| {
++                group.iter().any(|d| is_at_or_below(site, d))
++                    && group.iter().any(|d| {
++                        is_at_or_below(origin.host(), d) && !is_at_or_below(site, d)
++                    })
++            })
++        })
++    }
++
+     /// Reads the plaintext of a record of kind `vault_secret`. A plaintext that is not of the
+     /// form of the table, and one of more than 12,272 bytes, is `record_invalid`: it is no
+     /// plaintext of this kind.

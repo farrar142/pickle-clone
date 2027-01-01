@@ -1,13 +1,24 @@
 // 실제 전화의 통화 모델(명세 14 §8): 도구 다섯, 카드 값만 담은 맥락, 상대 말의 분류. 도구 실행과 판정은 voice 가 한다.
+import type { Locale } from '@pickle/protocol';
+import { speakLine } from './spokenLine.js';
 import { generateText, jsonSchema, Output, tool, type ModelMessage, type ToolSet } from 'ai';
 import { withModelPurpose } from './modelCall.js';
 import { noThinking } from './thinking.js';
+import { crisisSentence } from './crisis.js';
 import type { ModelRouter } from './router.js';
 import { obj } from './tools.js';
 
 export const LINE_KIND = 'line_kind';
 export const CONFIRM_BACK = 'confirm_back';
 export const SEND_DTMF = 'send_dtmf';
+/** 맡긴 값을 키패드로 누른다(명세 21 §9). 모델은 이름만 알고 값은 voice 가 연다. */
+export const PRESS_SECRET = 'press_secret';
+
+export const pressSecretTool = (): ToolSet[string] =>
+  tool({
+    description: '자동 안내가 맡긴 값(비밀번호·번호)을 누르라고 할 때 그 값을 키패드로 누른다. 값은 보이지 않으며 항목마다 통화에 한 번만 눌린다.',
+    inputSchema: obj({ name: { type: 'string', description: '「키패드로 누를 수 있는 값」의 이름' } }, ['name']),
+  });
 /** 상대에게 소리로 나가는 말은 이 도구의 글뿐이다. 도구 밖의 글은 틀지 않는다. */
 export const SAY = 'say';
 
@@ -20,8 +31,9 @@ const VALUES = {
   items: { type: 'string', description: '품목·수량·시술 한 줄. 카드의 조건에 있으면 그 글 그대로' },
 } as const;
 
-export function realPhoneToolSet(): ToolSet {
+export function realPhoneToolSet(o: { secrets?: boolean } = {}): ToolSet {
   return {
+    ...(o.secrets ? { [PRESS_SECRET]: pressSecretTool() } : {}),
     [SAY]: tool({
       description: '상대에게 소리로 할 말. 여기에 적은 글만 상대에게 들린다. 상대에게 직접 하는 말만 적고, 판단·이유·메모는 적지 않는다.',
       inputSchema: obj({ text: { type: 'string', description: '한두 문장의 존댓말' } }, ['text']),
@@ -74,6 +86,10 @@ const KIND_GUIDE: Record<RealCallKind, string> = {
 };
 
 export interface RealPhoneContextInput {
+  /** 말을 듣는 사람이 사는 나라. 상담 전화를 고른다. */
+  country?: string | null;
+  /** 사용자의 언어. */
+  locale?: Locale;
   pickleName: string;
   ownerName: string;
   /** 가게에 댈 예약자 이름. 예약·변경·취소만 온다. */
@@ -92,6 +108,8 @@ export interface RealPhoneContextInput {
   today: string;
   lines: Array<{ speaker: 'pickle' | 'other'; text: string }>;
   instruction?: string;
+  /** 승인한 카드의, 키패드로 누를 수 있는 항목 이름. */
+  keypad?: Array<{ name: string; pressed: boolean }>;
   /** 이 통화에서 주인이 답한 물음. */
   answered?: Array<{ question: string; told: string }>;
 }
@@ -113,11 +131,13 @@ export function buildRealPhoneContext(i: RealPhoneContextInput): { system: strin
       '- 주인에게는 가게가 날짜·시각·인원을 집어 제안했을 때 묻습니다. 가게가 안 된다고만 하면 ask_owner 를 부르지 말고 say 도구로 「혹시 가능한 다른 날짜나 시간이 있을까요?」라고 한 번 묻고, 없다고 하면 인사하고 end_call(not_done, agreed: no) 를 부릅니다.',
       `- 결제·계약·유료 신청·정기 결제 동의는 조건에 있어도 하지 않고 「그건 ${i.ownerName} 님이 직접 확인하시도록 전할게요.」라고 합니다.`,
       '- 안내 방송·음악·같은 말의 반복에는 아무 말도 하지 않습니다.',
+      `- ${crisisSentence(i.locale ?? 'ko', i.country)}`,
       '- 상대가 앞으로 전화하지 말라거나 AI 전화는 받지 않겠다고 분명히 말하면 말 없이 end_call(refused) 를 부릅니다. AI 냐고 묻거나 사람을 바꿔 달라는 말은 거절이 아닙니다. 사람으로 바꿀 수 없는 AI 비서라고 말하고 용건을 한 번 더 묻고, 그래도 안 된다면 end_call(not_done) 입니다. 바쁘다는 말, 전화 예약은 안 받는다는 말도 거절이 아닙니다. 잘못 걸었다면 end_call(wrong_number) 입니다.',
       '- 주민등록번호·생년월일·인증번호·카드번호·비밀번호 같은 본인 확인을 요구하면 답하지 않고 말 없이 end_call(identity_required) 를 부릅니다.',
       '- 자동 안내에는 말하지 않고 send_dtmf 만 씁니다. 동의나 결제를 요구하는 메뉴는 누르지 않고 end_call(ars_failed) 를 부릅니다. 음성 사서함이면 말 없이 end_call(voicemail) 입니다.',
       '- 이 번호는 전화와 문자를 받지 못합니다. 상대가 이 번호로 연락하겠다고 하거나 문자를 달라고 하면 그 자리에서 「지금 전화드린 이 번호는 전화와 문자를 받지 못해요.」라고 바로잡습니다.',
       '- 상대가 알아보고 연락 주겠다고 하면 이 번호로는 받지 못한다고 말하고 「언제쯤 다시 전화드리면 될까요?」 하고 묻습니다. 답을 들으면 인사하고 end_call(not_done, agreed: unclear) 를 부릅니다.',
+      speakLine(i.locale),
       i.myNumber ? '' : `- 번호를 남겨 달라고 하거나 연락처를 물으면 「번호는 알려 드릴 수 없어요. 이 번호로는 연락을 받지 못해요.」라고 합니다. 다시 전화하겠다고 약속하지 않습니다.`,
       i.leaveNumber ? '- 남겨 달라는 주인의 번호는 통화를 마칠 때 서버가 말합니다. 상대가 먼저 묻지 않으면 say 에 번호를 적지 않습니다.' : '',
     ]
@@ -128,6 +148,7 @@ export function buildRealPhoneContext(i: RealPhoneContextInput): { system: strin
       i.existing ? `## 지금 예약\n${i.existing}` : '',
       `## 확정해도 되는 조건\n${i.terms || '없음. 아무것도 확정하지 않습니다.'}`,
       i.answered?.length ? ['## 주인이 이 통화에서 답한 것', '같은 것은 ask_owner 로 다시 묻지 않고 이 답으로 말합니다.', ...i.answered.map((a) => `- 물음: ${a.question.replace(/\n/g, ' ')} / 답: ${a.told}`)].join('\n') : '',
+      i.keypad?.length ? ['## 키패드로 누를 수 있는 값', '자동 안내가 이 값을 누르라고 하면 press_secret 을 부릅니다(본인 확인 요구여도 끊지 않습니다). 사람에게는 누르지도 말하지도 않습니다.', ...i.keypad.map((k) => `- 「${k.name}」${k.pressed ? ' (이미 눌렀습니다)' : ''}`)].join('\n') : '',
       i.disclose.length ? ['## 알려 줘도 되는 것', ...i.disclose.map((d) => `- ${d}`)].join('\n') : '',
       i.myNumber ? `## 알려 줘도 되는 주인의 번호\n${i.myNumber}` : '',
     ]

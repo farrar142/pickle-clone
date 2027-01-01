@@ -3,7 +3,7 @@
 import { and, asc, desc, eq, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { calls, pendingActions, phoneBlocks, phoneCalls, phoneInbound, phoneInboundLines, phoneLines, phoneQuestions, type DbExecutor } from '@pickle/db';
-import { closeCall, closePhoneAction, eraseInbound, hangupInbound, insertPhoneCallCard, insertRealPhoneCallCard, expirePhoneQuestions, lockPhoneAction, patchPhoneQuestionCard, postMessageTx, publishEnvelope, publishEvent, shortMinutesWarning, type Envelope } from '@pickle/events';
+import { closeCall, closePhoneAction, eraseInbound, hangupInbound, insertPhoneCallCard, insertRealPhoneCallCard, expirePhoneQuestions, lockPhoneAction, carriedPhone, patchPhoneQuestionCard, postMessageTx, publishEnvelope, publishEvent, shortMinutesWarning, type Envelope } from '@pickle/events';
 import {
   checkPhoneNumber,
   formatPhoneNumber,
@@ -64,7 +64,7 @@ const toWire = (r: Row, locale: Locale): WirePhoneCall => ({
   purpose: localize(locale, phonePurpose({ purpose: r.purpose, terms: r.terms ?? {} })),
   status: r.status,
   result: r.result,
-  resultLabel: phoneResultLabel({ kind: r.kind, status: r.status, result: r.result, answered: !!r.answeredAt }),
+  resultLabel: phoneResultLabel({ kind: r.kind, status: r.status, result: r.result, answered: !!r.answeredAt, busy: r.outcome === 'busy' }),
   practice: r.practice,
   archived: r.archivedAt !== null,
   number: r.number ? formatPhoneNumber(r.number) : null,
@@ -169,7 +169,7 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
     }
     const phone = await own(db, userId, id);
     const lines = await db.select().from(phoneLines).where(eq(phoneLines.phoneCallId, phone.id)).orderBy(asc(phoneLines.seq));
-    return { phoneCall: toWire(phone, localeOf(req.headers['accept-language'])), lines: lines.map((l) => ({ seq: l.seq, speaker: l.speaker, text: l.text, createdAt: l.createdAt.toISOString() })), rows: detailRows(phone), redialBlocked: await redialRefusal(phone) };
+    return { phoneCall: toWire(phone, localeOf(req.headers['accept-language'])), lines: lines.map((l) => ({ seq: l.seq, speaker: l.speaker, text: l.shown ?? l.text, createdAt: l.createdAt.toISOString() })), rows: detailRows(phone), redialBlocked: await redialRefusal(phone) };
   });
 
   route('PATCH', '/v1/phone-calls/:id', async (req, _reply, userId, id) => {
@@ -210,7 +210,7 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
       await tx.delete(phoneQuestions).where(eq(phoneQuestions.phoneCallId, id));
       await tx
         .update(phoneCalls)
-        .set({ deletedAt: at, label: '', purpose: '', terms: {}, disclose: [], result: null, outcome: null, title: null,
+        .set({ deletedAt: at, label: '', purpose: '', terms: {}, disclose: [], secrets: [], result: null, outcome: null, title: null,
           // `number_hash`·`dialed_at` 은 남긴다: 하루·번호별 통수는 지워도 맞아야 한다.
           number: null, sourceUrl: null, sourceTitle: null, existing: null, ...(phone.status === 'queued' || phone.status === 'scheduled' || phone.status === 'awaiting_approval' ? { status: 'cancelled' as const, endedAt: at } : {}) })
         .where(eq(phoneCalls.id, id));
@@ -282,25 +282,7 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
       if (open) return null;
       const [next] = await tx
         .insert(phoneCalls)
-        .values({
-          userId,
-          contactId: from.contactId,
-          practice: from.practice,
-          label: from.label,
-          purpose: from.purpose,
-          terms: from.terms,
-          disclose: from.disclose,
-          leaveNumber: from.leaveNumber,
-          shareNumber: from.shareNumber,
-          kind: from.kind,
-          existing: from.existing,
-          number: from.number,
-          numberSource: from.numberSource,
-          sourceUrl: from.sourceUrl,
-          sourceTitle: from.sourceTitle,
-          numberHash: from.numberHash,
-          status: 'awaiting_approval',
-        })
+        .values({ ...carriedPhone(from), userId, status: 'awaiting_approval' })
         .returning({ id: phoneCalls.id });
       const card = { userId, phoneCallId: next!.id, now: at };
       return from.practice ? insertPhoneCallCard(tx, { ...card, values: from }) : insertRealPhoneCallCard(tx, { ...card, warning: await shortMinutesWarning(tx, ctx.calls.phonePlan, at) });

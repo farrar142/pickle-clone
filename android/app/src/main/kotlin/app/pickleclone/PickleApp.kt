@@ -1,6 +1,8 @@
 package app.pickleclone
 
 import androidx.core.app.NotificationManagerCompat
+import android.os.Looper
+import android.os.Handler
 import android.app.Application
 import android.content.res.Configuration
 import android.os.Build
@@ -17,6 +19,7 @@ import app.pickleclone.widget.AndroidWidgetSnapshot
 import app.pickleclone.widget.updateWidgets
 import app.pickleclone.call.LiveKitCallTransport
 import app.pickleclone.live.Takeovers
+import app.pickleclone.protocol.PHONE_LOCATION_BACKGROUND
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.ui.call.CallEntry
 import app.pickleclone.ui.call.callEntry
@@ -34,6 +37,7 @@ import app.pickleclone.push.TaskProgressNotifier
 import app.pickleclone.protocol.PhonebookApi
 import app.pickleclone.ui.peer.AndroidPhonebook
 import app.pickleclone.ui.proactive.AndroidPhoneCalendar
+import app.pickleclone.ui.proactive.AndroidPhoneData
 import app.pickleclone.ui.peer.ContactsUi
 import app.pickleclone.ui.peer.PhonebookUi
 import app.pickleclone.ui.PcUi
@@ -68,7 +72,7 @@ open class PickleApp : Application() {
 
     /** 앱 잠금과 화면 가리기. 프로세스에 하나다: 새로 시작하면 잠겨 있다. */
     val lock by lazy {
-        AppLock(SharedPrefsDisplayStore(this, "pickle_lock"), android.os.SystemClock::elapsedRealtime).also {
+        AppLock(SharedPrefsDisplayStore(this, "pickle_lock"), now = android.os.SystemClock::elapsedRealtime).also {
             it.onEnabled = { NotificationManagerCompat.from(this).cancelAll() }
         }
     }
@@ -93,11 +97,16 @@ open class PickleApp : Application() {
         val now = applyLanguage(language)
         // 이어진 소켓은 붙을 때의 언어를 쓰고 있어 새로 붙인다.
         if (now != before && lazyController.isInitialized()) controller.chat.resume()
+        // 이 함수는 [display] 를 만드는 중에도 불려, 위젯은 다음 차례에 다시 그린다.
+        if (now != before) Handler(Looper.getMainLooper()).post { updateWidgets(this) }
         return now
     }
 
     private val store by lazy { newSessionStore() }
-    internal val api by lazy { PickleApi(serverUrl) }
+    internal val api by lazy {
+        val verdict by lazy { installVerdict(this) }
+        PickleApi(serverUrl, integrity = { verdict })
+    }
     private val masterKeys by lazy { BackedUpMasterKeyStore(KeystoreMasterKeyStore(this), PlayBlockStore(this)) }
     private val pendingKeys by lazy { SharedPrefsPendingKeyStore(this) }
     private val pcStore by lazy { SharedPrefsPcStore(this) }
@@ -109,6 +118,8 @@ open class PickleApp : Application() {
         outbox.save(emptyList())
         // 푸시로만 깨어난 프로세스에는 컨트롤러가 없다.
         widgetSnapshot.clear()
+        phoneData.enabled = phoneData.enabled - PHONE_LOCATION_BACKGROUND
+        phoneData.watchLocation(false)
         NotificationManagerCompat.from(this).cancelAll()
         // 세션이 끝나는 것이면 이 기기의 푸시 토큰도 버린다. 서버에 로그아웃이 닿지 않아도 옛 토큰으로는 오지 않는다.
         if (store.load() != null) app.pickleclone.push.Fcm.deleteToken(this)
@@ -130,7 +141,7 @@ open class PickleApp : Application() {
             VaultApi(serverUrl),
             sessions,
             masterKeys,
-            nodeVerifier(BuildConfig.VAULT_NODE_PLATFORM),
+            nodeVerifier(BuildConfig.VAULT_NODE_TRUST),
             pendingKeys,
         )
     }
@@ -170,6 +181,13 @@ open class PickleApp : Application() {
         )
     }
 
+    private val phoneData: AndroidPhoneData by lazy<AndroidPhoneData> {
+        AndroidPhoneData(this) { on ->
+            val watch = LocationWatch(this)
+            if (on) CoroutineScope(Dispatchers.Main.immediate).launch { watch.start(phoneData::location) } else watch.stop()
+        }.also { if (PHONE_LOCATION_BACKGROUND in it.enabled) it.watchLocation(true) }
+    }
+
     private val lazyController = lazy {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val chat = ChatEngine(api, sessions, WebSocketChatTransport(serverUrl), CoroutineScope(SupervisorJob() + Dispatchers.Default), outboxStore = outbox, cache = app.pickleclone.protocol.StoreChatCache(store))
@@ -181,6 +199,7 @@ open class PickleApp : Application() {
         }
         AppController(
             phoneCalendar = AndroidPhoneCalendar(this),
+            phoneData = phoneData,
             api = api,
             sessions = sessions,
             store = store,

@@ -44,6 +44,13 @@ afterEach(() => {
 });
 
 describe('selectTextToSpeech', () => {
+  it('mac 에 없는 말의 목소리는 한국어로 갈아타지 않고 끝낸다', async () => {
+    const mac = new StubTextToSpeech();
+    const tts = selectTextToSpeech(edge, mac, outsideTts('fail').tts);
+    await expect(collect(tts.synth('Merhaba', 'tr-TR-EmelNeural', never()))).rejects.toThrow(VoiceUnavailableError);
+    expect(mac.spoken).toEqual([]);
+  });
+
   it('비어 있으면 바깥, mac 이면 mac 그대로', async () => {
     const mac = new StubTextToSpeech();
     const outside = outsideTts(7);

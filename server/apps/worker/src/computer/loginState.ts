@@ -1,7 +1,7 @@
 /** 로그인 상태를 작업 사이에 남긴다(셋째 조각 명세 §9·§12). 그 도메인으로 처음 갈 때 되살리고, 컴퓨터를 내리기 직전에 남긴다. */
 import { registrableDomain, type VaultComputer } from '@pickle/computer';
 import { vaultItems, vaultKeys, type Db } from '@pickle/db';
-import { VaultError, watchLoginStateRevocations, type CounterStore, type LoginStateStore } from '@pickle/vault';
+import { sameServiceSites, VaultError, watchLoginStateRevocations, type CounterStore, type LoginStateStore } from '@pickle/vault';
 import { and, eq } from 'drizzle-orm';
 import { contextText } from '../purchase/vaultFill.js';
 
@@ -37,6 +37,8 @@ export interface ComputerLoginState {
   save(o?: { signal?: AbortSignal; onStep?: (at: SaveStep) => void }): Promise<void>;
 }
 
+const covered = (site: string): string[] => [site, ...sameServiceSites(site)];
+
 /** 컴퓨터 하나에 건다. 도메인마다 한 번만 불러오고, 실패해도 로그아웃 상태로 이어 간다. */
 export async function keepLoginState(d: LoginStateDeps): Promise<ComputerLoginState> {
   const revokedSinceOpen = await watchLoginStateRevocations(d.redis, d.userId);
@@ -48,7 +50,7 @@ export async function keepLoginState(d: LoginStateDeps): Promise<ComputerLoginSt
     (await d.db.select({ site: vaultItems.site }).from(vaultItems).where(and(eq(vaultItems.userId, d.userId), eq(vaultItems.kind, 'login')))).map((i) => i.site!);
   /** 사용자가 어느 가게인지 알게, 등록 도메인이 아니라 그 도메인에 저장해 둔 가게 주소를 적는다. */
   const contextOf = async (domain: string, did: string): Promise<string> => {
-    const [first, ...rest] = (await loginSites()).filter((site) => registrableDomain(site) === domain).sort();
+    const [first, ...rest] = (await loginSites()).filter((site) => covered(site).some((s) => registrableDomain(s) === domain)).sort();
     const where = first === undefined ? domain : rest.length === 0 ? first : `${first} 외 ${rest.length}곳`;
     return contextText(d.vault.redactRemembered(d.title, domain), `${where} 로그인 상태를 ${did}`);
   };
@@ -92,7 +94,8 @@ export async function keepLoginState(d: LoginStateDeps): Promise<ComputerLoginSt
   const allowed = async (domains: string[]): Promise<{ keyId: string; domains: string[] } | null> => {
     const [key] = await d.db.select().from(vaultKeys).where(eq(vaultKeys.userId, d.userId));
     if (!key?.accessUntil || key.accessUntil <= (d.now?.() ?? new Date())) return null;
-    const mine = new Set((await loginSites()).map(registrableDomain));
+    // 같은 서비스의 나라별 사이트에도 그 로그인을 넣으므로 그곳의 상태도 남긴다.
+    const mine = new Set((await loginSites()).flatMap(covered).map(registrableDomain));
     const revoked = await revokedSinceOpen();
     return { keyId: key.keyId, domains: domains.filter((domain) => mine.has(domain) && !revoked(domain)) };
   };

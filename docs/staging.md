@@ -82,6 +82,13 @@ node /app/server/apps/api/dist/devImapMain.js    # mock IMAP(DEV_IMAP_ALLOW=1). 
 | `MAILPIT_BIND_PORT` | 비우면 55408. `LIVE_BIND_IP` 에 연다 |
 | `STAGING_MAIL_PRESET` · `STAGING_MAIL_HOST` · `STAGING_MAIL_PORT` · `STAGING_MAIL_TLS` · `STAGING_MAIL_FROM` | 비우면 `custom` · `mailpit` · `1025` · `none` · `pickle@localhost`. `.env` 의 `MAIL_*` 는 쓰지 않는다 |
 
+## 가짜 제공사와 금고 노드
+
+- `dev-tls` 가 가짜 Google·MCP 를 `https://dev-google.test`·`https://dev-mcp.test` 로 연다. 인증서는 `dev-tls-certs` 가 볼륨 `dev-tls` 에 한 번 만든다.
+- `vault-node` 는 그 CA 를 더 믿는 시험 이미지(`deploy/vault-node/test-ca.patch`)다. 운영·기본 compose 는 쓰지 않는다.
+- 폰이 여는 동의 화면은 `http` 그대로다(`DEV_AUTHORIZE_OPEN`).
+- 네이버 메일은 노드를 거치지 않는다(노드의 메일 서버 주소가 고정이다).
+
 ## 직접 조작
 
 `-f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.voice.yml -f docker-compose.staging.yml` 로 실행한다. live 는 프록시 없이 `http` 로 연다. 방화벽·3478 은 [operations.md](operations.md) 「직접 조작」.

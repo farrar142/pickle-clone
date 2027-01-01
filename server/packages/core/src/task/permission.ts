@@ -16,6 +16,8 @@ export interface PermissionLimits {
   maxAsksPerTask: number;
   /** 컨테이너를 쥔 채 기다리는 job 의 전체 서버 상한. 넘치는 대기는 컨테이너를 내린 채 시작한다. */
   maxHolding: number;
+  /** 동시에 하는 직접 조작의 상한(`TAKEOVER_MAX_CONCURRENT`). 칸 수를 넘지 않는다. */
+  maxTakeovers: number;
   /** 인증번호를 쥔 채 기다리는 job 의 전체 서버 상한. 허락의 것과 따로 센다. 넘치면 묻지 않는다. */
   maxCodeHolding: number;
   /**
@@ -27,7 +29,7 @@ export interface PermissionLimits {
   pollMs: number;
 }
 
-export const DEFAULT_PERMISSION_LIMITS: PermissionLimits = { holdSeconds: 600, maxWaiting: 5, maxAsksPerTask: 5, maxHolding: 1, maxCodeHolding: 1, slots: 2, pollMs: 30_000 };
+export const DEFAULT_PERMISSION_LIMITS: PermissionLimits = { holdSeconds: 600, maxWaiting: 5, maxAsksPerTask: 5, maxHolding: 1, maxTakeovers: 2, maxCodeHolding: 1, slots: 2, pollMs: 30_000 };
 
 export const CODE_BUSY_TEXT = '지금은 기다릴 수 없다. 이 동작은 하지 않고 지금까지의 결과로 마무리한 뒤 잠시 뒤에 다시 부탁해 달라고 전한다.';
 
@@ -77,6 +79,8 @@ export interface WaitSpec {
   waitingLabel: string;
   /** 인증번호: 따로 둔 자리를 쥐지 못하면 열지 않는다. */
   codeSlot?: boolean;
+  /** 대기 작업 상한을 넘었을 때의 글. 주면 여는 트랜잭션 안에서 한 번 더 센다. */
+  waitingLimit?: string;
   /** 지정하면 주인의 자율 수준 대신 이 수준을 남긴다. */
   autonomy?: string;
 }
@@ -129,6 +133,8 @@ export async function openWait(deps: { db: Db; redis: Redis }, limits: Permissio
   const out = await db.transaction(async (tx) => {
     // 쥔 대기의 수는 서버 전체에서 하나씩 센다(동시에 물어도 상한을 넘지 않게).
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('pickle:permission-holding'))`);
+    // 앞에서 센 뒤에 다른 작업이 대기를 열었을 수 있다.
+    if (spec.waitingLimit && (await tooManyWaiting(tx, a.userId, limits.maxWaiting))) return { refused: spec.waitingLimit, reason: 'waiting_limit', limit: true };
     const holding = await tx
       .select({ requestId: permissionRequests.id, taskId: permissionRequests.taskId, kind: permissionRequests.kind, code: sql<boolean>`coalesce(${permissionRequests.vault}->>'form', '') = 'code'` })
       .from(permissionRequests)
@@ -190,7 +196,7 @@ export async function openWait(deps: { db: Db; redis: Redis }, limits: Permissio
     }
     return { requestId, cardId: card.cardId, held, envs: [...envs, patched.env], yielded };
   });
-  if (out.refused !== undefined) return { error: out.refused, reason: out.reason };
+  if (out.refused !== undefined) return { error: out.refused, reason: out.reason, ...(out.limit ? { limit: true } : {}) };
   for (const env of out.envs) await publishEnvelope(redis, a.userId, env);
   // 쥔 job 을 깨운다: 요청 행에 내린 시각이 적힌 것을 보고 컨테이너를 내린다.
   for (const y of out.yielded) await redis.publish(permissionChannel(y.taskId), y.requestId);
@@ -206,9 +212,10 @@ export async function askPermission(deps: { db: Db; redis: Redis }, limits: Perm
 
   const { emoji, title, rows } = a.input;
   // 거절 선택지 표시는 요청 행에만 남긴다. 카드 상태에는 싣지 않는다.
-  const stored = a.input.options.map((o, i) => ({ id: `o${i + 1}`, label: o.label, ...(o.declines ? { declines: true } : {}) }));
+  const stored = a.input.options.map((o, i) => ({ id: `o${i + 1}`, label: o.label, ...(o.declines ? { declines: true } : {}), ...(o.wallet ? { wallet: true } : {}) }));
   const [last] = await deps.db.select({ by: permissionRequests.answeredBy, optionId: permissionRequests.optionId }).from(permissionRequests).where(eq(permissionRequests.taskId, a.taskId)).orderBy(desc(permissionRequests.createdAt)).limit(1);
   return openWait(deps, limits, a, {
+    waitingLimit: permissionWaitingLimitText(limits.maxWaiting),
     request: { emoji, title, rows, options: stored },
     ...(a.autonomy ? { autonomy: a.autonomy } : {}),
     createCard: (tx, requestId) => createPermissionCardTx(tx, { userId: a.userId, taskId: a.taskId, requestId, state: { requestId, emoji, title, ...openCardView({ title, rows, options: stored }), status: 'open', answerText: null, answeredBy: null } }),
@@ -233,6 +240,7 @@ export async function askChoice(deps: { db: Db; redis: Redis }, limits: Permissi
   const names = [...new Set([...a.methods, ...(a.others ?? [])])];
   const options = [...names.map((label, i) => ({ id: `o${i + 1}`, label })), { id: `o${names.length + 1}`, label: '그만두기', declines: true }];
   return openWait(deps, limits, a, {
+    waitingLimit: permissionWaitingLimitText(limits.maxWaiting),
     request: { emoji, title, rows, options, choice: true },
     createCard: (tx, requestId) => createPermissionCardTx(tx, { userId: a.userId, taskId: a.taskId, requestId, state: { requestId, emoji, title, ...openCardView({ title, rows, options }), choice: true, status: 'open', answerText: null, answeredBy: null } }),
     step: { tool: 'choose_login_method', label: '로그인 방법을 여쭤봤어요', input: { methods: a.methods } },

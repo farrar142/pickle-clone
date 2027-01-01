@@ -1,7 +1,7 @@
 // 실제 전화의 채팅 도구와 번호 찾기(명세 14 §6). 모델·컴퓨터·음성은 가짜, 시계는 주입한다.
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { cards, messages, pendingActions, phoneCalls, phoneQuestions, phoneUsage, schedules, tasks, users } from '@pickle/db';
+import { cards, messages, pendingActions, phoneCalls, phoneQuestions, phoneUsage, schedules, tasks, users, vaultItems, vaultKeys } from '@pickle/db';
 import { insertPhoneQuestionCard, phoneAnswerOwnWords, postMessage, saveMyPhoneNumber } from '@pickle/events';
 import { loadCallSettings, PHONE_NIGHT_CARD_TEXT, type PhoneRealCallCardState } from '@pickle/protocol';
 import { StubVoiceGateway } from '@pickle/voice/testing';
@@ -188,6 +188,25 @@ describe('정한 때의 전화', () => {
     expect(enqueued).toHaveLength(1);
     const rows = await e.t.db.select({ target: schedules.target }).from(schedules).where(eq(schedules.userId, userId));
     expect(rows.map((r) => r.target)).toEqual([null, null]);
+  });
+});
+
+describe('키패드로 누를 값', () => {
+  it('사이트 없이 맡긴 항목만 카드에 이름과 받는 쪽을 적고, 사이트가 정해진 것은 거절한다', async () => {
+    const userId = await newUser();
+    await e.t.db.insert(vaultKeys).values({ userId, keyId: 'key-1', signPk: 'pk', logPk: 'pk' });
+    const item = async (label: string, sites: string[]) =>
+      (await e.t.db.insert(vaultItems).values({ userId, keyId: 'key-1', kind: 'secret', label, sites, record: {}, bind: 'x' }).returning({ id: vaultItems.id }))[0]!.id;
+    const open = await item('공동현관', []);
+    const bound = await item('쇼핑 암호', ['shop.example']);
+    await say(userId, '023456789 로 예약 전화해 줘', { ...book, number: '023456789', secrets: [bound] });
+    expect(await phones(userId)).toEqual([]);
+    await say(userId, '023456789 로 예약 전화해 줘', { ...book, number: '023456789', secrets: [open] });
+    expect((await phones(userId))[0]).toMatchObject({ secrets: [{ id: open, label: '공동현관' }] });
+    expect((await cardStates(userId))[0]!.rows.slice(-2)).toEqual([
+      { label: '키패드로 누를 값', value: '공동현관' },
+      { label: '주의', value: '전화 상대가 이 값을 받아요', ours: true },
+    ]);
   });
 });
 

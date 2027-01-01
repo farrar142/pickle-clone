@@ -39,9 +39,10 @@
 | 자동화: 「2시간마다」 같은 주기 | 됨 | `AUTOMATIONS_ENABLED=1`(값 없이 처음 띄우면 켜져 있다). 자동 검사에서 자동화를 만들고 시각을 당겨 알림 말풍선을 확인했다 |
 | 자동화: 새 메일·일정·웹 페이지 | 됨 | `AUTOMATIONS_ENABLED=1`. mock 메일·일정·페이지를 쓰는 서버 테스트로 확인했다 |
 | 실제 메일 서비스·웹 사이트에서 도는 자동화 | 확인 안 함 | 실제 메일 계정이나 외부 사이트에 연결해 테스트하지 않았다 |
-| 아침 브리핑(메일 요약) | 됨 | 연결하면 채팅에서 받을지 묻고, 받으면 켜진다. mock Google 을 연결하고 시각을 당겨 확인했다. 코드에 메일 보내기는 없다 |
+| 아침 브리핑(메일 요약) | 됨 | 가입을 마치면 매일 08:00 에 켜진다. mock Google 을 연결하고 시각을 당겨 확인했다. 브리핑은 메일을 읽기만 한다 |
 | 실제 Google(지메일·캘린더) 연결 | 됨 | 운영 서버에서 실제 계정을 연결하고 메일 읽기를 확인했다. 내 OAuth 클라이언트가 필요하다([키와 계정](docs/keys.md)) |
 | 실제 네이버 메일 연결 | 확인 안 함 | 계정이 필요하다([키와 계정](docs/keys.md)) |
+| 실제 Microsoft(Outlook 메일·캘린더)·Google 드라이브 연결 | 확인 안 함 | 가짜 서버를 쓰는 테스트로 확인했다. 내 앱 등록이 필요하다([키와 계정](docs/keys.md)) |
 | 앱이 뒤에 있을 때의 푸시 알림 | 됨 | 실제 Firebase 를 쓰는 스테이징과 에뮬레이터의 앱에서, 알림이 오고 누르면 그 대화가 열렸다. Firebase 프로젝트를 새로 만들어 넣는 절차는 테스트하지 않았다([키와 계정](docs/keys.md)) |
 | 직접 조작(작업 컴퓨터 화면을 넘겨받기) | 됨 | [직접 조작](docs/operations.md#직접-조작). 브라우저로 live 화면을 열어 확인했고, 아이폰 앱은 시뮬레이터에서 확인했다 |
 | 통화와 연습 전화 | 됨 | 음성 인식·합성은 서버의 CPU 가 한다([음성 게이트웨이](voice-gateway/README.md)). 전화 대행은 **연습 전화**이고, 회선 업체를 설정한 서버는 [실제 전화](docs/operations.md#실제-전화)를 건다. 걸어 온 전화는 받지 않는다 |
@@ -51,21 +52,25 @@
 | 지난 대화 검색 | 됨 | 에뮬레이터에서 확인했다 |
 | 작업 진행 내역·한 일·취소 | 됨 | 에뮬레이터에서 확인했다 |
 | 계정 삭제 | 됨 | `ACCOUNT_DELETION_ENABLED=1`(값 없이 처음 띄우면 켜져 있다). 켜기 전에 [계정 삭제](docs/operations.md#계정-삭제). 스테이징에서 새로 만든 계정 하나를 지워 확인했다 |
-| 화면 언어(한국어·영어·일본어) | 됨 | 에뮬레이터에서 영어·일본어 주요 화면을 확인했다. 번역을 원어민이 검수하지는 않았다 |
+| 화면 언어(한국어·영어·일본어·번체 중국어·튀르키예어) | 됨 | 에뮬레이터에서 영어·일본어 주요 화면을 확인했다. 번체 중국어·튀르키예어는 테스트로 확인했다. 번역을 원어민이 검수하지는 않았다 |
 | 번호로 피클 사용자 알아보기 | 됨 | `SMS_PROVIDER` 와 `PHONEBOOK_KEY` 를 정한 서버만. stub 문자로 에뮬레이터에서 인증·변경·찾기를 확인했다. 실제 문자 발송은 확인하지 않았다([번호 인증](docs/spec/17-phone-identity.md)) |
-| 문서 만들기(docx·xlsx·pptx·pdf) | 됨 | 작업 컴퓨터를 켠 서버에서 글과 표를 담은 새 파일을 만든다. 첨부한 파일을 고치거나 그림·차트·수식을 넣지는 않는다. 안드로이드 에뮬레이터·아이폰 시뮬레이터에서 실제 모델로 네 형식을 만들고 내용을 열어 확인했다 |
+| 문서 만들기·고치기(docx·xlsx·pptx·pdf·hwpx) | 됨 | 작업 컴퓨터를 켠 서버에서 글과 표를 담은 새 파일을 만들고, 워드·엑셀·PPT·hwpx 는 고친 새 파일을 만든다. 그림·차트·수식을 넣지는 않는다. 안드로이드 에뮬레이터·아이폰 시뮬레이터에서 실제 모델로 docx·xlsx·pptx·pdf 를 만들고 내용을 열어 확인했다. hwpx 와 고치기는 서버 테스트로 확인했다 |
 | 답장, 「이 말부터 지우기」 | 됨 | 지우기는 대화에서 안 보이게 할 뿐이다. 기억과 기록은 남고, 작업·보낸 것·예약은 취소되지 않으며, 되살릴 수 없다. 에뮬레이터·시뮬레이터에서 확인했다 |
 | 앱 잠금, 화면 가리기 | 됨 | 기기에만 저장하는 설정이다. 앱 잠금은 기기 잠금이 있어야 켜지고, 백그라운드로 간 지 1분 뒤 잠근다. 에뮬레이터·시뮬레이터에서 지문·Face ID·PIN 으로 확인했다(아이폰의 암호로 풀기는 확인하지 않았다) |
 | 왼쪽 메뉴(추가 대화·검색) | 됨 | 에뮬레이터·시뮬레이터에서 확인했다 |
-| 목소리 미리 듣기 | 됨 | 목소리를 고를 수 있는 서버(`VOICE_TTS_PROVIDER=edge`)에서만 보인다. `start.sh` 의 CPU 음성 기본값에서는 목록이 없다. 안드로이드 에뮬레이터에서 재생을 확인했다. 아이폰의 실제 소리는 확인하지 않았다 |
+| 목소리 미리 듣기 | 됨 | 합성 어댑터가 목소리를 둘 이상 내는 서버에서만 보인다. 안드로이드 에뮬레이터에서 재생을 확인했다. 아이폰의 실제 소리는 확인하지 않았다 |
 | 연결한 앱마다의 공개 범위 | 됨 | Google·네이버 연결마다 「말하지 않음」(기본) 또는 「공개 범위에 따라」. 시뮬레이터에서 가짜 Google 연결로 범위를 바꾸고 유지되는 것을 확인했다 |
 | 피클 모습 바꾸기 | 됨 | 단색·자음·모양. 아이폰 시뮬레이터에서 모습을 바꿔 저장되는 것을, 스테이징 자동 검사에서 다른 기기·연락처에 반영되는 것과 말로 바꾸기를 확인했다. 안드로이드 편집 화면은 확인하지 않았다 |
-| 홈 화면 위젯(안드로이드·아이폰) | 됨 | 아이폰 시뮬레이터에서 이름·모습 표시, 모습을 바꾸면 반영, 로그아웃하면 비워짐을 확인했다. 안드로이드는 앱 테스트와 위젯 그림 테스트만 했고 런처에 올려 보지 않았다. 실제 기기의 홈 화면은 확인하지 않았다 |
+| 홈 화면 위젯(안드로이드·아이폰) | 됨 | 넓은 위젯에서 배경음악·빗소리·파도·음량·타이머를 다룬다(음원은 앱이 만든다). 안드로이드 에뮬레이터 런처에 올려 소리 버튼과 타이머를 확인했다(귀로 듣지는 않았다). 아이폰 시뮬레이터에서 이름·모습 표시, 모습을 바꾸면 반영, 로그아웃하면 비워짐을 확인했고 소리 버튼은 테스트와 빌드만 확인했다. 실제 기기의 홈 화면은 확인하지 않았다 |
+| 공유 받기·공유하기·`pickle://`·기본 어시스턴트 | 됨 | 받은 것은 입력칸에 채우고 보내지 않는다. 바깥에서 부른 통화는 묻고 건다. 아이폰은 공유를 담아 두고 앱을 열면 채우며, 기본 어시스턴트는 안드로이드만 된다. 안드로이드 에뮬레이터에서 글·사진 받기, 계정 링크, 화면 캡처 공유, 어시스턴트 지정을 확인했다. 아이폰은 테스트와 빌드, 확장·스킴 등록까지만 확인했다 |
 | [MCP 서버 연결](#mcp-서버-연결) | 됨 | 저장소의 가짜 MCP 서버로 연결·읽기·허락 뒤 쓰기·끊기를 확인했다. 실제 외부 서버에는 연결하지 않았다 |
-| 그림 만들기 | 스텁만 | [어댑터](#어댑터-더하기)와 스텁(단색 그림)이 있고 실제 업체는 아직 없다. 작업 컴퓨터를 켠 서버에서 만든다 |
+| 하루 사용량 한도·티켓 | 됨 | 한도 표시와 티켓 받기·쓰기는 서버·앱 테스트로 확인했다 |
+| 앱 안에서 티켓 사기 | 확인 안 함 | Google Play·App Store 결제를 쓴다([키와 계정](docs/keys.md#앱-안-결제티켓)). 시험용 스토어와 서버·앱 테스트로 확인했고, 실제 스토어로 결제해 확인하지 않았다 |
+| 간편결제 | 스텁만 | 실제 업체는 아직 없다. 스텁은 돈을 옮기지 않는다 |
+| 그림 만들기·고치기 | 스텁만 | [어댑터](#어댑터-더하기)와 스텁(단색 그림)이 있고 실제 업체는 아직 없다. 작업 컴퓨터를 켠 서버에서 만든다 |
 | 동영상·음성 내용 읽기 | 스텁만 | 실제 업체는 아직 없다. 스텁은 파일을 읽지 않는다. 파일당 100MB 까지 |
 
-아직 없는 것: 아이폰 앱의 알림, 앱의 「나의 피클」에 「준비 중」으로 적힌 것(사용량 한도, 한도 초기화 티켓. 지원 메뉴가 없는 서버에서는 고객 지원도).
+아직 없는 것: 지원 메뉴가 없는 서버의 고객 지원(앱의 「나의 피클」에 「준비 중」으로 보인다). 아이폰 앱의 알림은 Apple Developer 유료 계정과 `PICKLE_PUSH=1` 빌드에서만 켜지고, 실제로 확인하지 않았다([내 앱 빌드](docs/own-app.md)).
 
 아이폰 앱은 시뮬레이터에서 대화·통화·보관함·연락처·PC 를 확인했다. 첨부·받아쓰기·주소록·캘린더는 시뮬레이터에서, 보관함 키 옮기기는 실제 블루투스로 확인하지 않았다. 설정은 [아이폰 앱](docs/keys.md#아이폰-앱).
 
@@ -73,45 +78,50 @@
 
 ## 피클과 비교
 
+「같음」은 업체·모델만 다른 것이고, 「다름」은 동작이 다르거나 빠진 것이다.
+
 | 기능 | 피클 | 피클 클론 | 차이 |
 |---|---|---|---|
 | 채팅, 작업 카드, 답장 | 있음 | 같음 | |
-| 첨부 | 20개, 파일당 100MB | 같음 | |
-| 받아쓰기 | 서버 또는 기기 음성 인식 | 다름 | 서버 방식은 말을 마친 뒤 한 번에 받아 적고 60초까지 |
+| 첨부 | 20개, 파일당 100MB | 같음 | 동영상·음성의 내용은 읽지 못한다(읽기 업체가 스텁) |
+| 받아쓰기 | 서버 또는 기기 음성 인식 | 같음 | 말하는 동안 글이 보인다. 서버 방식의 최대 길이는 우리 값 300초(`DICTATION_MAX_SECONDS`) |
 | 지난 대화 검색 | 낱말·날짜 | 같음 | |
-| 대화 되돌리기 | 있음(동작은 확인 못 함) | 다름 | 화면에서만 지우고 기억·작업은 남는다 |
+| 대화 되돌리기 | 있음(동작은 확인 못 함) | 확인 못 함 | 화면에서만 지우고 기억·작업은 남는다 |
 | 보관함 | 파일·페이지·사진·동영상 | 같음 | |
-| 문서 만들기 | 워드·엑셀·PPT·PDF, 한글 | 다름 | 한글(hwp) 없음. 새 파일만 만든다 |
-| 그림 만들기 | 있음 | 스텁 | 단색 그림 |
-| 피클과 통화 | 앱 안 음성 통화 | 다름 | 음성 인식은 내 음성 서버가 하고, 한 통 30분까지 |
-| 대신 전화 | 대신 걸기, 전화로 피클에게 걸기 | 다름 | 기본은 연습 전화(회선을 넣으면 실제). 하루 3통, 한 통 5분. 걸어 온 전화는 받지 않는다 |
+| 문서 만들기 | 워드·엑셀·PPT·PDF, 한글 | 같음 | 한글 파일은 `.hwpx` 로 만든다 |
+| 그림 만들기·고치기 | 있음 | 스텁 | 실제 업체가 아직 없어 단색 그림이 나온다 |
+| 피클과 통화 | 앱 안 음성 통화 | 같음 | 음성 인식은 Whisper, 합성은 Edge TTS(`start.sh` 의 CPU 음성 구성은 Supertonic). 한 통은 남은 사용량만큼이고 최대 2시간, 사용량 한도를 끈 서버(`USAGE_DAILY_UNITS=0`)는 30분. 전화망으로 걸어 온 전화는 받지 않는다 |
+| 대신 전화 걸기 | 있음(하루 횟수 제한) | 같음 | 회선 업체를 설정하지 않으면 연습 전화(하루 10통). 실제 전화는 하루 3통·월 50분(환경값으로 바꾼다). 한 통 5분 |
 | 웹에서 대신 일하기 | 클라우드 브라우저 | 같음 | 내 서버의 격리된 컨테이너에서 |
 | 결제 전 확인 | 있음 | 같음 | |
-| 예약한 작업 | 일회·반복, 아침 브리핑 | 다름 | 아침 브리핑은 메일이나 캘린더를 연결하면 받을지 묻는다 |
+| 예약한 작업 | 일회·반복, 아침 브리핑 | 같음 | 아침 브리핑은 가입을 마치면 켜져 있다 |
 | 브라우저 직접 조작 | 있음 | 같음 | |
 | 둘러보기 제안 카드 | 있음 | 같음 | |
-| Google 메일·캘린더 | 읽기, 메일 보내기 | 다름 | 메일 보내기·지우기가 없다. 일정은 읽기와 추가만 |
-| 네이버 메일 | 앱 비밀번호, 설정 맡기기 | 다름 | 설정을 피클에게 맡길 수 없다. 메일은 읽기만 |
+| Google 메일·캘린더 | 읽기·보내기·정리, 일정 넣기·고치기·지우기 | 같음 | 메일은 휴지통까지이고 영구 삭제는 없다 |
+| 네이버 메일 | 앱 비밀번호, 설정 맡기기 | 같음 | 메일은 읽기와 보내기만. 설정 맡기기는 작업 컴퓨터와 `NAVER_SETUP_ENABLED=1` 이 있어야 하고, 실제 네이버 화면으로는 확인하지 않았다 |
 | 휴대폰 주소록·캘린더 | 연결 | 같음 | 주소록은 서버에 `PHONEBOOK_KEY` 가 있어야 한다 |
-| Microsoft·Slack·Notion | 연결 | 다름 | MCP 서버로 붙이는 길만 있고 기본 목록에는 없다 |
-| 비밀번호·카드 보관 | 로그인·카드·비밀 정보, Link by Stripe | 다름 | Link by Stripe, 카드 우편번호, 같은 서비스의 나라별 사이트에 채우기가 없다. 비밀 정보는 사이트를 꼭 정해야 하고 통화·명령에는 못 쓴다 |
-| 피클끼리 대화 | 말 전하기, 상대의 답 알려 주기 | 다름 | 내 피클은 확정한 약속의 시각·장소만 안다. 답은 대화를 열어 읽는다 |
-| 연락처·그룹·차단 | 있음, 연락처에서 바로 부탁하기 | 다름 | 연락처 상세에서 바로 부탁하는 버튼이 없다 |
-| 번호로 피클 사용자 알아보기 | 있음 | 스텁 | 문자를 보내지 않는다 |
-| 정보 공개 범위 | 사람별 네 단계, 연결한 앱별, 말하지 않는 것 | 다름 | 「말하지 않는 것」 목록이 빈 채로 시작한다(원본은 카드 번호·비밀번호 같은 값이 미리 적혀 있다) |
-| 화면 언어 | 한국어·일본어·영어 등(App Store 는 5개) | 다름 | 한국어·영어·일본어 |
-| 피클 모습 | 단색·자음·모양, iOS 는 3D 생명체 | 다름 | 3D 생명체 없음. 그림과 색은 자체 디자인 |
-| 목소리 고르기·미리 듣기 | 있음 | 다름 | `VOICE_TTS_PROVIDER=edge` 서버에서만 |
+| Microsoft·Slack·Notion | 연결 | 같음 | 운영자가 환경값을 넣어야 보인다. Microsoft 는 Outlook 메일·캘린더를 직접 연결하고, Slack·Notion 은 [알려진 서비스](#알려진-서비스)다. 실제 서비스에는 연결하지 않았다 |
+| 비밀번호·카드 보관 | 로그인·카드·비밀 정보, Link by Stripe | 같음 | Link by Stripe 같은 간편결제는 업체가 없어 스텁이다 |
+| 피클끼리 대화 | 말 전하기, 상대의 답 알려 주기 | 같음 | |
+| 연락처·그룹·차단 | 있음, 연락처에서 바로 부탁하기 | 같음 | |
+| 번호로 피클 사용자 알아보기 | 있음 | 스텁 | 인증·찾기 구조는 같다. 문자 업체만 스텁이라 실제 문자는 가지 않는다 |
+| 정보 공개 범위 | 사람별 네 단계, 연결한 앱별, 말하지 않는 것 | 같음 | 「말하지 않는 것」에는 기본 줄이 미리 들어 있다 |
+| 화면 언어 | 한국어·일본어·영어 등(App Store 는 5개) | 같음 | 한국어·영어·일본어·번체 중국어·튀르키예어 |
+| 피클 모습 | 단색·자음·모양, iOS 는 3D 생명체 | 다름 | 3D 생명체는 만들지 않음. 그림과 색은 자체 디자인 |
+| 목소리 고르기·미리 듣기 | 있음 | 같음 | 합성 어댑터가 낸 목록에서 고른다. 목소리가 하나뿐이면 줄이 없다 |
 | 홈 화면 위젯 | 있음 | 같음 | |
-| 앱 잠금, 화면 가리기 | 있음 | 같음 | |
-| 알림 | 작업, 친구 요청·수락, 피클 대화 | 다름 | 친구 요청·수락 알림, 아이폰 푸시와 잠금 화면 현황이 없다. 안드로이드 푸시는 Firebase 가 필요하다 |
-| 하루 사용량 한도·티켓·구독 | 있음(지역마다 다름) | 안 만듦 | 일부러. 모델 요금은 서버 운영자가 낸다 |
-| 3D 월드·크리터 | iOS | 안 만듦 | 일부러 |
+| 앱 잠금, 화면 가리기 | 있음 | 같음 | 아이폰은 앱 전환 화면만 가리고 스크린샷·녹화는 막지 못한다 |
+| 알림 | 작업, 친구 요청·수락, 피클 대화 | 같음 | 푸시는 `FCM_SERVICE_ACCOUNT_JSON` 이 있어야 온다. 아이폰 앱의 알림과 잠금 화면 현황은 Apple Developer 계정(유료), Firebase 에 올린 APNs 키, `PICKLE_PUSH=1` 빌드가 있어야 켜지고, 실제로 확인하지 않았다 |
+| 하루 사용량 한도·티켓 | 있음(지역마다 다름) | 같음 | 티켓은 Google Play·App Store 결제로 산다. 스토어 키가 없으면 시험용 스토어(스텁)이고, 실제 스토어 결제는 확인하지 않았다. 한도는 기본으로 켜져 있고 `USAGE_DAILY_UNITS` 로 바꾼다(0 이면 끔) |
+| 장소에 따라 말 걸기 | 도착·출발, 먼 이동 | 같음 | 휴대폰에서 백그라운드 위치를 켠 사람에게만. 알림은 `FCM_SERVICE_ACCOUNT_JSON` 이 있어야 오고, 없으면 대화에만 남는다. 실제로 이동하며 확인하지는 않았다 |
+| 시스템 통화 | 헤드셋·차량 단추로 통화 다루기 | 같음 | 안드로이드·아이폰. 실제 기기의 헤드셋·차량 단추로는 확인하지 않았다 |
+| 친구와 초대 | 친구 요청, 추천 친구, 생일, 초대 링크 | 같음 | 초대는 카카오톡·LINE 등으로 보낸다. 링크 5개와 7일 만료는 우리 값이다 |
+| 구독 결제, 3D 월드·크리터, 미니앱·미니앱 스토어, PC 앱, 피클 메일, 영상·음악 만들기 | 있음 또는 확인 못 함 | 만들지 않음 | |
 | 내 윈도우 PC 다루기 | 확인 못 함 | 있음 | 명령·파일·크롬·화면 |
 | 새 메일·일정·웹 페이지로 시작하는 자동화 | 확인 못 함 | 있음 | 주기 실행 말고도 변화가 생기면 시작한다 |
 | 셀프호스팅, 어댑터 교체 | 확인 못 함 | 있음 | 모델·메일·음성 같은 외부 모듈을 [환경값으로 고른다](#4-값-넣기) |
 
-2026-12-31 에 원본의 도움말·안드로이드 앱·공개 자료와 이 저장소의 코드·명세를 비교했다. 원본은 지역과 버전에 따라 다를 수 있다. 「확인 못 함」은 공개 자료에서 찾지 못했다는 뜻이고 원본에 없다는 뜻이 아니다.
+2027-01-01 에 원본의 도움말·안드로이드 앱·공개 자료와 이 저장소의 코드·명세를 비교했다. 원본은 지역과 버전에 따라 다를 수 있다. 「확인 못 함」은 공개 자료에서 찾지 못했다는 뜻이고 원본에 없다는 뜻이 아니다.
 
 ## 아키텍처
 
@@ -357,15 +367,23 @@ FEEDBACK_EMAIL=<의견 받을 메일 주소>
 | 메일 발송 | `MAIL_PRESET`, `MAIL_*`([`.env.example`](.env.example)) | `gmail` · `naver` · `resend` · `sendgrid` · `ses` · `custom`(그 밖의 SMTP) | 시험용 메일함 `http://127.0.0.1:8025`. 도메인이 있어도 가입 메일이 실제로 가지 않는다 |
 | 모델 | 아래 [모델](#모델-고르기) | Claude API · Claude 구독(`claude -p` 브리지) · Gemini · 로컬 모델(Ollama) | [스텁 모델](#스텁stub-모델) |
 | Google 메일·일정 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Gmail API, Google Calendar API | 가짜 Google(`127.0.0.1:18494`) |
+| Google 드라이브 | `GOOGLE_DRIVE_ENABLED=1` | Google Drive API | 연결 화면에 스위치가 없다 |
+| Microsoft 메일·일정 | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` | Microsoft Graph | 연결 목록에 없다 |
 | 네이버 메일 | `NAVER_IMAP_HOST=imap.naver.com` | 네이버 IMAP | 가짜 메일 서버 |
 | 문자 | `SMS_PROVIDER` | 없음(직접 추가) | `stub`. 코드를 api 로그에 남긴다 |
 | [MCP](#mcp-서버-연결) | `MCP_SERVERS_FILE` | 원격 MCP 서버(Streamable HTTP) | 가짜 MCP 서버 둘(승인 화면 `127.0.0.1:55409`) |
+| 날씨·길 찾기·교통 | `WEATHER_PROVIDER`, `ROUTE_PROVIDER`, `MAP_PROVIDER`, `PLACE_PROVIDER`(`google`), `GOOGLE_MAPS_API_KEY`, `TMAP_APP_KEY`(국내 길 찾기) | Google Maps Platform(Geocoding, Weather, Routes, Static Maps), TMAP(경로·대중교통·장소 검색) | 웹 검색. `stub` 을 적으면 시험용 결과 |
 | 그림 만들기 | `IMAGE_PROVIDER`, `IMAGE_API_KEY` | 없음(직접 추가) | `stub`(단색 시험용 그림) |
 | 동영상·음성 읽기 | `MEDIA_READER_PROVIDER`, `MEDIA_READER_API_KEY` | 없음(직접 추가) | `stub`(파일 내용을 읽지 않는 시험용 결과) |
+| 금융 계좌 읽기 | `FINANCE_PROVIDER` | 없음(직접 추가) | `stub`(시험용 계좌). `PICKLE_STUB=off` 면 화면에 없다 |
+| 티켓 사기 | `PLAY_BILLING_*`, `APPSTORE_*`([키와 계정](docs/keys.md#앱-안-결제티켓)) | Google Play Developer API, App Store Server API | 시험용 스토어(결제 없이 티켓). `PICKLE_STUB=off` 면 구매가 없다 |
+| 간편결제 | `WALLET_PROVIDER` | 없음(직접 추가) | `stub`(시험용 결제 수단). `PICKLE_STUB=off` 면 화면에 없다 |
+| 첨부 파일 검사 | `FILE_SCANNER_PROVIDER` | 없음(직접 추가) | 검사하지 않는다 |
 | 실제 전화 | `PHONE_LINE=sip`, `PHONE_CARRIER`, `PHONE_SIP_*`([실제 전화](docs/operations.md#실제-전화)) | SIP 회선(`PHONE_CARRIER=koreaaitel`) | 연습 전화 |
 | 음성 인식·합성 | `VOICE_API_URL` | 음성 게이트웨이: CPU 컨테이너(Whisper, Supertonic 3) 또는 Apple silicon mac(Whisper, Qwen3-TTS) | 서버 CPU 의 `voice-cpu` 컨테이너 |
 | 통화 합성 음성 | `VOICE_TTS_PROVIDER` | `edge`(Edge TTS, 안 되면 게이트웨이) · `mac`(게이트웨이) | `edge`. `start.sh` 로 CPU 음성을 켜면 `mac` 을 적는다 |
 | 푸시 알림 | `FCM_SERVICE_ACCOUNT_JSON` | Firebase Cloud Messaging | 앱이 켜져 있는 동안 WebSocket |
+| 개인정보 요청 메일·처리방침 | `PRIVACY_EMAIL`, `PRIVACY_POLICY_URL`(https) | 운영자의 메일 주소와 처리방침 페이지 | 「데이터와 개인 정보」에 그 줄이 없다. 남이 쓰는 서버의 운영자는 둘 다 넣는다 |
 
 메일·일정을 읽는 모델은 `PERSONAL_DATA_PROVIDERS` 에 적은 것만이고 비우면 `local` 이다. 로컬 모델 없이 쓰려면 `bridge`·`gemini`·`anthropic` 가운데 쓰는 것을 적는다.
 
@@ -390,6 +408,11 @@ FEEDBACK_EMAIL=<의견 받을 메일 주소>
 | 모델 | `server/packages/agent/src/providers.ts` 의 `ModelProvider` |
 | Google | `server/packages/core/src/connect/google.ts` |
 | 네이버 메일 | `server/packages/core/src/connect/imap.ts` |
+| 금융 계좌 | `server/packages/core/src/connect/finance/index.ts` |
+| 첨부 파일 검사 | `server/packages/events/src/fileScan.ts` |
+| 간편결제 | `server/packages/core/src/purchase/wallet.ts` |
+| 티켓 결제 스토어 | `server/packages/core/src/purchase/appStores.ts`, `server/packages/core/src/purchase/ticketStore.ts` |
+| 날씨·길 찾기·교통 | `server/packages/core/src/travel/services.ts` |
 | 문자 | `server/packages/events/src/sms.ts`, `server/packages/protocol/src/phoneIdentity.ts` |
 | MCP | 코드 없이 서버 목록 파일 |
 | 그림, 동영상·음성 읽기 | [`server/packages/core/src/media/`](#어댑터-더하기) |
@@ -406,7 +429,7 @@ FEEDBACK_EMAIL=<의견 받을 메일 주소>
 | `PICKLE_STUB` | 값이 없는 기능 |
 |---|---|
 | `off`(남이 가입하는 서버) | 끈다. 도메인과 메일 계정이 없으면 뜨지 않는다 |
-| `auto`(기본, 혼자 시험) | 스텁. 가입 메일은 서버의 `127.0.0.1:8025` 에만 온다(`ssh -L 8025:127.0.0.1:8025 <서버>`). Google·MCP 의 가짜 승인 화면은 서버 안에만 열려 폰에서는 연결되지 않는다. 모델 답에는 「(시험용)」이 붙는다 |
+| `auto`(기본, 혼자 시험) | 스텁. 가입 메일은 서버의 `127.0.0.1:8025` 에만 온다(`ssh -L 8025:127.0.0.1:8025 <서버>`). Google·MCP 의 가짜 승인 화면은 서버 안에만 열려 폰에서는 연결되지 않는다. 모델 답에는 「(시험용)」이 붙는다. 전화번호 로그인·초대 대기 신청의 문자 코드는 api 로그에 남는다(처음 띄운 서버) |
 
 `auto` 로 띄운 뒤 `off` 로 바꿀 때는 `./start.sh compose down` 을 먼저 하고 값을 고친다.
 
@@ -485,6 +508,7 @@ ASSETLINKS_EXTRA_SHA256=<내 키로 서명할 때만: 그 키의 SHA256 지문>
 | 더한 이메일 로그인 지우기(다른 로그인 방법이 있는 계정만) | `./start.sh compose run --rm api account remove-email <이메일>` |
 | 인증한 전화번호 풀기 | `./start.sh compose run --rm api account release-phone <번호>` |
 | 문자 코드 발송 수 비우기 | `./start.sh compose run --rm api account reset-sms <id 또는 이메일>` |
+| 가입 대기자에게 초대 보내기 | `./start.sh compose run --rm api waitlist --count <수>` |
 | 끄기 | `./start.sh compose down` |
 | 데이터까지 지우기(되돌릴 수 없다). 계정의 작업 컴퓨터 파일도 지운다 | `./start.sh compose down -v` |
 
@@ -557,6 +581,54 @@ CHAT_CLIENT_SECRET=<값>
 - 목록을 고친 뒤에는 `./start.sh compose restart api worker`. 형식이 틀리면 api 와 워커가 뜨지 않는다.
 - 사용자는 「나의 피클」 → 「연결된 앱 및 서비스」에서 연결한다. 비밀 보관의 암호화 키를 만들고 접근을 켜야 한다.
 - 읽기 도구(`readOnlyHint`)는 바로 부르고, 쓰기 도구는 매번 허락 카드를 거친다. 바깥 글을 읽은 뒤에는 읽기 도구도 카드가 뜰 수 있다.
+
+#### 알려진 서비스
+
+아래 다섯은 파일에 적지 않고 `.env` 의 값만으로 켠다. 기본은 모두 꺼짐이다. 두 값이 필요한 서비스는 하나만 있으면 줄이 보이지 않고, api·worker 시작 로그에 빠진 환경값의 이름이 남는다. `MCP_SERVERS_FILE` 에 같은 `id` 가 있으면 파일의 것을 쓴다. 실제 서비스에 연결해 확인하지는 않았다.
+
+| 서비스(`id`) | 환경값 | 등록할 곳 |
+|---|---|---|
+| Notion(`notion`) | `MCP_NOTION=1` | 없음(동적 등록) |
+| Slack(`slack`) | `SLACK_MCP_CLIENT_ID`, `SLACK_MCP_CLIENT_SECRET` | Slack 앱 |
+| Microsoft 365(`ms365`) | `MS365_MCP_CLIENT_ID`, `MS365_MCP_CLIENT_SECRET` | 조직 테넌트의 Entra 앱과 관리자 동의 |
+| GitHub(`github`) | `GITHUB_MCP_CLIENT_ID`, `GITHUB_MCP_CLIENT_SECRET` | GitHub OAuth 앱 |
+| X(`x`) | `X_MCP_CLIENT_ID`, `X_MCP_CLIENT_SECRET` | X 개발자 앱(비밀값이 있는 클라이언트) |
+
+각 서비스의 앱에 등록할 콜백 주소는 `https://api.<도메인>/v1/mcp/callback` 이다(`PUBLIC_BASE_URL` 뒤에 `/v1/mcp/callback`).
+
+로그인할 때 아래 권한을 요청한다. 서비스의 앱에도 같은 권한을 넣는다.
+
+| 서비스 | 권한 | 확인한 문서 |
+|---|---|---|
+| Notion | 없음 | [MCP 클라이언트 만들기](https://developers.notion.com/guides/mcp/build-mcp-client) |
+| Slack | 사용자 권한(`scope`): `search:read.public` `search:read.private` `search:read.mpim` `search:read.im` `search:read.files` `search:read.users` `channels:history` `groups:history` `mpim:history` `im:history` `channels:read` `groups:read` `mpim:read` `im:read` `chat:write` `users:read` | [MCP 서버](https://docs.slack.dev/ai/slack-mcp-server/), [OAuth 설치](https://docs.slack.dev/authentication/installing-with-oauth/) |
+| Microsoft 365 | 위임 권한 `api://workiq.svc.cloud.microsoft/WorkIQAgent.Ask`(읽기와 쓰기 포함, 관리자 동의), `offline_access` | [권한](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/permissions), [클라이언트 등록](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/claude) |
+| GitHub | `repo` `read:org` `read:user` | [호스트 연동](https://github.com/github/github-mcp-server/blob/main/docs/host-integration.md), [HTTP 서버](https://github.com/github/github-mcp-server/blob/main/docs/streamable-http.md) |
+| X | `tweet.read` `tweet.write` `users.read` `offline.access` | [MCP](https://docs.x.com/tools/mcp), [OAuth 2.0 PKCE](https://docs.x.com/resources/fundamentals/authentication/oauth-2-0/authorization-code) |
+
+Slack 의 MCP 서버는 Marketplace 앱이나 조직 내부 앱만 쓸 수 있다.
+
+```
+MCP_NOTION=1
+GITHUB_MCP_CLIENT_ID=<값>
+GITHUB_MCP_CLIENT_SECRET=<값>
+```
+
+### 파트너 서비스
+
+여행·선물·사업·대리·상담·서명 여섯 종류다. 종류마다 `.env` 의 `PARTNER_<종류>_URL`·`PARTNER_<종류>_KEY`(이름은 `PARTNER_<종류>_NAME`)가 있을 때만 「연결된 앱 및 서비스」에 보인다. 피클은 채팅에서 검색하고, 고른 것을 허락 카드로 확인받아 주문한다. 결제 수단은 어댑터로 보내지 않는다.
+
+어댑터 주소는 `Authorization: Bearer <KEY>` 를 받는 HTTP 서버다. 요청마다 15초 안에 답한다.
+
+| 요청 | 보내는 것 | 답 |
+|---|---|---|
+| `POST /search` | `{ query }` | `{ items: [{ id, title, price, summary }] }` |
+| `POST /quote` | `{ itemId, details }` | `{ item, terms, pay, account? }`. `pay` 는 `account`·`page`, 결제가 없으면 `null` |
+| `POST /orders` | `{ itemId, details }`, 머리글 `idempotency-key` | `{ orderId, payUrl? }`. 거절은 4xx |
+| `GET /orders?key=` | `idempotency-key` 값 | 주문 또는 404 |
+| `GET /orders/{orderId}` | 없음 | `{ status, text }`. `status` 는 `pending`·`done`·`failed` |
+
+업체의 등록 신청은 `/partners/apply` 에서 받고, 직원이 `/staff/partners` 에서 승인해야 목록에 오른다. `STAFF_ACCESS_KEYS` 가 비면 두 길 모두 닫혀 있다.
 
 ### 어댑터 더하기
 
@@ -720,6 +792,7 @@ IMAGE_API_KEY=<내 키>
 | [18](docs/spec/18-remaining.md) | 문서 만들기, 답장, 앱 잠금, MCP, 어댑터 |
 | [19](docs/spec/19-look-widget.md) | 피클 모습, 홈 화면 위젯, MCP 서버 직접 추가 |
 | [20](docs/spec/20-login-card-progress.md) | 로그인 카드, 작업 진행 알림 |
+| [21](docs/spec/21-match-original.md) | 사용량 한도, 피클끼리 답 전하기, 친구 요청, 메일 보내기, 아침 브리핑, 비밀 정보, 받아쓰기, 문서 고치기, 네이버 설정 맡기기, 아이폰 푸시 |
 
 수정하고 테스트하려면 [개발 문서](docs/development.md).
 

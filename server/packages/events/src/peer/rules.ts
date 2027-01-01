@@ -20,8 +20,6 @@ export const PEER_LIMITS = {
   newAccountMs: 7 * DAY,
   /** 주인의 답을 기다리는 시간. */
   ownerWaitMs: 72 * HOUR,
-  /** 연결을 기다리는 시간(용건을 연 때부터). */
-  heldMs: 7 * DAY,
   /** 말하는 쪽이 실패한 뒤 다시 하기까지, 그리고 포기하는 횟수. */
   retryMs: 5 * 60 * 1000,
   failures: 3,
@@ -51,7 +49,8 @@ export function closeAfterReply(o: { first: boolean; close: boolean; modelMessag
   return o.modelMessages >= PEER_LIMITS.modelMessages ? 'limit' : null;
 }
 
-export type OpenRefusal = 'concurrent' | 'daily' | 'daily_total';
+/** `unavailable` 은 보낼 수 없는 상대다. 차단과 그 밖의 상대 쪽 사정을 가르지 않는다. */
+export type OpenRefusal = 'concurrent' | 'daily' | 'daily_total' | 'unavailable';
 
 export function openRefusal(o: { openWithPeer: number; todayWithPeer: number; todayTotal: number; accountAgeMs: number }): OpenRefusal | null {
   if (o.openWithPeer >= PEER_LIMITS.openPerPeer) return 'concurrent';

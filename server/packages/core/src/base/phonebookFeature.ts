@@ -146,7 +146,7 @@ export function phonebookFeature(secret: string): WorkerFeature {
       const identity = identityKey() ? [await identityGuide(deps.db, ctx.userId)] : [];
       return {
         tools: phonebookToolSet({ alias: true }),
-        guides: [PHONEBOOK_GUIDE, ...identity, ...(asked.length > 0 ? [numberGuide(asked)] : [])],
+        guides: [PHONEBOOK_GUIDE, ...identity, ...(asked.length > 0 ? [numberGuide(asked)] : [])], plain: identity.length === 0 && asked.length === 0,
         ...(asked.length > 0 ? { numberAsked: true } : {}),
         run: async (calls) => {
           const out: ChatToolResult[] = [];
@@ -160,7 +160,7 @@ export function phonebookFeature(secret: string): WorkerFeature {
       if (ctx.outside) return null;
       return {
         tools: phonebookToolSet(),
-        guides: [PHONEBOOK_GUIDE],
+        guides: [PHONEBOOK_GUIDE], plain: true,
         run: async (call) => (call.name === SHOW_PHONE_NUMBER ? show(deps, secret, ctx.userId, call.input) : find(deps, secret, ctx.userId, call.input)),
       };
     },

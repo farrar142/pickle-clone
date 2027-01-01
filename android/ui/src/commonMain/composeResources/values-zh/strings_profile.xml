@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_profile_title">個人檔案</string>
+    <string name="account_profile_name">名稱</string>
+    <string name="profile_pronouns">代名詞</string>
+    <string name="profile_light_intro">簡短介紹</string>
+    <string name="profile_bio">自我介紹</string>
+    <string name="profile_photo">大頭貼</string>
+    <string name="profile_photo_change">更換照片</string>
+    <string name="profile_photo_remove">移除照片</string>
+    <string name="profile_edit">編輯個人檔案</string>
+    <string name="profile_save">儲存</string>
+    <string name="profile_share">分享個人檔案連結</string>
+    <string name="profile_save_failed">無法儲存</string>
+    <string name="profile_load_failed">無法載入個人檔案</string>
+    <string name="profile_retry">重試</string>
+    <string name="profile_conflict">個人檔案已在其他裝置變更</string>
+    <string name="profile_reload">載入新內容</string>
+    <string name="profile_unavailable">無法開啟的個人檔案</string>
+    <string name="profile_follow">追蹤</string>
+    <string name="profile_unfollow">取消追蹤</string>
+    <string name="profile_follow_failed">無法追蹤</string>
+    <string name="profile_draft_title">自我介紹草稿</string>
+    <string name="profile_draft_apply">改用這份草稿</string>
+    <string name="profile_draft_new">看新草稿</string>
+    <string name="profile_draft_discard">捨棄</string>
+    <string name="profile_draft_new_say">幫我重寫一份個人檔案自我介紹草稿</string>
+</resources>

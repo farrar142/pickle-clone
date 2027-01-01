@@ -1,0 +1,2 @@
+ALTER TABLE "vault_items" DROP CONSTRAINT "vault_items_kind_check";--> statement-breakpoint
+ALTER TABLE "vault_items" ADD CONSTRAINT "vault_items_kind_check" CHECK ("vault_items"."kind" IN ('login', 'card', 'secret', 'info'));

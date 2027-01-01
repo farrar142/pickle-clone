@@ -1,5 +1,6 @@
 package app.pickleclone
 
+import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.swipe
@@ -89,16 +90,19 @@ class ChatInputTest {
     private val server = FakeServer()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
 
+    private var heard = ""
+    private val sent = mutableListOf<String>()
+
     private val dictationServer = object : DictationServer {
         override suspend fun session(lang: String): ApiResult<DictationSession> = ApiResult.Ok(DictationSession(mode = "server"))
 
-        override suspend fun transcribe(lang: String, pcm: ByteArray): ApiResult<String> = ApiResult.Ok("")
+        override suspend fun transcribe(lang: String, pcm: ByteArray): ApiResult<String> = ApiResult.Ok(heard)
     }
 
     private val recorder = object : PcmRecorder {
-        override fun start(onLevel: (Float) -> Unit) = true
+        override fun start(onLevel: (Float) -> Unit, onChunk: (ByteArray) -> Unit) = true
 
-        override fun stop() = ByteArray(0)
+        override fun stop() = ByteArray(32_000)
 
         override fun cancel() = Unit
     }
@@ -126,7 +130,7 @@ class ChatInputTest {
                 LocalAttachments provides AttachmentUi(tray, library),
                 LocalDictation provides DictationUi(dictationServer, recorder),
             ) {
-                PickleTheme { ChatHomeScreen("콩이", ChatState(loaded = true, connection = ConnectionState.Online), {}, { _, _ -> }, {}) }
+                PickleTheme { ChatHomeScreen("콩이", ChatState(loaded = true, connection = ConnectionState.Online), { sent += it }, { _, _ -> }, {}) }
             }
         }
     }
@@ -154,6 +158,30 @@ class ChatInputTest {
     private fun assertTextInside() = text().let { for (p in listOf(it.topLeft, it.topRight, it.bottomLeft, it.bottomRight)) assertTrue("글 자리의 모서리 $p 가 칸 ${box()} 밖", inside(p)) }
 
     private fun px(dp: Int) = with(rule.density) { dp.dp.toPx() }
+
+    @Test
+    fun 마이크를_길게_눌러_말하고_놓으면_보내고_위로_밀면_취소한다() {
+        show()
+        // 처음 안내를 본 뒤부터 길게 누를 수 있다.
+        rule.onNodeWithContentDescription("받아쓰기").performClick()
+        rule.onNodeWithText("확인").performClick()
+        rule.onNodeWithText("취소").performClick()
+        heard = "우유 사 줘"
+        fun hold(then: TouchInjectionScope.() -> Unit) {
+            rule.onNodeWithContentDescription("받아쓰기").performTouchInput { down(center) }
+            rule.mainClock.advanceTimeBy(1_000)
+            rule.onNodeWithText("놓아서 전송", substring = true).assertExists()
+            rule.onNodeWithContentDescription("받아쓰기").performTouchInput(then)
+            rule.waitForIdle()
+        }
+        hold {
+            moveBy(Offset(0f, -px(120)))
+            up()
+        }
+        assertEquals(emptyList<String>(), sent)
+        hold { up() }
+        assertEquals(listOf("우유 사 줘"), sent)
+    }
 
     @Test
     fun 네_줄이면_글이_둥근_칸_안에_있고_버튼은_글_아래다() {

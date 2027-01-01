@@ -1,0 +1,9 @@
+<resources>
+    <string name="menu_chat">Main chat</string>
+    <string name="search_prev">Previous result</string>
+    <string name="search_next">Next result</string>
+    <string name="display_tab_order">Tab order</string>
+    <string name="tab_move_up">Move %1$s up</string>
+    <string name="tab_move_down">Move %1$s down</string>
+    <string name="menu_back">Back</string>
+</resources>

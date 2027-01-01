@@ -1,11 +1,12 @@
-// 네이버 메일의 IMAP 어댑터(명세 06 §4·§7·§12). 읽기 전용이다: 보내는 명령은 LOGIN·LIST·EXAMINE·UID SEARCH·
-// UID FETCH(BODY.PEEK)·LOGOUT 뿐이고 SMTP 는 없다. 메일 글·주소·비밀번호는 로그에 남기지 않는다.
+// 네이버 메일의 IMAP 어댑터(명세 06 §4·§7·§12, 21 §7). 읽기 전용이다: 보내는 명령은 LOGIN·LIST·EXAMINE·UID SEARCH·
+// UID FETCH(BODY.PEEK)·LOGOUT 뿐이다. 보내기는 `smtp.ts`(노드를 거치는 서버는 `imapNode.ts`). 메일 글·주소·비밀번호는 로그에 남기지 않는다.
+import { nodeNaverMail, type NodeNaver } from './imapNode.js';
 import { connect as netConnect, type Socket } from 'node:net';
 import { connect as tlsConnect } from 'node:tls';
 import { and, eq } from 'drizzle-orm';
 import PostalMime, { type Address } from 'postal-mime';
 import { connections, vaultKeys } from '@pickle/db';
-import { NAVER_SITE, type ConnectSettings } from '@pickle/protocol';
+import { NAVER_SITE, type ConnectSettings, realNaver } from '@pickle/protocol';
 import { itemBindBytes, VaultError, verifyVaultSignature, type VaultRecord } from '@pickle/vault';
 import type { FeatureDeps } from '../base/feature.js';
 import { ConnectionClosed } from './google.js';
@@ -14,6 +15,8 @@ import { markReconnect } from './reconnect.js';
 const COMMAND_TIMEOUT_MS = 30_000;
 const MAX_LITERAL = 2 * 1024 * 1024;
 const MAX_BUFFER = 8 * 1024 * 1024;
+/** 첨부를 받을 때 통째로 가져오는 원문의 한도(20MB 첨부의 base64 와 머리말). */
+export const FULL_MESSAGE_BYTES = 50 * 1024 * 1024;
 /** 메일 하나에서 가져오는 원문의 앞부분. 큰 첨부는 잘린다. */
 const MESSAGE_BYTES = 64 * 1024;
 const FETCH_BATCH = 10;
@@ -51,6 +54,17 @@ export interface MailMessage {
   replyTo: string[];
   /** 대화의 첫 메일: `References` 의 첫 id, 없으면 `In-Reply-To`, 없으면 자기 것. */
   threadRoot: string;
+  cc: MailAddress[];
+  /** `Reply-To` 머리말. */
+  answerTo: MailAddress[];
+  /** `References` 의 id. */
+  references: string[];
+}
+
+export interface MailFile {
+  name: string;
+  mime: string;
+  data: Uint8Array;
 }
 
 export type MailHeaders = Pick<MailMessage, 'uid' | 'messageId' | 'replyTo'>;
@@ -62,8 +76,11 @@ export interface MailListQuery {
   before?: Date;
   /** 이 UID 뒤의 것(따라잡기). */
   afterUid?: number;
-  /** 머리말·본문에 든 낱말. */
+  /** 보낸이·제목에 든 낱말. */
   text?: string;
+  /** 각각 보낸이·제목에 든 낱말. */
+  from?: string;
+  subject?: string;
   /** 새것부터 이만큼. 기본 500. */
   limit?: number;
 }
@@ -75,6 +92,10 @@ export interface NaverMail {
   fetch(box: MailBox, uids: number[]): Promise<MailMessage[]>;
   /** 대화를 잇는 머리말만. 본문은 받지 않는다. */
   headers(box: MailBox, uids: number[]): Promise<MailHeaders[]>;
+  /** [uids] 가운데 첨부가 있는 것. */
+  withFiles(box: MailBox, uids: number[]): Promise<number[]>;
+  /** 첨부 파일. 원문이 너무 크면 `tooBig` 에 크기만. */
+  files(box: MailBox, uid: number): Promise<MailFile[] | { tooBig: number }>;
   close(): Promise<void>;
 }
 
@@ -91,6 +112,10 @@ class ImapSocket {
   private buffer: Buffer = Buffer.alloc(0);
   private partial: Reply = { line: '', literals: [] };
   private literal: number | null = null;
+  private chunks: Buffer[] = [];
+  private waiting = 0;
+  /** 이번 명령이 받을 수 있는 리터럴의 크기. */
+  maxLiteral = MAX_LITERAL;
   private readonly replies: Reply[] = [];
   private wake: (() => void) | null = null;
   private failed = false;
@@ -124,7 +149,14 @@ class ImapSocket {
   }
 
   private feed(chunk: Buffer): void {
-    this.buffer = Buffer.concat([this.buffer, chunk]);
+    if (this.literal !== null && this.buffer.length + this.waiting + chunk.length < this.literal) {
+      this.chunks.push(chunk);
+      this.waiting += chunk.length;
+      return;
+    }
+    this.buffer = Buffer.concat([this.buffer, ...this.chunks, chunk]);
+    this.chunks = [];
+    this.waiting = 0;
     for (;;) {
       if (this.literal !== null) {
         if (this.buffer.length < this.literal) break;
@@ -139,7 +171,7 @@ class ImapSocket {
       const size = /\{(\d+)\}$/.exec(line);
       if (size) {
         this.literal = Number(size[1]);
-        if (this.literal > MAX_LITERAL) return this.fail();
+        if (this.literal > this.maxLiteral) return this.fail();
         this.partial.line += `${line.slice(0, size.index)}{}`;
         continue;
       }
@@ -147,7 +179,7 @@ class ImapSocket {
       this.partial = { line: '', literals: [] };
       this.wake?.();
     }
-    if (this.buffer.length > MAX_BUFFER) this.fail();
+    if (this.buffer.length > Math.max(MAX_BUFFER, this.maxLiteral * 2)) this.fail();
   }
 
   private async next(): Promise<Reply> {
@@ -160,17 +192,31 @@ class ImapSocket {
     }
   }
 
-  /** `literal` 은 명령 끝에 붙는 UTF-8 값이다. 태그 없는 답들을 돌려준다. `NO`·`BAD` 는 던진다. */
-  async command(text: string, literal?: Buffer): Promise<Reply[]> {
+  /** `Buffer` 조각은 리터럴로 보낸다. 태그 없는 답들과 끝의 태그 답을 돌려준다. `NO`·`BAD` 는 던진다. */
+  async command(...parts: Array<string | Buffer>): Promise<Reply[]> {
     const tag = `a${++this.tag}`;
-    this.socket.write(`${tag} ${text}${literal ? ` {${literal.length}}` : ''}\r\n`);
+    let next = 0;
+    /** 다음 리터럴 앞까지 보낸다. */
+    const write = (prefix: Buffer[]) => {
+      const out = prefix;
+      for (; next < parts.length; next++) {
+        const part = parts[next]!;
+        if (typeof part === 'string') {
+          out.push(Buffer.from(next === 0 ? part : ` ${part}`));
+          continue;
+        }
+        out.push(Buffer.from(` {${part.length}}`));
+        break;
+      }
+      this.socket.write(Buffer.concat([...out, Buffer.from('\r\n')]));
+    };
+    write([Buffer.from(`${tag} `)]);
     const out: Reply[] = [];
-    let pending = literal;
     for (;;) {
       const reply = await this.next();
-      if (pending && reply.line.startsWith('+')) {
-        this.socket.write(Buffer.concat([pending, Buffer.from('\r\n')]));
-        pending = undefined;
+      if (next < parts.length && reply.line.startsWith('+')) {
+        const literal = parts[next++] as Buffer;
+        write([literal]);
         continue;
       }
       if (!reply.line.startsWith(`${tag} `)) {
@@ -181,7 +227,8 @@ class ImapSocket {
       if (status.startsWith('OK')) return out;
       // 서버 사정(RFC 5530)은 비밀번호가 틀린 것과 가른다.
       if (/^NO \[(UNAVAILABLE|LIMIT|INUSE|SERVERBUG|CONTACTADMIN)\]/i.test(status)) throw new ImapError('unreachable');
-      throw new ImapError(text.startsWith('LOGIN ') && status.startsWith('NO') ? 'auth' : 'protocol');
+      const first = parts[0] as string;
+      throw new ImapError(first.startsWith('LOGIN ') && status.startsWith('NO') ? 'auth' : 'protocol');
     }
   }
 }
@@ -217,10 +264,13 @@ async function parse(uid: number, date: Date, raw: Buffer): Promise<MailMessage>
     messageId: messageIds(mail?.messageId)[0] ?? '',
     replyTo: [...new Set([...messageIds(mail?.inReplyTo), ...messageIds(mail?.references)])],
     threadRoot: messageIds(mail?.references)[0] ?? messageIds(mail?.inReplyTo)[0] ?? messageIds(mail?.messageId)[0] ?? '',
+    cc: addresses(mail?.cc),
+    answerTo: addresses(mail?.replyTo),
+    references: messageIds(mail?.references),
   };
 }
 
-/** 로그인까지 한 읽기 전용 메일. 실패는 `ImapError`. */
+/** 로그인까지 한 메일. 실패는 `ImapError`. */
 export async function imapLogin(settings: ConnectSettings['naverImap'], user: string, password: string): Promise<NaverMail> {
   // 제어 문자는 명령 줄을 끊는다. 애플리케이션 비밀번호에는 없는 글자다.
   if (/\p{Cc}/u.test(user + password)) throw new ImapError('auth');
@@ -259,11 +309,18 @@ export async function imapLogin(settings: ConnectSettings['naverImap'], user: st
     return selected;
   };
 
+  const setOf = (uids: number[]) => uids.map((u) => Math.trunc(u)).join(',');
+  const search = async (criteria: Array<string | Buffer>) =>
+    (await imap.command(...criteria))
+      .flatMap((r) => (/^\* SEARCH\b/i.test(r.line) ? r.line.slice(8).split(' ') : []))
+      .map(Number)
+      .filter((uid) => Number.isInteger(uid) && uid > 0);
+
   const fetchParts = async (box: MailBox, uids: number[], part: string, batch: number): Promise<MailMessage[] | null> => {
     if (uids.length === 0 || !(await examine(box))) return null;
     const found = new Map<number, MailMessage>();
     for (let i = 0; i < uids.length; i += batch) {
-      const set = uids.slice(i, i + batch).map((u) => Math.trunc(u)).join(',');
+      const set = setOf(uids.slice(i, i + batch));
       for (const r of await imap.command(`UID FETCH ${set} (UID INTERNALDATE ${part})`)) {
         const uid = Number(/\bUID (\d+)/i.exec(r.line)?.[1]);
         if (!/^\* \d+ FETCH /i.test(r.line) || !uid || !r.literals[0]) continue;
@@ -283,14 +340,15 @@ export async function imapLogin(settings: ConnectSettings['naverImap'], user: st
         ...(query.before ? [`BEFORE ${day(query.before)}`] : []),
         ...(query.afterUid !== undefined ? [`UID ${query.afterUid + 1}:*`] : []),
       ];
-      const replies = query.text
-        ? await imap.command(['UID SEARCH CHARSET UTF-8', ...criteria, 'TEXT'].join(' '), Buffer.from(query.text, 'utf8'))
-        : await imap.command(['UID SEARCH', ...(criteria.length ? criteria : ['ALL'])].join(' '));
-      const uids = replies
-        .flatMap((r) => (/^\* SEARCH\b/i.test(r.line) ? r.line.slice(8).split(' ') : []))
-        .map(Number)
-        // `n:*` 는 새것이 없어도 마지막 메일을 낸다.
-        .filter((uid) => Number.isInteger(uid) && uid > (query.afterUid ?? 0))
+      // 노드를 거치는 서버와 같게 `text` 는 보낸이·제목에서만 찾는다(본문은 찾지 않는다).
+      const find = (...words: Array<string | Buffer>) =>
+        search(words.length || criteria.length ? ['UID SEARCH CHARSET UTF-8', ...criteria, ...words] : ['UID SEARCH ALL']);
+      const both = [['FROM', query.from], ['SUBJECT', query.subject]] as const;
+      const literals = both.flatMap(([key, value]) => (value ? [key, Buffer.from(value, 'utf8')] : []));
+      const text = query.text ? Buffer.from(query.text, 'utf8') : null;
+      const got = text ? [...(await find(...literals, 'FROM', text)), ...(await find(...literals, 'SUBJECT', text))] : await find(...literals);
+      // `n:*` 는 새것이 없어도 마지막 메일을 낸다.
+      const uids = [...new Set(got.filter((uid) => uid > (query.afterUid ?? 0)))]
         .sort((a, b) => b - a);
       return { uidValidity: folder.uidValidity, uids: uids.slice(0, query.limit ?? SEARCH_LIMIT) };
     },
@@ -303,6 +361,31 @@ export async function imapLogin(settings: ConnectSettings['naverImap'], user: st
       return (await fetchParts(box, uids, 'BODY.PEEK[HEADER.FIELDS (MESSAGE-ID IN-REPLY-TO REFERENCES)]', HEADER_BATCH)) ?? [];
     },
 
+    async withFiles(box, uids) {
+      if (uids.length === 0 || !(await examine(box))) return [];
+      const found = new Set<number>();
+      for (let i = 0; i < uids.length; i += HEADER_BATCH) {
+        for (const r of await imap.command(`UID FETCH ${setOf(uids.slice(i, i + HEADER_BATCH))} (UID BODYSTRUCTURE)`)) {
+          if (/"(attachment|filename\*?)"/i.test(r.line)) found.add(Number(/\bUID (\d+)/i.exec(r.line)?.[1]));
+        }
+      }
+      return uids.filter((uid) => found.has(uid));
+    },
+
+    async files(box, uid) {
+      if (!(await examine(box))) return [];
+      const size = (await imap.command(`UID FETCH ${setOf([uid])} (UID RFC822.SIZE)`)).map((r) => Number(/RFC822\.SIZE (\d+)/i.exec(r.line)?.[1])).find((n) => n > 0);
+      if (!size) return [];
+      if (size > FULL_MESSAGE_BYTES) return { tooBig: size };
+      imap.maxLiteral = FULL_MESSAGE_BYTES;
+      try {
+        const raw = (await imap.command(`UID FETCH ${setOf([uid])} (UID BODY.PEEK[])`)).find((r) => r.literals[0])?.literals[0];
+        return raw ? await filesOf(raw) : [];
+      } finally {
+        imap.maxLiteral = MAX_LITERAL;
+      }
+    },
+
     async close() {
       await imap.command('LOGOUT').catch(() => undefined);
       imap.destroy();
@@ -310,7 +393,20 @@ export async function imapLogin(settings: ConnectSettings['naverImap'], user: st
   };
 }
 
+async function filesOf(raw: Buffer): Promise<MailFile[]> {
+  const mail = await PostalMime.parse(raw, { attachmentEncoding: 'arraybuffer' });
+  return mail.attachments
+    .filter((a) => a.disposition === 'attachment' || a.filename)
+    .map((a) => ({ name: a.filename || 'attachment', mime: a.mimeType, data: new Uint8Array(a.content as ArrayBuffer) }));
+}
+
 type PasswordDeps = Pick<FeatureDeps, 'vault'>;
+
+/** `release` 는 노드가 있는 서버에서 옛 앱이 만든 `vault_secret` 기록으로 연결했다는 표시다. */
+export type NaverRecord = VaultRecord & { release?: true };
+
+/** 이 서버의 네이버 메일이 노드를 거치는가. */
+export const nodeNaver = (deps: Pick<FeatureDeps, 'vault' | 'connect'>): boolean => !!deps.vault?.connected && realNaver(deps.connect.naverImap);
 
 /**
  * 애플리케이션 비밀번호를 연다. 앱이 만든 기록이라 지금 키의 `bind` 서명을 확인한 뒤에만 연다.
@@ -321,7 +417,9 @@ export async function openAppPassword(deps: PasswordDeps, o: { userId: string; r
   if (o.record.key_id !== o.keyId || !verifyVaultSignature(o.signPk, bytes, o.bind)) throw new ConnectionClosed('reconnect');
   if (!deps.vault) throw new ConnectionClosed('error');
   try {
-    return (await deps.vault.release({ userId: o.userId, source: { record: o.record }, field: 'value', origin: `https://${NAVER_SITE}`, context: o.context })).value;
+    const record = { ...(o.record as NaverRecord) };
+    delete record.release;
+    return (await deps.vault.release({ userId: o.userId, source: { record }, field: 'value', origin: `https://${NAVER_SITE}`, context: o.context })).value;
   } catch (e) {
     throw new ConnectionClosed(e instanceof VaultError && e.code === 'delegation_absent' ? 'locked' : 'error');
   }
@@ -337,6 +435,11 @@ export async function openNaverPassword(deps: OpenDeps, o: { userId: string; con
   const [row] = await deps.db.select().from(connections).where(and(eq(connections.id, o.connectionId), eq(connections.userId, o.userId), eq(connections.provider, 'naver'))).limit(1);
   if (!row || row.status === 'disconnecting') throw new ConnectionClosed('gone');
   if (row.status === 'reconnect' || !row.keyRecord || !row.bind) throw new ConnectionClosed('reconnect');
+  // 노드를 거치기 전에 저장한 연결은 옮기지 않고 다시 연결하게 한다(명세 03 §11).
+  if (nodeNaver(deps) && !(row.keyRecord as NaverRecord).release) {
+    await markReconnect(deps, o);
+    throw new ConnectionClosed('reconnect');
+  }
   const [key] = await deps.db.select().from(vaultKeys).where(eq(vaultKeys.userId, o.userId)).limit(1);
   try {
     if (!key) throw new ConnectionClosed('reconnect');
@@ -359,11 +462,32 @@ export async function loginNaver(deps: OpenDeps, o: { userId: string; connection
   }
 }
 
+/** 노드가 비밀번호를 드는 연결이면 노드를 거치는 메일, 아니면 null. 보내기(`submit`)도 여기로 한다. */
+export async function openNodeNaver(deps: OpenDeps, o: { userId: string; connectionId: string; context: string }): Promise<NodeNaver | null> {
+  if (!deps.vault?.connected) return null;
+  const [row] = await deps.db.select().from(connections).where(and(eq(connections.id, o.connectionId), eq(connections.userId, o.userId), eq(connections.provider, 'naver'))).limit(1);
+  const record = row?.keyRecord as VaultRecord | null | undefined;
+  if (!row || record?.kind !== 'app_password') return null;
+  if (row.status === 'disconnecting') throw new ConnectionClosed('gone');
+  if (row.status === 'reconnect') throw new ConnectionClosed('reconnect');
+  const [key] = await deps.db.select({ keyId: vaultKeys.keyId }).from(vaultKeys).where(eq(vaultKeys.userId, o.userId)).limit(1);
+  if (key?.keyId !== record.key_id) {
+    await markReconnect(deps, o);
+    throw new ConnectionClosed('reconnect');
+  }
+  const held = await deps.vault.query({ userId: o.userId, keyIds: [record.key_id] }).catch(() => null);
+  if (!held) throw new ConnectionClosed('error');
+  if (!held.delegations.some((d) => d.present)) throw new ConnectionClosed('locked');
+  return nodeNaverMail({ vault: deps.vault, userId: o.userId, record, context: o.context, parse, filesOf, reconnect: async () => void (await markReconnect(deps, o)) });
+}
+
 /**
- * 연결의 메일을 연다(`openGoogleAccess` 의 네이버 짝). 일 하나를 시작할 때 부르고 끝나면 `close` 한다.
+ * 연결의 메일을 연다(`openOAuth` 의 네이버 짝). 일 하나를 시작할 때 부르고 끝나면 `close` 한다.
  * 실패는 `ConnectionClosed`.
  */
 export async function openNaverMail(deps: OpenDeps, o: { userId: string; connectionId: string; context: string }): Promise<NaverMail> {
+  const node = await openNodeNaver(deps, o);
+  if (node) return node;
   const secret = await openNaverPassword(deps, o);
   try {
     return await loginNaver(deps, o, secret);

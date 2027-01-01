@@ -1,5 +1,6 @@
 package app.pickleclone.ui.call
 
+import app.pickleclone.ui.uiLanguage
 import app.pickleclone.ui.resources.voice_preview_stop
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -55,7 +56,7 @@ internal fun rememberVoicePreview(): VoicePreview {
     val player = LocalSamplePlayer.current ?: rememberDeviceSamplePlayer()
     val scope = rememberCoroutineScope()
     val inCall = LocalCall.current?.calls?.state?.collectAsState()?.value != null
-    val lang = Locale.current.language.take(2).lowercase().takeIf { it == "en" || it == "ja" } ?: "ko"
+    val lang = uiLanguage
     var playing by remember { mutableStateOf<Job?>(null) }
     var current by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf(false) }

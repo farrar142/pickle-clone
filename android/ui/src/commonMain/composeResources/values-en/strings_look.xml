@@ -20,6 +20,17 @@
     <string name="look_color_orange">Orange</string>
     <string name="look_color_yellow">Yellow</string>
     <string name="look_color_gray">Gray</string>
+    <string name="look_color_brown">Brown</string>
+    <string name="look_color_indigo">Indigo</string>
+    <string name="look_color_teal">Teal</string>
+    <string name="look_color_olive">Olive</string>
+    <string name="look_color_sky">Sky</string>
+    <string name="look_color_mint">Mint</string>
+    <string name="look_color_beige">Beige</string>
+    <string name="look_color_lavender">Lavender</string>
+    <string name="look_color_lightpink">Light pink</string>
+    <string name="look_color_lightblue">Light blue</string>
+    <string name="look_color_grass">Grass green</string>
     <string name="look_figure_round">Round</string>
     <string name="look_figure_drop">Drop</string>
     <string name="look_figure_bean">Bean</string>
@@ -32,4 +43,12 @@
     <string name="look_material_jelly">Jelly</string>
     <string name="look_material_knit">Knit</string>
     <string name="look_material_dots">Dotted</string>
+    <string name="look_material_clay">Clay</string>
+    <string name="look_material_metal">Metal</string>
+    <string name="look_material_fuzz">Fuzz</string>
+    <string name="look_material_wool">Wool</string>
+    <string name="look_material_balloon">Balloon</string>
+    <string name="look_material_glow">Glow</string>
+    <string name="look_material_ice">Ice</string>
+    <string name="look_material_gem">Gem</string>
 </resources>

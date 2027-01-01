@@ -45,7 +45,13 @@ class SharedPrefsSessionStore(
 
     override fun clear() {
         if (prefs.contains(ACCESS)) prefs.edit().putBoolean(SIGNED_IN, true).apply()
-        prefs.edit().remove(ACCESS).remove(REFRESH).remove(USER).remove(READY).remove(ARCHIVE).remove(CHAT).remove(LOOK).apply()
+        prefs.edit().remove(ACCESS).remove(REFRESH).remove(USER).remove(READY).remove(ARCHIVE).remove(CHAT).remove(LOOK).remove(DRAFT).remove(READ_SEQ).remove(NAVER_SETUP).apply()
+    }
+
+    override fun signedOutBy(): String? = read(SIGNED_OUT_BY)
+
+    override fun setSignedOutBy(code: String?) {
+        prefs.edit().apply { if (code == null) remove(SIGNED_OUT_BY) else write(SIGNED_OUT_BY, code) }.apply()
     }
 
     override fun wipe() {
@@ -72,10 +78,22 @@ class SharedPrefsSessionStore(
         prefs.edit().apply { if (verifier == null) remove(CONNECT_VERIFIER) else write(CONNECT_VERIFIER, verifier) }.apply()
     }
 
+    override fun naverSetup(): String? = read(NAVER_SETUP)
+
+    override fun setNaverSetup(value: String?) {
+        prefs.edit().apply { if (value == null) remove(NAVER_SETUP) else write(NAVER_SETUP, value) }.apply()
+    }
+
     override fun pendingContact(): String? = read(CONTACT)
 
     override fun setPendingContact(contactId: String?) {
         prefs.edit().apply { if (contactId == null) remove(CONTACT) else write(CONTACT, contactId) }.apply()
+    }
+
+    override fun waitlistToken(): String? = read(WAITLIST)
+
+    override fun setWaitlistToken(token: String?) {
+        prefs.edit().apply { if (token == null) remove(WAITLIST) else write(WAITLIST, token) }.apply()
     }
 
     override fun pendingInvite(): String? = read(INVITE)
@@ -108,6 +126,18 @@ class SharedPrefsSessionStore(
         prefs.edit().apply { if (json == null) remove(CHAT) else write(CHAT, json) }.apply()
     }
 
+    override fun chatDraft(): String? = read(DRAFT)
+
+    override fun setChatDraft(text: String?) {
+        prefs.edit().apply { if (text == null) remove(DRAFT) else write(DRAFT, text) }.apply()
+    }
+
+    override fun chatReadSeq(): String? = read(READ_SEQ)
+
+    override fun setChatReadSeq(seq: String?) {
+        prefs.edit().apply { if (seq == null) remove(READ_SEQ) else write(READ_SEQ, seq) }.apply()
+    }
+
     override fun bundleCache(): String? = read(BUNDLES)
 
     override fun setBundleCache(json: String?) {
@@ -125,13 +155,18 @@ class SharedPrefsSessionStore(
         private const val TRUST = "trust:"
         private const val VERIFIER = "verifier"
         private const val CONNECT_VERIFIER = "connect_verifier"
+        private const val NAVER_SETUP = "naver_setup"
         private const val DEVICE = "device"
         private const val READY = "ready_pickle"
+        private const val SIGNED_OUT_BY = "signed_out_by"
         private const val LOOK = "pickle_look"
         private const val ARCHIVE = "archive_cache"
         private const val CHAT = "chat_cache"
         private const val BUNDLES = "bundle_cache"
+        private const val DRAFT = "chat_draft"
+        private const val READ_SEQ = "chat_read_seq"
         private const val CONTACT = "pending_contact"
+        private const val WAITLIST = "waitlist_token"
         private const val INVITE = "pending_invite"
     }
 }

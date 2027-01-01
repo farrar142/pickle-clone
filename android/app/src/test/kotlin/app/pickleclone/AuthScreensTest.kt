@@ -85,7 +85,7 @@ class AuthScreensTest {
         rule.onNodeWithText("Google로 계속하기").assertExists()
         rule.onNodeWithText("카카오로 계속하기").assertExists()
         // 로그인 화면이 방법 목록(/v1/auth/methods)은 읽는다. 초대 코드 확인 같은 다른 요청은 없다.
-        assertEquals(emptyList<String>(), fake.requests.mapNotNull { it.path }.filter { it != "/v1/auth/methods" })
+        assertEquals(emptyList<String>(), fake.requests.mapNotNull { it.path }.filter { it != "/v1/auth/methods" && !it.startsWith("/v1/app-version") })
     }
 
     @Test

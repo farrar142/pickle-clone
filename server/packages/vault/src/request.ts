@@ -1,6 +1,6 @@
 // 입력 대기: `permission_requests` 의 `vault` jsonb 와 `vault-card@1` 의 상태(명세 §8·§10).
 
-export type VaultForm = 'login' | 'code' | 'card' | 'secret' | 'access' | 'card_site';
+export type VaultForm = 'login' | 'code' | 'card' | 'secret' | 'access' | 'card_site' | 'item_site';
 
 /** 결제 직전 `vault_fill` 의 `purchase`. 서버가 판단에 쓰지 않는 표시 글. */
 export interface Purchase {
@@ -21,11 +21,12 @@ export interface VaultRequestData {
   what?: 'username';
   /** 답 없이 닫은 인증번호 카드의 까닭. `yield`: 같은 사용자의 다른 일에 비켰다. `timeout`: 답이 없었다. */
   closedBy?: 'yield' | 'timeout';
-  /** `saved` 면 저장한 항목, `ready` 면 맡긴 값의 id. `card_site` 는 처음부터 카드 항목. */
+  /** `saved` 면 저장한 항목, `ready` 면 맡긴 값의 id. `card_site`·`item_site` 는 처음부터 넣으려는 항목. */
   itemId?: string;
-  /** 아래는 `form='card_site'` 만. */
+  /** 확인 카드(`card_site`·`item_site`)만. */
   recordId?: string;
   chain?: string[];
+  /** `card_site` 만. */
   purchase?: Purchase | null;
 }
 

@@ -1,7 +1,7 @@
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { authIdentities, automations, calls, invites, messages, passwordCredentials, pcs, permissionRules, phoneCalls, recoveryCodes, scheduleRuns, schedules, sessions, tasks, trustedDevices, users, vaultKeys } from '@pickle/db';
+import { authIdentities, automations, calls, invites, messages, mfaChallenges, passwordCredentials, pcs, permissionRules, phoneCalls, recoveryCodes, scheduleRuns, schedules, sessions, tasks, trustedDevices, users, vaultKeys } from '@pickle/db';
 import { loadCallSettings, loadConnectSettings } from '@pickle/protocol';
 import { LoopbackTransport, StubVoiceGateway } from '@pickle/voice/testing';
 import { loadConfig } from '../src/config.js';
@@ -674,8 +674,12 @@ describe('account remove-email', () => {
     const flow = await post('login', { email: me.email, password: PASSWORD, device: d });
     const signedIn = await post('login/verify', { flowId: flow.body.flowId, code: await codeTo(me.email), device: d });
     const theirs = await openCall(signedIn.body.accessToken);
+    // 2단계를 기다리던 로그인.
+    const waiting = (method: string) => ({ id: randomUUID(), userId: me.userId, deviceId: randomUUID(), model: 'Pixel', appVersion: '1.0', method, createdAt: new Date(h.clock.now), expiresAt: new Date(h.clock.now + 600_000) });
+    await h.t.db.insert(mfaChallenges).values([waiting('password'), waiting('oidc')]);
 
     expect((await account('remove-email', me.email)).code).toBe(0);
+    expect((await h.t.db.select().from(mfaChallenges).where(eq(mfaChallenges.userId, me.userId))).map((c) => c.method)).toEqual(['oidc']);
     expect((await h.t.db.select().from(authIdentities).where(eq(authIdentities.userId, me.userId))).map((i) => i.provider)).toEqual([other.provider]);
     for (const table of [passwordCredentials, recoveryCodes, trustedDevices]) expect(await h.t.db.select().from(table).where(eq(table.userId, me.userId))).toEqual([]);
     const live = await h.t.db.select().from(sessions).where(eq(sessions.userId, me.userId));

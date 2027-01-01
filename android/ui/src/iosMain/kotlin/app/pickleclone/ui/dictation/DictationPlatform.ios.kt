@@ -5,6 +5,7 @@ package app.pickleclone.ui.dictation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import app.pickleclone.protocol.DeviceSpeech
+import app.pickleclone.protocol.MAX_DICTATION_SECONDS
 import app.pickleclone.protocol.PcmRecorder
 import app.pickleclone.protocol.Resampler
 import app.pickleclone.protocol.SpeechError
@@ -86,7 +87,7 @@ private fun AVAudioPCMBuffer.pcm(resampler: Resampler): ByteArray {
     return resampler.add(FloatArray(frameLength.toInt()) { channel[it] })
 }
 
-private const val MAX_BYTES = 16_000 * 2 * 60
+private const val MAX_BYTES = 16_000 * 2 * MAX_DICTATION_SECONDS
 
 private class EngineRecorder : PcmRecorder {
     private val microphone = Microphone()
@@ -94,7 +95,7 @@ private class EngineRecorder : PcmRecorder {
     private var chunks = mutableListOf<ByteArray>()
     private var size = 0
 
-    override fun start(onLevel: (Float) -> Unit): Boolean {
+    override fun start(onLevel: (Float) -> Unit, onChunk: (ByteArray) -> Unit): Boolean {
         cancel()
         var resampler: Resampler? = null
         return microphone.open { buffer, rate ->
@@ -105,6 +106,7 @@ private class EngineRecorder : PcmRecorder {
                 size += pcm.size
             }
             lock.unlock()
+            onChunk(pcm)
             onLevel(pcmLevel(pcm))
         }
     }
@@ -158,7 +160,7 @@ private class IosSpeech : DeviceSpeech {
 
     private fun listen(id: Int, lang: String, listener: SpeechListener) {
         // 모르는 언어면 만들지 못한다.
-        val recognizer = runCatching { SFSpeechRecognizer(NSLocale(localeIdentifier = lang)) }.getOrNull()
+        val recognizer = runCatching { SFSpeechRecognizer(NSLocale(localeIdentifier = if (lang == "zh") "zh-TW" else lang)) }.getOrNull()
         if (recognizer == null || !recognizer.isAvailable()) {
             listener.onError(SpeechError.Unavailable)
             return

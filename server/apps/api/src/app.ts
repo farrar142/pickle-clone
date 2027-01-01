@@ -6,10 +6,13 @@ import type { Db } from '@pickle/db';
 import { type SmsSender, Subscriber, subscriberConnection, type PeerDeps, type StagingModels } from '@pickle/events';
 import { loadCallSettings, loadConnectSettings, type CallSettings, type ReaderModel, type ConnectSettings, type MediaRelay, localeOf, localizeDeep } from '@pickle/protocol';
 import type { TextToSpeech } from '@pickle/voice';
+import { GatewayTts } from '@pickle/voice';
 import { EdgeTextToSpeech } from '@pickle/voice/edge';
 import type { NoticeMailJob, Queues } from '@pickle/queues';
 import type { ObjectStore } from '@pickle/storage';
 import type { LoginStateStore, UseLogReader, SecretVault } from '@pickle/vault';
+import type { PaymentWallet } from '@pickle/core/purchase/wallet.js';
+import type { AppTicketStore, TicketStore } from '@pickle/core/purchase/ticketStore.js';
 import type { RoomService, VoiceGateway } from '@pickle/voice';
 import type { Config } from './config.js';
 import { createIdpClient, type IdpClient } from './idp.js';
@@ -24,10 +27,16 @@ import { registerPhoneInboundRoutes } from './routes/phoneInbound.js';
 import { registerConnectionRoutes } from './routes/connections.js';
 import { registerExploreRoutes } from './routes/explore.js';
 import { registerMemoryRoutes } from './routes/memories.js';
+import { registerDiaryRoutes } from './routes/diaries.js';
 import { registerRuleRoutes } from './routes/rules.js';
 import { registerFeatureRoutes } from './routes/features.js';
+import { registerConnectionRequestRoutes } from './routes/connectionRequests.js';
+import { registerUsageRoutes } from './routes/usage.js';
 import { registerRewindRoutes } from './routes/rewind.js';
 import { registerMcpRoutes } from './routes/mcp.js';
+import { registerFinanceRoutes } from './routes/finance.js';
+import { financeProvider } from '@pickle/core/connect/finance/index.js';
+import type { FinanceProvider } from '@pickle/core/base/financeContract.js';
 import { registerVoicePreviewRoutes } from './routes/voicePreview.js';
 import { registerScheduleRoutes } from './routes/schedules.js';
 import { registerArtifactRoutes } from './routes/artifacts.js';
@@ -38,6 +47,7 @@ import { registerPeerRoutes } from './routes/peer.js';
 import { registerAppTicketRoutes } from './routes/appTicket.js';
 import { CoturnRelay } from './liveRelay.js';
 import { sessionReauth, type ReauthVerifier } from './reauth.js';
+import { registerIntegrityCheck } from './login/integrity.js';
 import { registerLoginRoutes } from './login/adapters.js';
 import { SmtpMailSender, type MailSender } from './mail/sender.js';
 import { sendKeyTakenMail } from './vaultTransfer.js';
@@ -57,12 +67,19 @@ import { registerSearchRoutes } from './routes/search.js';
 import { registerSettingsRoutes } from './routes/settings.js';
 import { registerVerifiedPhoneRoutes } from './routes/verifiedPhone.js';
 import { registerVaultRoutes } from './routes/vault.js';
+import { registerWalletRoutes } from './routes/wallet.js';
 import { registerWsRoutes } from './routes/ws.js';
 import { registerAttachmentRoutes } from './routes/attachments.js';
+import { registerProfileRoutes } from './routes/profiles.js';
+import { registerStaffRoutes } from './routes/staff.js';
+import { registerPartnerRoutes } from './routes/partners.js';
 import { registerDictationRoutes, type DictationDeps } from './routes/dictation.js';
+import { previewFetcher, type PreviewFetch } from './linkPreview.js';
+import { registerLinkPreviewRoutes } from './routes/linkPreview.js';
 import { registerPhonebookRoutes } from './routes/phonebook.js';
 import { registerDeviceRequestRoutes } from './routes/deviceRequests.js';
 import { registerDeviceCalendarRoutes } from './routes/deviceCalendar.js';
+import { registerPhoneDataRoutes } from './routes/phoneData.js';
 import { registerTaskRoutes } from './routes/tasks.js';
 import { registerAccountRoutes } from './routes/account.js';
 import { registerDeletionRoutes } from './routes/deletion.js';
@@ -101,6 +118,8 @@ export interface VaultAdapters {
 
 export interface AppDeps {
   db: Db;
+  /** 링크 미리보기가 바깥을 받는 길. 기본은 공인 주소의 https 만 받는다. */
+  previewFetch?: PreviewFetch;
   config: Config;
   /** 이벤트 발행·상태 줄용 Redis 연결. 앱이 닫아 주지 않는다. */
   redis: Redis;
@@ -117,6 +136,12 @@ export interface AppDeps {
   deletionLedger?: ObjectStore;
   /** 없으면(`VAULT_GATE_URL` 없는 배포) `/v1/vault/*` 는 404. */
   vault?: VaultAdapters;
+  /** 외부 간편결제. `WALLET_PROVIDER` 의 구현이다. 없으면 `/v1/wallet` 은 404. */
+  wallet?: PaymentWallet;
+  /** 티켓 단건 결제의 스토어. 실제 구현이 없어 배포는 넣지 않는다. 없으면 구매가 보이지 않는다. */
+  ticketStore?: TicketStore;
+  /** 앱 안 구매 창으로 파는 스토어의 서버 확인. */
+  appStores?: AppTicketStore[];
   /** 키를 바꾸기 전의 「새로 로그인했는가」. */
   reauth?: ReauthVerifier;
   /** 직접 조작의 중계 자격. 기본은 설정의 coturn. */
@@ -125,6 +150,8 @@ export interface AppDeps {
   peer?: Partial<Pick<PeerDeps, 'transport' | 'tasks' | 'changed'>>;
   /** 메일·일정 연결 설정. 기본은 env. */
   connect?: ConnectSettings;
+  /** 없으면 `FINANCE_PROVIDER` 를 읽는다. */
+  finance?: FinanceProvider | null;
   /** 이 사용자의 메일·일정을 볼 읽는 모델이 있다(없으면 연결을 열지 않는다, 명세 06 §7). 기본은 있다. */
   canRead?: (userId: string) => boolean;
   readerModel?: (userId: string) => ReaderModel | undefined;
@@ -167,6 +194,7 @@ export type PhoneTranslate = (userId: string, asked: { question: string; said: s
 
 export interface AppContext {
   db: Db;
+  previewFetch: PreviewFetch;
   config: Config;
   redis: Redis;
   subscriber: Subscriber;
@@ -181,10 +209,15 @@ export interface AppContext {
   store: ObjectStore | null;
   deletionLedger: ObjectStore | null;
   vault: VaultAdapters | null;
+  wallet: PaymentWallet | null;
+  ticketStore: TicketStore | null;
+  appStores: AppTicketStore[];
   reauth: ReauthVerifier;
   relay: MediaRelay | null;
   peer: PeerDeps;
   connect: ConnectSettings;
+  /** 금융 계좌 업체. 없으면 null. */
+  finance: FinanceProvider | null;
   canRead: (userId: string) => boolean;
   readerModel: (userId: string) => ReaderModel | undefined;
   connectQueue: Pick<Queues['connect'], 'add'>;
@@ -206,7 +239,11 @@ export interface AppContext {
   pcHub: PcHub | null;
 }
 
-const LOCALIZED_ROUTES = /^\/v1\/(explore|automations|schedules|connections|mcp|phone-calls|phone-inbound|tasks|history)\b/;
+const LOCALIZED_ROUTES = /^\/v1\/(explore|automations|schedules|connections|finance|mcp|phone-calls|phone-inbound|tasks|history)\b/;
+
+/** 목소리 목록과 미리 듣기는 통화가 쓰는 합성 어댑터를 따른다. */
+const defaultTts = ({ ttsProvider, gateway }: CallSettings): TextToSpeech =>
+  ttsProvider === 'mac' && gateway ? new GatewayTts({ ...gateway, session: 'preview' }) : new EdgeTextToSpeech();
 
 export function buildApp(deps: AppDeps): FastifyInstance {
   // 프록시(NPMplus)가 붙인 X-Forwarded-For 만 믿는다. 오른쪽부터 믿는 주소를 건너뛰어 처음 나오는 믿지 않는 주소가 클라이언트라서,
@@ -218,17 +255,22 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     config: deps.config,
     redis: deps.redis,
     subscriber,
+    previewFetch: deps.previewFetch ?? previewFetcher({ allowHosts: new Set(), timeoutMs: 5_000 }),
     now: deps.now ?? Date.now,
     idps: new Map(deps.config.oidc.map((p) => [p.name, createIdpClient(p)])),
     setupQueue: deps.setupQueue ?? { enqueue: async () => {} },
     store: deps.store ?? null,
     deletionLedger: deps.deletionLedger ?? null,
     vault: deps.vault ?? null,
+    wallet: deps.wallet ?? null,
+    ticketStore: deps.ticketStore ?? null,
+    appStores: deps.appStores ?? [],
     reauth: deps.reauth ?? sessionReauth(deps.redis),
     relay: deps.relay ?? (deps.config.live ? new CoturnRelay(deps.config.live.turnUrls, deps.config.live.turnSecret) : null),
     computerQueue: deps.computerQueue ?? { enqueueResume: async () => {} },
     chatQueue: deps.chatQueue ?? { enqueueTurn: async () => {}, enqueueChoiceConfirm: async () => {} },
     connect: deps.connect ?? loadConnectSettings(process.env),
+    finance: deps.finance === undefined ? financeProvider(process.env) : deps.finance,
     canRead: deps.canRead ?? (() => true),
     readerModel: deps.readerModel ?? (() => undefined),
     connectQueue: deps.connectQueue ?? { add: async () => undefined as never },
@@ -237,7 +279,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     calls: deps.calls ?? loadCallSettings(process.env),
     phoneContent: deps.phoneContent ?? (async () => Promise.reject(new Error('전화 내용 분류가 없다'))),
     phoneKorean: deps.phoneKorean ?? (async () => Promise.reject(new Error('전화 답을 옮길 수 없다'))),
-    previewTts: deps.previewTts ?? new EdgeTextToSpeech(),
+    previewTts: deps.previewTts ?? defaultTts(deps.calls ?? loadCallSettings(process.env)),
     rooms: deps.rooms ?? null,
     voiceGateway: deps.voiceGateway ?? null,
     dictation: deps.dictation ?? null,
@@ -279,18 +321,28 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   });
   void app.register(websocket, { options: { maxPayload: 64 * 1024 } });
   app.get('/healthz', async (req) => ((req.query as { deep?: string }).deep ? { status: 'ok', llm: checkLlmConfig() } : { status: 'ok' }));
+  // 로그인 전에도 묻는다. 낮은 판의 앱은 로그인부터 못 할 수 있다.
+  app.get('/v1/app-version', async (req) => {
+    const ios = (req.query as { platform?: string }).platform === 'ios';
+    const { minAppVersion, appDownloadUrl, iosAppDownloadUrl } = deps.config;
+    return { minVersion: ios ? minAppVersion.ios : minAppVersion.android, updateUrl: ios ? iosAppDownloadUrl : appDownloadUrl };
+  });
   // 읽을 때 서버가 글을 만드는 길(명세 16 §10). 말풍선은 만들 때 옮겨 저장하고 카드는 읽는 곳(`getCardSnapshot`)에서 옮기므로 여기 넣지 않는다.
   app.addHook('preSerialization', async (req, _reply, payload) => (LOCALIZED_ROUTES.test(req.routeOptions.url ?? '') ? localizeDeep(localeOf(req.headers['accept-language']), payload, !req.routeOptions.url!.startsWith('/v1/explore')) : payload));
   registerInviteRoutes(app, ctx);
-  registerLoginRoutes(app, ctx);
+  if (ctx.config.integrity) registerIntegrityCheck(app, ctx.config.integrity);
+  registerLoginRoutes(app, ctx, deps.smsSender);
   registerAppTicketRoutes(app, ctx);
   registerSessionRoutes(app, ctx);
   registerOnboardingRoutes(app, ctx);
   registerPickleRoutes(app, ctx);
   registerMessageRoutes(app, ctx);
   registerFeatureRoutes(app, ctx);
+  registerConnectionRequestRoutes(app, ctx);
+  registerUsageRoutes(app, ctx);
   registerRewindRoutes(app, ctx);
   registerMcpRoutes(app, ctx);
+  registerFinanceRoutes(app, ctx);
   registerVoicePreviewRoutes(app, ctx);
   registerSearchRoutes(app, ctx);
   registerTaskRoutes(app, ctx);
@@ -302,14 +354,20 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerReportRoutes(app, ctx);
   registerArtifactRoutes(app, ctx);
   registerAttachmentRoutes(app, ctx);
+  registerProfileRoutes(app, ctx);
+  registerStaffRoutes(app, ctx);
+  registerPartnerRoutes(app, ctx);
   registerDictationRoutes(app, ctx);
+  registerLinkPreviewRoutes(app, ctx);
   registerPhonebookRoutes(app, ctx);
   registerDeviceRequestRoutes(app, ctx);
   registerDeviceCalendarRoutes(app, ctx);
+  registerPhoneDataRoutes(app, ctx);
   registerDeviceRoutes(app, ctx);
   registerSettingsRoutes(app, ctx);
   registerVerifiedPhoneRoutes(app, ctx, deps.smsSender);
   registerVaultRoutes(app, ctx);
+  registerWalletRoutes(app, ctx);
   registerLiveRoutes(app, ctx);
   registerContactRoutes(app, ctx);
   registerPeerRoutes(app, ctx);
@@ -318,6 +376,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerConnectionRoutes(app, ctx);
   registerActionRoutes(app, ctx);
   registerMemoryRoutes(app, ctx);
+  registerDiaryRoutes(app, ctx);
   registerRuleRoutes(app, ctx);
   registerScheduleRoutes(app, ctx);
   registerAutomationRoutes(app, ctx);

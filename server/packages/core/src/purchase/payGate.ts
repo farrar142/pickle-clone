@@ -9,7 +9,7 @@ import { siteName, type Press } from '@pickle/computer';
 import { amountsIn, moneyIn, pageAmounts, payable, sameCurrency, type Money } from './money.js';
 import { elementLine, hasMoneyWord, nameOf } from './payName.js';
 import { allowsPaying } from './payRule.js';
-import { cardFilled, declinedPurchase, PICKS, purchaseApproval, sameSite, spendApproval, type PurchaseApproval } from './purchase.js';
+import { cardFilled, declinedPurchase, PICKS, purchaseApproval, refusedWallet, sameSite, spendApproval, type PurchaseApproval } from './purchase.js';
 
 export { allowsPaying };
 
@@ -18,7 +18,7 @@ export function looksLikePayment(press: Press): boolean {
   return (
     press.cardField ||
     /\/(?:checkout|payment|pay|order)(?:[/?#.]|$)/i.test(press.url) ||
-    press.headings.some((h) => /결제|주문서|송금|checkout|payment|お支払|決済/i.test(h)) ||
+    press.headings.some((h) => /결제|주문서|송금|checkout|payment|お支払|決済|付款|結帳|ödeme|s[iİ]pariş özeti/i.test(h)) ||
     moneyIn(press.text).length > 0 ||
     pageAmounts(press.text).length > 0
   );
@@ -63,7 +63,7 @@ export function seenPress(tool: string, input: unknown, seen: unknown, url: stri
     around: at < 0 ? '' : lines.slice(Math.max(0, at - 4), at + 3).join('\n').slice(0, 300),
     title: '',
     url,
-    cardField: /textbox "[^"]*(?:카드\s*번호|card\s*number|カード番号)/i.test(page),
+    cardField: /textbox "[^"]*(?:카드\s*번호|card\s*number|カード番号|(?:信用)?卡號|kart numarası)/i.test(page),
     headings: [...page.matchAll(/heading "([^"]*)"/g)].map((m) => m[1]!),
     text: page,
   };
@@ -100,7 +100,7 @@ function withinApproved(approval: PurchaseApproval, press: Press): boolean {
 function amountsOf(press: Press): Money[] {
   const page = pageAmounts(press.text);
   if (page.some((a) => a.currency)) return page;
-  const named = press.names.filter((n) => !/할인|적립|割引|\boff\b|discount|save/i.test(n)).flatMap(moneyIn);
+  const named = press.names.filter((n) => !/할인|적립|割引|折扣|優惠|[iİ]ndirim|\boff\b|discount|save/i.test(n)).flatMap(moneyIn);
   // 화면의 합계에 단위가 없으면 버튼의 금액도 함께 본다.
   return [...named, ...page.filter((a) => !named.some((n) => n.value === a.value))];
 }
@@ -129,7 +129,8 @@ export async function judgePress(
       if (says === 'scoped') scoped.push(text);
     }
   }
-  if (!gated && !approval) return { held: null };
+  const refused = !approval && (await refusedWallet(db, o.taskId, o.after));
+  if (!gated && !approval && !refused) return { held: null };
 
   const host = siteName(press.url) ?? '';
   const button = (press.names.find((n) => hasMoneyWord(n)) ?? press.names[0] ?? '').slice(0, 120);
@@ -162,7 +163,7 @@ export async function judgePress(
   if (verdict.rule >= 1 && verdict.rule <= scoped.length) gated = false;
 
   const block = async (): Promise<Judged> => ({ held: { text: (await declinedPurchase(db, o.taskId, o.after)) ? PAY_DECLINED_TEXT : PAY_APPROVAL_TEXT, key: `${host}|${button}` }, check });
-  if (!approval) return gated ? block() : { held: null, check };
+  if (!approval) return gated || refused ? block() : { held: null, check };
   // 이미 낸 것을 또 내거나 다른 구매면 이 승인은 끝났다.
   if (pressed.length > 0 && verdict.relation !== 'next') {
     await spendApproval(db, o.taskId, o.at);
@@ -173,7 +174,8 @@ export async function judgePress(
   const there = sameSite(approval.press?.site, host) || (!!last && (sameSite(last.host, host) || !approval.press?.moved));
   if (gated && !(there && withinApproved(approval, press))) return block();
 
-  await write({ site: before?.site ?? (host || null), presses: [...pressed, { button, host }] });
+  // `moved` 는 새 누름에서 거두고, 간편결제 승인은 남긴다.
+  await write({ site: before?.site ?? (host || null), presses: [...pressed, { button, host }], ...(before?.wallet ? { wallet: before.wallet } : {}) });
   return { held: null, check, undo };
 }
 

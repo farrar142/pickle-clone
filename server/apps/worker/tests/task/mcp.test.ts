@@ -2,7 +2,7 @@ import { argumentRows, cardHead } from '@pickle/core/mcp/cardRows.js';
 // MCP 도구(명세 18 §9·§14 8): 목록·한도, 읽기는 바로·쓰기는 늘 카드, 해시·끊기 만료, 대화 차례와 자동화의 도구.
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cards, mcpConnections, messages, permissionRequests, taskSteps, tasks, users, vaultKeys } from '@pickle/db';
+import { cards, mcpConnections, messages, permissionRequests, taskSteps, tasks, users, vaultKeys, mcpDeviceFlows } from '@pickle/db';
 import { applyPermissionAnswerTx, postMessage } from '@pickle/events';
 import { loadTaskTools, type FeatureDeps, type Features } from '@pickle/core/base/feature.js';
 import { createTurnRunner } from '@pickle/core/chat/turn.js';
@@ -12,6 +12,7 @@ import { guardedFetch } from '@pickle/core/mcp/fetch.js';
 import { listTools, withMcpClient, type McpTool } from '@pickle/core/mcp/client.js';
 import { loadMcpSettings, type McpSettings } from '@pickle/core/mcp/servers.js';
 import { createMcpFeature } from '@pickle/core/mcp/tools.js';
+import { peerMcpApps } from '@pickle/core/mcp/peer.js';
 import { noopPush } from '@pickle/core/notify/push.js';
 import { loadConnectSettings } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
@@ -118,6 +119,32 @@ describe('허락 카드의 줄', () => {
   it('식별자 대신 사용자의 말과 서버의 설명을 쓰고, 값은 모두 보인다', () => {
     expect(cardHead('Notion', tool)).toEqual({ title: 'Notion에서 이 작업을 할까요?', rows: [{ label: '하는 일', value: '항목을 저장한다' }] });
     expect(argumentRows(tool, { text: '가', body: '나', dueOn: '내일', extra_flag: true })).toEqual([{ label: '내용', value: '가' }, { label: '내용 2', value: '나' }, { label: '마감일', value: '내일' }, { label: 'extra flag', value: 'true' }]);
+  });
+});
+
+describe('상대와 말하는 피클의 MCP 읽기(명세 21 §16.10)', () => {
+  const share = (userId: string, peerShare: 'never' | 'by_level') => e.t.db.update(mcpConnections).set({ peerShare }).where(eq(mcpConnections.userId, userId));
+
+  it('기본은 읽지 않고, 「공개 범위에 따라」면 읽기만 하며, 끄면 다음 호출부터 거부한다', async () => {
+    const userId = await connected();
+    const apps = peerMcpApps(deps, settings);
+    const read = () => apps.call(userId, SEARCH_NOTES.name, SEARCH_NOTES.input, []);
+    expect(await apps.list(userId)).toEqual([]);
+    expect(await read()).toBeNull();
+
+    await share(userId, 'by_level');
+    const [app] = await apps.list(userId);
+    expect(app!.name).toBe('Notion');
+    expect(app!.tools.map((t) => t.name)).toContain(SEARCH_NOTES.name);
+    expect(app!.tools.map((t) => t.name)).not.toContain('mcp__notion__add_note');
+    expect(await read()).not.toBeNull();
+    expect(await apps.call(userId, 'mcp__notion__add_note', { title: '상대가 시킨 것', text: 'x' }, [])).toBeNull();
+    expect(added('상대가 시킨 것')).toHaveLength(0);
+    // 밖으로 나갈 수 있는 인자는 허락 카드가 필요한 호출이라 여기서는 부르지 않는다.
+    expect(await apps.call(userId, SEARCH_NOTES.name, { query: 'https://example.test/?q=1' }, [])).toBeNull();
+
+    await share(userId, 'never');
+    expect(await read()).toBeNull();
   });
 });
 
@@ -261,4 +288,14 @@ describe('대화 차례의 MCP 도구', () => {
     expect(system).toContain('연결이 끊겨 있다고 말하고');
     expect(system).not.toContain('ask_permission 을 부르지 않고 바로 그 도구를 부른다');
   });
+});
+
+it('다음 묻기가 줄에서 빠진 기기 승인은 정리가 다시 세운다', async () => {
+  const userId = await connected();
+  const [flow] = await e.t.db.insert(mcpDeviceFlows).values({ userId, serverId: 'u-lost', deviceCode: 'fake', userCode: 'AAAA', verificationUri: 'https://login.example.test/device', intervalSeconds: 5, round: 2, oauth: {}, expiresAt: new Date(Date.now() + 600_000) }).returning();
+  await features.list[0]!.sweep!(deps);
+  const job = await e.queues.connect.getJob(`mcp-device-${flow!.id}-2`);
+  expect(job?.data).toMatchObject({ kind: 'mcp_device_poll', userId, flowId: flow!.id, round: 2 });
+  await job!.remove();
+  await e.t.db.delete(mcpDeviceFlows).where(eq(mcpDeviceFlows.id, flow!.id));
 });

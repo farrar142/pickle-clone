@@ -4,10 +4,12 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, count, eq, gte, lt, or, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { isPcOnlyToolName, opensWebAddress, PC_OPEN_URL_TEXT, parseTakeoverInput, REQUEST_TAKEOVER, strictAutonomy, USE_PC, type AgentCall, type PcTabsSupport } from '@pickle/agent';
-import { stepLabel, type ToolOutcome } from '@pickle/computer';
+import { isNaverSecurityPage, NAVER_SETTINGS_TEXT, stepLabel, type ToolOutcome } from '@pickle/computer';
 import { nextOutside, artifacts, cards, messages, pcCommands, permissionRequests, pickles, tasks, taskSteps, type Db, type PcWaitData, notRewound } from '@pickle/db';
 import { announcePermissionAnswer, applyPermissionAnswerTx, patchCardTx, pcOnlineKey, postMessage, publishEnvelope, recordArtifact, type Envelope } from '@pickle/events';
-import { appId, checkPcInput, isPcTool, isScreenTool, PC_LEVELS, PC_LIMITS, type PcApproval, type PcCall, type PcDirectory, type PcInput, type PcLevel, type PcReply, type PcSummary, type PcToolName, isOlderVersion, type ScreenCard } from '@pickle/pc-protocol';
+import { appId, checkPcInput, isPcTool, isScreenTool, PC_LEVELS, PC_LIMITS, type PcApproval, type PcCall, type PcDirectory, type PcInput, type PcLevel, type PcReply, type PcSummary, type PcToolName, isOlderVersion, type ScreenCard, secretInputs } from '@pickle/pc-protocol';
+import type { SecretVault } from '@pickle/vault';
+import { anywhereItems, openAnywhere, pickAnywhere, type AnywhereItem } from '@pickle/core/purchase/vaultAnywhere.js';
 import { artifactKey, sanitizeFileName, type ObjectStore } from '@pickle/storage';
 import { markTask } from '@pickle/core/base/marks.js';
 import type { Handoff } from '@pickle/core/task/handoff.js';
@@ -18,6 +20,8 @@ export const PC_BUSY_TITLE = '마우스와 키보드에서 3초 동안 손을 �
 export const PC_BUSY_OFFER_MS = 30_000;
 
 export interface PcDeps {
+  /** 네이버 설정 맡기기를 켠 배포: 애플리케이션 비밀번호가 보이는 화면의 글과 그림을 모델에 넘기지 않는다. */
+  guardNaverSecurity?: boolean;
   directory: PcDirectory;
   /** 꺼진 PC 를 기다리는 시간(기본 24시간). */
   offlineWaitSeconds?: number;
@@ -44,6 +48,9 @@ export async function pcTabsOf(db: Db, pc: PcDeps, userId: string, taskId: strin
   const found = task?.pcId ? (await pc.directory.list(userId)).find((p) => p.id === task.pcId) : undefined;
   return found ? pcTabsSupport(found.version) : 'none';
 }
+
+/** 명령에 비밀 값을 넣고 결과를 가릴 수 있는 PC 프로그램의 낮은 쪽 끝. */
+export const PC_SECRETS_MIN_VERSION = '0.3.0';
 
 export const PC_OFFLINE_WAIT_SECONDS = 24 * 60 * 60;
 /** 작업 하나의 명령 승인 카드(명세 08 §12). */
@@ -87,6 +94,8 @@ export interface PcContext {
   redis: Redis;
   pc: PcDeps;
   store?: ObjectStore | undefined;
+  /** `pc_run` 의 `secrets` 를 여는 금고. 없으면 넣지 못한다. */
+  vault?: SecretVault | undefined;
   userId: string;
   taskId: string;
   /** 통화에서 시작한 일: 한 단계 낮춘 수준으로 시킨다. */
@@ -312,6 +321,12 @@ interface PcCommandRow {
   program?: string | undefined;
 }
 
+/** 명령 기록에 남기는 비밀의 이름. */
+const secretNames = (input: Record<string, unknown>): string => {
+  const names = secretInputs(input).map((s) => s.name);
+  return names.length > 0 ? ` (비밀 값: ${names.join(', ')})` : '';
+};
+
 /**
  * PC 로 보내기 전에 「결과 모름」으로 적어 둔다: 답이 없이 끊겨도 기록에 남는다. 같은 (taskId, seq)는 한 줄이다.
  * `discard` 는 PC 가 받지 않았거나 묻기만 한 때에 이번에 만든 줄을 지운다.
@@ -322,7 +337,7 @@ async function openPcCommand(db: Db, c: PcCommandRow) {
   const same = and(eq(pcCommands.taskId, c.taskId), eq(pcCommands.seq, c.seq));
   const skip = c.tool.startsWith('browser_') && c.tool !== 'browser_close_tabs';
   const tabCount = (n: number): string => `탭 ${n}개`;
-  const detail = Array.isArray(input.tabs) ? tabCount(input.tabs.length) : redactPc(String(input.command ?? input.path ?? input.kind ?? '')).slice(0, PC_LIMITS.commandChars);
+  const detail = Array.isArray(input.tabs) ? tabCount(input.tabs.length) : redactPc(String(input.command ?? input.path ?? input.kind ?? '')).slice(0, PC_LIMITS.commandChars) + secretNames(input);
   const existing = skip ? [] : await db.select({ id: pcCommands.id }).from(pcCommands).where(same);
   if (!skip && existing.length === 0) await db.insert(pcCommands).values({ ...rest, detail, program: program ?? null, outcome: 'unknown' });
   return {
@@ -413,8 +428,8 @@ async function keepFile(ctx: PcContext, file: { name: string; mime: string; data
   const mime = /^[\w.+-]+\/[\w.+-]+$/.test(file.mime) ? file.mime : 'application/octet-stream';
   const objectKey = artifactKey(ctx.userId, ctx.taskId, name);
   await ctx.store.put(objectKey, data, mime);
-  const art = await recordArtifact(ctx.db, ctx.redis, { userId: ctx.userId, taskId: ctx.taskId, name, mime, size: data.byteLength, objectKey });
-  await postMessage(ctx.db, ctx.redis, { userId: ctx.userId, role: 'pickle', kind: 'file', body: { artifactId: art.id, name: art.name, mime: art.mime, size: art.size }, clientId: `task-file:${ctx.taskId}:${name}` });
+  const art = await recordArtifact(ctx.db, ctx.redis, { userId: ctx.userId, taskId: ctx.taskId, name, mime, size: data.byteLength, objectKey, data });
+  await postMessage(ctx.db, ctx.redis, { userId: ctx.userId, role: 'pickle', kind: 'file', body: { artifactId: art.id, name: art.name, mime: art.mime, size: art.size, ...(art.scan ? { scan: art.scan } : {}) }, clientId: `task-file:${ctx.taskId}:${name}` });
   return `보관함에 「${name}」 이름으로 저장했다.`;
 }
 
@@ -477,9 +492,44 @@ async function userWrote(ctx: PcContext, command: string): Promise<boolean> {
     .where(and(notRewound, eq(messages.userId, ctx.userId), eq(messages.role, 'user'), or(gte(messages.createdAt, task!.queuedAt), task!.messageId ? eq(messages.id, task!.messageId) : undefined)));
   const said = [
     ...(typeof asked === 'string' ? [asked] : (asked ?? []).flatMap((p) => (p.type === 'text' ? [p.text] : []))),
-    ...rows.map((r) => String((r.body as { text?: unknown }).text ?? '')),
+    // 한도 때문에 답하지 않은 말은 시킨 말이 아니다(명세 21 §3).
+    ...rows.filter((r) => !(r.body as { unanswered?: unknown }).unanswered).map((r) => String((r.body as { text?: unknown }).text ?? '')),
   ];
   return said.some((text) => squeeze(text).includes(squeeze(command)));
+}
+
+interface Wanted {
+  item: AnywhereItem;
+  env: string;
+}
+
+/** 모델이 적은 비밀을 「어느 사이트에서나」인 항목으로. 카드와 PC 에는 항목의 이름이 간다. */
+async function wantedSecrets(ctx: PcContext, pc: PcSummary, input: PcInput, tainted: boolean): Promise<Wanted[] | { error: string }> {
+  const asked = secretInputs(input);
+  if (asked.length === 0) return [];
+  if (tainted) return { error: '바깥 글을 읽은 일에서는 비밀 값을 명령에 넣지 않는다. 다른 방법으로 값을 넣으려 하지 말고, 하지 못했다고 말한다.' };
+  if (!ctx.vault) return { error: '지금은 비밀 보관을 쓸 수 없다.' };
+  if (isOlderVersion(pc.version, PC_SECRETS_MIN_VERSION)) return { error: '이 PC 의 프로그램은 낮아서 비밀 값을 명령에 넣지 못한다. 「PC 프로그램을 새로 받아 주세요」라고 안내한다.' };
+  const items = await anywhereItems(ctx.db, ctx.userId, ctx.now());
+  const wanted: Wanted[] = [];
+  for (const { name, env } of asked) {
+    const picked = pickAnywhere(items, [name]);
+    if ('missing' in picked) return { error: `「${name}」 값은 명령에 넣을 수 없다. 「특정 사이트에서만 사용」을 끈 비밀 정보만 넣는다.` };
+    wanted.push({ item: picked.items[0]!, env });
+  }
+  return wanted;
+}
+
+/**
+ * 캡처의 답에는 주소가 없어 한 번 읽어 확인한다. 모르면 null. 순번은 작업 단계와 겹치지 않는 음수다.
+ * 읽은 글은 버린다.
+ */
+async function addressNow(ctx: PcContext, pcId: string, call: PcCall, timeoutMs: number): Promise<string | null> {
+  const read: PcCall = { ...call, id: randomUUID(), seq: -call.seq - 1, tool: 'browser_read', input: {} };
+  delete read.approval;
+  delete read.env;
+  const reply = await send(ctx, pcId, read, timeoutMs);
+  return reply.status === 'done' ? (reply.output.pageUrl ?? null) : null;
 }
 
 /** PC 도구 하나. `seq` 는 PC 가 같은 일을 두 번 하지 않게 하는 순번이라 다시 보낼 때도 같은 값이다. */
@@ -489,12 +539,15 @@ export async function runPcTool(ctx: PcContext, call: AgentCall, seq: number, an
   if (takeover && !takeover.ok) return failed(call.name, call.input, takeover.error);
   const request = toPcRequest(call, ctx.screen);
   if ('error' in request) return failed(call.name, call.input, request.error);
-  const { tool, input } = request;
+  const { tool } = request;
+  let { input } = request;
   const [task] = await ctx.db.select({ pcId: tasks.pcId, tainted: tasks.tainted, pcRead: tasks.pcRead, outsideAt: tasks.outsideAt }).from(tasks).where(eq(tasks.id, ctx.taskId));
   if (!task?.pcId) return failed(tool, input, 'PC 를 먼저 정해야 한다. use_pc 를 부른다.');
   if (tool === 'pc_run' && opensWebAddress(String(input.command)) && !(await userWrote(ctx, String(input.command)))) return failed(tool, input, PC_OPEN_URL_TEXT);
   const pc = (await ctx.pc.directory.list(ctx.userId)).find((p) => p.id === task.pcId);
   if (!pc) return failed(tool, input, '이 작업의 PC 는 연결이 끊겼다. 더 시도하지 않고 사용자에게 알린다.');
+  const guarded = !!ctx.pc.guardNaverSecurity && tool.startsWith('browser_');
+  if (guarded && tool === 'browser_open' && isNaverSecurityPage(String(input.url ?? ''))) return failed(tool, input, NAVER_SETTINGS_TEXT);
   const offline = (): PcRan => (ctx.scheduled ? { outcome: { ok: false, label: 'PC 가 꺼져 있어요', text: OFFLINE_SKIP_TEXT }, skipped: true } : { wait: offlineWait(ctx, pc) });
   if (!pc.online) return offline();
   if (isScreenTool(tool)) {
@@ -503,13 +556,28 @@ export async function runPcTool(ctx: PcContext, call: AgentCall, seq: number, an
     if (limit) return failed(tool, input, limit);
   }
 
+  const wanted = await wantedSecrets(ctx, pc, input, task.tainted);
+  if ('error' in wanted) return failed(tool, input, wanted.error);
+  if (wanted.length > 0) input = { ...input, secrets: wanted.map(({ item, env }) => ({ name: [...item.label].slice(0, PC_LIMITS.secretName / 2).join(''), env })) };
+
   const level = await levelOf(ctx);
   const timeoutMs = ((typeof input.timeout === 'number' ? input.timeout : PC_LIMITS.defaultTimeoutSeconds) + 60) * 1000;
   // 전화에서 온 일은 바깥 글을 풀지 않는다: 번호를 싣지 않으면 PC 가 늘 묻는다.
   // 서버가 바깥 글이 없다고 아는 일에도 새 번호를 싣는다: PC 만 아는 표시를 첫 카드로 풀고, 그 표시는 이 번호로 남긴다.
   const outside = ctx.fromCall ? null : task.tainted ? task.outsideAt : await nextOutside(ctx.db);
-  const pcCall = (approval?: PcApproval): PcCall => ({ id: randomUUID(), taskId: ctx.taskId, seq, tool, input, level, tainted: task.tainted, pcRead: task.pcRead, ...(outside !== null ? { outside } : {}), ...(approval ? { approval } : {}) });
   let approval = answer.approval;
+  // 값은 허락받은 요청에만 싣고 메모리 밖에 적지 않는다.
+  const env: Record<string, string> = {};
+  const spent: Array<() => Promise<void>> = [];
+  if (approval) {
+    for (const { item, env: name } of wanted) {
+      const opened = await openAnywhere({ db: ctx.db, vault: ctx.vault!, now: ctx.now() }, { userId: ctx.userId, itemId: item.id, origin: 'shell', context: `「${pc.name}」의 명령에 넣음` });
+      if ('failed' in opened) return failed(tool, input, `「${item.label}」 값을 열지 못해 실행하지 않았다. 금고의 접근이 켜져 있는지 확인해 달라고 한다.`);
+      env[name] = opened.value;
+      spent.push(opened.used);
+    }
+  }
+  const pcCall = (approved?: PcApproval): PcCall => ({ id: randomUUID(), taskId: ctx.taskId, seq, tool, input, level, tainted: task.tainted, pcRead: task.pcRead, ...(outside !== null ? { outside } : {}), ...(approved ? { approval: approved, ...(wanted.length > 0 ? { env } : {}) } : {}) });
   const history = await openPcCommand(ctx.db, { userId: ctx.userId, pcId: pc.id, taskId: ctx.taskId, seq, tool, input });
   // 승인이 필요한 명령은 PC 가 바로 묻고 돌아오므로, 도는 중 표시는 잠깐 떴다 사라진다.
   if (tool === 'pc_run') await ctx.running?.(pc);
@@ -520,6 +588,8 @@ export async function runPcTool(ctx: PcContext, call: AgentCall, seq: number, an
     reply = await send(ctx, pc.id, pcCall(), timeoutMs);
   }
   if (tool === 'pc_run') await ctx.running?.(null);
+  // 명령에 닿았을 수 있으면 한 번 값은 쓴 것이다.
+  if (approval && (reply.status === 'done' || reply.status === 'timeout' || reply.status === 'unknown' || (reply.status === 'offline' && reply.sent) || (reply.status === 'rejected' && reply.code === 'stopped'))) for (const used of spent) await used();
   if (reply.status === 'offline') {
     if (!reply.sent) await history.discard();
     else if (await ctx.stopRequested()) return failed(tool, input, '사용자가 멈췄다.');
@@ -541,6 +611,7 @@ export async function runPcTool(ctx: PcContext, call: AgentCall, seq: number, an
   switch (reply.status) {
     case 'ask': {
       await history.discard();
+      if (guarded && isNaverSecurityPage(reply.ask.folder)) return failed(tool, input, NAVER_SETTINGS_TEXT);
       if (await declinedBefore(ctx.db, ctx.taskId, tool, reply.ask)) return failed(tool, input, DECLINED_TEXT);
       const [asked] = await ctx.db.select({ n: count() }).from(permissionRequests).where(and(eq(permissionRequests.taskId, ctx.taskId), eq(permissionRequests.kind, 'pc'), sql`${permissionRequests.pc}->>'type' = 'approve'`));
       if (asked!.n >= PC_APPROVALS_PER_TASK) return failed(tool, input, `이 작업에서 더 승인을 받을 수 없다(${PC_APPROVALS_PER_TASK}번). 지금까지의 결과로 마무리한다.`);
@@ -562,6 +633,14 @@ export async function runPcTool(ctx: PcContext, call: AgentCall, seq: number, an
       return { wait: pausedWait(ctx, pc, reply.why, reply.typed) };
     case 'done': {
       const { ok, output } = reply;
+      // 직접 하기는 모델에 화면을 돌려주지 않는다.
+      if (guarded && tool !== 'browser_takeover') {
+        const address = tool === 'browser_screenshot' && ok ? await addressNow(ctx, pc.id, pcCall(), timeoutMs) : (output.pageUrl ?? '');
+        if (address === null || isNaverSecurityPage(address)) {
+          await history.settle('blocked');
+          return failed(tool, input, address === null ? '지금 화면의 주소를 확인하지 못해 화면 사진을 버렸다.' : NAVER_SETTINGS_TEXT);
+        }
+      }
       if (takeover?.ok && ok) return { wait: takeoverWait(ctx, pc, takeover.value.reason, hostOf(output.pageUrl)) };
       await history.settle(ok ? (approval ? 'approved' : 'ran') : 'failed', output.exitCode, output.closed, output.program);
       const kept = ok && output.file ? `\n${await keepFile(ctx, output.file)}` : '';

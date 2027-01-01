@@ -25,7 +25,8 @@ export interface PermissionInput {
   emoji: string;
   title: string;
   rows: Array<{ label: string; value: string }>;
-  options: Array<{ label: string; declines?: true }>;
+  /** `wallet`: 서버가 더한 간편결제 선택지. 모델은 만들지 못한다. */
+  options: Array<{ label: string; declines?: true; wallet?: true }>;
 }
 
 /** 이 작업에서 결제 단추를 이미 누른 뒤에 다시 묻는 것이 무엇인지. 실패해서 다시 하거나(까닭과 함께), 다른 것이다. */
@@ -42,7 +43,7 @@ export function permissionToolSet(): ToolSet {
           emoji: str('이모지 한 개'),
           title: str('무엇을 허락받는지 한 줄(40자 이내)'),
           rows: { type: 'array', description: '동작을 설명하는 줄 1~6개', items: { type: 'object', properties: { label: str('12자 이내'), value: str('80자 이내') }, required: ['label', 'value'], additionalProperties: false } },
-          options: { type: 'array', description: '버튼 2~3개. 하나는 하지 않는 쪽', items: { type: 'object', properties: { label: str('24자 이내, 서로 다르게'), declines: { type: 'boolean', description: '누르면 하지 않는 쪽이면 true' } }, required: ['label', 'declines'], additionalProperties: false } },
+          options: { type: 'array', description: '버튼 2~3개. 후보 가운데 고르게 할 때는 후보마다 하나씩 6개까지. 하나는 하지 않는 쪽', items: { type: 'object', properties: { label: str('24자 이내, 서로 다르게'), declines: { type: 'boolean', description: '누르면 하지 않는 쪽이면 true' } }, required: ['label', 'declines'], additionalProperties: false } },
           previous: { type: 'string', enum: ['failed', 'another'], description: '이 작업에서 결제 단추를 이미 누른 뒤에 다시 물을 때만. 화면에 실패가 보였으면 failed, 다른 것을 한 번 더 사면 another. 됐는지 모르면 묻지 않는다.' },
           failure: str('previous 가 failed 일 때 화면이 보여 준 실패 까닭(60자 이내)'),
         },
@@ -60,6 +61,13 @@ const line = (v: unknown, max: number): string | null => {
 };
 const record = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
 
+/** 이름만으로 「하지 않는 쪽」인 단추. 「취소하기」처럼 그 일 자체일 수 있는 이름은 넣지 않는다. */
+const STOP_LABEL = /^(?:그만두기|그만둘래요|하지 않기|안 하기|안 할래요|not now|never ?mind|don['’]t do it|やめる|やめておく|しない|不用了|先不要|vazgeç|아니요|아니오|no|いいえ|不要|hay[ıi]r)$/i;
+
+/** 모델이 어느 선택지에도 표시를 달지 않으면 이름으로 가린다. */
+const marked = (labels: string[], declines: boolean[]): PermissionInput['options'] =>
+  labels.map((label, n) => (declines[n] || (!declines.includes(true) && STOP_LABEL.test(label)) ? { label, declines: true as const } : { label }));
+
 /** 입력 제한 검증. 어긋나면 모델에 돌려줄 오류 글. */
 export function parsePermissionInput(input: unknown): { ok: true; value: PermissionInput; previous?: PreviousPayment } | { ok: false; error: string } {
   const bad = (what: string) => ({ ok: false as const, error: `ask_permission 입력이 제한을 벗어났다: ${what}. 고쳐서 다시 부른다.` });
@@ -71,14 +79,14 @@ export function parsePermissionInput(input: unknown): { ok: true; value: Permiss
   if (!Array.isArray(i.rows) || i.rows.length < 1 || i.rows.length > 6) return bad('rows 는 1~6개');
   const rows = i.rows.map((r) => ({ label: line(record(r).label, 12), value: line(record(r).value, 80) }));
   if (rows.some((r) => !r.label || !r.value)) return bad('rows 의 label 은 1~12자, value 는 1~80자 한 줄');
-  if (!Array.isArray(i.options) || i.options.length < 2 || i.options.length > 3) return bad('options 는 2~3개');
+  if (!Array.isArray(i.options) || i.options.length < 2 || i.options.length > 6) return bad('options 는 2~6개');
   const labels = i.options.map((o) => line(record(o).label, 24));
   if (labels.some((l) => !l)) return bad('options 의 label 은 1~24자 한 줄');
   if (new Set(labels).size !== labels.length) return bad('options 의 label 은 서로 달라야 한다');
   const reason = line(i.failure, 60);
   if (i.previous === 'failed' && !reason) return bad('previous 가 failed 면 failure 에 실패 까닭을 60자 이내 한 줄로');
   const previous: PreviousPayment | undefined = i.previous === 'failed' ? { result: 'failed', reason: reason! } : i.previous === 'another' ? { result: 'another' } : undefined;
-  return { ok: true, ...(previous ? { previous } : {}), value: { emoji, title, rows: rows as PermissionInput['rows'], options: labels.map((label, n) => ({ label: label!, ...(record((i.options as unknown[])[n]).declines === true ? { declines: true as const } : {}) })) } };
+  return { ok: true, ...(previous ? { previous } : {}), value: { emoji, title, rows: rows as PermissionInput['rows'], options: marked(labels as string[], i.options.map((o) => record(o).declines === true)) } };
 }
 
 const NOT_DONE = '이 동작은 하지 않고 지금까지의 결과로 마무리한 뒤 사용자에게 알린다.';

@@ -1,5 +1,8 @@
 package app.pickleclone.ui.proactive
 
+import app.pickleclone.ui.resources.ask_about
+import app.pickleclone.ui.rememberAskAbout
+import app.pickleclone.ui.resources.save_unknown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -13,6 +16,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,6 +77,7 @@ import app.pickleclone.ui.resources.automations_login_failed
 import app.pickleclone.ui.resources.automations_next_check
 import app.pickleclone.ui.resources.automations_reason_blocked
 import app.pickleclone.ui.resources.automations_reason_code
+import app.pickleclone.ui.resources.automations_reason_human
 import app.pickleclone.ui.resources.automations_reason_computer_limit
 import app.pickleclone.ui.resources.automations_reason_disconnected
 import app.pickleclone.ui.resources.automations_reason_failures
@@ -135,6 +140,7 @@ private fun pausedText(reason: String?): String? = when (reason) {
     "reset" -> Res.string.automations_reason_reset
     "login" -> Res.string.automations_reason_login
     "code" -> Res.string.automations_reason_code
+    "human" -> Res.string.automations_reason_human
     "blocked" -> Res.string.automations_reason_blocked
     "robots" -> Res.string.automations_reason_robots
     "gone" -> Res.string.automations_reason_gone
@@ -171,6 +177,7 @@ internal fun AutomationDetail(server: ProactiveServer, a: Automation, version: I
     var runs by remember(a.id) { mutableStateOf<List<AutomationRun>?>(null) }
     var runsFailed by remember(a.id) { mutableStateOf(false) }
     val failedText = stringResource(Res.string.schedules_save_failed)
+    val unknownText = stringResource(Res.string.save_unknown)
 
     LaunchedEffect(a.id, version) {
         val r = server.sessions.authorized { server.api.automationRuns(it, a.id) }
@@ -190,7 +197,7 @@ internal fun AutomationDetail(server: ProactiveServer, a: Automation, version: I
             if (r is ApiResult.Ok) {
                 done()
             } else {
-                error = serverMessage(r) ?: failedText
+                error = serverMessage(r) ?: if (r is ApiResult.NetworkError) unknownText else failedText
                 reload()
             }
         }
@@ -221,9 +228,10 @@ internal fun AutomationDetail(server: ProactiveServer, a: Automation, version: I
             }
             error?.let { ErrorBox(it) }
             if (needsConnection) {
-                // 일정은 구글에만 있다.
+                // 일정은 네이버에 없다. Microsoft 는 켠 서버에서만 보인다.
+                val available by produceState(emptyList<String>()) { value = server.connect.available() }
                 val mailOnly = a.triggerType == "mail" && a.action != "event_card"
-                for (provider in listOfNotNull(ConnectRequest.GOOGLE, ConnectRequest.NAVER.takeIf { mailOnly && NAVER_CONNECT_READY })) {
+                for (provider in listOfNotNull(ConnectRequest.GOOGLE, ConnectRequest.MICROSOFT.takeIf { it in available }, ConnectRequest.NAVER.takeIf { mailOnly && NAVER_CONNECT_READY })) {
                     PickleButton(stringResource(Res.string.connect_consent_title, stringResource(providerName(provider))), { server.connect.open(ConnectRequest(provider)) }, Modifier.fillMaxWidth(), ButtonKind.Outline)
                 }
             }
@@ -240,22 +248,10 @@ internal fun AutomationDetail(server: ProactiveServer, a: Automation, version: I
                 }
                 PickleButton(stringResource(Res.string.schedules_edit), onEdit, Modifier.weight(1f), ButtonKind.Outline)
             }
+            rememberAskAbout(a.title)?.let { PickleButton(stringResource(Res.string.ask_about), it, Modifier.align(Alignment.CenterHorizontally), ButtonKind.Text) }
             PickleButton(stringResource(Res.string.schedules_delete), { deleting = true }, Modifier.align(Alignment.CenterHorizontally), ButtonKind.TextDanger, !busy)
         }
-        SectionTitle(stringResource(Res.string.schedules_history))
-        val history = runs
-        val side = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md)
-        when {
-            history == null -> if (runsFailed) ScheduleNote(stringResource(Res.string.schedules_load_failed), side)
-            history.isEmpty() -> ScheduleNote(stringResource(Res.string.schedules_history_empty), side)
-            else -> for (run in history) {
-                Column(side.fillMaxWidth(), Arrangement.spacedBy(PickleTheme.spacing.xxs)) {
-                    ResultLine(runKind(run.status), runStatus(run.status))
-                    ScheduleNote(localTime(run.finishedAt ?: run.startedAt ?: run.at))
-                }
-                HorizontalDivider(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal), color = MaterialTheme.colorScheme.outlineVariant)
-            }
-        }
+        RunHistory(runs?.map { it.status to (it.finishedAt ?: it.startedAt ?: it.at) }, runsFailed)
     }
     if (deleting) {
         DeleteAutomationDialog(a.title, Res.string.schedules_delete, { deleting = false }) {
@@ -296,6 +292,7 @@ internal fun EditAutomation(server: ProactiveServer, a: Automation, onSaved: () 
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val failedText = stringResource(Res.string.schedules_save_failed)
+    val unknownText = stringResource(Res.string.save_unknown)
 
     val cycle = a.cycle?.let { draftCycle(it.every, time, hours) }
     val price = a.below?.let { draftBelow(below) }
@@ -317,7 +314,7 @@ internal fun EditAutomation(server: ProactiveServer, a: Automation, onSaved: () 
         scope.launch {
             val r = server.sessions.authorized { server.api.updateAutomation(it, a.id, a.version, instruction = newText, ringAtNight = newRing, cycle = newCycle, below = newBelow) }
             busy = false
-            if (r is ApiResult.Ok) onSaved() else error = serverMessage(r) ?: failedText
+            if (r is ApiResult.Ok) onSaved() else error = serverMessage(r) ?: if (r is ApiResult.NetworkError) unknownText else failedText
         }
     }
 

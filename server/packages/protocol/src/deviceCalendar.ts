@@ -35,6 +35,8 @@ export interface CalendarListResult {
   events: DeviceCalendarEvent[];
   calendars: DeviceCalendarInfo[];
   truncated: boolean;
+  /** 앱이 반복 일정 만들기와 전체 고치기·지우기를 안다. 지난 앱에는 없다. */
+  series: boolean;
 }
 
 export interface CalendarWriteValues {
@@ -43,6 +45,8 @@ export interface CalendarWriteValues {
   end: string;
   allDay: boolean;
   location: string | null;
+  /** 만들기의 반복 규칙(`FREQ=…`). */
+  rrule?: string;
 }
 
 export interface CalendarWriteParams {
@@ -57,6 +61,8 @@ export interface CalendarWriteParams {
   /** 고치기·지우기: 카드를 만들 때의 값. 달라졌으면 쓰지 않는다. */
   before: CalendarWriteValues | null;
   values: (CalendarWriteValues & { memo: string | null }) | null;
+  /** 반복 일정 전체를 고치거나 지운다. 없으면 그 한 번만. */
+  scope?: 'all';
 }
 
 /** 쓰지 못한 답의 `result.reason`. */
@@ -92,5 +98,5 @@ export function parseCalendarList(result: Record<string, unknown>): CalendarList
     const v = (raw ?? {}) as Record<string, unknown>;
     return str(v.id) && str(v.name) ? [{ id: v.id, name: v.name, writable: v.writable === true, primary: v.primary === true }] : [];
   });
-  return { events, calendars, truncated: result.truncated === true };
+  return { events, calendars, truncated: result.truncated === true, series: result.series === true };
 }

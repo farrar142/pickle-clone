@@ -1,9 +1,11 @@
 // 실제 전화의 통화(명세 14 §7·§8): 발신, 첫 말, 확정, ARS, 질문. 회선은 시험이 답을 정하고 모델은 목, 시계는 주입한다.
+import { UNSPOKEN } from '../src/spokenLanguage.js';
+import { FakeSecretVault } from '@pickle/vault/testing';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { calls, cards, messages, neverItems, pendingActions, phoneBlocks, phoneCalls, phoneLines, phoneQuestions, phoneUsage, users } from '@pickle/db';
+import { calls, cards, messages, neverItems, pendingActions, phoneBlocks, phoneCalls, phoneLines, phoneQuestions, phoneUsage, users, vaultItems, vaultKeys, vaultOneTime, contacts } from '@pickle/db';
 import { phoneAnsweringKey, phoneNumberHash, publishEvent, saveMyPhoneNumber } from '@pickle/events';
-import { createModelRouter, loadLlmConfig, type ModelRouter } from '@pickle/agent';
+import { createModelRouter, loadLlmConfig, type ModelRouter, withoutUsage } from '@pickle/agent';
 import { DEV_LLM_API_KEY, startDevLlm } from '../../api/src/dev/devLlm.js';
 import { loadPhoneSettings, realPhoneResultText, type PhoneCallKind, type PhoneResult, type PhoneTerms } from '@pickle/protocol';
 import type { DialRequest, DialResult, PhoneLine, RoomSession } from '@pickle/voice';
@@ -16,6 +18,7 @@ import { BLOCKED_TEXT } from '../src/text.js';
 import { FallbackTextToSpeech } from '../src/tts.js';
 import { textReply, toolReply } from '../../worker/tests/computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../../worker/tests/helpers.js';
+import type { Locale } from '@pickle/protocol';
 import { aside, OPENING, router, streamedSay, tool } from '../../worker/tests/realPhoneHelpers.js';
 import { loudness, ManualClock, quiet, tone } from './voiceHelpers.js';
 
@@ -66,15 +69,21 @@ class RingingLine implements PhoneLine {
   }
 }
 
-async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?: (last: string) => unknown; kind?: PhoneCallKind; terms?: PhoneTerms; reserved?: number; opening?: string; prepared?: boolean; tts?: StubTextToSpeech; router?: ModelRouter; delay?: () => Promise<void>; check?: (text: string) => Promise<void>; blocks?: (text: string) => boolean; never?: string } = {}) {
+async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?: (last: string) => unknown; kind?: PhoneCallKind; terms?: PhoneTerms; reserved?: number; opening?: string; prepared?: boolean; tts?: StubTextToSpeech; router?: ModelRouter; delay?: () => Promise<void>; check?: (text: string) => Promise<void>; blocks?: (text: string) => boolean; never?: string; contact?: { note: string; never: string }; checked?: Array<{ never: string[]; note?: string }>; secrets?: FakeSecretVault; locale?: Locale } = {}) {
   const userId = await newSettingUser(e);
   if (o.never) await e.t.db.insert(neverItems).values({ userId, text: o.never });
-  await e.t.db.update(users).set({ name: '민지' }).where(eq(users.id, userId));
+  await e.t.db.update(users).set({ name: '민지', ...(o.locale ? { locale: o.locale } : {}) }).where(eq(users.id, userId));
   const [call] = await e.t.db.insert(calls).values({ userId, kind: 'phone', createdAt: NOW }).returning();
   const callId = call!.id;
+  let contactId: string | undefined;
+  if (o.contact) {
+    const peerUserId = await newSettingUser(e);
+    const [c] = await e.t.db.insert(contacts).values({ userId, peerUserId, alias: '치과', note: o.contact.note }).returning({ id: contacts.id });
+    await e.t.db.insert(neverItems).values({ userId, contactId: (contactId = c!.id), text: o.contact.never });
+  }
   const [phone] = await e.t.db
     .insert(phoneCalls)
-    .values({ userId, practice: false, kind: o.kind ?? 'book', label: '치과', purpose: '진료 잡기', terms: o.terms ?? BOOK, number: '0200000001', status: 'dialing', callId, calledAt: NOW, ...o.row })
+    .values({ userId, practice: false, kind: o.kind ?? 'book', label: '치과', purpose: '진료 잡기', terms: o.terms ?? BOOK, number: '0200000001', status: 'dialing', callId, calledAt: NOW, ...(contactId ? { contactId } : {}), ...o.row })
     .returning();
   const phoneCallId = phone!.id;
   await e.t.db.insert(phoneUsage).values({ callId, phoneCallId, direction: 'outbound', periodStart: NOW, reservedMinutes: o.reserved ?? 5 });
@@ -94,9 +103,11 @@ async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?:
     subscriber: e.subscriber,
     phrases: new PhraseCache(),
     sipLine: () => line,
+    ...(o.secrets ? { secrets: o.secrets } : {}),
     realPhone: { plan: loadPhoneSettings({}, false).phonePlan, numberHashKey: 'k' },
     guard: {
-      check: async ({ text }) => {
+      check: async ({ text, never, note }) => {
+        o.checked?.push({ never, note });
         await o.check?.(text);
         return text.includes('집 주소') || o.blocks?.(text) ? { ok: false, reason: 'note' } : { ok: true, text };
       },
@@ -153,7 +164,7 @@ async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?:
     await publishEvent(e.t.db, e.redis, userId, 'phone.changed', { phoneCallId, status: 'cancelled' });
   };
   const join = async () => (peer = await transport.join(callId, 'sip-peer'));
-  return { deps, join, userId, callId, phoneCallId, line, clock, tts, seen: mock.seen, read, said, waitLine: line_, answer, say, elapse, greeted, leave, usage, run, cancel };
+  return { deps, join, userId, callId, phoneCallId, line, clock, stt, tts, seen: mock.seen, read, said, waitLine: line_, answer, say, elapse, greeted, leave, usage, run, cancel };
 }
 
 describe('발신', () => {
@@ -170,7 +181,8 @@ describe('발신', () => {
   });
 
   it.each([
-    [{ kind: 'declined' }, { status: 'declined' }],
+    [{ kind: 'declined' }, { status: 'declined', outcome: null }],
+    [{ kind: 'declined', busy: true }, { status: 'declined', outcome: 'busy' }],
     [{ kind: 'failed', reason: 'auth' }, { status: 'failed', outcome: null }],
     [{ kind: 'failed', reason: 'unknown_number' }, { status: 'failed', outcome: 'wrong_number' }],
   ] as const)('%o', async (result, expected) => {
@@ -346,6 +358,20 @@ describe('서버 문장의 검사', () => {
   });
 });
 
+describe('연락처에게 말하지 않는 것', () => {
+  it('그 연락처의 줄과 당부를 발화 검사에 싣는다', async () => {
+    const checked: Array<{ never: string[]; note?: string }> = [];
+    const c = await setup({ prepared: true, terms: BOOK, row: { purpose: '진료 예약' }, contact: { note: '이사 얘기는 말하지 마', never: '보라색 우산' }, checked });
+    const { running } = await c.greeted();
+    await c.say('네');
+    await c.waitLine('가능할까요?');
+    await c.leave();
+    await running;
+    expect(checked[0]).toMatchObject({ note: '이사 얘기는 말하지 마' });
+    expect(checked[0]!.never).toContain('보라색 우산');
+  });
+});
+
 describe('ARS·사서함·거절', () => {
   it('자동 안내는 번호를 누르고, 사람이 받으면 첫 문장부터 말한다', async () => {
     let checks = 0;
@@ -379,6 +405,61 @@ describe('ARS·사서함·거절', () => {
     expect((await c.said()).at(-1)).toBe(`pickle:${REFUSED_TEXT}`);
     expect(await c.read()).toMatchObject({ outcome: 'refused' });
     expect(await e.t.db.select().from(phoneBlocks).where(eq(phoneBlocks.numberHash, 'refused-hash'))).toHaveLength(1);
+  });
+
+  it('정해 둔 본인 전화에서 그만 걸라고 하면 번호를 차단하지 않고 예약을 끌지 대화에서 묻는다', async () => {
+    const c = await setup({ row: { numberHash: 'wake-hash', kind: 'tell', terms: { wake: true } }, terms: { wake: true } });
+    const { running } = await c.answer();
+    await c.say('이런 전화 다시는 하지 마세요');
+    await running;
+    expect(await c.said()).not.toContain(`pickle:${REFUSED_TEXT}`);
+    expect(await c.read()).toMatchObject({ status: 'completed', outcome: 'done' });
+    expect(await e.t.db.select().from(phoneBlocks).where(eq(phoneBlocks.numberHash, 'wake-hash'))).toHaveLength(0);
+    const chat = await e.t.db.select({ body: messages.body }).from(messages).where(eq(messages.userId, c.userId));
+    expect(chat.map((m) => (m.body as { text?: string }).text)).toContain('전화를 그만 걸라고 하셔서 끊었어요. 예약해 둔 전화를 끌까요?');
+  });
+});
+
+describe('통화 언어', () => {
+  it('영어 사용자의 국내 전화는 한국어로 듣고 말하고, 기록은 영어로 보인다', async () => {
+    const c = await setup({ locale: 'en', prepared: true });
+    const { running } = await c.greeted();
+    await c.leave();
+    await running;
+    expect(c.stt.opened).toEqual(['ko']);
+    expect(c.tts.spoken).toContain(GREETING);
+    const lines = await e.t.db.select().from(phoneLines).where(eq(phoneLines.phoneCallId, c.phoneCallId)).orderBy(asc(phoneLines.seq));
+    expect(lines.find((l) => l.text === GREETING)?.shown).toBe(`[English] ${GREETING}`);
+  });
+
+  it('영어로 말해 달라고 한 전화는 영어로 듣고 말하고, 기록은 한국어 사용자의 말로 보인다', async () => {
+    const terms: PhoneTerms = { ...BOOK, language: 'en' };
+    const c = await setup({ terms });
+    const { running } = await c.answer();
+    await c.say('Hello?');
+    await c.waitLine(GREETING);
+    await c.leave();
+    await running;
+    expect(c.stt.opened).toEqual(['en']);
+    expect(c.tts.spoken).toContain(`[English] ${GREETING}`);
+    const heard = (await e.t.db.select().from(phoneLines).where(eq(phoneLines.phoneCallId, c.phoneCallId))).find((l) => l.speaker === 'other');
+    expect(heard).toMatchObject({ text: 'Hello?', shown: '[한국어] Hello?' });
+  });
+});
+
+describe('정해 둔 본인 전화', () => {
+  it('아무 말도 듣지 못하면 받은 것으로 적지 않는다', async () => {
+    const c = await setup({ row: { kind: 'tell', terms: { wake: true } }, terms: { wake: true } });
+    // 다음 기다림은 시계를 당기기 전에 걸어 둔다.
+    const twice = c.clock.waitFor(5000).then(() => {
+      const again = c.elapse(5000);
+      return Promise.all([c.clock.advance(5000), again]);
+    });
+    const { running } = await c.answer();
+    await c.clock.advance(1500);
+    await twice;
+    await running;
+    expect(await c.read()).toMatchObject({ status: 'completed', outcome: 'voicemail' });
   });
 });
 
@@ -488,7 +569,7 @@ describe('짧은 인사와 그 밖의 말', () => {
   });
 
   // 받아쓰기가 「말씀하세요」를 엉뚱하게 받아 적은 실제 순서. 스테이징과 같은 가짜 모델 서버가 line_kind 를 답한다.
-  it('가짜 모델 서버는 상대의 말 뒤에 붙은 차례 지시를 읽고, 통화를 확정까지 잇는다', async () => {
+  it('가짜 모델 서버는 상대의 말 뒤에 붙은 차례 지시를 읽고, 통화를 확정까지 잇는다', () => withoutUsage('phone_call', async () => {
     const llm = await startDevLlm({ port: 0, shopUrl: 'http://shop.invalid', otherShopUrl: 'http://shop.invalid' });
     const c = await setup({ router: createModelRouter(loadLlmConfig({ ANTHROPIC_API_KEY: DEV_LLM_API_KEY, ANTHROPIC_BASE_URL: llm.url, DEV_LLM_ALLOW: '1' })) });
     const { running } = await c.greeted('네, 가시아 시크가 있습니다.');
@@ -501,7 +582,7 @@ describe('짧은 인사와 그 밖의 말', () => {
     await running;
     expect(await c.read()).toMatchObject({ status: 'completed', result: expect.objectContaining({ agreed: 'yes' }) });
     await llm.close();
-  });
+  }));
 
   it.each(['저희는 그런 전화 안 받는 곳입니다', '지금은 곤란한 상황입니다', '오늘은 쉬는 날이에요'])('「%s」 는 사람인지 정하지 못하면 되묻고, 그래도 말이 없으면 용건 없이 끊는다', async (heard) => {
     const c = await setup({ prepared: true });
@@ -1038,6 +1119,8 @@ describe('주인에게 묻는 차례의 말', () => {
   });
 });
 
+const PARKING = ['차는 안 가져가요.', '걸어서 갈게요.'];
+
 /** 검사 2초·모델 3초·합성 1초. 시간은 시험의 시계다. */
 async function slow(o: Parameters<typeof setup>[0] = {}) {
   // `c` 는 아래에서 만든다. 부를 때는 이미 있다.
@@ -1048,7 +1131,8 @@ async function slow(o: Parameters<typeof setup>[0] = {}) {
   tts.synth = (text, voice, signal) =>
     (async function* () {
       await wait(1000);
-      yield* synth(text, voice, signal);
+      // 답의 두 문장만 표를 해 둔다. 그 사이에 끼는 다른 말(「여보세요?」)과 가른다.
+      for await (const frame of synth(text, voice, signal)) yield PARKING.includes(text) ? frame.fill(7) : frame;
     })();
   const c: Awaited<ReturnType<typeof setup>> = await setup({
     ...o,
@@ -1059,7 +1143,7 @@ async function slow(o: Parameters<typeof setup>[0] = {}) {
       await wait(2000);
     },
   });
-  /** 우리 소리가 상대에게 닿은 시각. */
+  /** 주차를 물은 답이 상대에게 닿은 시각. */
   const heardAt: number[] = [];
   const turns: Array<{ ms: number; kind: string }> = [];
   const log = vi.spyOn(console, 'log').mockImplementation((line: unknown) => {
@@ -1076,7 +1160,7 @@ async function slow(o: Parameters<typeof setup>[0] = {}) {
     await c.line.ringing;
     await pump(() => tts.spoken.includes(TIME_UP_TEXT));
     const peer = await c.join();
-    peer.onAudio(() => void heardAt.push(c.clock.now()));
+    peer.onAudio((pcm) => void (pcm[0] === 7 && heardAt.push(c.clock.now())));
     const listening = c.clock.waitFor(1500);
     c.line.answer({ kind: 'answered', participantIdentity: 'sip-peer' });
     await listening;
@@ -1089,7 +1173,7 @@ describe('늦은 검사·모델·합성', () => {
   it('미리 만든 말은 1.5초 안에 나가고, 모델이 드는 답은 문장 사이가 비지 않는다', async () => {
     const s = await slow({
       row: { purpose: '진료 예약' },
-      model: (last) => (isCheck(last) ? human() : last.includes('주차') ? textReply('차는 안 가져가요. 걸어서 갈게요.') : last.includes('됩니다') ? tool('confirm_back', BOOK) : tool('end_call', { outcome: 'done', agreed: 'yes' })),
+      model: (last) => (isCheck(last) ? human() : last.includes('주차') ? textReply(PARKING.join(' ')) : last.includes('됩니다') ? tool('confirm_back', BOOK) : tool('end_call', { outcome: 'done', agreed: 'yes' })),
     });
     const { running } = await s.answered();
     const before = () => s.checked.length;
@@ -1102,11 +1186,10 @@ describe('늦은 검사·모델·합성', () => {
     expect(s.c.seen).toHaveLength(1);
 
     const checkedBefore = before();
-    const mark = s.heardAt.length;
     await s.c.say('주차는 하시나요');
     await s.pump(() => s.said('걸어서 갈게요.'));
     // 답의 두 문장은 나란히 만들어 빈틈없이 튼다.
-    expect(new Set(s.heardAt.slice(mark)).size).toBe(1);
+    expect(new Set(s.heardAt).size).toBe(1);
     expect(before()).toBe(checkedBefore + 2);
 
     await s.c.say('그럼 됩니다');
@@ -1300,6 +1383,82 @@ describe('자동 안내의 번호', () => {
     await waiting;
     expect(c.line.digits).toEqual(['1']);
     expect((await c.said()).filter((l) => l.startsWith('pickle:'))).toEqual([]);
+    await c.leave();
+    await running;
+  });
+});
+
+describe('키패드로 누르는 맡긴 값', () => {
+  const ASK = '공동현관 비밀번호를 눌러주세요';
+  const press = () => toolReply([{ id: 'k', name: 'line_kind', input: { kind: 'ars' } }, { id: 'p', name: 'press_secret', input: { name: '공동현관' } }]);
+
+  it('값은 키패드로만 나가고, 기록·모델 글에는 이름만 남으며, 항목마다 통화에 한 번이다', async () => {
+    const secrets = new FakeSecretVault();
+    let checks = 0;
+    let again!: () => void;
+    const rechecked = new Promise<void>((resolve) => (again = resolve));
+    const model = (last: string) => {
+      if (!isCheck(last)) return textReply('네.');
+      if (++checks === 2) again();
+      return press();
+    };
+    const c = await setup({ secrets, model, row: { secrets: [{ id: 'held-door', label: '공동현관' }] } });
+    await e.t.db.insert(vaultKeys).values({ userId: c.userId, keyId: 'key-1', signPk: 'pk', logPk: 'pk' });
+    await e.t.db.insert(vaultOneTime).values({ id: 'held-door', userId: c.userId, keyId: 'key-1', label: '공동현관', expiresAt: new Date(NOW.getTime() + 3_600_000) });
+    secrets.put(c.userId, 'held-door', 'value', '4812#');
+    const { running } = await c.answer();
+    await c.say(ASK);
+    await c.waitLine('(「공동현관」 값을 누름)');
+    expect(c.line.digits.join('')).toBe('4812#');
+    expect(secrets.calls.find((x) => x.method === 'release')!.args).toMatchObject({ origin: 'tel:+82200000001', field: 'value' });
+    // 안내가 되읽고 다시 달라고 해도 한 번만 누른다.
+    await c.say('입력하신 사 팔 일 이 번이 맞지 않습니다. 비밀번호를 눌러주세요');
+    await rechecked;
+    expect(c.line.digits.join('')).toBe('4812#');
+    await c.leave();
+    await running;
+    const kept = JSON.stringify([await c.said(), c.seen, await c.read()]);
+    expect(kept).not.toContain('4812');
+    expect(kept).not.toContain('사 팔 일 이');
+    expect((await c.said()).join()).toContain('[가림]');
+  });
+
+  it('모델이 자동 안내라고 정하지 않았으면 누르지 않고, 함께 낸 번호는 낸 순서대로 누른다', async () => {
+    const secrets = new FakeSecretVault();
+    let checks = 0;
+    let asked!: () => void;
+    const first = new Promise<void>((resolve) => (asked = resolve));
+    const model = (last: string) => {
+      if (!isCheck(last) && !last.includes('자동 안내입니다')) return textReply('네.');
+      const keys = [{ id: 'p', name: 'press_secret', input: { name: '공동현관' } }, { id: 'd', name: 'send_dtmf', input: { digit: '#' } }];
+      if (++checks === 1) asked();
+      return toolReply(checks === 1 ? [keys[0]!] : [{ id: 'k', name: 'line_kind', input: { kind: 'ars' } }, ...keys]);
+    };
+    const c = await setup({ secrets, model, row: { secrets: [{ id: 'held-door', label: '공동현관' }] } });
+    await e.t.db.insert(vaultKeys).values({ userId: c.userId, keyId: 'key-2', signPk: 'pk', logPk: 'pk' });
+    await e.t.db.insert(vaultOneTime).values({ id: 'held-door', userId: c.userId, keyId: 'key-2', label: '공동현관', expiresAt: new Date(NOW.getTime() + 3_600_000) });
+    secrets.put(c.userId, 'held-door', 'value', '4812');
+    const { running } = await c.answer();
+    await c.say('녹음됩니다. 비밀번호를 눌러주세요');
+    await first;
+    expect(c.line.digits).toEqual([]);
+    await c.say('비밀번호를 눌러주세요');
+    await c.waitLine('(#번 누름)');
+    expect(c.line.digits.join('')).toBe('4812#');
+    await c.leave();
+    await running;
+  });
+
+  it('특정 사이트에서만 쓰는 비밀은 열지 않는다', async () => {
+    const secrets = new FakeSecretVault();
+    const c = await setup({ secrets, model: () => press(), row: { secrets: [{ id: '00000000-0000-4000-8000-000000000001', label: '공동현관' }] } });
+    await e.t.db.insert(vaultKeys).values({ userId: c.userId, keyId: 'key-1', signPk: 'pk', logPk: 'pk' });
+    await e.t.db.insert(vaultItems).values({ id: '00000000-0000-4000-8000-000000000001', userId: c.userId, keyId: 'key-1', kind: 'secret', label: '공동현관', sites: ['shop.example'], record: {}, bind: 'x' });
+    const { running } = await c.answer();
+    await c.say(ASK);
+    await c.waitLine('(「공동현관」 값을 누르지 못함)');
+    expect(c.line.digits).toEqual([]);
+    expect(secrets.calls).toEqual([]);
     await c.leave();
     await running;
   });
@@ -2094,5 +2253,41 @@ describe('이 번호로 연락할 수 없는 통화', () => {
     await c.clock.advance(120_000);
     await running;
     expect((await c.said()).slice(-2)).toEqual([`pickle:${REAL_LATER_TEXT}`, `pickle:${NO_BOOKING_YET_TEXT}`]);
+  });
+
+  it('되읽기를 옮긴 말로 할 수 없으면 짧은 말을 하고 확정하지 않는다', async () => {
+    const c = await setup({
+      terms: { ...BOOK, language: 'en' },
+      never: '[English] 확인할게요',
+      model: (last) => {
+        if (last.includes('됩니다')) return tool('confirm_back', BOOK);
+        if (last.includes('맞아요')) return tool('end_call', { outcome: 'done', agreed: 'yes' });
+        return textReply(OPENING);
+      },
+    });
+    const { running } = await c.greeted('Hello?');
+    await c.say('네');
+    await c.waitLine(OPENING);
+    await c.say('그때 됩니다');
+    await c.waitLine(UNSPOKEN.en);
+    await c.say('네 맞아요');
+    // 한 번 더 읽으려 해도 짧은 말이고, 그다음 말에는 확정 없이 끝낸다.
+    await vi.waitFor(async () => expect((await c.said()).filter((l) => l.endsWith(UNSPOKEN.en))).toHaveLength(2));
+    await c.say('네');
+    await running;
+    expect(await c.said()).not.toContain(`pickle:${READ_BACK}`);
+    expect((await c.read()).result).toMatchObject({ agreed: 'unclear' });
+  });
+
+  it('옮기지 못한 문장은 말했다고 남기지 않는다', async () => {
+    const c = await setup({ terms: { ...BOOK, language: 'en' }, blocks: (text) => text.startsWith('[English] 비밀'), model: (last) => textReply(last.includes('몇 명') ? '비밀번호는 알려 드릴 수 없어요.' : OPENING) });
+    const { running } = await c.greeted('Hello?');
+    await c.say('네');
+    await c.waitLine(OPENING);
+    await c.say('몇 명이세요?');
+    await c.waitLine(UNSPOKEN.en);
+    expect((await c.said()).join('\n')).not.toContain('비밀번호는');
+    c.leave();
+    await running;
   });
 });

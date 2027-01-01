@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notice_permission">需要許可</string>
+    <string name="notice_input">需要輸入</string>
+    <string name="notice_choice">需要選擇</string>
+    <string name="notice_failed">無法完成</string>
+    <string name="notice_hidden">有新通知</string>
+    <string name="notice_takeover">有需要你自己做的步驟</string>
+    <string name="notice_input_login">%1$s 登入</string>
+    <string name="notice_input_code">%1$s 驗證碼</string>
+    <string name="notice_input_card">付款方式</string>
+    <string name="notice_input_secret">機密資訊</string>
+    <string name="notice_input_access">存取已關閉</string>
+    <string name="notice_input_card_site">第一次填入的地方</string>
+    <string name="notice_input_item_site">第一次填入的地方</string>
+    <string name="notice_ring_body">請以 %1$s 的身分接聽</string>
+    <string name="notice_ring_title">練習通話</string>
+</resources>

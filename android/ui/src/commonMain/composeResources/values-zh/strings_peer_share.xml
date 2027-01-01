@@ -1,0 +1,11 @@
+<resources>
+    <string name="peer_share_never">不說</string>
+    <string name="peer_share_by_level">依公開範圍</string>
+    <string name="peer_share_hint">不傳行程和郵件原文，只傳從中記住的內容</string>
+    <string name="peer_share_label">告訴對方</string>
+    <string name="peer_share_hint_apps">對剛認識的人不說</string>
+    <string name="connect_request">請託連結「%1$s」</string>
+    <string name="connect_requested">已請託連結「%1$s」</string>
+    <string name="phonebook_allow">允許存取</string>
+    <string name="connect_search">服務名稱</string>
+</resources>

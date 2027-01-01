@@ -35,10 +35,13 @@ export interface ApprovalStatement {
   outside?: number;
   /** 내 탭 카드에 보인 대상. 서명에 담는다(§8 「내 탭의 허락」). */
   targets?: PcTab[];
+  /** 비밀 값을 넣는 명령. 그 경고를 보이지 않는 옛 앱의 서명은 맞지 않는다. */
+  secrets?: boolean;
 }
 
 export const approvalMessage = (s: ApprovalStatement): string => {
   const fields = [s.pcId, s.taskId, s.seq, s.tool, s.inputHash, s.folder, s.nonce, s.expiresAt];
+  if (s.secrets) return message('approve-secrets', [...fields, s.outside ?? null]);
   if (s.targets) return message('approve-tabs', [...fields, s.targets.map((t) => [t.tab, t.title, t.url]), s.outside ?? null]);
   return s.outside === undefined ? message('approve', fields) : message('approve-release', [...fields, s.outside]);
 };

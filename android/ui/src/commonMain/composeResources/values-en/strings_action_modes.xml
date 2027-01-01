@@ -1,0 +1,21 @@
+<resources>
+    <string name="action_allow">Allow</string>
+    <string name="action_ask">Ask first</string>
+    <string name="action_event_add">Add events</string>
+    <string name="action_event_change">Edit events</string>
+    <string name="action_event_delete">Delete events</string>
+    <string name="action_invite_reply">Reply to invites</string>
+    <string name="action_mail_organize">Organize mail (archive, label, read)</string>
+    <string name="action_mail_trash">Trash mail</string>
+    <string name="mail_change_failed">Couldn’t change the mail. Please tap again</string>
+    <string name="mail_send_from">From</string>
+    <string name="mail_send_to">To</string>
+    <string name="mail_send_cc">Cc</string>
+    <string name="mail_send_bcc">Bcc</string>
+    <string name="mail_send_subject">Subject</string>
+    <string name="mail_send_attachments">Attachments</string>
+    <string name="mail_send_pick">Choose the address</string>
+    <string name="mail_send_failed">Couldn’t send the mail. Please tap again</string>
+    <string name="action_drive_upload">Upload to Drive</string>
+    <string name="action_drive_edit">Edit Drive documents</string>
+</resources>

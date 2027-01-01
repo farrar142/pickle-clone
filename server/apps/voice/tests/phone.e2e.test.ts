@@ -5,7 +5,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createModelRouter, loadLlmConfig } from '@pickle/agent';
+import { createModelRouter, loadLlmConfig, withoutUsage, withUsageCharge } from '@pickle/agent';
 import { cards, messages, pickles, users } from '@pickle/db';
 import { postMessage, Subscriber } from '@pickle/events';
 import { loadCallSettings, PHONE_CALL_CARD_REF, type PhoneCallCardState, type PhoneCallDetail } from '@pickle/protocol';
@@ -61,11 +61,11 @@ describe('연습 전화 핵심 흐름', { timeout: 30_000 }, () => {
       return res.body ? res.json() : null;
     };
     const work = async () => {
-      for (const job of jobs.splice(0)) await feature.phoneJob!(deps, job);
+      for (const job of jobs.splice(0)) await withUsageCharge(async () => {}, () => feature.phoneJob!(deps, job));
     };
 
     const { message } = await postMessage(h.t.db, h.redis, { userId, role: 'user', kind: 'text', body: { text: '확인 치과에 12월 30일 저녁 7시 진료 예약 되는지 연습 전화해 줘' }, clientId: randomUUID() });
-    await createTurnRunner(router, { features: { list: [feature], deps } })({ db: h.t.db, redis: h.redis }, userId, message.id);
+    await withUsageCharge(async () => {}, () => createTurnRunner(router, { features: { list: [feature], deps } })({ db: h.t.db, redis: h.redis }, userId, message.id));
     const [card] = await h.t.db.select().from(cards).where(and(eq(cards.userId, userId), eq(cards.bundleRef, PHONE_CALL_CARD_REF)));
     const state = card!.state as PhoneCallCardState;
     expect(state.approveLabel).toBe('연습 전화 걸기');
@@ -87,9 +87,9 @@ describe('연습 전화 핵심 흐름', { timeout: 30_000 }, () => {
       subscriber,
       phrases: new PhraseCache(),
     };
-    await runCall(agent, { callId, userId }, new AbortController().signal);
+    await withoutUsage('phone_call', () => runCall(agent, { callId, userId }, new AbortController().signal));
     // 음성 에이전트가 넣은 결과 job 은 worker 가 돈다.
-    await feature.phoneJob!(deps, { phoneCallId, userId });
+    await withUsageCharge(async () => {}, () => feature.phoneJob!(deps, { phoneCallId, userId }));
 
     const said = await h.t.db.select({ body: messages.body }).from(messages).where(eq(messages.userId, userId));
     expect(said.map((m) => m.body as { text?: string; fromCall?: string }).find((b) => b.fromCall === phoneCallId)?.text).toBe(

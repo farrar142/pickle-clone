@@ -155,6 +155,8 @@ Testing 인 동안 사용자가 「액세스 차단됨」을 보면 그 구글 �
 | `GOOGLE_CLIENT_ID` | OAuth 클라이언트. 비우면 구글 연결이 없다 |
 | `GOOGLE_CLIENT_SECRET` | OAuth 클라이언트 비밀 |
 | `GOOGLE_AUTH_URL` · `GOOGLE_TOKEN_URL` · `GOOGLE_REVOKE_URL` · `GMAIL_API_URL` · `CALENDAR_API_URL` | 비우면 구글의 주소. 테스트·스테이징은 mock Google |
+| `MICROSOFT_CLIENT_ID` · `MICROSOFT_CLIENT_SECRET` | Outlook 메일·캘린더 연결의 앱 등록([keys.md](keys.md)). ID 를 비우면 Microsoft 연결이 없다 |
+| `MICROSOFT_AUTH_URL` · `MICROSOFT_TOKEN_URL` · `GRAPH_API_URL` | 비우면 Microsoft 의 주소. 시험은 가짜 서버 |
 | `NAVER_IMAP_HOST` | 비우면 `imap.naver.com` |
 | `NAVER_IMAP_PORT` | 비우면 993 |
 | `PERSONAL_DATA_PROVIDERS` | 읽는 모델이 될 수 있는 공급자. 비우면 `local` |
@@ -172,11 +174,11 @@ Testing 인 동안 사용자가 「액세스 차단됨」을 보면 그 구글 �
 
 ## 번호 연락처
 
-`.env`: `PHONEBOOK_KEY=$(openssl rand -hex 32)`. 비우면 번호 연락처를 끈다. 바꾸면 저장한 연락처를 읽지 못하므로 DB 와 함께 백업한다.
+`.env`: `PHONEBOOK_KEY=$(openssl rand -hex 32)`. 비우면 첫 기동 때 만들어 `appkeys` 볼륨의 `phonebook.key` 에 둔다. 바꾸거나 잃으면 저장한 연락처를 읽지 못하므로 DB 와 함께 백업한다.
 
 ## 번호 인증
 
-`SMS_PROVIDER` 와 `PHONEBOOK_KEY` 가 둘 다 있으면 켠다. 비우면 끈다.
+`SMS_PROVIDER` 가 있으면 켠다(연락처 해시 키는 위 「번호 연락처」). 비우면 끈다.
 
 ### 스텁
 
@@ -185,6 +187,22 @@ Testing 인 동안 사용자가 「액세스 차단됨」을 보면 그 구글 �
 ```bash
 docker compose -p pickle-clone logs api | grep sms_stub
 ```
+
+### 전화번호 로그인
+
+`LOGIN_METHODS` 에 `phone` 을 더한다. 문자를 받는 나라는 `SMS_COUNTRIES` 에 국가 번호로 적는다(비우면 `82`).
+
+### 가입 대기 신청
+
+전화번호 로그인을 켠 서버는 초대 없이 들어온 사람의 대기 신청을 받는다. 번호 인증을 거친 것만 받고 번호는 `PHONEBOOK_KEY` 로 잠가 둔다. 계정이 만들어지거나, 같은 번호가 계정에서 확인되거나, 신청을 거두면 지운다. 남은 것은 신청한 지 `WAITLIST_KEEP_DAYS`(비우면 180)일이 지나면 worker 가 지운다.
+
+들어올 수 있게 알리려면 신청한 순서대로 초대 링크를 문자로 보낸다. 링크는 `PUBLIC_BASE_URL` 로 만든다.
+
+```bash
+./start.sh compose run --rm api waitlist --count 10
+```
+
+`SIGNUP_COUNTRIES` 에 지역(ISO 3166-1 두 글자)을 적으면 앱은 그 밖의 지역 기기에 지원하지 않는다고 알린다. 비우면 가리지 않는다.
 
 ### 문자 업체
 
@@ -436,11 +454,20 @@ docker compose … run --rm -T vault-setup < deploy/vault-node/setup.sh
 
 - `.env.minio` 의 KMS 키는 한 번 켠 뒤 빼거나 바꾸지 않는다. MinIO 가 계정 목록과 기록을 읽지 못한다. 이 키를 쓰기 전의 compose 로 되돌리지 않는다.
 - vault-node 는 접근을 메모리에만 둔다. 다시 만들거나 다시 시작하면 앱이 다시 열릴 때까지 접근이 없다. 이미지·설정·env 가 같으면 배포해도 그대로다.
-- vault-node 에는 vault-gate 를 거쳐서만 닿는다. 노드 포트를 열거나 `vault-node` 네트워크에 다른 서비스를 연결하지 않는다.
+- vault-node 에는 vault-gate 를 거쳐서만 닿는다. 노드 포트를 열거나 `vault-node`·`vault-out` 네트워크에 다른 서비스를 연결하지 않는다. `vault-out` 은 노드가 연결한 앱·메일에 요청을 보내는 길이라 바깥으로 나가는 HTTPS(443)와 메일(993·465)을 막지 않는다.
 
 ### 백업
 
-DB, 기록 버킷(`pickle-log-0000`, `<8자리>-pickle-log-0000`), KMS 키를 함께 백업해야 의미가 있다.
+DB, 기록 버킷(`pickle-log-0000`, `<8자리>-pickle-log-0000`), KMS 키를 함께 백업해야 의미가 있다. `appkeys` 볼륨(자동으로 만든 연락처 해시 키)도 DB 와 함께 백업한다.
+
+## 계정 정지
+
+```sh
+docker compose -f docker-compose.prod.yml run --rm worker suspend <계정 id> "<까닭>"
+docker compose -f docker-compose.prod.yml run --rm worker unsuspend <계정 id>
+```
+
+까닭은 앱에 적은 그대로 보인다. 비우면 앱의 기본 문구가 보인다.
 
 ## 계정 삭제
 
@@ -509,3 +536,29 @@ docker compose -f docker-compose.prod.yml run --rm worker redelete
 
 `check-deletion.sh` 의 남은 삭제와 worker 로그의 `account_delete_stuck` 은 24시간 넘게 못 지운 계정이다. 1시간마다 다시 하니 객체·볼륨 삭제가 실패하는 원인을 고친다.
 
+
+## 그 밖의 env
+
+값의 뜻과 기본값은 [`.env.example`](../.env.example). 모두 `.env` 에 적는다.
+
+| 키 | 비우면 |
+|---|---|
+| `USAGE_DAILY_UNITS`, `USAGE_MODEL_WEIGHTS`, `USAGE_CALL_MINUTE_UNITS` | 하루 10000000, `haiku=1,sonnet=3,opus=5`, 통화 1분 50000. 하루 양에 `0` 을 적으면 한도를 끈다 |
+| `USAGE_WEEKLY_UNITS`, `USAGE_MONTHLY_UNITS`, `USAGE_YEARLY_UNITS` | 그 한도가 없다 |
+| `USAGE_EVENT_ID`, `USAGE_EVENT_FROM`, `USAGE_EVENT_UNTIL`, `USAGE_EVENT_TICKETS` | 기간 행사가 없다 |
+| `TICKET_PRICE_HALF`, `TICKET_PRICE_FULL` | 2300, 4600(원) |
+| `PLAY_BILLING_PACKAGE`, `PLAY_BILLING_SERVICE_ACCOUNT_JSON` | 안드로이드 앱에서 티켓을 팔지 않는다 |
+| `APPSTORE_KEY_ID`, `APPSTORE_ISSUER_ID`, `APPSTORE_PRIVATE_KEY`, `APPSTORE_BUNDLE_ID` | 아이폰 앱에서 티켓을 팔지 않는다 |
+| `PLAY_BILLING_PRODUCT_FULL`·`_HALF`, `APPSTORE_PRODUCT_FULL`·`_HALF` | 상품 id 는 `ticket_full`, `ticket_half` |
+| `APPSTORE_SANDBOX` | 운영 App Store 에 확인한다 |
+| `TICKET_STORE_PROVIDER` | 시험용 스토어가 없다 |
+| `WALLET_PROVIDER` | 간편결제가 없다 |
+| `MIN_APP_VERSION_ANDROID`, `MIN_APP_VERSION_IOS`, `IOS_APP_DOWNLOAD_URL` | 업데이트를 요구하지 않는다 |
+| `STORE_REVIEW_PROMPT` | 앱 장터의 평가 창을 요청하지 않는다 |
+| `PRIVACY_EMAIL`, `PRIVACY_POLICY_URL` | 앱이 그 줄을 숨긴다 |
+| `PASSKEY_ORIGINS`, `PASSKEY_RP_ID` | 패스키가 꺼진다. 도메인만 비우면 `PUBLIC_BASE_URL` 의 호스트 |
+| `INTEGRITY_CHECK` | 로그인 때 기기·설치를 확인하지 않는다 |
+| `NAVER_SETUP_ENABLED` | 네이버 메일 설정 맡기기가 꺼진다 |
+| `FINANCE_PROVIDER`, `FILE_SCANNER_PROVIDER` | 금융 계좌 읽기가 없고, 첨부를 검사하지 않는다 |
+| `PARTNER_STUB_ALLOW` | 파트너 어댑터 주소에 `stub` 을 받지 않는다 |
+| `STUB_ALLOW` | 날씨·길 찾기·지도·그림·읽기·파일 검사·금융·간편결제·티켓 스토어·기기 확인의 `stub` 값을 비운 것으로 본다 |

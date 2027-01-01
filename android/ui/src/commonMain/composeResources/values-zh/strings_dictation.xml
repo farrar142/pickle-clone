@@ -1,0 +1,18 @@
+<resources>
+    <string name="dictation_start">語音輸入</string>
+    <string name="dictation_stop">停止</string>
+    <string name="dictation_cancel">取消</string>
+    <string name="dictation_preparing">準備中</string>
+    <string name="dictation_listening">聆聽中</string>
+    <string name="dictation_transcribing">轉成文字中</string>
+    <string name="dictation_no_speech">聽不清楚說了什麼</string>
+    <string name="dictation_unavailable">這支手機無法使用語音輸入</string>
+    <string name="dictation_say_again">請再說一次</string>
+    <string name="dictation_mic_denied">允許使用麥克風才能語音輸入</string>
+    <string name="dictation_dismiss">關閉提示</string>
+    <string name="dictation_open_settings">開啟設定</string>
+    <string name="dictation_notice">你說的聲音會經過伺服器和語音辨識轉成文字。使用手機的語音辨識時，聲音可能傳到製造商的伺服器。</string>
+    <string name="dictation_notice_ok">確定</string>
+    <string name="dictation_release_cancel">放開就取消</string>
+    <string name="dictation_release_send">放開就傳送 · 上滑取消</string>
+</resources>

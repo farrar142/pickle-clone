@@ -58,6 +58,12 @@ export function router(handler: (last: string) => unknown, opening = OPENING, o:
         const no = lines.find((l) => l.text.includes('어렵습니다'));
         return textReply(JSON.stringify(no ? { result: 'declined', line: no.n, answer: 'no' } : { result: 'unknown', line: 0, answer: 'unclear' }));
       }
+      // 옮긴 글은 「[옮길 말] 원문」이다.
+      const into = /소리 내어 말할 문장을 (.+?)로 옮깁니다/.exec(prompt)?.[1];
+      if (into) {
+        const { line } = JSON.parse((o.prompt.at(-1)!.content as Array<{ text: string }>)[0]!.text) as { line: string };
+        return textReply(JSON.stringify({ said: `[${into}] ${line}` }));
+      }
       if (prompt.includes('AI 전화는 받지 않겠다는')) return textReply(JSON.stringify({ refused: JSON.stringify(o.prompt.at(-1)).includes('하지 마세요') }));
       if (prompt.includes('연락할 곳을 달라고')) {
         const { lines } = JSON.parse((o.prompt.at(-1)!.content as Array<{ text: string }>)[0]!.text) as { lines: Array<{ n: number; speaker: string; text: string }> };

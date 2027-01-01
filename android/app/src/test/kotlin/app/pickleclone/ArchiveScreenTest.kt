@@ -1,5 +1,11 @@
 package app.pickleclone
 
+import app.pickleclone.ui.isRiskyFile
+import app.pickleclone.ui.ArchiveTab
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performTouchInput
 import android.webkit.WebView
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -40,8 +46,9 @@ class ArchiveScreenTest {
     @get:Rule
     val rule = createComposeRule()
 
-    private val a1 = Artifact("a1", "t1", "데이트_코스.md", "text/markdown", 1536, "2026-12-03T00:00:00Z")
-    private val a2 = Artifact("a2", "t2", "맛집.md", "text/markdown", 512, "2026-12-02T00:00:00Z")
+    private val year = java.time.LocalDate.now().year // 지난해 날짜의 머리글에는 연도가 붙는다
+    private val a1 = Artifact("a1", "t1", "데이트_코스.md", "text/markdown", 1536, "$year-12-03T00:00:00Z")
+    private val a2 = Artifact("a2", "t2", "맛집.md", "text/markdown", 512, "$year-12-02T00:00:00Z")
 
     private class Calls {
         val opened = mutableListOf<String>()
@@ -65,7 +72,7 @@ class ArchiveScreenTest {
         rule.setContent {
             PickleTheme { ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, {}, archive = archive, viewer = viewer, archiveActions = calls.actions()) }
         }
-        rule.onNodeWithText("보관함").performClick()
+        rule.tab("보관함")
         return calls
     }
 
@@ -108,8 +115,8 @@ class ArchiveScreenTest {
         assertTrue(calls.opened.isEmpty()) // 메뉴를 눌러도 시트는 열리지 않는다
     }
 
-    private val photo = Artifact("p1", null, "바다.jpg", "image/jpeg", 2048, "2026-12-03T03:00:00Z", messageSeq = 7)
-    private val sheet = Artifact("x1", null, "견적.pdf", "application/pdf", 4096, "2026-12-01T03:00:00Z", messageSeq = 5)
+    private val photo = Artifact("p1", null, "바다.jpg", "image/jpeg", 2048, "$year-12-03T03:00:00Z", messageSeq = 7)
+    private val sheet = Artifact("x1", null, "견적.pdf", "application/pdf", 4096, "$year-12-01T03:00:00Z", messageSeq = 5)
 
     @Test
     fun 파일은_문서에_사진은_미디어에_날짜별로_놓인다() {
@@ -134,7 +141,7 @@ class ArchiveScreenTest {
                 ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, {}, archive = ArchiveState(items = listOf(sheet), loaded = true), archiveActions = ArchiveActions(onOpenOutside = { outside += it.id }, onCopy = { copied += it.id }), window = ChatWindowActions(onOpen = { jumped += it }))
             }
         }
-        rule.onNodeWithText("보관함").performClick()
+        rule.tab("보관함")
         fun menu(item: String) {
             rule.onNodeWithContentDescription("더 보기").performClick()
             rule.onNodeWithText(item).performClick()
@@ -156,7 +163,7 @@ class ArchiveScreenTest {
         var state by mutableStateOf(ArchiveState(items = listOf(photo), loaded = true))
         val actions = ArchiveActions(onSave = { saved += it.id }, onCopy = { copied += it.id }, onDelete = { deleted += it.id })
         rule.setContent { PickleTheme { ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, {}, archive = state, archiveActions = actions) } }
-        rule.onNodeWithText("보관함").performClick()
+        rule.tab("보관함")
         rule.onNodeWithText("미디어").performClick()
         rule.onNodeWithContentDescription("바다.jpg").performClick()
         rule.onNodeWithContentDescription("휴대폰에 저장").performClick()
@@ -181,7 +188,7 @@ class ArchiveScreenTest {
         val fetched = mutableListOf<String>()
         val actions = ArchiveActions(onFetch = { fetched += it.id; "/tmp/clip.mp4" })
         rule.setContent { PickleTheme { ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, {}, archive = ArchiveState(items = listOf(word, clip), loaded = true), archiveActions = actions) } }
-        rule.onNodeWithText("보관함").performClick()
+        rule.tab("보관함")
         rule.onNodeWithText("Word 문서 · 4.0 KB · ", substring = true).assertExists()
         rule.onNodeWithText("미디어").performClick()
         rule.onNodeWithText("▶", useUnmergedTree = true).assertExists()
@@ -190,6 +197,44 @@ class ArchiveScreenTest {
         rule.onNodeWithTag("video").assertExists()
         rule.onNodeWithText("동영상 · 2.0 KB · ", substring = true).assertExists()
         assertEquals(listOf("v1"), fetched)
+    }
+
+    @Test
+    fun 길게_눌러_여러_파일을_골라_한_번에_지운다() {
+        val gone = mutableListOf<String>()
+        rule.setContent { PickleTheme { ArchiveTab(ArchiveState(listOf(a1, a2), loaded = true), ArchiveActions(onDelete = { gone += it.id })) } }
+        rule.onNodeWithText("데이트_코스.md").performTouchInput { longClick() }
+        rule.onNodeWithText("맛집.md").performClick()
+        rule.onNodeWithText("2개 선택").assertExists()
+        rule.onNodeWithText("지우기").performClick()
+        rule.onNodeWithText("파일 2개를 지울까요?").assertExists()
+        rule.onAllNodesWithText("지우기")[1].performClick()
+        assertEquals(setOf("a1", "a2"), gone.toSet())
+    }
+
+    @Test
+    fun 검사하지_않은_파일과_위험한_파일을_표시한다() {
+        rule.setContent { PickleTheme { ArchiveTab(ArchiveState(listOf(a1, a2.copy(scan = "flagged"), a1.copy(id = "a3", name = "깨끗.md", scan = "clean")), loaded = true), ArchiveActions()) } }
+        rule.onAllNodesWithText("검사 안 됨", substring = true).assertCountEquals(1)
+        rule.onAllNodesWithText("위험한 파일", substring = true).assertCountEquals(1)
+    }
+
+    @Test
+    fun 위험할_수_있는_파일은_열기_전에_묻는다() {
+        assertTrue(isRiskyFile("app.APK", "application/octet-stream"))
+        assertTrue(isRiskyFile("a", "application/zip"))
+        assertFalse(isRiskyFile("가게.pdf", "application/pdf"))
+    }
+
+    @Test
+    fun 동영상_재생_속도를_고른다() {
+        val video = Artifact("v1", null, "clip.mp4", "video/mp4", 10, "$year-12-03T00:00:00Z")
+        rule.setContent { PickleTheme { ArchiveTab(ArchiveState(listOf(video), loaded = true), ArchiveActions(onFetch = { "/tmp/clip.mp4" })) } }
+        rule.onNodeWithText("미디어").performClick()
+        rule.onNodeWithContentDescription("clip.mp4").performClick()
+        rule.onNodeWithText("1×").assertIsSelected()
+        rule.onNodeWithText("1.5×").performClick()
+        rule.onNodeWithText("1.5×").assertIsSelected()
     }
 
     @Test
@@ -210,7 +255,7 @@ class ArchiveScreenTest {
     fun 새_문서가_이벤트로_오면_목록_맨_위에_보인다() {
         var state by mutableStateOf(ArchiveState(items = listOf(a2), loaded = true))
         rule.setContent { PickleTheme { ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, {}, archive = state) } }
-        rule.onNodeWithText("보관함").performClick()
+        rule.tab("보관함")
         state = state.copy(items = listOf(a1) + state.items)
         rule.onNodeWithText("데이트_코스.md").assertExists()
         rule.onNodeWithText("맛집.md").assertExists()

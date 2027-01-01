@@ -3,7 +3,7 @@ package app.pickleclone.ui
 import androidx.compose.runtime.staticCompositionLocalOf
 
 /** 기기 설정에서 막힐 수 있는 알림 종류. */
-enum class NotificationKind { TaskDone, Peer, TaskProgress }
+enum class NotificationKind { TaskDone, Peer, TaskProgress, Friend }
 
 /** 화면이 알림을 거두고 기기의 알림 설정을 여는 곳. */
 interface Notifier {
@@ -16,6 +16,9 @@ interface Notifier {
     /** 채팅에서 본 카드의 알림을 거둔다. */
     fun cancelSeen(cardIds: Set<String>)
 
+    /** 그 용건의 대화를 열었다: 대화 시작 알림을 거둔다. */
+    fun cancelStart(errandId: String) {}
+
     /** 그 전화의 결과·기록을 봤다. 늦게 온 푸시도 띄우지 않는다. */
     fun seenPhone(phoneCallId: String)
 
@@ -24,6 +27,9 @@ interface Notifier {
 
     /** 기기에서 막혀 있으면 푸는 설정 화면을 여는 동작, 아니면 null. */
     fun unblock(kind: NotificationKind): (() -> Unit)?
+
+    /** 휴대폰이 앱의 알림을 모두 막고 있으면 그것을 푸는 설정을 여는 동작, 아니면 null. */
+    fun blockedSettings(): (() -> Unit)? = null
 
     /** 알림이 없는 곳(화면 테스트·미리보기). */
     object None : Notifier {

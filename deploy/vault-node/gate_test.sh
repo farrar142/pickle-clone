@@ -46,21 +46,27 @@ APP_IMAGE=$second_image "${compose[@]}" up -d --wait vault-gate vault-node
 [ "$(node_state)" = "$before" ] || fail "vault-node 가 다시 만들어졌거나 다시 시작했다"
 
 # 노드에는 이름으로도 주소로도 gate 밖에서 닿지 않는다.
-node_ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$("${compose[@]}" ps -q vault-node)")
+# 노드는 망 둘에 붙는다. gate 와 쓰는 안쪽 망과 노드 혼자 쓰는 바깥 길이다.
+ip_on() { docker inspect -f "{{(index .NetworkSettings.Networks \"${project}_$1\").IPAddress}}" "$("${compose[@]}" ps -q vault-node)"; }
+inner_ip=$(ip_on vault-node)
+outer_ip=$(ip_on vault-out)
+[ -n "$inner_ip" ] && [ -n "$outer_ip" ] || fail "vault-node 의 주소를 읽지 못했다"
 reach='const net = require("node:net");
-const hosts = ["vault-node", process.argv[1]];
+const hosts = ["vault-node", ...process.argv.slice(1)];
 Promise.all(hosts.map((host) => new Promise((done) => {
   const socket = net.connect({ host, port: 8080, timeout: 2000 });
   socket.on("connect", () => { socket.destroy(); done(host); });
   socket.on("timeout", () => { socket.destroy(); done(""); });
   socket.on("error", () => done(""));
 }))).then((found) => { console.log(found.filter(Boolean).length); process.exit(0); });'
-[ "$("${compose[@]}" exec -T vault-gate node -e "$reach" "$node_ip")" = 2 ] || fail "gate 에서 노드에 닿지 않는다"
+[ "$("${compose[@]}" exec -T vault-gate node -e "$reach" "$inner_ip")" = 2 ] || fail "gate 에서 노드에 닿지 않는다"
 for service in api worker; do
-  [ "$("${compose[@]}" run --rm -T --no-deps --entrypoint node "$service" -e "$reach" "$node_ip")" = 0 ] || fail "$service 에서 노드에 직접 닿는다"
+  [ "$("${compose[@]}" run --rm -T --no-deps --entrypoint node "$service" -e "$reach" "$inner_ip" "$outer_ip")" = 0 ] || fail "$service 에서 노드에 직접 닿는다"
 done
+# 바깥 길에 붙으면 닿아야 한다. 위아래의 0 이 노드가 그 주소에서 듣지 않아서가 아님을 본다.
+[ "$(docker run --rm --network "${project}_vault-out" --entrypoint node "$APP_IMAGE" -e "$reach" "$outer_ip")" = 2 ] || fail "바깥 길에서도 노드에 닿지 않는다"
 minio_id=$("${compose[@]}" ps -q minio)
-[ "$(docker run --rm --network "container:$minio_id" --entrypoint node "$APP_IMAGE" -e "$reach" "$node_ip")" = 0 ] || fail "minio 에서 노드에 직접 닿는다"
+[ "$(docker run --rm --network "container:$minio_id" --entrypoint node "$APP_IMAGE" -e "$reach" "$inner_ip" "$outer_ip")" = 0 ] || fail "minio 에서 노드에 직접 닿는다"
 
 # 업스트림 벡터는 저장소에 두지 않고 고정 커밋에서 받는다.
 commit=$(cat "$here/upstream-commit")

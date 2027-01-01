@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="finance_title">Finans hesapları</string>
+    <string name="finance_add">Hesap bağla</string>
+    <string name="finance_disconnect_confirm">%1$s bağlantısı kesilsin mi?</string>
+    <string name="finance_bank">Banka</string>
+    <string name="finance_card">Kart</string>
+    <string name="finance_investment">Yatırım</string>
+    <string name="finance_failed">Hesap bağlanamadı</string>
+</resources>

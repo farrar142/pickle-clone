@@ -2,6 +2,7 @@
 import { and, eq, gt, isNotNull, isNull } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { mcpClients, mcpConnections, mcpDeviceFlows, mcpFlows, mcpUserServers, pendingActions, vaultKeys } from '@pickle/db';
+import { bumpShareVersion } from '@pickle/events';
 import { publishEnvelope, type Envelope } from '@pickle/events';
 import { closeMcpCardsTx, patchMcpCardTx, type McpAddPayload } from '@pickle/core/mcp/addCard.js';
 import { hashOf, isRead, toolTitle, usableTools } from '@pickle/core/mcp/calls.js';
@@ -11,9 +12,13 @@ import { authorizeDevice, browserUrl, discoverUser, McpUserError, otherHost, pro
 import { dropUnconnected, findUserServer, isUserServerId, MCP_MAX_USER_SERVERS, newUserServerId, removeConnection, userServerConfig, userServerRows, type McpUserServerRow } from '@pickle/core/mcp/userServers.js';
 import { listTools, withMcpClient, type McpTool } from '@pickle/core/mcp/client.js';
 import { saveConnection, sealSecret } from '@pickle/core/mcp/connection.js';
+import { MCP_NODE_PROVIDER, mcpDefinitions, nodeBeginParams, type NodeMcpRecord } from '@pickle/core/mcp/node.js';
+import { NODE_FLOW } from '@pickle/core/connect/node.js';
 import { guardedFetch } from '@pickle/core/mcp/fetch.js';
-import { authorizationUrl, clientFor, discover, exchangeCode, type McpSecret } from '@pickle/core/mcp/oauth.js';
-import { loadMcpSettings, type McpServerConfig } from '@pickle/core/mcp/servers.js';
+import { authorizationUrl, clientFor, discover, exchangeCode, type McpOAuth, type McpSecret } from '@pickle/core/mcp/oauth.js';
+import { listedServers } from '@pickle/core/mcp/listed.js';
+import { loadMcpSettings, warnMissingMcpEnv, type McpServerConfig } from '@pickle/core/mcp/servers.js';
+import { PEER_SHARES } from '@pickle/protocol';
 import type { McpConnectResponse, McpServersResponse, McpServerView, McpUserConnectResponse } from '@pickle/protocol';
 import { VaultError, type VaultRecord } from '@pickle/vault';
 import type { AppContext } from '../app.js';
@@ -50,6 +55,7 @@ type Handler = (req: FastifyRequest, reply: FastifyReply, userId: string, sessio
 export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, now, config } = ctx;
   const settings = loadMcpSettings(process.env);
+  warnMissingMcpEnv(settings);
   const fetch = guardedFetch(settings);
   const userFetch = guardedFetch(settings.user);
   const fetchFor = (server: McpServerConfig) => (server.user ? userFetch : fetch);
@@ -58,9 +64,10 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
   const callbacks = new RateLimiter(60, 10 * 60_000, now);
   const redirectUri = `${config.publicBaseUrl}/v1/mcp/callback`;
   const userOn = () => ctx.connect.enabled && !!ctx.vault && settings.user.enabled;
-  const enabled = () => (ctx.connect.enabled && !!ctx.vault && settings.servers.length > 0) || userOn();
+  const listed = () => listedServers(db, settings);
+  const enabled = async () => userOn() || (ctx.connect.enabled && !!ctx.vault && (await listed()).length > 0);
 
-  const route = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, handle: Handler) =>
+  const route = (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, handle: Handler) =>
     app.route({
       method,
       url,
@@ -81,7 +88,7 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
       if (!row) throw notFound();
       return userServerConfig(row);
     }
-    const server = enabled() ? settings.servers.find((s) => s.id === id) : undefined;
+    const server = ctx.connect.enabled && ctx.vault ? (await listed()).find((s) => s.id === id) : undefined;
     if (!server) throw notFound();
     return server;
   };
@@ -126,11 +133,11 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
     if (!ctx.connect.enabled || !ctx.vault) return { servers: [] };
     const rows = await db.select().from(mcpConnections).where(eq(mcpConnections.userId, userId));
     const [key] = await db.select({ keyId: vaultKeys.keyId }).from(vaultKeys).where(eq(vaultKeys.userId, userId)).limit(1);
-    const operator: McpServerView[] = settings.servers.map((s) => {
+    const operator: McpServerView[] = (await listedServers(db, settings, rows.map((r) => r.serverId))).map((s) => {
       const row = rows.find((r) => r.serverId === s.id);
       // 새 암호화 키를 만들면 옛 토큰은 열 수 없다.
       const lost = row && (row.keyRecord as VaultRecord | null)?.key_id !== key?.keyId;
-      return { id: s.id, name: s.name, auth: s.auth, status: !row ? 'none' : lost ? 'reconnect' : row.status };
+      return { id: s.id, name: s.name, auth: s.auth, status: !row ? 'none' : lost ? 'reconnect' : row.status, ...(row ? { peerShare: row.peerShare } : {}) };
     });
     // 꺼도 이미 더한 서버는 보이고 끊을 수 있다.
     return { servers: [...operator, ...(await userViews(userId, rows, key?.keyId))] };
@@ -169,8 +176,9 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
     try {
       const { metadata, resource } = await discover(server, fetch);
       const client = await clientFor({ db, settings, server, metadata, redirectUri, fetch });
-      const state = randomToken();
-      const { url, codeVerifier } = await authorizationUrl({ metadata, client, ...(resource ? { resource } : {}), redirectUri, state });
+      const begun = await beginNode(userId, key.keyId, server, { metadata, client, ...(resource ? { resource } : {}) });
+      const state = begun?.state ?? randomToken();
+      const { url, codeVerifier } = begun ? { url: begun.url, codeVerifier: NODE_FLOW } : await authorizationUrl({ metadata, client, ...(resource ? { resource } : {}), ...(server.scope ? { scope: server.scope } : {}), redirectUri, state });
       // 앱이 그대로 여는 주소다. https 가 아닌 것은 주소 검사에서 뺀 시험 서버만 낸다.
       if (new URL(url).protocol !== 'https:' && !(new URL(url).protocol === 'http:' && settings.allowHosts.has(new URL(server.url).hostname))) throw new Error('authorization_endpoint');
       await db.insert(mcpFlows).values({ state, userId, sessionId, serverId: server.id, issuer: metadata.issuer, codeVerifier, appChallenge: body.appChallenge as string, expiresAt: new Date(now() + FLOW_TTL_MS) });
@@ -208,6 +216,45 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
     });
     await publish(userId, envs);
     await changed(userId);
+  };
+
+  /** 노드가 토큰을 들 수 있는 앱이면 노드에서 동의를 시작한다. 아니면 null. */
+  const beginNode = async (userId: string, keyId: string, server: McpServerConfig, oauth: McpOAuth): Promise<{ url: string; state: string } | null> => {
+    const node = ctx.vault!.secrets.connected;
+    const definitions = node && mcpDefinitions(server, oauth, node);
+    if (!node || !definitions) return null;
+    try {
+      const begun = await node.oauthBegin({ userId, keyId, definitions, provider: MCP_NODE_PROVIDER, client: { clientId: oauth.client.client_id, redirectUri }, params: nodeBeginParams(server), operatorState: randomToken() });
+      return { url: begun.authorizationUrl, state: begun.state };
+    } catch (e) {
+      // 우리가 만든 정의를 받지 않는 노드(봉인 환경)는 토큰을 봉해 두는 방식으로 간다.
+      if (e instanceof VaultError && e.code === 'not_allowed') return null;
+      throw e;
+    }
+  };
+
+  /** 노드가 승인 코드를 바꿔 토큰을 든다. 도구 목록은 worker 가 읽는다. */
+  const completeNode = async (userId: string, server: McpServerConfig, oauth: McpOAuth, flow: { state: string; code: string }) => {
+    const node = ctx.vault!.secrets.connected!;
+    const definitions = mcpDefinitions(server, oauth, node)!;
+    const done = await node.oauthComplete({ userId, definitions, state: flow.state, code: flow.code, context: `${server.name} 연결`, client: { clientId: oauth.client.client_id, clientSecret: oauth.client.client_secret ?? '', redirectUri } });
+    const record: NodeMcpRecord = {
+      ...done.record,
+      mcp: {
+        definitions: definitions.bytes.toString('base64'),
+        clientId: oauth.client.client_id,
+        // 운영자가 환경 변수로 준 비밀은 행에 두지 않는다.
+        ...(oauth.client.client_secret && !server.clientSecretEnv ? { clientSecret: oauth.client.client_secret } : {}),
+        refresh: (done.public as { has_refresh_token?: unknown }).has_refresh_token === true,
+      },
+    };
+    const before = await db.transaction(async (tx) => {
+      if (server.user) await tx.update(mcpUserServers).set({ auth: 'oauth' }).where(and(eq(mcpUserServers.userId, userId), eq(mcpUserServers.id, server.id)));
+      // 도구 목록은 아직 읽지 않았다(`null`). worker 의 정리가 남은 것을 다시 읽는다.
+      return saveConnection(tx, { userId, serverId: server.id, record, tools: null });
+    });
+    if (before) await release(userId, server.id, before, false);
+    await ctx.connectQueue.add('mcp_probe', { kind: 'mcp_probe', userId, serverId: server.id }, { jobId: `mcp-probe-${record.id}` });
   };
 
   /** 연결 방식을 고른다. 토큰 없이 → device grant → OAuth → 토큰 입력. */
@@ -257,8 +304,9 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
     if (!o.appChallenge) throw invalid();
     const client = await register(['authorization_code', 'refresh_token']);
     if (!client) return { kind: 'token', serverId };
-    const state = randomToken();
-    const { url, codeVerifier } = await authorizationUrl({ metadata: found.metadata, client, resource: server.url, redirectUri, state });
+    const begun = await beginNode(userId, keyId, server, { metadata: found.metadata, client, resource: server.url });
+    const state = begun?.state ?? randomToken();
+    const { url, codeVerifier } = begun ? { url: begun.url, codeVerifier: NODE_FLOW } : await authorizationUrl({ metadata: found.metadata, client, resource: server.url, redirectUri, state });
     const open = browserUrl(server, url, settings.user.allowHosts);
     await db.insert(mcpFlows).values({ state, userId, sessionId, serverId, issuer: found.metadata.issuer, codeVerifier, appChallenge: o.appChallenge, expiresAt: new Date(now() + FLOW_TTL_MS) });
     return { kind: 'oauth', serverId, url: open, ...otherHost(server, open) };
@@ -325,7 +373,7 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
     await db.transaction(async (tx) => {
       const [row] = await tx.select({ tools: mcpConnections.tools }).from(mcpConnections).where(and(eq(mcpConnections.userId, userId), eq(mcpConnections.serverId, server.id))).for('update');
       if (!row) throw notFound();
-      const candidates = new Map(usableTools(server, row.tools as McpTool[]).filter(isRead).map((t) => [t.name, hashOf(server, t)]));
+      const candidates = new Map(usableTools(server, (row.tools ?? []) as McpTool[]).filter(isRead).map((t) => [t.name, hashOf(server, t)]));
       // 보여 준 뒤에 정의가 달라졌으면 허락하지 않는다.
       if (!tools.every((t) => candidates.get(t.name) === t.hash)) throw new ApiError(409, 'mcp_tools_changed', '도구가 바뀌었어요. 다시 확인해 주세요.');
       await tx.update(mcpUserServers).set({ allowed: Object.fromEntries(tools.map((t) => [t.name, t.hash])) }).where(and(eq(mcpUserServers.userId, userId), eq(mcpUserServers.id, server.id)));
@@ -349,6 +397,7 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
         name: s.name,
         auth: server.auth,
         status: lost ? ('reconnect' as const) : row.status,
+        peerShare: row.peerShare,
         user: true,
         host: new URL(s.url).host,
         readTools: usable.filter(isRead).map((t) => ({ name: t.name, title: toolTitle(t), description: t.description ?? '', hash: hashOf(server, t), allowed: s.allowed[t.name] === hashOf(server, t) })),
@@ -360,7 +409,7 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
 
   // 세션이 없는 입구라 연결을 만들지 않는다: 승인 코드를 흐름 행에 두고 일회용 표만 낸다. 쿼리는 로그에 남기지 않는다.
   app.get('/v1/mcp/callback', async (req, reply) => {
-    if (!enabled()) return reply.status(404).send();
+    if (!(await enabled())) return reply.status(404).send();
     const wait = callbacks.hit(`ip:${req.ip}`);
     if (wait !== null) return sendError(reply, limited(wait));
     reply.header('cache-control', 'no-store').header('referrer-policy', 'no-referrer');
@@ -398,7 +447,7 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
   };
 
   route('POST', '/v1/mcp/complete', async (req, reply, userId, sessionId) => {
-    if (!enabled()) throw notFound();
+    if (!(await enabled())) throw notFound();
     const body = req.body;
     if (!isObject(body) || !onlyKeys(body, ['ticket', 'appVerifier']) || typeof body.ticket !== 'string' || typeof body.appVerifier !== 'string') throw invalid();
     // 시작한 세션만 끝낼 수 있다. 표는 한 번만 쓴다.
@@ -414,7 +463,13 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
       const { metadata, resource } = server.user ? await userMetadata(server) : await discover(server, fetch);
       if (metadata.issuer !== flow.issuer) throw new Error('issuer');
       const client = await clientFor({ db, settings, server, metadata, redirectUri, fetch: fetchFor(server) });
-      const secret = await exchangeCode({ metadata, client, ...(resource ? { resource } : {}), code: flow.code!, codeVerifier: flow.codeVerifier, redirectUri, fetch: fetchFor(server), now: now() });
+      if (flow.codeVerifier === NODE_FLOW) {
+        await completeNode(userId, server, { metadata, client, ...(resource ? { resource } : {}) }, { state: flow.state, code: flow.code! });
+        return reply.status(204).send();
+      }
+      const exchanged = await exchangeCode({ metadata, client, ...(resource ? { resource } : {}), code: flow.code!, codeVerifier: flow.codeVerifier, redirectUri, fetch: fetchFor(server), now: now() });
+      // 노드가 있는데 여기까지 온 것은 노드가 들 수 없는 앱이다.
+      const secret: McpSecret = ctx.vault!.secrets.connected ? { ...exchanged, sealed: true } : exchanged;
       if (server.user) {
         const asOAuth: McpServerConfig = { ...server, auth: 'oauth' };
         const tools = await probe(asOAuth, secret.access, userFetch);
@@ -431,6 +486,22 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
     } finally {
       await db.delete(mcpFlows).where(eq(mcpFlows.state, flow.state));
     }
+    return reply.status(204).send();
+  });
+
+  route('PATCH', '/v1/mcp/:serverId', async (req, reply, userId) => {
+    if (!ctx.connect.enabled) throw notFound();
+    const serverId = paramId(req);
+    const body = req.body;
+    const peerShare = isObject(body) && onlyKeys(body, ['peerShare']) ? PEER_SHARES.find((p) => p === body.peerShare) : undefined;
+    if (!peerShare) throw invalid();
+    await db.transaction(async (tx) => {
+      const where = and(eq(mcpConnections.userId, userId), eq(mcpConnections.serverId, serverId));
+      const [row] = await tx.select({ peerShare: mcpConnections.peerShare }).from(mcpConnections).where(where).for('update');
+      if (!row) throw notFound();
+      if (peerShare === 'never' && row.peerShare !== 'never') await bumpShareVersion(tx, userId);
+      await tx.update(mcpConnections).set({ peerShare }).where(where);
+    });
     return reply.status(204).send();
   });
 

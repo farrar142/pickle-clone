@@ -45,6 +45,8 @@ data class PendingAttachment(
     val phase: UploadPhase = UploadPhase.Uploading,
     val progress: Float = 0f,
     val artifactId: String? = null,
+    /** 보냈다가 거절돼 되돌아온 첨부. 파일은 없고 서버의 올리기를 그대로 다시 쓴다. */
+    val returned: MessageAttachment? = null,
 )
 
 enum class AttachmentNotice { TooBig, TooMany, Video, VideoTooLong, Unreadable, StorageFull, ServerFull }
@@ -86,13 +88,29 @@ class AttachmentTray(
     /** 서버의 사용자당 동시 올리기 한도. */
     private val slots = Semaphore(2)
 
+    private var policyKnown = false
+
     fun refreshPolicy() {
-        scope.launch {
-            when (val r = sessions.authorized { api.attachmentPolicy(it) }) {
-                is ApiResult.Ok -> _state.update { it.copy(policy = r.value, supported = true) }
-                is ApiResult.Failure -> if (r.status == 404) _state.update { it.copy(supported = false) }
-                is ApiResult.NetworkError -> Unit
+        scope.launch { fetchPolicy() }
+    }
+
+    private suspend fun fetchPolicy() {
+        when (val r = sessions.authorized { api.attachmentPolicy(it) }) {
+            is ApiResult.Ok -> {
+                policyKnown = true
+                _state.update { it.copy(policy = r.value, supported = true) }
             }
+            is ApiResult.Failure -> if (r.status == 404) _state.update { it.copy(supported = false) }
+            is ApiResult.NetworkError -> Unit
+        }
+    }
+
+    /** 다른 앱에서 받은 것. 앱을 막 켠 때라 정책을 아직 못 받았으면 받은 뒤에 붙인다(동영상이 버려지지 않게). */
+    fun addShared(sources: List<PickSource>) {
+        if (policyKnown) return add(sources)
+        scope.launch {
+            fetchPolicy()
+            add(sources)
         }
     }
 
@@ -136,6 +154,7 @@ class AttachmentTray(
         val s = _state.value
         if (!s.canSend) return emptyList()
         val out = s.items.mapNotNull { p ->
+            p.returned?.let { return@mapNotNull it }
             val file = p.file ?: return@mapNotNull null
             MessageAttachment(p.artifactId ?: return@mapNotNull null, p.name, p.mime, file.size)
         }
@@ -145,11 +164,19 @@ class AttachmentTray(
         return out
     }
 
+    /** 거절된 말의 첨부를 입력칸으로 되돌린다(명세 21 §16.2). */
+    fun restore(attachments: List<MessageAttachment>) {
+        _state.update { s ->
+            s.copy(items = s.items + attachments.map { PendingAttachment(it.artifactId, it.name, it.mime, phase = UploadPhase.Done, progress = 1f, artifactId = it.artifactId, returned = it) })
+        }
+    }
+
     /** 로그아웃: 다른 계정에 남지 않게 비운다. */
     fun clear() {
         jobs.values.forEach { it.cancel() }
         jobs.clear()
         _state.value.items.forEach { p -> p.file?.let(::discard) }
+        policyKnown = false
         _state.value = TrayState(limit = limit)
     }
 

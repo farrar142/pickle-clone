@@ -22,7 +22,7 @@ type Session = Awaited<ReturnType<typeof newSession>>;
 const answer = (s: Session, id: string, verb: 'approve' | 'dismiss', version: number) =>
   h.app.inject({ method: 'POST', url: `/v1/actions/${id}/${verb}`, headers: bearer(s), payload: { version } });
 
-async function action(s: Session, kind: 'calendar_add' | 'calendar_delete' | 'connect' = 'calendar_add', payload: object = { connectionId: 'c1' }) {
+async function action(s: Session, kind: 'calendar_add' | 'calendar_delete' | 'connect' | 'mail_change' | 'mail_send' = 'calendar_add', payload: object = { connectionId: 'c1' }) {
   const [a] = await h.t.db.insert(pendingActions).values({ userId: s.user.id, kind, payload, expiresAt: new Date(h.clock.now + 60_000) }).returning();
   await h.t.db.transaction((tx) => insertCard(tx, { userId: s.user.id, actionId: a!.id, bundleRef: CALENDAR_ADD_CARD_REF, state: { actionId: a!.id, version: 0, status: 'open', statusText: null } }));
   return a!.id;
@@ -89,6 +89,27 @@ describe('/v1/actions', () => {
     expect((await row(connect)).state).toBe('dismissed');
     expect(await shown(connect)).toMatchObject({ statusText: '닫았어요' });
     expect(jobs).toEqual([]);
+  });
+
+  it('메일 카드를 다시 누를 때 뺀 줄이 없으면 앞의 것이 남지 않는다', async () => {
+    const s = await newSession(h);
+    const id = await action(s, 'mail_change', { connectionId: 'c1', items: [{ key: '0-0' }, { key: '0-1' }], exclude: ['0-1'] });
+    await h.t.db.update(pendingActions).set({ state: 'failed' }).where(eq(pendingActions.id, id));
+    expect((await answer(s, id, 'approve', 0)).statusCode).toBe(204);
+    expect((await row(id)).payload).toMatchObject({ exclude: [] });
+  });
+
+  it('메일 보내기 카드: 받는 사람을 골라야 하는 카드는 보인 주소 중 하나를 골라야 받는다', async () => {
+    const s = await newSession(h);
+    const id = await action(s, 'mail_send', { connectionId: 'c1', to: [], choice: { field: 'to', options: ['a@example.com', 'b@example.com'] } });
+    const approve = (pick?: string) => h.app.inject({ method: 'POST', url: `/v1/actions/${id}/approve`, headers: bearer(s), payload: { version: 0, pick } });
+    jobs.length = 0;
+    expect((await approve()).statusCode).toBe(400);
+    expect((await approve('c@example.com')).statusCode).toBe(400);
+    expect((await row(id)).state).toBe('open');
+    expect((await approve('b@example.com')).statusCode).toBe(204);
+    expect((await row(id)).payload).toMatchObject({ pick: 'b@example.com' });
+    expect(jobs).toEqual([{ kind: 'mail_send', userId: s.user.id, actionId: id }]);
   });
 
   it('권하는 카드: 고른 시각으로 받고, 다시 눌러도 예약은 하나다', async () => {

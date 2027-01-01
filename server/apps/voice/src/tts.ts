@@ -1,6 +1,6 @@
 // 쓸 합성을 고른다. 바깥 합성(Edge TTS)이 막히거나 느리면 mac 으로 갈아탄다(명세 07 §10).
 import { errorKind } from '@pickle/agent';
-import type { CallSettings } from '@pickle/protocol';
+import { EDGE_LANGUAGE_VOICES, type CallSettings } from '@pickle/protocol';
 import type { TextToSpeech, Voice } from '@pickle/voice';
 import { PHRASES } from './conversation.js';
 import { EdgeTextToSpeech } from '@pickle/voice/edge';
@@ -148,6 +148,8 @@ export class FallbackTextToSpeech implements TextToSpeech {
         void sounds.return?.().catch(() => {});
       }
     }
+    // mac 에 없는 말은 한국어 목소리로 읽지 않고 글로 이어 가게 끝낸다.
+    if (Object.values(EDGE_LANGUAGE_VOICES).includes(voice ?? '')) throw new VoiceUnavailableError(new Error('no_language_voice'));
     // 바깥의 목소리 id 는 mac 에 없다.
     try {
       yield* this.mac.synth(text, null, signal);

@@ -1,8 +1,8 @@
 // 첨부의 내용을 모델에 싣는 곳(명세 15 §3.4·§3.5·§4). 대화 차례와 작업이 함께 쓴다.
 // 내용은 그 호출에만 싣는다. 이력·체크포인트·넘겨받기에는 `[첨부] 이름 (id)` 한 줄만 남는다.
-import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, or, ne } from 'drizzle-orm';
 import type { ModelMessage, ToolSet } from 'ai';
-import { attachmentToolSet, FIND_ATTACHMENTS, isAttachmentToolName, material, OPEN_ATTACHMENT, parseFindAttachments, parseOpenAttachment, type AgentCall, type ModelRouter, type OpenAttachmentInput } from '@pickle/agent';
+import { attachmentToolSet, FIND_ATTACHMENTS, isAttachmentToolName, material, OPEN_ATTACHMENT, PHONE_PHOTOS_TOOL, parseFindAttachments, parseOpenAttachment, type AgentCall, type ModelRouter, type OpenAttachmentInput } from '@pickle/agent';
 import { artifacts, messages, type Db, notRewound } from '@pickle/db';
 import { saidText } from '@pickle/protocol';
 import type { ObjectStore } from '@pickle/storage';
@@ -138,7 +138,7 @@ export async function attachmentSession(deps: AttachmentDeps, userId: string, se
   const reader = deps.reader === undefined ? mediaReader() : deps.reader;
   /** 이번에 시험용 읽기 제공자를 거친 파일이 있다. */
   let stubRead = false;
-  const mine = and(eq(artifacts.userId, userId), isNotNull(artifacts.clientId), isNotNull(artifacts.messageId));
+  const mine = and(eq(artifacts.userId, userId), isNotNull(artifacts.clientId), isNotNull(artifacts.messageId), or(isNull(artifacts.scan), ne(artifacts.scan, 'flagged')));
   if ((await db.select({ id: artifacts.id }).from(artifacts).where(mine).limit(1)).length === 0) return null;
   const budget = { ...ATTACHMENT_TURN_LIMITS };
 
@@ -354,16 +354,19 @@ export function withAttachments(history: ModelMessage[], at: number, parts: Part
   return history.map((m, i) => (i === at ? { role: 'user', content: [...text, ...parts] } : m));
 }
 
+/** 결과에 첨부의 내용이 실리는 도구. */
+const OPENS: string[] = [OPEN_ATTACHMENT, PHONE_PHOTOS_TOOL];
+
 /** 첨부를 연 도구 결과에서 사진·문서를 뺀다(넘겨받기·제목 재료). */
 export function withoutAttachmentFiles(history: ModelMessage[]): ModelMessage[] {
   return history.map((m) => {
     if (m.role !== 'tool') return m;
     return {
       ...m,
-      content: m.content.map((p) => (p.type === 'tool-result' && p.toolName === OPEN_ATTACHMENT && p.output.type === 'content' ? { ...p, output: { type: 'text' as const, value: p.output.value.flatMap((v) => (v.type === 'text' ? [v.text] : [])).join('\n') } } : p)),
+      content: m.content.map((p) => (p.type === 'tool-result' && OPENS.includes(p.toolName) && p.output.type === 'content' ? { ...p, output: { type: 'text' as const, value: p.output.value.flatMap((v) => (v.type === 'text' ? [v.text] : [])).join('\n') } } : p)),
     };
   });
 }
 
 /** 첨부를 연 결과가 실린 호출인가. */
-export const openedAttachment = (history: readonly ModelMessage[]): boolean => history.some((m) => m.role === 'tool' && m.content.some((p) => p.type === 'tool-result' && p.toolName === OPEN_ATTACHMENT));
+export const openedAttachment = (history: readonly ModelMessage[]): boolean => history.some((m) => m.role === 'tool' && m.content.some((p) => p.type === 'tool-result' && (p.toolName === OPEN_ATTACHMENT || (OPENS.includes(p.toolName) && p.output.type === 'content'))));

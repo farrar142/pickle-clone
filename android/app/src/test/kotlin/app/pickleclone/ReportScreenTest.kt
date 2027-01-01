@@ -43,6 +43,10 @@ import app.pickleclone.protocol.ChatState
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
+import app.pickleclone.ui.LocalFeedbackEmail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -78,12 +82,12 @@ class ReportScreenTest {
 
     private fun tap(text: String) = rule.onNodeWithText(text).performClick()
     private fun scrollTap(text: String) = rule.onNodeWithText(text).performScrollTo().performClick()
-    private fun write(text: String) = rule.onNodeWithContentDescription("설명").performScrollTo().performTextInput(text)
+    private fun write(text: String) = rule.onNodeWithContentDescription("문제").performScrollTo().performTextInput(text)
 
     @Test
     fun 종류와_열_자가_있어야_보내고_실패하면_적은_글이_남는다() {
         show()
-        tap("나의 피클")
+        rule.tab("나의 피클")
         scrollTap("문제 신고")
         scrollTap("기타")
         write("짧다")
@@ -93,12 +97,40 @@ class ReportScreenTest {
         write(" 그리고 이어서 더 적은 설명")
         tap("보내기")
         rule.onNodeWithText("보내지 못했어요").assertExists()
-        rule.onNodeWithText("짧다 그리고 이어서 더 적은 설명").assertExists()
+        rule.onNodeWithText("짧다 그리고 이어서 더 적은 설명", substring = false).assertExists()
         answer = ApiResult.Ok(Unit)
         tap("보내기")
-        rule.onNodeWithText("보냈어요").assertExists()
+        rule.onNodeWithText("보냈어요. 보내 주셔서 고마워요").assertExists()
         assertEquals("other", sent.last().kind)
         assertEquals(null, sent.last().messageText)
+    }
+
+    @Test
+    fun 네_칸을_적어_보내면_서버에_남기고_메일로도_전한다() {
+        val opened = mutableListOf<String>()
+        val uris = object : UriHandler {
+            override fun openUri(uri: String) { opened += uri }
+        }
+        val reports = ReportsUi("1.0.0", "Pixel") {
+            sent += it
+            ApiResult.Ok(Unit)
+        }
+        rule.setContent {
+            PickleTheme {
+                CompositionLocalProvider(LocalReports provides reports, LocalFeedbackEmail provides "help@example.com", LocalUriHandler provides uris) {
+                    ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, {})
+                }
+            }
+        }
+        rule.tab("나의 피클")
+        scrollTap("문제 신고")
+        scrollTap("채팅")
+        write("답이 오지 않아요 계속")
+        for ((field, value) in listOf("재현" to "두 번 보냄", "기대" to "답", "실제" to "없음")) rule.onNodeWithContentDescription(field).performScrollTo().performTextInput(value)
+        tap("보내기")
+        rule.onNodeWithText("보냈어요. 보내 주셔서 고마워요").assertExists()
+        assertEquals("문제\n답이 오지 않아요 계속\n\n재현\n두 번 보냄\n\n기대\n답\n\n실제\n없음", sent.single().body)
+        assertTrue(opened.single().startsWith("mailto:help@example.com?subject="))
     }
 
     @Test
@@ -116,7 +148,7 @@ class ReportScreenTest {
     @Test
     fun 모든_알림은_끌_때_묻고_저장한다() {
         show()
-        tap("나의 피클")
+        rule.tab("나의 피클")
         scrollTap("알림 설정")
         tap("모든 알림")
         rule.onNodeWithText("모든 알림을 끌까요?").assertExists()
@@ -141,7 +173,7 @@ class ReportScreenTest {
         val library = AttachmentLibrary(api, sessions)
         val tray = AttachmentTray(api, sessions, scope, library, limit = 5)
         show(files = { AttachmentUi(tray, library) })
-        tap("나의 피클")
+        rule.tab("나의 피클")
         scrollTap("문제 신고")
         scrollTap("기타")
         write("화면이 이렇게 보여요")
@@ -160,7 +192,7 @@ class ReportScreenTest {
     @Test
     fun 안쪽_화면에서_돌아오면_나의_피클은_보던_자리다() {
         show()
-        tap("나의 피클")
+        rule.tab("나의 피클")
         scrollTap("문제 신고")
         rule.onNodeWithContentDescription("뒤로").performClick()
         rule.onNodeWithText("문제 신고").assertIsDisplayed()

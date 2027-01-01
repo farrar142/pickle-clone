@@ -71,25 +71,28 @@ class ChatOfflineStartTest {
     }
 
     @Test
-    fun 오프라인에서_보낸_글은_바로_말풍선으로_남고_연결되면_나간다() = wait {
+    fun 오프라인에서_보낸_글은_돌려주고_연결된_뒤_다시_보내면_나간다() = wait {
         val e = engine().also { it.start() }
         e.state.first { it.connection == ConnectionState.Offline }
         e.send("안녕")
-        val s = e.state.first { it.items.isNotEmpty() }
-        assertTrue(s.items.single().pending)
-        assertEquals("안녕", s.items.single().text)
+        val back = e.state.first { it.rejected == "cid-1" }
+        assertTrue(back.rejectedOffline)
+        assertTrue(back.items.single().failed)
+        assertEquals("안녕", back.items.single().text)
 
         down = false
         retry.trySend(Unit)
         val c = transport.next()
-        assertTrue("hello 전에는 보내지 않는다", c.sent.isEmpty())
         c.hello(8)
-        e.state.first { it.connection == ConnectionState.Online }
+        // 서버 목록이 들어와도 돌려준 말의 말풍선은 사라지지 않는다.
+        e.state.first { it.connection == ConnectionState.Online && it.items.size == 3 }
+        assertTrue("붙어도 저절로 보내지 않는다", c.sent.isEmpty())
+        e.send("안녕")
+        e.state.first { it.items.any { i -> i.pending } }
         assertEquals(ClientMessages.send("cid-1", "안녕"), c.sent.single())
         c.say("""{"type":"message.ack","ts":"t","payload":{"clientId":"cid-1","messageId":"u1"}}""")
         val done = e.state.first { it.items.any { i -> i.messageId == "u1" } }
         assertFalse(done.items.first { it.messageId == "u1" }.pending)
-        // 서버 목록이 들어와도 아직 안 닿은 말이 사라지지 않는다는 것은 위 흐름(목록 도착 → 보냄)에서 이미 지나갔다.
         assertEquals(3, done.items.size)
     }
 

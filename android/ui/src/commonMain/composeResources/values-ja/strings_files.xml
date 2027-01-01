@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="file_open_title">%1$s を開きますか？</string>
+    <string name="file_open_confirm">開く</string>
+    <string name="file_open_message">この形式のファイルは端末に害を与えることがあります。信頼できるファイルだけを開いてください。</string>
+    <string name="file_save_denied">写真へのアクセスがオフになっています</string>
+    <string name="file_save_denied_settings">設定を開く</string>
+    <string name="photo_save">保存</string>
+    <string name="photo_load_failed">写真を読み込めませんでした</string>
+    <string name="video_speed">再生速度</string>
+    <string name="files_selected">%1$d件を選択</string>
+    <string name="files_delete_title">ファイル%1$d件を削除しますか？</string>
+    <string name="files_cancel">選択を解除</string>
+    <string name="scan_unchecked">未検査</string>
+    <string name="scan_flagged">危険なファイル</string>
+    <string name="archive_make_title">%1$s、一緒に何を作りますか？</string>
+    <string name="archive_make_web">ウェブページを作る</string>
+    <string name="archive_make_web_say">ウェブページを作りたい</string>
+    <string name="archive_make_other">自分で書く</string>
+    <string name="archive_make_send">作成を依頼</string>
+    <string name="video_save">動画を保存</string>
+    <string name="video_saved">動画を保存しました</string>
+    <string name="video_save_failed">動画を処理できませんでした</string>
+    <string name="video_load_failed">動画を読み込めませんでした</string>
+    <string name="file_save_denied_hint">保存するには設定で許可してください。</string>
+</resources>

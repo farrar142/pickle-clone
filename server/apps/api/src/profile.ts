@@ -47,6 +47,11 @@ export function ageOn(birthDate: string, today: string): number {
   return Number(today.slice(0, 4)) - Number(birthDate.slice(0, 4)) - (today.slice(5) < birthDate.slice(5) ? 1 : 0);
 }
 
+/** 추천과 생일의 처음 값을 가르는 성인(명세 21 §16.16). 생년월일이 없으면 null. */
+export function isAdult(birthDate: string | null, country: string | null, today: string): boolean | null {
+  return birthDate === null ? null : ageOn(birthDate, today) >= (country === 'KR' ? 19 : 18);
+}
+
 /** YYYY-MM-DD 이고 실제 있는 날짜이며 오늘 이전일 때만. */
 export function cleanBirthDate(v: unknown, nowMs: number, zone: string): string {
   const bad = () => invalid('생년월일(YYYY-MM-DD)을 확인해 주세요.');

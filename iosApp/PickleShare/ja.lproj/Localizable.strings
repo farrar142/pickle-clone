@@ -1,0 +1,4 @@
+"share.saving" = "保存中…";
+"share.saved" = "保存しました。Pickleを開くと入力欄にあります。";
+"share.failed" = "保存できませんでした。Pickleから直接添付してください。";
+"share.done" = "完了";

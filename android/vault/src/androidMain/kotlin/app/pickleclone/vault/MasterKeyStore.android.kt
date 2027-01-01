@@ -65,6 +65,8 @@ class KeystoreMasterKeyStore(context: Context, private val wrapper: KeyWrapper =
         }
     }
 
+    override fun holdsOnlyOthers(userId: String): Boolean = preferences.all.keys.let { it.isNotEmpty() && userId !in it }
+
     override fun save(userId: String, masterKey: ByteArray) {
         require(userId.isNotEmpty() && masterKey.size == AccountKeys.MASTER_KEY_BYTES)
         val wrapped = wrapper.wrap(masterKey, aad(userId))

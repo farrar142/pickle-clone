@@ -56,6 +56,7 @@ val stagingServerUrl = (providers.gradleProperty("pickle.stagingUrl").orNull ?: 
 val stagingUri = URI(stagingServerUrl)
 // 직접 조작 화면(live)의 주소. 없으면 빈 값이고 앱은 그 화면을 열지 않는다.
 val liveUrl = (providers.gradleProperty("pickle.liveUrl").orNull ?: providers.environmentVariable("PICKLE_LIVE_URL").orNull ?: "").trimEnd('/')
+val vaultNodeTrust = (providers.gradleProperty("pickle.vaultNodeTrust").orNull ?: providers.environmentVariable("PICKLE_VAULT_NODE_TRUST").orNull ?: "").trim()
 val stagingLiveUrl = (providers.gradleProperty("pickle.stagingLiveUrl").orNull ?: providers.environmentVariable("PICKLE_STAGING_LIVE_URL").orNull ?: "").trimEnd('/')
 val stagingLiveHost = stagingLiveUrl.takeIf { it.startsWith("http://") }?.let { URI(it).host }
 val stagingCleartextHosts = listOfNotNull(stagingUri.host, stagingLiveHost).distinct()
@@ -88,8 +89,8 @@ android {
         manifestPlaceholders["basePackage"] = baseApplicationId
         buildConfigField("String", "SERVER_BASE_URL", "\"$serverUrl\"")
         buildConfigField("String", "LIVE_URL", "\"$liveUrl\"")
-        // 앱이 받는 금고 노드의 플랫폼. 서버 응답으로 바뀌지 않는다(명세 03 §4).
-        buildConfigField("String", "VAULT_NODE_PLATFORM", "\"local\"")
+        // 앱이 받는 금고 노드를 확인하는 값. 비면 local 개발 노드다. 서버 응답으로 바뀌지 않는다(명세 03 §4).
+        buildConfigField("String", "VAULT_NODE_TRUST", "\"$vaultNodeTrust\"")
         // App Link 필터와 평문 허용(로컬 http 서버)이 이 값을 따른다.
         manifestPlaceholders["serverScheme"] = serverUri.scheme
         manifestPlaceholders["serverHost"] = serverUri.host
@@ -211,19 +212,25 @@ dependencies {
     implementation(project(":vault"))
     implementation(project(":ui"))
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play)
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
     implementation(libs.androidx.core)
     implementation(libs.androidx.browser)
+    implementation(libs.play.billing)
+    implementation(libs.play.services.location)
     // 연락처 QR: 찍기(Play 서비스)와 그리기.
     implementation(libs.play.services.code.scanner)
     implementation(libs.zxing.core)
     // FCM. google-services.json 이 없는 빌드에서는 FirebaseApp 이 안 만들어져 이 경로 전체가 꺼진 채로 돈다.
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.messaging)
+    implementation(libs.play.review)
     implementation(libs.kotlinx.coroutines.android)
     // 통화의 실시간 소리(명세 07).
     implementation(libs.livekit.android)
+    implementation(libs.androidx.core.telecom)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

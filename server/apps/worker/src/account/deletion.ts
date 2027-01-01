@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { accountDeletions, connections, contacts, invites, mcpConnections, mcpDeviceFlows, mcpFlows, mcpUserServers, pcPairings, pcs, peerErrands, peerMessages, peerProposals, phoneCalls, sessions, tasks, users, vaultKeys, type Db, type DbExecutor } from '@pickle/db';
+import { accountDeletions, connections, contacts, financeConnections, financeFlows, invites, mcpConnections, mcpDeviceFlows, mcpFlows, mcpUserServers, pcPairings, pcs, peerErrands, peerMessages, peerProposals, phoneCalls, sessions, tasks, users, vaultKeys, type Db, type DbExecutor } from '@pickle/db';
 import { cancelErrand, closeSessionCalls, cutLive, LEDGER_PREFIX, ledgerKey, PC_REQUEST_CHANNEL, postMessage, publishSessionCut, putLedger, runPeer, transferKey, type CallDeps, type LedgerEntry, type PcRequest, type PeerDeps } from '@pickle/events';
 import type { Launcher } from '@pickle/computer';
 import { LockBusy, UserLock } from '@pickle/core/base/userLock.js';
@@ -54,6 +54,7 @@ export interface DeletionDeps {
   revokeTimeoutMs?: number;
   /** MCP 연결 하나의 토큰을 서버에서 철회하고 버린다(명세 18 §9). 실패하면 던진다. */
   revokeMcp?: (connection: typeof mcpConnections.$inferSelect) => Promise<void>;
+  revokeFinance?: (connection: typeof financeConnections.$inferSelect) => Promise<void>;
   /** 큐·잠금의 Redis 접두사. */
   prefix: string;
 }
@@ -110,6 +111,10 @@ async function revokeConnections(deps: DeletionDeps, userId: string): Promise<vo
     await tryRevoke(deps, () => deps.revoke!(row));
   }
   // 승인을 기다리는 흐름을 먼저 지워 그 뒤에 토큰이 저장되지 않게 한다.
+  await deps.db.delete(financeFlows).where(eq(financeFlows.userId, userId));
+  for (const row of await deps.db.select().from(financeConnections).where(eq(financeConnections.userId, userId))) {
+    if (deps.revokeFinance) await tryRevoke(deps, () => deps.revokeFinance!(row));
+  }
   await deps.db.delete(mcpDeviceFlows).where(eq(mcpDeviceFlows.userId, userId));
   const mcp = await deps.db.select().from(mcpConnections).where(eq(mcpConnections.userId, userId));
   for (const row of mcp) {
@@ -123,6 +128,8 @@ async function closeAccess(deps: DeletionDeps, userId: string): Promise<void> {
   await revokeLoginState(deps.redis, userId);
   await deps.loginStates?.delete({ userId });
   await deps.db.delete(connections).where(eq(connections.userId, userId));
+  await deps.db.delete(financeFlows).where(eq(financeFlows.userId, userId));
+  await deps.db.delete(financeConnections).where(eq(financeConnections.userId, userId));
   await deps.db.delete(mcpDeviceFlows).where(eq(mcpDeviceFlows.userId, userId));
   await deps.db.delete(mcpFlows).where(eq(mcpFlows.userId, userId));
   await deps.db.delete(mcpConnections).where(eq(mcpConnections.userId, userId));

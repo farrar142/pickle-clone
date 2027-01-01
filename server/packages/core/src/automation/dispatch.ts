@@ -2,7 +2,7 @@
 import { and, asc, count, eq, gte, inArray, isNotNull, isNull, lt, ne, notInArray } from 'drizzle-orm';
 import { logFailure } from '@pickle/agent';
 import { automationEvents, automations, scheduleRuns, users, type DbExecutor } from '@pickle/db';
-import { lockScheduleOwner, optionsOf, publishEvent, runsOfDay, UNFINISHED_RUNS } from '@pickle/events';
+import { lockScheduleOwner, optionsOf, publishEvent, runsOfDay, UNFINISHED_RUNS, usageStanding } from '@pickle/events';
 import { MISS_AFTER_MS, wallTime } from '@pickle/protocol';
 import { callsLater } from '../base/contactGate.js';
 import { unusableCallText } from '../schedule/storedCall.js';
@@ -47,6 +47,7 @@ type Start = { kind: 'wait' } | { kind: 'skip'; limit: boolean } | { kind: 'run'
 /** 작업 실행: 신호 행을 잠그고 `run_id` 가 빈 때만, 실행·작업·`run_id` 를 한 트랜잭션에 적는다. */
 async function startTask(deps: FeatureDeps, a: AutomationRow, eventId: string): Promise<Start | null> {
   const now = deps.now();
+  const exhausted = (await usageStanding(deps.db, a.userId, now)) !== 'ok';
   return deps.db.transaction(async (tx) => {
     const user = await lockScheduleOwner(tx, a.userId);
     const [event] = await tx.select().from(automationEvents).where(eq(automationEvents.id, eventId)).for('update');
@@ -56,7 +57,8 @@ async function startTask(deps: FeatureDeps, a: AutomationRow, eventId: string): 
       await settle(tx, eventId, 'skipped');
       return { kind: 'skip', limit };
     };
-    if (late) return skip(false);
+    // 소진이면 건너뛴 것으로 끝낸다(다시 처리하지 않는다).
+    if (late || exhausted) return skip(false);
     const [busy] = await tx.select({ id: scheduleRuns.id }).from(scheduleRuns).where(and(eq(scheduleRuns.automationId, a.id), inArray(scheduleRuns.status, UNFINISHED_RUNS))).limit(1);
     if (busy) return { kind: 'wait' };
     const slot = wallTime(event.createdAt, user.timezone);
@@ -114,6 +116,9 @@ export async function dispatchEvent(deps: FeatureDeps, eventId: string, card?: (
     }
     return;
   }
+
+  // 일정 카드는 모델이 읽어야 해 소진이면 건너뛴다. 알리기만 하는 규칙은 돈다.
+  if (a.action === 'event_card' && card && (await usageStanding(deps.db, a.userId, deps.now())) !== 'ok') return void (await settle(deps.db, eventId, 'skipped'));
 
   if (a.action === 'event_card' && card) {
     await card().catch(async (e) => {

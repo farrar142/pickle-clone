@@ -1,10 +1,11 @@
 // 아침 브리핑(schedule.briefing·briefing_deliver)(#483, 명세 06 §4). 준비 job 은 읽는 모델의 메일 요약만 만들고,
 // 모델 없는 부분은 보내는 때에 만든다. 메일·일정 글은 job 데이터·알림·로그에 남기지 않는다.
-import { and, desc, eq, gt, inArray, isNull, lt, lte, ne, or } from 'drizzle-orm';
+import { withoutUsage } from '@pickle/agent';
+import { and, desc, eq, gt, inArray, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { briefingToolSet, inLocale, material, nowLine, runReader, TURN_ON_BRIEFING, speechWord, type AgentCall } from '@pickle/agent';
 import { cards, connections, memories, pendingActions, peerErrands, peerProposals, peerQuestions, permissionRequests, pickles, scheduleRuns, schedules, users } from '@pickle/db';
-import { BRIEFING_DEFAULT_TIME, BRIEFING_TITLE, briefingOffer, closeSettledOffers, createSchedule, insertCard, makeOffers, lockScheduleOwner, peerNameOf, postMessage, publishEnvelope, UNFINISHED_RUNS, hasCalendarDevice, userLocale } from '@pickle/events';
-import { BRIEFING_CARD_REF, DEFAULT_TIME_ZONE, instantOf, parseScheduleRule, wallTime, type BriefingCardState, type BriefingInclude } from '@pickle/protocol';
+import { BRIEFING_DEFAULT_TIME, BRIEFING_TITLE, closeOpenOffers, createSchedule, insertCard, offerDeclined, ScheduleError, lockScheduleOwner, peerNameOf, publishEnvelope, UNFINISHED_RUNS, hasCalendarDevice, userLocale } from '@pickle/events';
+import { BRIEFING_CARD_REF, DEFAULT_TIME_ZONE, instantOf, isOAuthProvider, nextOccurrence, parseScheduleRule, wallTime, type BriefingCardState, type BriefingInclude } from '@pickle/protocol';
 import { heldBriefingLine, takeHeld } from '@pickle/core/notify/heldNotices.js';
 import { inBriefingWindow } from '@pickle/core/notify/quiet.js';
 import type { CalendarAddPayload } from '../connect/addEvent.js';
@@ -20,7 +21,8 @@ import { deliverableRun, finishRun, heartbeatRun, readyRun, startRun } from '@pi
 export const READY_PUSH_TITLE = '아침 브리핑이 준비됐어요';
 export const LOCKED_NOTE = '앱을 열면 메일과 일정을 다시 읽어요';
 export const UNREAD_NOTE = '메일·일정 일부는 읽지 못했어요';
-export const EMPTY_NOTE = '오늘은 따로 전할 것이 없어요';
+export const EMPTY_NOTE = '오늘은 챙길 일이 없어요';
+export const CONNECT_NOTE = '메일이나 캘린더를 연결하면 함께 정리해요';
 
 export const BRIEFING_SYSTEM = [
   '너는 아침 브리핑에 넣을 밤사이 메일을 요약하는 피클이다. 도구는 없다.',
@@ -35,6 +37,8 @@ const MAIL_SCAN = 100;
 const MAIL_SHOWN = 10;
 const EVENT_SHOWN = 10;
 const DECISION_SHOWN = 10;
+const SCHEDULED_SHOWN = 10;
+const START_BATCH = 200;
 const SUMMARY_LINES = 5;
 const SUMMARY_MAILS = 30;
 const HEARTBEAT_MS = 60_000;
@@ -78,7 +82,7 @@ async function eachConnection<T>(deps: FeatureDeps, userId: string, on: 'mail' |
     .where(and(eq(connections.userId, userId), eq(connections.status, 'connected'), eq(on === 'mail' ? connections.mailOn : connections.calendarOn, true)));
   const out: Reading<T> = { items: [], locked: false, failed: false };
   for (const { id, provider } of rows) {
-    if (on === 'calendar' && provider !== 'google') continue;
+    if (on === 'calendar' && !isOAuthProvider(provider)) continue;
     try {
       out.items.push(...(await read(id)));
     } catch (e) {
@@ -220,7 +224,7 @@ export async function decisionLines(deps: FeatureDeps, userId: string): Promise<
   const actions = await deps.db
     .select({ payload: pendingActions.payload })
     .from(pendingActions)
-    .where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'calendar_add'), inArray(pendingActions.state, ['open', 'failed']), or(isNull(pendingActions.expiresAt), gt(pendingActions.expiresAt, now))))
+    .where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'calendar_add'), inArray(pendingActions.state, ['open', 'failed']), sql`${pendingActions.payload}->>'undo' is distinct from 'true'`, or(isNull(pendingActions.expiresAt), gt(pendingActions.expiresAt, now))))
     .orderBy(pendingActions.createdAt);
   out.push(
     ...actions.map((a) => {
@@ -250,6 +254,30 @@ export async function decisionLines(deps: FeatureDeps, userId: string): Promise<
   return out.slice(0, DECISION_SHOWN);
 }
 
+/** 오늘 남은 예약한 작업. 브리핑 자신은 뺀다. */
+async function scheduledToday(deps: FeatureDeps, userId: string, at: Date, timeZone: string): Promise<{ lines: string[]; external: boolean }> {
+  const rows = await deps.db
+    .select({ title: schedules.title, rule: schedules.rule, tainted: schedules.tainted })
+    .from(schedules)
+    .where(and(eq(schedules.userId, userId), eq(schedules.state, 'on'), isNull(schedules.deletedAt), ne(schedules.kind, 'briefing')));
+  const { to } = dayOf(at, timeZone);
+  const today = rows
+    .flatMap((r) => {
+      const rule = parseScheduleRule(r.rule);
+      const next = rule && nextOccurrence(rule, timeZone, new Date(at.getTime() - 1));
+      return next && next.at < to ? [{ ...r, at: next.at }] : [];
+    })
+    .sort((a, b) => a.at.getTime() - b.at.getTime())
+    .slice(0, SCHEDULED_SHOWN);
+  return { lines: today.map((r) => `${clock(r.at, timeZone)} ${outsideLine(r.title, 80)}`), external: today.some((r) => r.tainted) };
+}
+
+/** 메일도 캘린더도 이은 적이 없다(끊는 중인 것은 뺀다). */
+async function unconnected(deps: FeatureDeps, userId: string): Promise<boolean> {
+  const [c] = await deps.db.select({ id: connections.id }).from(connections).where(and(eq(connections.userId, userId), ne(connections.status, 'disconnecting'))).limit(1);
+  return !c && !(await hasCalendarDevice(deps.db, userId));
+}
+
 /** 보내기: 카드 하나와 고정 문구의 알림. 두 번 불러도 카드는 하나다. */
 export async function deliverBriefing(deps: FeatureDeps, runId: string): Promise<void> {
   const found = await deliverableRun(deps, runId);
@@ -268,9 +296,13 @@ export async function deliverBriefing(deps: FeatureDeps, runId: string): Promise
   const phone = include.calendar !== false && !events?.locked && (await hasCalendarDevice(deps.db, userId)) ? await phoneToday(deps, userId, at, timeZone) : null;
   const locked = !!(mails?.locked || events?.locked);
   const decisions = include.decisions === false ? [] : await decisionLines(deps, userId);
+  // 예약한 작업 칸과 연결 안내는 연결이 없는 사람의 것이다.
+  const alone = (include.mail !== false || include.calendar !== false) && (await unconnected(deps, userId));
+  const scheduled = alone && include.calendar !== false ? await scheduledToday(deps, userId, at, timeZone) : null;
+  const hint = alone ? CONNECT_NOTE : null;
 
   const out = await deps.db.transaction(async (tx) => {
-    await lockScheduleOwner(tx, userId);
+    const user = await lockScheduleOwner(tx, userId);
     const [live] = await tx
       .select({ status: scheduleRuns.status, summary: scheduleRuns.summary })
       .from(scheduleRuns)
@@ -279,7 +311,7 @@ export async function deliverBriefing(deps: FeatureDeps, runId: string): Promise
       .for('update', { of: scheduleRuns });
     if (!live || !UNFINISHED_RUNS.includes(live.status)) return null;
     const [sent] = await tx.select({ id: cards.id }).from(cards).where(eq(cards.briefingRunId, runId)).limit(1);
-    if (sent) return { envs: [], sent: false };
+    if (sent) return { envs: [], sent: false, asks: false };
     // 읽는 사이에 끊었거나 끈 연결의 것은 넣지 않는다.
     const now = await tx.select({ id: connections.id, mailOn: connections.mailOn, calendarOn: connections.calendarOn }).from(connections).where(and(eq(connections.userId, userId), eq(connections.status, 'connected'))).for('share');
     const mailOk = new Set(now.filter((c) => c.mailOn).map((c) => c.id));
@@ -299,18 +331,20 @@ export async function deliverBriefing(deps: FeatureDeps, runId: string): Promise
       if (today.length > 0) sections.push({ title: '오늘 일정', lines: today.slice(0, EVENT_SHOWN).map((ev) => eventLine(ev, timeZone)), external: true });
     }
     if (decisions.length > 0) sections.push({ title: '결정할 일', lines: decisions });
-    // 08:00~08:10 에 가는 브리핑은 밤사이 모은 것의 알림을 대신한다(명세 11 §11).
-    const held = inBriefingWindow(deps.now(), timeZone) ? (await takeHeld(tx, userId)).count : 0;
+    if (scheduled && scheduled.lines.length > 0) sections.push({ title: '오늘의 예약한 작업', lines: scheduled.lines, ...(scheduled.external ? { external: true } : {}) });
+    // 조용한 시간이 끝난 뒤 10분 안에 가는 브리핑은 밤사이 모은 것의 알림을 대신한다(명세 11 §11).
+    const taken = user && inBriefingWindow(deps.now(), timeZone, user) ? await takeHeld(tx, userId) : null;
+    const held = taken?.count ?? 0;
     const read = locked ? LOCKED_NOTE : mails?.failed || events?.failed ? UNREAD_NOTE : sections.length === 0 && held === 0 ? EMPTY_NOTE : null;
-    const note = [read, ...(phone && phone.items === null ? [PHONE_UNREAD_TEXT] : []), ...(held > 0 ? [heldBriefingLine(held)] : [])].filter(Boolean).join('\n') || null;
+    const note = [read, hint, ...(phone && phone.items === null ? [PHONE_UNREAD_TEXT] : []), ...(held > 0 ? [heldBriefingLine(held)] : [])].filter(Boolean).join('\n') || null;
     const state: BriefingCardState = { runId, title: BRIEFING_TITLE, sections, note };
     const { envs } = await insertCard(tx, { userId, bundleRef: BRIEFING_CARD_REF, state, briefingRunId: runId });
-    return { envs, sent: true };
+    return { envs, sent: true, asks: !!taken?.asks };
   });
   if (!out) return;
   for (const env of out.envs) await publishEnvelope(deps.redis, userId, env);
   await finishRun(deps, runId, 'succeeded');
-  if (out.sent) await deps.push.sendNotice?.(userId, { type: 'briefing', title: READY_PUSH_TITLE });
+  if (out.sent) await deps.push.sendNotice?.(userId, { type: 'briefing', title: READY_PUSH_TITLE }, out.asks ? { chatPost: false } : undefined);
 }
 
 /** 오늘의 휴대폰 일정. 휴대폰이 답하지 않으면 `items` 가 null 이다. */
@@ -331,13 +365,11 @@ async function enabledText(deps: FeatureDeps, userId: string, time: string): Pro
 }
 
 /** 켜고 「브리핑 그만 받기」가 붙는 말풍선을 낸다. 이미 있으면 false. */
-async function turnOn(deps: FeatureDeps, userId: string, madeBy: 'user' | 'pickle', time: string): Promise<boolean> {
-  const { schedule, created } = await createSchedule(deps.db, deps.redis, { userId, kind: 'briefing', madeBy, title: BRIEFING_TITLE, rule: { every: 'daily', time } }, deps.now());
-  if (created) await postMessage(deps.db, deps.redis, { userId, role: 'pickle', kind: 'text', body: { text: await enabledText(deps, userId, time), scheduleId: schedule.id, scheduleKind: 'briefing' }, clientId: `schedule:${schedule.id}` });
+async function turnOn(deps: FeatureDeps, userId: string, madeBy: 'user' | 'pickle', time: string, automatic = false): Promise<boolean> {
+  const announce = await enabledText(deps, userId, time);
+  const { created } = await createSchedule(deps.db, deps.redis, { userId, kind: 'briefing', madeBy, title: BRIEFING_TITLE, rule: { every: 'daily', time }, automatic, announce }, deps.now());
   return created;
 }
-
-const readable = and(eq(connections.status, 'connected'), or(eq(connections.mailOn, true), eq(connections.calendarOn, true)));
 
 /** 브리핑이 켜진 사람의 따라잡기는 새벽이 아니라 준비 때 돈다(명세 06 §4). 준비가 하루 넘게 남은 날(매주)은 새벽에 돈다. */
 async function alignCatchUp(deps: FeatureDeps): Promise<void> {
@@ -358,9 +390,37 @@ async function deliverOverdue(deps: FeatureDeps): Promise<void> {
   for (const r of rows) await deliverBriefing(deps, r.id).catch((e) => console.error('[worker] 브리핑 보내기 실패', { runId: r.id, error: (e as Error).name }));
 }
 
+/**
+ * 가입을 마친 사람의 브리핑을 만든다(명세 21 §8). 새 사용자(`due`)는 다음 날부터 조용히, 그전부터 있던 사용자
+ * (비었거나 `offered`)는 처음 오는 때부터 채팅에 한 번 알린다. 만들면 `created` 가 되어 다시 고르지 않는다.
+ */
+async function startBriefings(deps: FeatureDeps): Promise<void> {
+  const rows = await deps.db
+    .select({ id: users.id, state: users.briefingState, timezone: users.timezone })
+    .from(users)
+    .where(and(eq(users.onboardingStep, 'done'), isNull(users.deletingAt), isNull(users.deletedAt), isNull(users.suspendedAt), or(isNull(users.briefingState), inArray(users.briefingState, ['due', 'offered']))))
+    .limit(START_BATCH);
+  for (const u of rows) {
+    try {
+      if (u.state === 'offered' && (await offerDeclined(deps.db, u.id))) {
+        await deps.db.update(users).set({ briefingState: 'removed' }).where(and(eq(users.id, u.id), eq(users.briefingState, 'offered')));
+        continue;
+      }
+      if (u.state === 'due') {
+        const tomorrow = dayOf(deps.now(), u.timezone).to;
+        await createSchedule(deps.db, deps.redis, { userId: u.id, kind: 'briefing', madeBy: 'user', title: BRIEFING_TITLE, rule: { every: 'daily', time: BRIEFING_DEFAULT_TIME }, automatic: true, after: new Date(tomorrow.getTime() - 1) }, deps.now());
+      } else await turnOn(deps, u.id, 'user', BRIEFING_DEFAULT_TIME, true);
+    } catch (e) {
+      // 그 사이에 끈 사람이다.
+      if (e instanceof ScheduleError && e.code === 'revived') continue;
+      console.error('[worker] 브리핑 만들기 실패', { userId: u.id, error: (e as Error).name });
+    }
+  }
+}
+
 async function sweep(deps: FeatureDeps): Promise<void> {
-  await closeSettledOffers(deps.db, deps.redis);
-  await makeOffers(deps.db, deps.redis, briefingOffer);
+  await startBriefings(deps);
+  await closeOpenOffers(deps.db, deps.redis);
   await alignCatchUp(deps);
   await deliverOverdue(deps);
 }
@@ -378,18 +438,17 @@ async function runTurnOn(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCal
 
 export const briefingFeature: WorkerFeature = {
   name: 'schedule-briefing',
-  scheduleJobs: { briefing: (deps, job) => prepare(deps, job.runId), briefing_deliver: (deps, job) => deliverBriefing(deps, job.runId) },
+  // 아침 브리핑은 사용량에서 깎지 않고, 다 쓴 날에도 보낸다(명세 21 §3).
+  scheduleJobs: { briefing: (deps, job) => withoutUsage('briefing', () => prepare(deps, job.runId)), briefing_deliver: (deps, job) => deliverBriefing(deps, job.runId) },
   sweep,
   async chatTools(deps, ctx) {
     const [mine] = await deps.db.select({ state: schedules.state }).from(schedules).where(and(eq(schedules.userId, ctx.userId), eq(schedules.kind, 'briefing'), isNull(schedules.deletedAt)));
     if (mine) {
-      return { tools: {}, guides: ['- 아침 브리핑의 시각·담을 것(include)·덧붙이는 부탁(quotes)은 그 예약을 update_schedule 로 바꿉니다. 멈춘 것은 사용자가 말했을 때 resume 으로 다시 켭니다.'], run: async () => [] };
+      return { tools: {}, guides: ['- 아침 브리핑의 시각·담을 것(include)·덧붙이는 부탁(quotes)은 그 예약을 update_schedule 로 바꿉니다. 멈춘 것은 사용자가 말했을 때 resume 으로 다시 켭니다.'], plain: true, run: async () => [] };
     }
-    const [conn] = await deps.db.select({ id: connections.id }).from(connections).where(and(eq(connections.userId, ctx.userId), readable)).limit(1);
-    if (!conn) return null;
     return {
       tools: briefingToolSet(),
-      guides: ['- 아침 브리핑은 지금 꺼져 있습니다. 사용자가 켜 달라고 말하면 turn_on_briefing 을 씁니다(create_schedule 이 아닙니다). 사용자가 말하기 전에는 켜지 않습니다.'],
+      guides: ['- 아침 브리핑은 지금 꺼져 있습니다. 사용자가 켜 달라고 말하면 turn_on_briefing 을 씁니다(create_schedule 이 아닙니다). 사용자가 말하기 전에는 켜지 않습니다.'], plain: true,
       async run(calls) {
         const out: ChatToolResult[] = [];
         for (const call of calls) if (call.name === TURN_ON_BRIEFING) out.push({ ...(await runTurnOn(deps, ctx, call)), about: { op: 'create', tool: 'briefing', words: [], quotes: null } });

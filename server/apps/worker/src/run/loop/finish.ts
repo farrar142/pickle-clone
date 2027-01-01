@@ -1,12 +1,12 @@
 /** 끝내기: 답을 마무리해 닫거나, 그만두라는 말로 닫거나, 실패로 닫는다. */
-import { CANCELLED_TEXT } from '@pickle/events';
+import { CANCELLED_TEXT, periodStopText } from '@pickle/events';
 import { PAY_STOPPED_TEXT } from '@pickle/core/purchase/payGate.js';
 import { PageStalledError } from '@pickle/computer';
 import type { ModelMessage } from 'ai';
 import { declineToolSet, END_DECLINED, END_DECLINED_RESULT, logFailure, SYSTEM_BODY_FLAG, toolResultMessage, withoutInternalMarks } from '@pickle/agent';
-import { closeTaskTx, lockTaskCardTx, postMessage, publishEnvelope, pcEndedText, pcStopOf } from '@pickle/events';
-import { and, eq } from 'drizzle-orm';
-import { pendingActions } from '@pickle/db';
+import { closeTaskTx, keepSample, lockTaskCardTx, postMessage, publishEnvelope, pcEndedText, pcStopOf } from '@pickle/events';
+import { and, asc, eq } from 'drizzle-orm';
+import { pendingActions, tasks, taskSteps } from '@pickle/db';
 import { saveResultFiles } from '@pickle/core/task/artifacts.js';
 import { actionsDone } from '@pickle/core/task/interrupt.js';
 import { taskMarks } from '@pickle/core/base/marks.js';
@@ -67,7 +67,13 @@ export async function finish(d: Desk, s: State): Promise<void> {
   const answer = withReceipts(s.answer, d.receipts);
 
   // 요약 말풍선 → 파일 카드 순서(채팅에서 요약 밑에 카드가 붙는다). 보관에 실패하면 작업은 실패로 닫힌다.
-  await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: d.heading + answer, taskCardId: d.card.id, ...d.fromAutomation }, clientId: `task-final:${taskId}`, ...(await taskMarks(db, taskId)) });
+  const [own] = await db.select({ sampleOk: tasks.sampleOk, title: tasks.title }).from(tasks).where(eq(tasks.id, taskId));
+  const final = await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: d.heading + answer, taskCardId: d.card.id, ...d.fromAutomation }, clientId: `task-final:${taskId}`, sampleOk: !!own?.sampleOk, ...(await taskMarks(db, taskId)) });
+  if (own?.sampleOk && final.created) {
+    // 작업 기록은 제목과 쓴 도구의 차례만 담는다: 단계의 글에는 웹에서 읽은 말이 섞인다.
+    const steps = await db.select({ tool: taskSteps.tool }).from(taskSteps).where(eq(taskSteps.taskId, taskId)).orderBy(asc(taskSteps.seq));
+    await keepSample(db, userId, final.message.id, `${own.title ?? ''}\n${steps.map((x) => x.tool).join(' ')}\n${answer}`, 'pickle');
+  }
   d.answered = true;
   if (s.fileWriteTried && !s.fileWritten) throw new FileNotSavedError('file_write 가 하나도 성공하지 못했다');
   // 마지막 도구가 실패한 채 말로만 끝난 일(페이지를 못 열어 문서를 못 만든 경우)은 완료가 아니다.
@@ -120,7 +126,7 @@ export async function finish(d: Desk, s: State): Promise<void> {
     { op: 'replace', path: '/status', value: 'succeeded' },
     { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() },
   ]);
-  if (closed) await d.notify(true, oneLine(declined ? `${unable ? UNABLE_TEXT : declinedText} · ${answer}` : answer), declined);
+  if (closed) await d.notify(!unable, oneLine(declined ? `${unable ? UNABLE_TEXT : declinedText} · ${answer}` : answer), declined);
 }
 
 /** `browser_read` 가 한 번이라도 페이지를 읽었는가. 읽은 결과의 첫 줄은 `제목 — 주소` 다. */
@@ -160,7 +166,7 @@ export async function fail(d: Desk, s: State, e: unknown): Promise<void> {
     if (!closed) return;
     if (env) await publishEnvelope(redis, userId, env);
     await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: START_STALLED_TEXT, [SYSTEM_BODY_FLAG]: true, taskCardId: d.card.id }, clientId: `task-failed:${taskId}` }).catch((pe) => console.error('[worker] 실패 안내 실패', { taskId }, pe));
-    await d.notify(true, `${UNABLE_TEXT} · ${START_STALLED_TEXT}`, true);
+    await d.notify(false, `${UNABLE_TEXT} · ${START_STALLED_TEXT}`, true);
     return;
   }
   const closed = await d.close('failed', { errorCode: code, finishedAt }, [
@@ -173,7 +179,9 @@ export async function fail(d: Desk, s: State, e: unknown): Promise<void> {
     // 피클이 이미 답으로 사정을 말했으면(결과 없음·파일 못 씀) 고정 문구는 겹쳐 붙이지 않는다. 카드의 「실패」로 충분하고,
     // 남긴 문서는 뒤따르는 파일 카드가 보여 준다(문서가 남았을 때도 말풍선이 둘이 되어 뜻이 겹쳤다, S22).
     const silent = d.answered && (code === 'no_result' || code === 'file_not_saved');
-    const text = taskFailedText(code, kept, !(s.permitted ? s.touchedAfterAnswer : s.everTouched));
+    // 주·월·년 한도로 멈췄으면 그 한도와 다시 쓸 수 있는 때를 말한다.
+    const stop = code === 'usage_over' ? await periodStopText(db, userId, d.now()) : null;
+    const text = stop ?? taskFailedText(code, kept, !(s.permitted ? s.touchedAfterAnswer : s.everTouched));
     if (!silent) await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text, [SYSTEM_BODY_FLAG]: true, taskCardId: d.card.id }, clientId: `task-failed:${taskId}` }).catch((pe) => console.error('[worker] 실패 안내 실패', { taskId }, pe));
     if (kept > 0) await saveResultFiles({ db, redis, store: deps.store!, userId, taskId, files: s.files.list() }).catch((se) => logFailure('task_files_not_kept', { taskId }, se));
     await d.notify(false, oneLine(text));

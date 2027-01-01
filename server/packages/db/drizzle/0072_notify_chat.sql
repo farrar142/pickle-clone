@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD COLUMN "notify_chat" boolean DEFAULT true NOT NULL;

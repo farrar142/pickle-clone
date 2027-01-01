@@ -1,6 +1,7 @@
 // 음성 에이전트(`voice` 명령, 명세 07 §3). `voice` 큐의 통화마다 방에 들어가 듣고 말한다.
+import { secretVaultFromEnv } from '@pickle/vault';
 import { Worker } from 'bullmq';
-import { createModelRouter, loadLlmConfig, loadModelProviders, withModelPurpose, errorKind } from '@pickle/agent';
+import { createModelRouter, loadLlmConfig, loadModelProviders, withModelPurpose, withoutUsage, errorKind } from '@pickle/agent';
 import { createDb, databaseUrlFromEnv } from '@pickle/db';
 import { callSayChannel, createRedis, Subscriber, subscriberConnection, openStagingModels } from '@pickle/events';
 import { loadCallSettings } from '@pickle/protocol';
@@ -47,8 +48,11 @@ if (!settings.enabled) {
       setTimeout(removeInbound, CLEANUP_RETRY_MS).unref();
     });
   removeInbound();
+  // 주소만 있고 토큰이 없는 배치에서는 키패드 값 없이 뜬다.
+  const secrets = process.env.VAULT_GATE_WORKER_TOKEN ? secretVaultFromEnv('worker') : null;
   const deps: AgentDeps = {
     ...base,
+    ...(secrets ? { secrets } : {}),
     ...(sipLines ? { sipLine: (room) => sipLines.line(room), realPhone: { plan: settings.phonePlan, numberHashKey: settings.phoneSip!.numberHashKey } } : {}),
     clock: {
       now: Date.now,
@@ -82,7 +86,7 @@ if (!settings.enabled) {
   };
 
   const stopping = new AbortController();
-  const worker = new Worker<VoiceJob>(QUEUE_VOICE, (job) => withModelPurpose('call', () => runCall(deps, job.data, stopping.signal)), {
+  const worker = new Worker<VoiceJob>(QUEUE_VOICE, (job) => withModelPurpose('call', () => withoutUsage('phone_call', () => runCall(deps, job.data, stopping.signal))), {
     connection: redis.duplicate(),
     prefix: DEFAULT_PREFIX,
     // 앱 통화의 자리와 실제 전화의 회선을 함께 받는다.

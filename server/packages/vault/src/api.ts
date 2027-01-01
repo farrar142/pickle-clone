@@ -2,7 +2,7 @@
 import type { CommandEnvelope, SignedMessage, VaultNodeInfo, VaultRecord } from './record.js';
 import type { LogFamily } from './vault.js';
 
-export type VaultItemKind = 'login' | 'card' | 'secret';
+export type VaultItemKind = 'login' | 'card' | 'secret' | 'info';
 
 export interface VaultKeyView {
   keyId: string;
@@ -17,6 +17,8 @@ export interface CardPublic {
   last4: string;
   exp: string;
   holder: string;
+  /** 선택 칸. 없으면 싣지 않는다. */
+  zip?: string;
 }
 
 export interface VaultItemView {
@@ -80,7 +82,7 @@ export interface SaveItemResponse {
   id: string;
 }
 
-/** `POST /v1/vault/requests/{id}/complete`: 양식에 따라 항목, 맡긴 값, 접근(`{}`), 카드 넣는 곳(`{ bind }`). */
+/** `POST /v1/vault/requests/{id}/complete`: 양식에 따라 항목, 맡긴 값, 접근(`{}`), 넣는 곳의 확인(`{ bind }`). */
 export type CompleteRequest = SaveItemRequest | { oneTimeId: string } | { bind: string } | Record<string, never>;
 
 export interface CompleteResponse {

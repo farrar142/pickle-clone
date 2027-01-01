@@ -1,7 +1,7 @@
 // 번호 연락처 `/v1/phonebook`(명세 15 §6). 이름과 번호는 로그에 남기지 않는다.
 import { and, count, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { devices, phoneCalls, phonebookDeleted, phonebookEntries, phonebookLinks, phonebookSyncs, phonebookUnlinked, sessions, verifiedPhones, type DbExecutor } from '@pickle/db';
+import { devices, phoneCalls, phonebookDeleted, phonebookEntries, phonebookLinks, phonebookSyncs, phonebookUnlinked, sessions, verifiedPhones, type DbExecutor, users } from '@pickle/db';
 import {
   closePhoneAction,
   dropOrphanContacts,
@@ -21,8 +21,9 @@ import {
   type PhonebookNumber,
   type PhonebookNumbers,
   type PhonebookPerson as Person,
+  bumpShareVersion,
 } from '@pickle/events';
-import { ownMobileNumber } from '@pickle/protocol';
+import { ownMobileNumber, PEER_SHARES } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { closeConnectCards } from '../connectCards.js';
@@ -184,7 +185,9 @@ export function registerPhonebookRoutes(app: FastifyInstance, ctx: AppContext): 
     const synced = await db.select().from(phonebookSyncs).where(and(eq(phonebookSyncs.userId, userId), isNotNull(phonebookSyncs.endedAt))).orderBy(desc(phonebookSyncs.endedAt));
     const ids = [...new Set([...synced.map((s) => s.deviceId), ...people.flatMap((p) => (p.deviceId ? [p.deviceId] : []))])];
     const known = ids.length ? await db.select({ id: devices.id, model: devices.model }).from(devices).where(and(eq(devices.userId, userId), inArray(devices.id, ids))) : [];
+    const [u] = await db.select({ share: users.phoneContactsShare }).from(users).where(eq(users.id, userId)).limit(1);
     return {
+      peerShare: u!.share,
       // 앱이 「동의하고 연결」을 누른 계정을 가린다.
       account: userId,
       devices: ids.map((deviceId) => ({
@@ -310,7 +313,7 @@ export function registerPhonebookRoutes(app: FastifyInstance, ctx: AppContext): 
       }
       await tx.delete(phonebookSyncs).where(and(eq(phonebookSyncs.userId, userId), eq(phonebookSyncs.deviceId, deviceId), ne(phonebookSyncs.id, sync.id)));
       await tx.update(phonebookSyncs).set({ endedAt: new Date(now()) }).where(eq(phonebookSyncs.id, sync.id));
-      envs.push(...(await closeConnectCards(tx, userId, 'phonebook')));
+      envs.push(...(await closeConnectCards(tx, userId, 'phonebook')).envs);
       const [n] = await tx.select({ n: count() }).from(phonebookEntries).where(mine);
       // `total` 이 10,000 을 넘었거나 조각에서 잘렸다.
       return { envs, result: { count: n!.n, capped: sync.total > MAX_ENTRIES } };
@@ -328,10 +331,16 @@ export function registerPhonebookRoutes(app: FastifyInstance, ctx: AppContext): 
       const rows = await tx.select({ id: phonebookEntries.id }).from(phonebookEntries).where(and(eq(phonebookEntries.userId, userId), eq(phonebookEntries.deviceId, deviceId)));
       const envs = await remove(tx, userId, rows.map((r) => r.id));
       await tx.delete(phonebookSyncs).where(and(eq(phonebookSyncs.userId, userId), eq(phonebookSyncs.deviceId, deviceId)));
-      // 주소록이 하나도 남지 않으면 삭제 기억도 지운다(명세 17 §6).
-      if (config.sms) {
-        const [left] = await tx.select({ n: count() }).from(phonebookEntries).where(eq(phonebookEntries.userId, userId));
-        if (!left!.n) {
+      const [left] = await tx.select({ n: count() }).from(phonebookEntries).where(eq(phonebookEntries.userId, userId));
+      const [synced] = await tx.select({ n: count() }).from(phonebookEntries).where(and(eq(phonebookEntries.userId, userId), isNotNull(phonebookEntries.deviceId)));
+      if (!synced!.n) {
+        // 다시 가져오면 「말하지 않음」부터다.
+        const off = await tx.update(users).set({ phoneContactsShare: 'never' }).where(and(eq(users.id, userId), eq(users.phoneContactsShare, 'by_level'))).returning({ id: users.id });
+        if (off.length) await bumpShareVersion(tx, userId);
+      }
+      if (!left!.n) {
+        // 주소록이 하나도 남지 않으면 삭제 기억도 지운다(명세 17 §6).
+        if (config.sms) {
           await tx.delete(phonebookDeleted).where(eq(phonebookDeleted.userId, userId));
           await tx.delete(phonebookUnlinked).where(eq(phonebookUnlinked.userId, userId));
         }
@@ -340,6 +349,18 @@ export function registerPhonebookRoutes(app: FastifyInstance, ctx: AppContext): 
     });
     await publish(userId, envs);
     await drop(userId);
+    return reply.status(204).send();
+  });
+
+  route('PATCH', '/v1/phonebook', async (req, reply, userId) => {
+    const body = (req.body ?? {}) as { peerShare?: unknown };
+    const peerShare = PEER_SHARES.find((p) => p === body.peerShare);
+    if (!peerShare || Object.keys(body).length !== 1) throw invalid();
+    await db.transaction(async (tx) => {
+      const [u] = await tx.select({ share: users.phoneContactsShare }).from(users).where(eq(users.id, userId)).for('update');
+      if (peerShare === 'never' && u!.share !== 'never') await bumpShareVersion(tx, userId);
+      await tx.update(users).set({ phoneContactsShare: peerShare }).where(eq(users.id, userId));
+    });
     return reply.status(204).send();
   });
 

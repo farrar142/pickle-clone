@@ -25,8 +25,9 @@ internal fun ReplyBar() {
     val actions = LocalBubbleActions.current ?: return
     val quote = actions.replying ?: return
     Row(Modifier.fillMaxWidth().padding(start = PickleTheme.spacing.lg), verticalAlignment = Alignment.CenterVertically) {
+        val label = replyLabel(quote, actions.pickleName)
         Text(
-            "↩ " + quote.text.replace('\n', ' '),
+            "↩ " + (label?.let { "$it · " } ?: "") + quote.text.replace('\n', ' '),
             Modifier.weight(1f),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

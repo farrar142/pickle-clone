@@ -6,14 +6,18 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.res.Configuration
-import android.content.res.Resources
 import android.graphics.BitmapFactory
+import android.os.Bundle
+import android.os.SystemClock
 import android.view.View
 import android.widget.RemoteViews
 import app.pickleclone.R
+import app.pickleclone.inAppLanguage
 import app.pickleclone.protocol.PickleLook
 import app.pickleclone.protocol.WireJson
+import app.pickleclone.ui.widget.SoundAction
+import app.pickleclone.ui.widget.SoundState
+import app.pickleclone.ui.widget.SoundTrack
 import app.pickleclone.ui.widget.WidgetOpen
 import app.pickleclone.ui.widget.WidgetPin
 import app.pickleclone.ui.widget.WidgetSnapshot
@@ -22,6 +26,9 @@ import org.json.JSONObject
 
 /** 2×1 의 이름은 이 글자 크기를 넘으면 숨긴다. 두 버튼 자리를 지킨다. */
 private const val NAME_MAX_FONT_SCALE = 1.15f
+
+/** 이 폭부터 큰 위젯이 소리 버튼을 보인다(4칸). */
+private const val WIDE_MIN_DP = 250
 
 private fun folder(context: Context) = File(context.filesDir, "widget")
 
@@ -66,10 +73,23 @@ fun updateWidgets(context: Context) {
 
 abstract class PickleWidget(private val layout: Int, private val hidesName: Boolean) : AppWidgetProvider() {
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        appWidgetManager.updateAppWidget(appWidgetIds, widgetViews(context, layout, hidesName))
+        // 좁게 놓은 큰 위젯에는 소리 버튼이 들어가지 않는다.
+        for (id in appWidgetIds) {
+            val wide = !hidesName && appWidgetManager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH) >= WIDE_MIN_DP
+            appWidgetManager.updateAppWidget(id, widgetViews(context, if (wide) R.layout.widget_wide else layout, hidesName))
+        }
+    }
+
+    override fun onAppWidgetOptionsChanged(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) {
+        onUpdate(context, appWidgetManager, intArrayOf(appWidgetId))
     }
 
     override fun onReceive(context: Context, intent: Intent) {
+        // 켠 뒤·업데이트 뒤에 오는 갱신: 서비스가 없는데 틀고 있다고 적혀 있으면 지운다.
+        if (intent.action == AppWidgetManager.ACTION_APPWIDGET_UPDATE && !SoundService.running) {
+            val prefs = SoundPrefs(context)
+            prefs.load().takeIf { it.active }?.let { prefs.save(it.stopped()) }
+        }
         if (intent.action == Intent.ACTION_LOCALE_CHANGED) updateWidgets(context) else super.onReceive(context, intent)
     }
 }
@@ -80,7 +100,8 @@ class LargeWidget : PickleWidget(R.layout.widget_large, hidesName = false)
 
 private fun widgetViews(context: Context, layout: Int, hidesName: Boolean): RemoteViews {
     val snapshot = runCatching { JSONObject(nameFile(context).readText()) }.getOrNull()
-    val phone = phoneLanguage(context)
+    // 런처는 레이아웃의 글자를 휴대폰 언어로 읽는다. 앱에서 고른 언어로 여기서 채운다.
+    val phone = context.inAppLanguage()
     val name = snapshot?.optString("name").orEmpty().ifBlank { phone.getString(R.string.widget_default_name) }
     val look = snapshot?.optJSONObject("look")
     val picture = pictureFile(context).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
@@ -89,6 +110,8 @@ private fun widgetViews(context: Context, layout: Int, hidesName: Boolean): Remo
         setInt(R.id.widget_root, "setBackgroundResource", background(look?.takeIf { it.optString("kind") == "plain" }?.optString("color")))
         if (picture != null) setImageViewBitmap(R.id.widget_picture, picture) else setImageViewResource(R.id.widget_picture, R.drawable.widget_pickle)
         setTextViewText(R.id.widget_name, name)
+        setTextViewText(R.id.widget_chat, phone.getString(R.string.widget_chat))
+        setTextViewText(R.id.widget_call, phone.getString(R.string.widget_call))
         val hidden = hidesName && context.resources.configuration.fontScale > NAME_MAX_FONT_SCALE
         setViewVisibility(R.id.widget_name, if (hidden) View.GONE else View.VISIBLE)
         setContentDescription(R.id.widget_chat, phone.getString(if (endsWithVowel(name)) R.string.widget_chat_desc_vowel else R.string.widget_chat_desc, name))
@@ -96,12 +119,35 @@ private fun widgetViews(context: Context, layout: Int, hidesName: Boolean): Remo
         setOnClickPendingIntent(R.id.widget_root, openIntent(context, WidgetOpen.Chat))
         setOnClickPendingIntent(R.id.widget_chat, openIntent(context, WidgetOpen.Chat))
         setOnClickPendingIntent(R.id.widget_call, openIntent(context, WidgetOpen.Call))
+        if (layout == R.layout.widget_wide) soundViews(context, phone, SoundPrefs(context).load())
     }
 }
 
-/** 위젯의 문구는 앱에서 고른 언어가 아니라 휴대폰 언어를 따른다. 버튼 글자는 런처가 그렇게 읽는다. */
-private fun phoneLanguage(context: Context): Context =
-    context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocales(Resources.getSystem().configuration.locales) })
+private fun RemoteViews.soundViews(context: Context, phone: Context, state: SoundState) {
+    val ambient = when (state.ambient) {
+        SoundTrack.Rain -> R.string.widget_sound_rain
+        SoundTrack.Waves -> R.string.widget_sound_waves
+        else -> R.string.widget_sound
+    }
+    setTextViewText(R.id.widget_music, phone.getString(if (state.music) R.string.widget_music_on else R.string.widget_music))
+    setTextViewText(R.id.widget_sound, phone.getString(ambient))
+    setTextViewText(R.id.widget_volume, phone.getString(R.string.widget_volume, state.volume))
+    val left = state.timerEndsAt - System.currentTimeMillis()
+    val counting = state.timerMinutes > 0 && left > 0
+    setViewVisibility(R.id.widget_countdown, if (counting) View.VISIBLE else View.GONE)
+    setChronometerCountDown(R.id.widget_countdown, true)
+    setChronometer(R.id.widget_countdown, SystemClock.elapsedRealtime() + left, null, counting)
+    setTextViewText(R.id.widget_timer, if (counting) phone.getString(R.string.widget_timer_minutes, state.timerMinutes) else phone.getString(R.string.widget_timer))
+    setContentDescription(R.id.widget_volume_down, phone.getString(R.string.widget_volume_down))
+    setContentDescription(R.id.widget_volume_up, phone.getString(R.string.widget_volume_up))
+    for ((id, action) in listOf(
+        R.id.widget_music to SoundAction.Music,
+        R.id.widget_sound to SoundAction.Ambient,
+        R.id.widget_volume_down to SoundAction.VolumeDown,
+        R.id.widget_volume_up to SoundAction.VolumeUp,
+        R.id.widget_timer to SoundAction.Timer,
+    )) setOnClickPendingIntent(id, SoundService.intent(context, action))
+}
 
 /** 받침 없는 한글로 끝나면 「와」를 쓴다. */
 private fun endsWithVowel(name: String): Boolean = name.last().let { it in '가'..'힣' && (it - '가') % 28 == 0 }

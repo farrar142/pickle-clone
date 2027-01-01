@@ -90,7 +90,7 @@ describe('PATCH /v1/me', () => {
     const s = await member();
     for (const [body, code] of [
       [{ name: '' }, 'invalid_request'], [{ name: '가'.repeat(41) }, 'invalid_request'], [{ name: '가\u2028나' }, 'invalid_request'],
-      [{ pickleName: '가'.repeat(21) }, 'invalid_request'], [{ pickleId: 'ab' }, 'invalid_request'], [{ pickleId: 'Abc' }, 'invalid_request'], [{ pickleId: 'a-b-c' }, 'invalid_request'],
+      [{ pickleName: '가'.repeat(41) }, 'invalid_request'], [{ pickleId: 'ab' }, 'invalid_request'], [{ pickleId: 'Abc' }, 'invalid_request'], [{ pickleId: 'a-b-c' }, 'invalid_request'],
       [{ name: '개새끼' }, 'offensive'], [{ pickleName: 'Fuck' }, 'offensive'], [{ pickleId: 'f_u_c_k' }, 'offensive'], [{ country: 'kor' }, 'invalid_request'], [{}, 'invalid_request'],
     ] as const) {
       const r = await patch(s, body);

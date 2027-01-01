@@ -25,12 +25,17 @@ interface CallForeground {
     fun start(pickleName: String)
 
     fun stop()
+
+    /** 상대가 들어와 통화가 이어졌다. */
+    fun connected() {}
+
+    fun muted(muted: Boolean) {}
 }
 
 enum class CallPhase { Connecting, Active, Reconnecting, Ended }
 
 /** 사용자가 끝내지 않은 통화에 띄우는 까닭. */
-enum class CallNotice { Phone, Silence, MaxLength, Lost, NotJoined, Restart, VoiceUnavailable, ModelStall, Busy, PracticeCall, RateLimited, MicDenied, MicBlocked, Failed, Ended }
+enum class CallNotice { Phone, Silence, MaxLength, Lost, NotJoined, Restart, VoiceUnavailable, ModelStall, Busy, PracticeCall, RateLimited, UsageExhausted, MicDenied, MicBlocked, Failed, Ended }
 
 /** [activeSince] 는 양쪽이 방에 들어온 때. */
 data class CallUi(
@@ -97,7 +102,12 @@ class CallController(
     }
 
     fun toggleMute() {
-        val muted = !(_state.value ?: return).muted
+        setMuted(!(_state.value ?: return).muted)
+    }
+
+    fun setMuted(muted: Boolean) {
+        if (session == null || _state.value?.muted == muted) return
+        foreground.muted(muted)
         _state.update { it?.copy(muted = muted) }
         val transport = session?.transport ?: return
         scope.launch { transport.setMuted(muted) }
@@ -151,7 +161,10 @@ class CallController(
     private fun onTransport(s: Session, event: TransportEvent) {
         if (session !== s) return
         when (event) {
-            TransportEvent.AgentJoined -> _state.update { it?.copy(phase = CallPhase.Active, activeSince = it.activeSince ?: now()) }
+            TransportEvent.AgentJoined -> {
+                if (_state.value?.activeSince == null) foreground.connected()
+                _state.update { it?.copy(phase = CallPhase.Active, activeSince = it.activeSince ?: now()) }
+            }
             TransportEvent.Reconnecting -> _state.update { it?.copy(phase = CallPhase.Reconnecting) }
             TransportEvent.Reconnected -> _state.update { it?.copy(phase = if (it.activeSince == null) CallPhase.Connecting else CallPhase.Active) }
             // 서버가 끝낸 것이면 `call.changed` 가 까닭을 알려 준다.
@@ -203,6 +216,7 @@ class CallController(
             "call_active" -> CallNotice.PracticeCall
             "voice_unavailable" -> CallNotice.VoiceUnavailable
             "rate_limited" -> CallNotice.RateLimited
+            "usage_exhausted" -> CallNotice.UsageExhausted
             else -> CallNotice.Failed
         }
 
@@ -210,6 +224,7 @@ class CallController(
             "phone" -> CallNotice.Phone
             "silence" -> CallNotice.Silence
             "max_length" -> CallNotice.MaxLength
+            "usage_exhausted" -> CallNotice.UsageExhausted
             "lost" -> CallNotice.Lost
             "not_joined" -> CallNotice.NotJoined
             "restart" -> CallNotice.Restart

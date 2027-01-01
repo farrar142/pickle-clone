@@ -1,8 +1,10 @@
 // 받아쓰기 `/v1/dictation`(명세 15 §5). 소리와 글은 파일에도 DB 에도 로그에도 남기지 않는다.
 import { randomUUID } from 'node:crypto';
-import { DICTATION_LIMITS, voiceFull, type DictationSession } from '@pickle/protocol';
-import type { SpeechToText, VoiceGateway } from '@pickle/voice';
+import { ensureUsage } from '@pickle/events';
+import { DICTATION_BYTES_PER_SECOND, DICTATION_LIMITS, dictationMaxSeconds, voiceFull, sttLanguage, type DictationSession } from '@pickle/protocol';
+import type { SpeechToText, SttSession, VoiceGateway } from '@pickle/voice';
 import type { FastifyInstance } from 'fastify';
+import type { WebSocket } from 'ws';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
@@ -10,12 +12,14 @@ import { RateLimiter } from '../rateLimit.js';
 
 export interface DictationDeps {
   gateway: VoiceGateway;
-  /** `session` 은 게이트웨이의 자리 id 다. */
-  stt(session: string): SpeechToText;
+  /** `session` 은 게이트웨이의 자리 id 다. `partial` 이면 중간 글을 받는다. */
+  stt(session: string, partial?: boolean): SpeechToText;
 }
 
 /** 인식이 열린 뒤 글이 오기까지. */
-const FINAL_MS = 30_000;
+const FINAL_MS = 60_000;
+/** 최대 길이를 다 말한 뒤에도 끝내지 않은 이어 올리기를 닫는다. */
+const STREAM_GRACE_MS = 30_000;
 
 const unavailable = () => new ApiError(503, 'dictation_unavailable', '지금은 받아 적을 수 없어요.');
 
@@ -36,24 +40,113 @@ async function transcribe(stt: SpeechToText, lang: string, pcm: Int16Array): Pro
   }
 }
 
+const langOf = (raw: string | undefined) => (/^[a-z]{2}(-|$)/i.test(raw ?? '') ? sttLanguage(raw!) : 'ko');
+
+/** 이어 올리는 받아쓰기 하나. 올린 PCM 을 인식기로 넘기고 글을 내려보낸다. 아무것도 남기지 않는다. */
+function pipe(socket: WebSocket, open: () => Promise<SttSession | null>, maxBytes: number, maxMs: number): void {
+  let stt: SttSession | null = null;
+  const early: Buffer[] = [];
+  let room = maxBytes;
+  let ended = false;
+  let timer: NodeJS.Timeout | undefined;
+  const say = (frame: object) => {
+    if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(frame));
+  };
+  const fail = () => {
+    say({ type: 'error' });
+    socket.close(1011);
+  };
+  const push = (data: Buffer) => {
+    // 버퍼의 자리가 짝수가 아닐 수 있어 새 배열에 옮긴다.
+    const pcm = new Int16Array(data.length >> 1);
+    new Uint8Array(pcm.buffer).set(data.subarray(0, pcm.length * 2));
+    stt!.push(pcm);
+  };
+  const finish = () => {
+    clearTimeout(timer);
+    timer = setTimeout(fail, FINAL_MS);
+    stt!.end();
+  };
+  timer = setTimeout(() => socket.close(1008), maxMs);
+  socket.on('message', (data: Buffer, isBinary: boolean) => {
+    if (ended) return;
+    if (!isBinary) {
+      if (data.toString('utf8') !== '{"type":"end"}') return socket.close(1008);
+      ended = true;
+      if (stt) finish();
+      return;
+    }
+    const part = data.subarray(0, room);
+    room -= part.length;
+    if (!part.length) return;
+    if (stt) push(part);
+    else early.push(part);
+  });
+  socket.on('error', () => socket.terminate());
+  socket.on('close', () => {
+    clearTimeout(timer);
+    early.length = 0;
+    stt?.close();
+  });
+  void (async () => {
+    const opened = await open();
+    if (!opened) return fail();
+    if (socket.readyState !== socket.OPEN) return opened.close();
+    stt = opened;
+    opened.onPartial((text) => say({ type: 'partial', text }));
+    opened.onFinal((text) => {
+      // 글을 보내기 전에 인식 자리부터 돌려준다.
+      opened.close();
+      say({ type: 'final', text: text.trim() });
+      socket.close(1000);
+    });
+    opened.onError(() => fail());
+    say({ type: 'ready' });
+    for (const part of early.splice(0)) push(part);
+    if (ended) finish();
+  })().catch((e) => {
+    console.warn('dictation failed', e instanceof Error ? e.name : 'unknown');
+    fail();
+  });
+}
+
 export function registerDictationRoutes(app: FastifyInstance, ctx: AppContext): void {
   const auth = requireAuth(ctx);
   const { dictation } = ctx;
   const limiter = new RateLimiter(DICTATION_LIMITS.perMinute, 60_000, ctx.now);
   const device: DictationSession = { mode: 'device', maxSeconds: DICTATION_LIMITS.maxSeconds };
+  const maxSeconds = dictationMaxSeconds(process.env);
+  const maxBytes = maxSeconds * DICTATION_BYTES_PER_SECOND;
 
   app.post('/v1/dictation/session', { preHandler: auth }, async (req): Promise<DictationSession> => {
     if (!dictation || limiter.peek(req.auth!.userId) !== null) return device;
     const voice = await dictation.gateway.health().catch(() => null);
     if (!voice || voiceFull(voice, 0)) return device;
+    // 소진이면 서버 인식을 쓰지 않는다(명세 21 §3). 서버 인식을 못 쓸 때는 티켓을 쓰지 않는다.
+    if (!(await ensureUsage(ctx.db, ctx.redis, req.auth!.userId, new Date(ctx.now())))) return device;
     // 올리기만 시키고 기다리지 않는다. 못 올려도 글을 받을 때 다시 올린다.
     void dictation.gateway.load({ tts: false }).catch(() => {});
-    return { mode: 'server', maxSeconds: DICTATION_LIMITS.maxSeconds, loading: !voice.loaded };
+    const loading = !voice.loaded;
+    // 지난 게이트웨이는 마지막 60초만 받는다. 지난 앱은 큰 값을 받아도 60초까지만 쓴다.
+    return voice.dictationStream ? { mode: 'server', maxSeconds, loading, stream: true } : { mode: 'server', maxSeconds: DICTATION_LIMITS.maxSeconds, loading };
+  });
+
+  // websocket 플러그인이 올라온 뒤에 등록돼야 라우트의 websocket 옵션이 먹는다.
+  void app.register(async (scope) => {
+    scope.get('/v1/dictation/stream', { websocket: true, preHandler: auth }, (socket, req) => {
+      const userId = req.auth!.userId;
+      const lang = langOf((req.query as { lang?: string }).lang);
+      const open = async () => {
+        if (!dictation || limiter.hit(userId) !== null || !(await ensureUsage(ctx.db, ctx.redis, userId, new Date(ctx.now())))) return null;
+        return dictation.stt(`dict:${randomUUID()}`, true).open(lang);
+      };
+      pipe(socket, open, maxBytes, maxSeconds * 1000 + STREAM_GRACE_MS);
+    });
   });
 
   void app.register(async (scope) => {
     scope.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, (_req, body, done) => done(null, body));
-    scope.post('/v1/dictation', { preHandler: auth, bodyLimit: DICTATION_LIMITS.maxBytes }, async (req, reply) => {
+    scope.post('/v1/dictation', { preHandler: auth, bodyLimit: maxBytes + 64 * 1024 }, async (req, reply) => {
       const body = req.body;
       if (!Buffer.isBuffer(body) || body.length === 0 || body.length % 2) return sendError(reply, new ApiError(400, 'bad_request', '소리를 읽지 못했어요.'));
       if (!dictation) return sendError(reply, unavailable());
@@ -61,12 +154,12 @@ export function registerDictationRoutes(app: FastifyInstance, ctx: AppContext): 
       if (wait !== null) {
         return sendError(reply, new ApiError(429, 'rate_limited', '요청이 너무 많아요. 잠시 뒤에 다시 해 주세요.', { retryAfterSeconds: wait }, { 'retry-after': String(wait) }));
       }
-      const lang = (req.query as { lang?: string }).lang ?? '';
+      const lang = langOf((req.query as { lang?: string }).lang);
       // 버퍼의 자리가 짝수가 아닐 수 있어 새 배열에 옮긴다.
       const pcm = new Int16Array(body.length / 2);
       new Uint8Array(pcm.buffer).set(body);
       try {
-        const text = await transcribe(dictation.stt(`dict:${randomUUID()}`), /^[a-z]{2}$/.test(lang) ? lang : 'ko', pcm);
+        const text = await transcribe(dictation.stt(`dict:${randomUUID()}`), lang, pcm);
         return { text: text.trim() };
       } catch (e) {
         console.warn('dictation failed', e instanceof Error ? e.name : 'unknown');

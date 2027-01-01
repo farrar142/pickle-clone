@@ -1,7 +1,5 @@
 <resources>
     <string name="sharing_group">%1$s %2$d people</string>
-    <string name="sharing_move">Move</string>
-    <string name="sharing_move_title">Level to move to</string>
     <plurals name="sharing_wider">
         <item quantity="one">%1$d person gets to know more</item>
         <item quantity="other">%1$d people get to know more</item>
@@ -10,4 +8,8 @@
     <string name="sharing_default_invite">People connected by invite</string>
     <string name="sharing_group_empty">No one</string>
     <string name="sharing_default_phonebook">People from your address book</string>
+    <string name="sharing_find">Finding friends and birthdays</string>
+    <string name="sharing_suggest_me">Show me in suggestions</string>
+    <string name="sharing_birthday">Show my birthday to friends</string>
+    <string name="sharing_needs_birth">Add your date of birth to use this</string>
 </resources>

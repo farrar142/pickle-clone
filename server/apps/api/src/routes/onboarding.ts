@@ -1,10 +1,11 @@
 import { and, eq } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { pickles, users } from '@pickle/db';
+import { localDay } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
-import { assertOldEnough, birthLocked, cleanBirthDate, cleanCountry, cleanName, countryOf, invalid, zoneOf } from '../profile.js';
+import { assertOldEnough, birthLocked, cleanBirthDate, cleanCountry, cleanName, countryOf, invalid, isAdult, zoneOf } from '../profile.js';
 
 /** users.onboarding_step 의 순서. 가입 직후는 terms. */
 export const ONBOARDING_STEPS = ['terms', 'profile', 'pickle_name', 'setting', 'autonomy', 'done'] as const;
@@ -36,19 +37,21 @@ export function registerOnboardingRoutes(app: FastifyInstance, ctx: AppContext):
       user: { id: u!.id, name: u!.name, birthDate: u!.birthDate, country: u!.country, birthLocked: birthLocked(u!.birthDate, u!.country, now(), u!.timezone) },
       pickle: p ? { name: p.name, autonomy: p.autonomy, speechStyle: p.speechStyle, readyAt: p.readyAt, look: p.look } : null,
       onboardingStep: u!.onboardingStep,
-      settings: { notifyAll: u!.notifyAll, notifyTaskDone: u!.notifyTaskDone, notifyPeer: u!.notifyPeer, notifyProgress: u!.notifyProgress },
+      settings: { notifyAll: u!.notifyAll, notifyTaskDone: u!.notifyTaskDone, notifyPeer: u!.notifyPeer, notifyProgress: u!.notifyProgress, notifyFriendRequest: u!.notifyFriendRequest, notifyFriendAccept: u!.notifyFriendAccept, notifyChat: u!.notifyChat, marketing: !!u!.marketingConsentAt, notifyQuiet: u!.quietOn, quietFrom: u!.quietFrom, quietTo: u!.quietTo },
       feedbackEmail: ctx.config.feedbackEmail ?? null,
       accountDeletion: !!ctx.config.accountDeletion,
+      storeReview: !!ctx.config.storeReview,
     };
   });
 
   app.post('/v1/onboarding/terms', { preHandler: auth }, async (req, reply) => {
-    const termsVersion = cleanText((req.body as { termsVersion?: unknown } | null)?.termsVersion, 50);
+    const b = (req.body ?? {}) as { termsVersion?: unknown; marketing?: unknown };
+    const termsVersion = cleanText(b.termsVersion, 50);
     if (!termsVersion || termsVersion !== TERMS_VERSION) return sendError(reply, invalid('약관 판이 맞지 않아요.'));
     const userId = req.auth!.userId;
     const [row] = await db
       .update(users)
-      .set({ termsVersion, termsAgreedAt: new Date(now()), onboardingStep: 'profile' })
+      .set({ termsVersion, termsAgreedAt: new Date(now()), marketingConsentAt: b.marketing === true ? new Date(now()) : null, onboardingStep: 'profile' })
       .where(and(eq(users.id, userId), eq(users.onboardingStep, 'terms')))
       .returning({ step: users.onboardingStep });
     return row ? { onboardingStep: row.step } : mismatch(reply, userId);
@@ -71,7 +74,7 @@ export function registerOnboardingRoutes(app: FastifyInstance, ctx: AppContext):
     }
     const [row] = await db
       .update(users)
-      .set({ ...values, onboardingStep: 'pickle_name' })
+      .set({ ...values, birthdayVisible: isAdult(values.birthDate, values.country, localDay(now(), 'UTC')), onboardingStep: 'pickle_name' })
       .where(and(eq(users.id, userId), eq(users.onboardingStep, 'profile')))
       .returning({ step: users.onboardingStep });
     return row ? { onboardingStep: row.step } : mismatch(reply, userId);
@@ -80,7 +83,7 @@ export function registerOnboardingRoutes(app: FastifyInstance, ctx: AppContext):
   app.post('/v1/onboarding/pickle-name', { preHandler: auth }, async (req, reply) => {
     let name: string;
     try {
-      name = cleanName((req.body as { name?: unknown } | null)?.name, 20, '피클 이름을 입력해 주세요.');
+      name = cleanName((req.body as { name?: unknown } | null)?.name, 40, '피클 이름을 입력해 주세요.');
     } catch (e) {
       if (e instanceof ApiError) return sendError(reply, e);
       throw e;

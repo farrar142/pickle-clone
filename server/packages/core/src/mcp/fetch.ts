@@ -21,6 +21,8 @@ export interface GuardOptions {
   allowHosts: ReadonlySet<string>;
   resolve?: (hostname: string) => Promise<string[]>;
   timeoutMs?: number;
+  /** 처음 주소와 옮겨 가는 주소마다 본다. 막으려면 던진다. */
+  check?: (url: URL) => void;
 }
 
 const resolveAll = async (hostname: string): Promise<string[]> => (await lookup(hostname, { all: true })).map((a) => a.address);
@@ -75,6 +77,9 @@ function toResponse(res: IncomingMessage): Response {
   return new Response(Readable.toWeb(res.pipe(capped)) as ReadableStream<Uint8Array>, { status, headers });
 }
 
+/** 다른 곳이 대신 보내기 전에 같은 주소 검사를 한다. 막으면 `McpBlocked`. */
+export const checkAddress = async (url: string | URL, o: GuardOptions): Promise<void> => void (await addressFor(new URL(url), o));
+
 export function guardedFetch(o: GuardOptions): (url: string | URL, init?: RequestInit) => Promise<Response> {
   return async (input, init = {}) => {
     let url = new URL(input);
@@ -85,12 +90,14 @@ export function guardedFetch(o: GuardOptions): (url: string | URL, init?: Reques
     const timeout = AbortSignal.timeout(o.timeoutMs ?? MCP_TIMEOUT_MS);
     const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+      o.check?.(url);
       const address = await addressFor(url, o);
       headers.delete('content-length');
       if (body !== undefined) headers.set('content-length', String(Buffer.byteLength(body)));
       const res = await send(url, address, method, headers, body, signal);
       const location = res.headers.location;
-      if (![301, 302, 303, 307, 308].includes(res.statusCode ?? 0) || !location) return toResponse(res);
+      // 옮겨 간 뒤의 주소를 `url` 로 준다(상대 주소를 푸는 기준).
+      if (![301, 302, 303, 307, 308].includes(res.statusCode ?? 0) || !location) return Object.defineProperty(toResponse(res), 'url', { value: url.href });
       res.resume();
       const next = new URL(location, url);
       // 다른 곳에는 토큰도 본문(코드·토큰)도 보내지 않는다.

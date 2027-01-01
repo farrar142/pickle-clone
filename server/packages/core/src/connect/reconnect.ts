@@ -6,7 +6,7 @@ import { CONNECT_CARD_REF, type ConnectCardState, type ConnectProvider, type Con
 import type { FeatureDeps } from '../base/feature.js';
 import { emit } from './events.js';
 
-export const PROVIDER_NAMES: Record<ConnectProvider, string> = { google: '구글', naver: '네이버 메일' };
+export const PROVIDER_NAMES: Record<ConnectProvider, string> = { google: '구글', microsoft: 'Microsoft', naver: '네이버 메일' };
 
 /** 연결 카드에 맡겨 둔 부탁. 사용자의 말에서 이미 확인한 것만 담고 `until` 이 지나면 버린다. */
 export type PendingAutomation = Omit<NewAutomation, 'userId' | 'title'> & { until: string; saidEveryMs?: number };
@@ -19,13 +19,21 @@ export interface ConnectActionPayload {
   automation?: PendingAutomation;
   /** 같은 카드에 먼저 맡겨 둔 부탁들. */
   more?: PendingAutomation[];
+  /** 이때까지 켜면 하던 부탁을 이어 간다. */
+  resumeUntil?: string;
 }
 
-const SCOPE_TEXT: Record<ConnectTarget, string> = {
+/** 허용을 부탁한 카드를 이 안에 켜면 하던 부탁을 이어 간다. */
+export const RESUME_MS = 24 * 60 * 60_000;
+
+const PHONE_SCOPE_TEXT = '읽은 내용은 서버와 모델 제공자를 지나요. 언제든 끌 수 있어요.';
+
+const SCOPE_TEXT: Record<Exclude<ConnectTarget, `phone:${string}`>, string> = {
   'device-calendar': '일정의 내용은 서버와 모델 제공자를 지나요. 바꾸는 것은 카드를 누른 것만 해요.',
   phonebook: '이름과 번호는 잠가서 서버에 두고, 모델에는 번호 끝 네 자리만 가요. 연결은 언제든 끊을 수 있어요.',
-  google: '메일은 읽기만 하고 보내거나 지우지 않아요. 일정은 승인한 것만 넣어요. 연결은 언제든 끊을 수 있어요.',
-  naver: '메일은 읽기만 하고 보내거나 지우지 않아요. 연결은 언제든 끊을 수 있어요.',
+  google: '메일 정리와 휴지통, 일정 넣기·고치기는 설정한 대로 하거나 먼저 물어요. 연결은 언제든 끊을 수 있어요.',
+  microsoft: '메일 정리와 휴지통, 일정 넣기·고치기는 설정한 대로 하거나 먼저 물어요. 연결은 언제든 끊을 수 있어요.',
+  naver: '메일은 읽고, 보내기는 카드를 눌러야 나가요. 지우거나 옮기지 않아요. 연결은 언제든 끊을 수 있어요.',
 };
 
 /** 연결 카드를 만든다. 발행은 부르는 쪽이 커밋 뒤에 한다. */
@@ -33,8 +41,9 @@ export async function createConnectCardTx(
   tx: Parameters<typeof insertCard>[0],
   o: { userId: string; payload: ConnectActionPayload; title: string; body: string; buttonLabel: string },
 ): Promise<Envelope[]> {
+  const provider = o.payload.provider;
   const [action] = await tx.insert(pendingActions).values({ userId: o.userId, kind: 'connect', payload: o.payload }).returning();
-  const state: ConnectCardState = { actionId: action!.id, version: 0, provider: o.payload.provider, title: o.title, body: o.body, scopeText: o.payload.provider ? SCOPE_TEXT[o.payload.provider] : null, buttonLabel: o.buttonLabel, status: 'open', statusText: null };
+  const state: ConnectCardState = { actionId: action!.id, version: 0, provider: o.payload.provider, title: o.title, body: o.body, scopeText: !provider ? null : provider.startsWith('phone:') ? PHONE_SCOPE_TEXT : SCOPE_TEXT[provider as keyof typeof SCOPE_TEXT], buttonLabel: o.buttonLabel, status: 'open', statusText: null };
   return (await insertCard(tx, { userId: o.userId, actionId: action!.id, bundleRef: CONNECT_CARD_REF, state })).envs;
 }
 
@@ -43,20 +52,20 @@ const CARD_ABOVE_TEXT = '위 연결 카드에서 연결해 주세요.';
 /** 말에서 부른 연결 카드. 그 공급자의 열린 카드가 있으면 새로 만들지 않고 부탁만 거기에 맡긴다. */
 export async function offerConnectCard(
   deps: Pick<FeatureDeps, 'db' | 'redis'>,
-  o: { userId: string; messageId: string; provider: ConnectTarget; automation?: PendingAutomation; card: { title: string; body: string; buttonLabel: string } },
+  o: { userId: string; messageId: string; provider: ConnectTarget; /** 이 연결의 다시 동의다. 다른 계정은 받지 않는다. */ connectionId?: string; automation?: PendingAutomation; resumeUntil?: string; card: { title: string; body: string; buttonLabel: string } },
 ): Promise<void> {
   const { envs, above } = await deps.db.transaction(async (tx) => {
     const [open] = await tx
       .select()
       .from(pendingActions)
-      .where(and(eq(pendingActions.userId, o.userId), eq(pendingActions.kind, 'connect'), eq(pendingActions.state, 'open'), sql`${pendingActions.payload}->>'provider' = ${o.provider}`))
+      .where(and(eq(pendingActions.userId, o.userId), eq(pendingActions.kind, 'connect'), eq(pendingActions.state, 'open'), sql`${pendingActions.payload}->>'provider' = ${o.provider}`, o.connectionId ? sql`${pendingActions.payload}->>'connectionId' = ${o.connectionId}` : undefined))
       .orderBy(desc(pendingActions.createdAt))
       .limit(1)
       .for('update');
-    if (!open) return { envs: await createConnectCardTx(tx, { userId: o.userId, payload: { provider: o.provider, ...(o.automation ? { automation: o.automation } : {}) }, ...o.card }), above: false };
-    if (o.automation) {
+    if (!open) return { envs: await createConnectCardTx(tx, { userId: o.userId, payload: { provider: o.provider, ...(o.connectionId ? { connectionId: o.connectionId } : {}), ...(o.automation ? { automation: o.automation } : {}), ...(o.resumeUntil ? { resumeUntil: o.resumeUntil } : {}) }, ...o.card }), above: false };
+    if (o.automation || o.resumeUntil) {
       const had = open.payload as ConnectActionPayload;
-      const payload: ConnectActionPayload = { ...had, automation: o.automation, ...(had.automation ? { more: [...(had.more ?? []), had.automation] } : {}) };
+      const payload: ConnectActionPayload = { ...had, ...(o.resumeUntil ? { resumeUntil: o.resumeUntil } : {}), ...(o.automation ? { automation: o.automation, ...(had.automation ? { more: [...(had.more ?? []), had.automation] } : {}) } : {}) };
       await tx.update(pendingActions).set({ payload }).where(eq(pendingActions.id, open.id));
     }
     // 이번 말보다 먼저 만든 카드면 어디에 있는지 말한다. 같은 차례에 만든 카드는 바로 보인다.

@@ -15,6 +15,8 @@ private val dentist = PhoneEvent("7:1", "c1", "내 일정", "치과", "2026-12-3
 private class FakeCalendar(var events: List<PhoneEvent>) : PhoneCalendarStore {
     val wrote = mutableListOf<String>()
     var granted = true
+    override suspend fun updateAll(id: String, values: PhoneEventValues, timeZone: String) { wrote += "update all $id ${values.start}" }
+    override suspend fun deleteAll(id: String) { wrote += "delete all $id" }
     override var written: List<String> = emptyList()
     override fun allowed() = granted
     override suspend fun calendars() = listOf(PhoneCalendar("c1", "내 일정", writable = true, primary = true), PhoneCalendar("c2", "공휴일", writable = false, primary = false))
@@ -61,6 +63,26 @@ class CalendarTasksTest {
     }
 
     @Test
+    fun `scope 가 all 이면 반복 일정 전체를 고치고 지운다`() = runTest {
+        val store = FakeCalendar(listOf(dentist.copy(recurring = true)))
+        val task = calendarTasks(store) { now }.getValue(CALENDAR_WRITE)
+        fun all(actionId: String, op: String) = JsonObject(write(actionId, op) + ("scope" to JsonPrimitive("all")))
+        task.run(all("a", "update"))
+        task.run(all("b", "delete"))
+        assertEquals(listOf("update all 7:1 2026-12-30T08:00:00.000Z", "delete all 7:1"), store.wrote)
+    }
+
+    @Test
+    fun `전체를 옮긴 날수만큼 반복 요일과 날짜를 옮긴다`() {
+        val monday = PhoneEventValues("회의", "2026-12-27T23:00:00Z", "2026-12-28T00:00:00Z", allDay = false)
+        val tuesday = monday.copy(start = "2026-12-28T23:00:00Z", end = "2026-12-29T00:00:00Z")
+        assertEquals(1, movedDays(monday, tuesday, "Asia/Seoul"))
+        assertEquals("FREQ=WEEKLY;BYDAY=TU,SU", shiftRule("FREQ=WEEKLY;BYDAY=MO,SA", 1))
+        assertEquals("FREQ=MONTHLY;BYDAY=-1TH", shiftRule("FREQ=MONTHLY;BYDAY=-1FR", -1))
+        assertEquals("FREQ=MONTHLY;BYMONTHDAY=14", shiftRule("FREQ=MONTHLY;BYMONTHDAY=15", -1))
+    }
+
+    @Test
     fun `지금에 가까운 일정을 남기고 잘렸다고 적는다`() = runTest {
         val far = dentist.copy(id = "far", start = "2026-10-05T00:00:00Z", end = "2026-10-05T01:00:00Z")
         val today = dentist.copy(id = "today", start = "2026-12-30", end = "2026-12-31", allDay = true)
@@ -69,5 +91,6 @@ class CalendarTasksTest {
         val result = calendarTasks(store) { now }.getValue(CALENDAR_LIST).run(params).result!!
         assertEquals(listOf("today", "7:1"), (result["events"] as JsonArray).map { it.jsonObject.getValue("id").jsonPrimitive.content })
         assertEquals("true", result.getValue("truncated").jsonPrimitive.content)
+        assertEquals("true", result.getValue("series").jsonPrimitive.content)
     }
 }

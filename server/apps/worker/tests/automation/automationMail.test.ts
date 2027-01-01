@@ -3,7 +3,7 @@ import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { automationEvents, automations, automationUsage, connectFlows, connections, events, messages, pendingActions, tasks, vaultKeys } from '@pickle/db';
-import { updateAutomation } from '@pickle/events';
+import { chargeUsage, updateAutomation, usageSettings } from '@pickle/events';
 import { loadConnectSettings, NAVER_FLOW, type MailTrigger } from '@pickle/protocol';
 import { itemBindBytes } from '@pickle/vault';
 import { FakeSecretVault, fakeRecord } from '@pickle/vault/testing';
@@ -23,6 +23,7 @@ let google: Awaited<ReturnType<typeof startDevGoogle>>;
 let imap: DevImap;
 let deps: FeatureDeps;
 const vault = new FakeSecretVault();
+let pushDown = false;
 const notices: Array<{ title: string; scheduleId?: string }> = [];
 let clock = new Date(Date.now() - 60_000);
 let judged = '{"matches":[]}';
@@ -43,7 +44,10 @@ beforeAll(async () => {
   });
   deps = {
     db: e.t.db, redis: e.redis, now: () => clock, router: scripted.router, connect, queues: e.queues, vault,
-    push: { sendNotice: async (_u: string, n: { title: string }) => void notices.push(n) } as never,
+    push: { sendNotice: async (_u: string, n: { title: string }) => {
+      notices.push(n);
+      if (pushDown) throw new Error('push down');
+    } } as never,
   };
 });
 afterAll(async () => {
@@ -217,6 +221,21 @@ describe('지메일', () => {
     expect(a.instruction).toBe('메일 오면 알려 줘');
   });
 
+  it('하루 사용량이 소진이면 뜻 조건은 모델 없이 건너뜀으로 적고 위치는 나간다', async () => {
+    const userId = await googleUser();
+    const a = await automation(userId, { about: '회의를 잡자는 메일' });
+    await check(userId, [a]);
+    await chargeUsage(e.t.db, e.redis, userId, usageSettings().dailyUnits, clock);
+    await send(userId, '김 <kim@example.com>', '회의 어때요');
+    const before = scripted.seen.length;
+    const position0 = await position(userId);
+    expect(summaries(await check(userId, [a]))).toEqual([]);
+    expect(scripted.seen.length).toBe(before);
+    expect(await position(userId)).not.toEqual(position0);
+    const rows = await e.t.db.select().from(automationEvents).where(eq(automationEvents.automationId, a.id));
+    expect(rows.map((r) => r.status)).toEqual(['skipped']);
+  });
+
   it('한도를 다 쓰면 버리고 하루 한 번만 알리며 위치는 나간다', async () => {
     const userId = await googleUser();
     const a = await automation(userId, { about: '무엇' });
@@ -327,7 +346,10 @@ describe('지메일', () => {
     await expect(signal.card!()).rejects.toThrow('no_event');
     extracted = '{"mail":1,"title":"커트","start":"2027-01-08T15:00"}';
     notices.length = 0;
+    // 카드를 올린 뒤의 푸시 실패는 「띄우지 못했다」가 아니다.
+    pushDown = true;
     await signal.card!();
+    pushDown = false;
     expect(scripted.seen.at(-1)!.json).toContain('카드본문표지');
     expect(scripted.seen.at(-1)!.tools).toEqual([]);
     const [action] = await e.t.db.select().from(pendingActions).where(eq(pendingActions.userId, userId));

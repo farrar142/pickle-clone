@@ -3,7 +3,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { facts } from '@pickle/db';
 import { bumpShareVersion } from '@pickle/events';
-import { categoryMinLevel, CONTACT_LEVELS, FACT_CATEGORIES, FACT_TEXT_MAX, isSecretFact, isSensitiveCategory, type ContactLevel, type FactCategory, type FactDto, type FactsResponse } from '@pickle/protocol';
+import { categoryMinLevel, levelAtLeast, CONTACT_LEVELS, FACT_CATEGORIES, FACT_TEXT_MAX, isSecretFact, isSensitiveCategory, type ContactLevel, type FactCategory, type FactDto, type FactsResponse } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
@@ -27,7 +27,7 @@ export function registerFactRoutes(app: FastifyInstance, ctx: AppContext): void 
 
   app.patch<{ Params: { id: string } }>('/v1/facts/:id', { preHandler: auth }, async (req, reply) => {
     const { id } = req.params;
-    const body = (req.body ?? {}) as { text?: unknown; category?: unknown; minLevel?: unknown };
+    const body = (req.body ?? {}) as { text?: unknown; category?: unknown; minLevel?: unknown; chosen?: unknown };
     if (!UUID.test(id)) return sendError(reply, notFound);
     const text = typeof body.text === 'string' ? body.text.trim() : undefined;
     if (body.text !== undefined && (!text || text.length > FACT_TEXT_MAX)) return sendError(reply, invalid);
@@ -40,7 +40,9 @@ export function registerFactRoutes(app: FastifyInstance, ctx: AppContext): void 
       if (!f) return notFound;
       const category = (body.category ?? f.category) as FactCategory;
       // 분류를 바꾸면 그 분류의 처음 값이다.
-      const minLevel = (body.minLevel ?? (category === f.category ? f.minLevel : categoryMinLevel(category))) as ContactLevel;
+      let minLevel = (body.minLevel ?? (category === f.category ? f.minLevel : categoryMinLevel(category))) as ContactLevel;
+      // 옛 앱은 분류를 바꾸며 옛 처음 값을 함께 보낸다. 고른 값이라고 하지 않으면 처음 값보다 넓히지 않는다(명세 21 §16.15).
+      if (category !== f.category && body.chosen !== true && levelAtLeast(categoryMinLevel(category), minLevel)) minLevel = categoryMinLevel(category);
       if (isSensitiveCategory(category) && minLevel !== 'all') return new ApiError(400, 'sensitive', '이 분류는 「전부 공유」에게만 알려 줘요.');
       const [saved] = await tx.update(facts).set({ text: text ?? f.text, category, minLevel }).where(eq(facts.id, id)).returning();
       await bumpShareVersion(tx, req.auth!.userId);

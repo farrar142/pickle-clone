@@ -1,0 +1,4 @@
+"share.saving" = "담는 중…";
+"share.saved" = "담았어요. 피클을 열면 입력칸에 있어요.";
+"share.failed" = "담지 못했어요. 피클에서 직접 첨부해 주세요.";
+"share.done" = "완료";

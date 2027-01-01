@@ -1,3 +1,8 @@
+import './stubGuard.js';
+import { walletProvider } from '@pickle/core/purchase/wallet.js';
+import { ticketStoreFromEnv } from '@pickle/core/purchase/ticketStore.js';
+import { appStoresFromEnv } from '@pickle/core/purchase/appStores.js';
+import { billUsage } from '@pickle/core/base/usage.js';
 import { checkLlmConfig, createModelRouter, loadLlmConfig, loadModelProviders, phoneAnswerKorean, phoneContentAllowed, pickRouter, providerRouting, readerModel, readerProviders } from '@pickle/agent';
 import { createDb, databaseUrlFromEnv, isPcTask } from '@pickle/db';
 import { createPeerTasks, createRedis, openStagingModels } from '@pickle/events';
@@ -47,9 +52,12 @@ const voice = calls.livekit && calls.gateway ? { rooms: new LiveKitRooms(calls.l
 const gatewayUrl = process.env.VOICE_API_URL?.trim().replace(/\/+$/, '') ?? '';
 const gatewayToken = process.env.VOICE_API_TOKEN?.trim() ?? '';
 const dictation = gatewayUrl && gatewayToken
-  ? { gateway: new HttpVoiceGateway({ url: gatewayUrl, token: gatewayToken }), stt: (session: string) => new GatewayStt({ url: gatewayUrl, token: gatewayToken, session }) }
+  ? { gateway: new HttpVoiceGateway({ url: gatewayUrl, token: gatewayToken }), stt: (session: string, partial?: boolean) => new GatewayStt({ url: gatewayUrl, token: gatewayToken, session, partial }) }
   : null;
-const app = buildApp({ ...(dictation ? { dictation } : {}), stagingModels, calls, phoneContent: (userId, content) => phoneContentAllowed(pickRouter(router, userId).router, content), phoneKorean: (userId, asked) => phoneAnswerKorean(pickRouter(router, userId).router, asked), ...voice, connect, canRead, readerModel: modelOfReader, db: handle.db, config, redis, ...(store ? { store } : {}), ...(deletionLedger ? { deletionLedger } : {}), ...(vault ? { vault } : {}), setupQueue: queues.setupQueue, chatQueue: queues.chatQueue, computerQueue: queues.computerQueue, connectQueue: queues.connect, scheduleQueue: queues.schedule, automationQueue: queues.automations, voiceQueue: queues.voice, phoneQueue: queues.phone, phonebookQueue: queues.phonebook, noticeQueue: queues.notice, noticeMailQueue: queues.noticeMail, noticeMails: (run) => startNoticeMailWorker(redis, run), peer: { transport: queues.peerTransport, tasks: createPeerTasks({ computerQueue: queues.computerQueue }), changed: queues.peerChanged } });
+const billing = { db: handle.db, redis };
+const wallet = walletProvider(process.env, redis);
+const ticketStore = ticketStoreFromEnv(process.env);
+const app = buildApp({ ...(wallet ? { wallet } : {}), appStores: appStoresFromEnv(process.env), ...(ticketStore ? { ticketStore } : {}), ...(dictation ? { dictation } : {}), stagingModels, calls, phoneContent: (userId, content) => billUsage(billing, userId, () => phoneContentAllowed(pickRouter(router, userId).router, content)), phoneKorean: (userId, asked) => billUsage(billing, userId, () => phoneAnswerKorean(pickRouter(router, userId).router, asked)), ...voice, connect, canRead, readerModel: modelOfReader, db: handle.db, config, redis, ...(store ? { store } : {}), ...(deletionLedger ? { deletionLedger } : {}), ...(vault ? { vault } : {}), setupQueue: queues.setupQueue, chatQueue: queues.chatQueue, computerQueue: queues.computerQueue, connectQueue: queues.connect, scheduleQueue: queues.schedule, automationQueue: queues.automations, voiceQueue: queues.voice, phoneQueue: queues.phone, phonebookQueue: queues.phonebook, noticeQueue: queues.notice, noticeMailQueue: queues.noticeMail, noticeMails: (run) => startNoticeMailWorker(redis, run), peer: { transport: queues.peerTransport, tasks: createPeerTasks({ computerQueue: queues.computerQueue }), changed: queues.peerChanged } });
 await assertSubjectKeys(handle.db, config);
 // 켠 서버는 삭제 장부 버킷이 잠겨 있어야 뜬다.
 if (config.accountDeletion) await deletionLedger!.assertObjectLock();

@@ -20,6 +20,10 @@ data class SearchHit(
     val contactName: String? = null,
     val phoneCallId: String? = null,
     val name: String? = null,
+    /** peer: 용건 안의 말 번호. 용건 제목에서 찾았으면 없다. */
+    val n: Int? = null,
+    /** phone: 통화 안의 말 번호. */
+    val line: Int? = null,
 )
 
 @Serializable

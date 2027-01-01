@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { contacts, peerErrands, pickles, users } from '@pickle/db';
 import { beginTurn, commitTurn, openErrand, type PeerDeps } from '@pickle/events';
+import { NEVER_DEFAULT } from '@pickle/protocol';
 import { peerAlias } from '../src/routes/contacts.js';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 
@@ -88,10 +89,18 @@ describe('연락처', () => {
     expect((await a.call('PATCH', `/v1/contacts/${added.id}`, patch)).json()).toEqual({ id: added.id, ...patch });
     expect((await a.call('PATCH', `/v1/contacts/${added.id}`, { level: 'friend' })).statusCode).toBe(400);
     expect((await a.call('PATCH', `/v1/contacts/${added.id}`, { alias: '「x」' })).statusCode).toBe(400);
-    expect((await a.call('GET', '/v1/contacts')).json()).toEqual({ contacts: [{ id: added.id, ...patch }], inboxCount: 0 });
+    expect((await a.call('GET', '/v1/contacts')).json()).toEqual({ contacts: [{ id: added.id, ...patch, friend: 'none' }], inboxCount: 0 });
     expect((await b.call('PATCH', `/v1/contacts/${added.id}`, { muted: false })).statusCode).toBe(404);
     expect((await b.call('DELETE', `/v1/contacts/${added.id}`)).statusCode).toBe(404);
     expect((await b.call('POST', '/v1/blocks', { contact: added.id })).statusCode).toBe(404);
+  });
+
+  it('연락처였던 사람이 탈퇴하면 목록에 「탈퇴한 사용자」로 보인다', async () => {
+    const [a, b] = [await person('가나'), await person('민수')];
+    const added = (await add(a, b)).json();
+    await a.call('PATCH', `/v1/contacts/${added.id}`, { alias: '민수형' });
+    await h.t.db.update(users).set({ name: null, deletedAt: new Date(h.clock.now) }).where(eq(users.id, b.id));
+    expect((await a.call('GET', '/v1/contacts')).json().contacts).toEqual([{ id: added.id, alias: '탈퇴한 사용자', level: 'stranger', note: '', muted: false }]);
   });
 
   it('여러 명의 단계를 한 번에 옮긴다. 남의 것이 하나라도 섞이면 아무도 옮기지 않는다', async () => {
@@ -138,7 +147,7 @@ describe('연락처', () => {
     expect(cancelled).toContainEqual({ userId: b.id, peerId: a.id });
   });
 
-  it('차단하면 안 보이고, 풀어도 그때의 말은 전하지 않는다. 상대의 응답은 미추가·삭제와 같다', async () => {
+  it('차단하면 안 보이고, 풀어도 그때의 말은 전하지 않는다. 새 부탁은 보낼 수 없다고 한다', async () => {
     const [a, b, c] = [await person('가나'), await person('다라'), await person('마바')];
     await add(a, b);
     await add(a, c);
@@ -149,14 +158,14 @@ describe('연락처', () => {
     expect((await b.call('GET', '/v1/peer/inbox')).json().items).toEqual([]);
     expect((await b.call('POST', '/v1/contacts', { errandId: id })).statusCode).toBe(404);
 
-    // 요청자가 보는 것: 차단한 b 와 추가하지 않은 c 가 같다.
+    // 찾기·추가는 차단한 b 와 추가하지 않은 c 가 같고, 새 부탁만 보낼 수 없다고 한다(명세 21 §16.15).
     const seen = async (p: Person) => {
       const looked = await a.call('POST', '/v1/contacts/lookup', { contactId: p.contactId });
       const again = await add(a, p);
-      const e = await errand(await ask(a, p));
-      return [looked.statusCode, again.statusCode, Object.keys(again.json()), e.state, e.n];
+      return [looked.statusCode, again.statusCode, Object.keys(again.json())];
     };
     expect(await seen(b)).toEqual(await seen(c));
+    expect(await openErrand(deps, { requesterId: a.id, responderId: b.id, quote: '저녁 되는 날' })).toEqual({ ok: false, reason: 'unavailable' });
 
     expect((await a.call('DELETE', `/v1/blocks/${block.json().id}`)).statusCode).toBe(404);
     expect((await b.call('GET', '/v1/blocks')).json().items).toEqual([{ id: block.json().id, name: '가나' }]);
@@ -176,17 +185,46 @@ describe('연락처', () => {
 });
 
 describe('말하지 않는 것', () => {
-  it('30줄 × 100자까지 적고 지운다. 바뀌면 공유 판이 오른다', async () => {
+  it('한 사람에게만 말하지 않는 줄은 그 연락처에만 보이고 전체 상한에 세지 않는다', async () => {
+    const [a, b] = [await person('가나'), await person('다라')];
+    const contact = (await add(a, b)).json().id;
+    const line = await a.call('POST', '/v1/peer/never', { text: '이직 준비', contactId: contact });
+    expect(line.statusCode).toBe(201);
+    expect((await b.call('POST', '/v1/peer/never', { text: '이직', contactId: contact })).statusCode).toBe(404);
+    expect((await a.call('GET', `/v1/contacts/${contact}/never`)).json().items).toEqual([{ id: line.json().id, text: '이직 준비', builtin: false }]);
+    expect((await a.call('GET', '/v1/peer/never')).json().items.map((i: { text: string }) => i.text)).not.toContain('이직 준비');
+    expect((await b.call('GET', `/v1/contacts/${contact}/never`)).json().items).toEqual([]);
+    expect((await a.call('DELETE', `/v1/peer/never/${line.json().id}`)).statusCode).toBe(204);
+    expect((await a.call('GET', `/v1/contacts/${contact}/never`)).json().items).toEqual([]);
+  });
+
+  it('30줄 × 500자까지 적고 지운다. 바뀌면 공유 판이 오른다', async () => {
     const [a, b] = [await person('가나'), await person('다라')];
     const version = async () => (await h.t.db.select({ v: users.shareVersion }).from(users).where(eq(users.id, a.id)))[0]!.v;
-    expect((await a.call('POST', '/v1/peer/never', { text: '가'.repeat(101) })).statusCode).toBe(400);
+    expect((await a.call('POST', '/v1/peer/never', { text: '가'.repeat(501) })).statusCode).toBe(400);
     const first = (await a.call('POST', '/v1/peer/never', { text: ' 병원\n다니는 것 ' })).json();
     expect(first.text).toBe('병원 다니는 것');
     expect(await version()).toBe(1);
     for (let i = 1; i < 30; i++) await a.call('POST', '/v1/peer/never', { text: `줄 ${i}` });
     expect((await a.call('POST', '/v1/peer/never', { text: '넘침' })).statusCode).toBe(409);
-    expect((await a.call('GET', '/v1/peer/never')).json().items).toHaveLength(30);
+    // 기본 줄은 상한에 세지 않는다.
+    expect((await a.call('GET', '/v1/peer/never')).json().items).toHaveLength(31);
     expect((await b.call('DELETE', `/v1/peer/never/${first.id}`)).statusCode).toBe(404);
     expect((await a.call('DELETE', `/v1/peer/never/${first.id}`)).statusCode).toBe(204);
+  });
+
+  it('새 사용자에게 기본 줄이 화면 언어로 있고, 지우면 그대로 지워진 채고 되돌릴 수 있다', async () => {
+    const session = await newSession(h);
+    const headers = (language?: string) => ({ ...bearer(session), ...(language ? { 'accept-language': language } : {}) });
+    const list = async (language?: string) => (await h.app.inject({ url: '/v1/peer/never', headers: headers(language) })).json().items;
+    expect(await list()).toEqual([{ id: expect.any(String), text: NEVER_DEFAULT }]);
+    const [line] = await list('en');
+    expect(line.text).toBe('Values that must never be shared, such as card numbers, passwords and verification codes');
+    expect((await list('ja'))[0].text).toBe('カード番号、パスワード、認証コードなど、知られてはいけない情報');
+    expect((await h.app.inject({ method: 'DELETE', url: `/v1/peer/never/${line.id}`, headers: headers() })).statusCode).toBe(204);
+    expect(await list()).toEqual([]);
+    // 「되돌리기」는 보이던 글을 다시 보낸다. 다른 언어의 글이어도 기본 줄 하나로 되살아난다.
+    for (const text of [line.text, NEVER_DEFAULT]) expect((await h.app.inject({ method: 'POST', url: '/v1/peer/never', headers: headers(), payload: { text } })).statusCode).toBe(201);
+    expect(await list('ja')).toEqual([{ id: expect.any(String), text: 'カード番号、パスワード、認証コードなど、知られてはいけない情報' }]);
   });
 });

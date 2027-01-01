@@ -1,7 +1,7 @@
 // 실제 전화의 줄: 걸기 직전 검사와 분 잡기, 아침 8시, 밤 9시, 월 한도, 60분(명세 14 §7·§10).
 // INVITE 와 통화는 음성 에이전트가 한다.
-import { and, asc, eq, inArray, isNull, lt, notInArray, sql } from 'drizzle-orm';
-import { cards, pendingActions, phoneCalls } from '@pickle/db';
+import { and, asc, eq, inArray, isNotNull, isNull, lt, notInArray, sql } from 'drizzle-orm';
+import { cards, pendingActions, phoneCalls, users } from '@pickle/db';
 import {
   cancelRealPhone,
   closeCall,
@@ -40,6 +40,8 @@ import type { FeatureDeps } from '../base/feature.js';
 
 const PUSH_TITLE = '전화 대행';
 
+const CONTACT_GONE_TEXT = '연락처를 지워서 전화를 걸지 않았어요.';
+
 export function realDialer(opts: { settings: CallSettings; queues: Pick<Queues, 'phone' | 'voice'>; gateway: VoiceGateway | null }) {
   const { settings, queues, gateway } = opts;
   const sip = settings.phoneSip;
@@ -49,11 +51,14 @@ export function realDialer(opts: { settings: CallSettings; queues: Pick<Queues, 
 
   async function cancel(deps: FeatureDeps, job: PhoneJob, text: string, status: 'cancelled' | 'failed' = 'cancelled'): Promise<void> {
     if (!(await cancelRealPhone(deps, { ...job, text, status, now: deps.now() }))) return;
-    await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: PUSH_TITLE, body: text });
+    await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: PUSH_TITLE, body: text }, { chatPost: true });
   }
 
   /** 걸지 않고 새 카드로 다시 묻는다. */
   async function reask(deps: FeatureDeps, job: PhoneJob, text: string): Promise<void> {
+    // 지운 연락처의 번호로는 카드를 되살리지 않는다.
+    const [call] = await deps.db.select({ source: phoneCalls.numberSource, entryId: phoneCalls.phonebookEntryId }).from(phoneCalls).where(eq(phoneCalls.id, job.phoneCallId));
+    if (call?.source === 'phonebook' && !call.entryId) return cancel(deps, job, CONTACT_GONE_TEXT);
     if (!(await reaskRealPhone(deps, { ...job, now: deps.now(), text, plan: config.plan }))) return;
     await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: PUSH_TITLE, body: text });
   }
@@ -83,7 +88,7 @@ export function realDialer(opts: { settings: CallSettings; queues: Pick<Queues, 
     const [ahead] = await db
       .select({ id: phoneCalls.id })
       .from(phoneCalls)
-      .where(and(eq(phoneCalls.status, 'queued'), eq(phoneCalls.practice, false), isNull(phoneCalls.deletedAt), lt(phoneCalls.queuedAt, queuedAt), held.length ? notInArray(phoneCalls.userId, held) : undefined))
+      .where(and(eq(phoneCalls.status, 'queued'), eq(phoneCalls.practice, false), isNull(phoneCalls.deletedAt), lt(phoneCalls.queuedAt, queuedAt), notInArray(phoneCalls.userId, db.select({ id: users.id }).from(users).where(isNotNull(users.suspendedAt))), held.length ? notInArray(phoneCalls.userId, held) : undefined))
       .limit(1);
     return !!ahead;
   }

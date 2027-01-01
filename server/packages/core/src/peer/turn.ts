@@ -4,6 +4,8 @@ import type { Redis } from 'ioredis';
 import {
   ALLOW_THIS_TIME,
   hitsNever,
+  stripNever,
+  type ModelRouter,
   CANCEL_ERRAND,
   factNotice,
   idSuffix,
@@ -13,23 +15,68 @@ import {
   parseCancelErrandInput,
   parseRememberInput,
   parseTalkInput,
+  READ_ERRAND,
+  parseReadErrandInput,
   REMEMBER_FACT,
   TALK_TO_CONTACT,
   OFFER_INVITE,
   type AgentCall,
+  type PromptErrand,
   type PromptPeer,
+  withModelPurpose,
 } from '@pickle/agent';
-import { contactGroupMembers, contactGroups, contacts, facts, neverItems, peerErrands, peerProposals, peerQuestions, tasks, users, type Db } from '@pickle/db';
-import { bumpShareVersion, cancelErrand, contactNames, identityKey, openErrand, postMessageTx, publishEnvelope, type OpenRefusal, type PeerDeps } from '@pickle/events';
-import { categoryMinLevel, FACT_TEXT_MAX, isSecretFact } from '@pickle/protocol';
+import { contactGroupMembers, contactGroups, contacts, facts, messages, peerErrands, peerProposals, peerQuestions, tasks, users, type Db, pickles } from '@pickle/db';
+import { bumpShareVersion, cancelErrand, contactNames, identityKey, openErrand, neverTexts, postMessageTx, publishEnvelope, type OpenRefusal, type PeerDeps, peerAlias, pendingFriendRequests } from '@pickle/events';
+import { categoryMinLevel, FACT_TEXT_MAX, isSecretFact, type ClosedReason } from '@pickle/protocol';
+import { errandText, PEER_BUBBLE_MAX, PEER_READER, postPeerBubble, readableErrand, readPeer, type PeerReaderDeps } from './outside.js';
 import { peerNames } from '../base/appointments.js';
 import { loadPeople, NOT_CALLED_TEXT, pickRecipient, whichPersonText } from '../base/recipients.js';
 import { NOTICE_SENT_TEXT, QUOTE_MISMATCH_TEXT, type SettingResult } from '../base/settings.js';
 
 const PROMPT_CONTACTS_MAX = 50;
+const PAST_ERRANDS_MAX = 10;
+const PAST_MS = 7 * 24 * 60 * 60 * 1000;
+
+const ENDED: Record<ClosedReason, string> = { agreed: '확정함', done: '이야기를 마침', limit: '말을 다 써서 끝남', expired: '답이 없어 끝남', declined: '거절됨', cancelled: '그만둠', failed: '하지 못함' };
+
+/** 상대가 걸어 진행 중인 것과 지난 7일에 끝난 것. 삭제한 상대의 것은 싣지 않는다. */
+async function pastErrands(db: Db, userId: string, now: Date, name: (otherId: string) => string, known: ReadonlySet<string>): Promise<PromptErrand[]> {
+  if (known.size === 0) return [];
+  const endedAt = sql<Date>`coalesce(${peerErrands.closedAt}, ${peerErrands.createdAt})`;
+  const seen = await db
+    .select()
+    .from(peerErrands)
+    .where(
+      and(
+        // 상한을 걸기 전에 아는 사람의 것만 고른다.
+        or(and(eq(peerErrands.requesterId, userId), inArray(peerErrands.responderId, [...known])), and(eq(peerErrands.responderId, userId), eq(peerErrands.noRedeliver, false), inArray(peerErrands.requesterId, [...known]))),
+        or(
+          and(eq(peerErrands.responderId, userId), inArray(peerErrands.state, ['active', 'waiting_owner'])),
+          and(eq(peerErrands.state, 'closed'), sql`${endedAt} >= ${new Date(now.getTime() - PAST_MS).toISOString()}`),
+        ),
+      ),
+    )
+    .orderBy(desc(endedAt))
+    .limit(PAST_ERRANDS_MAX);
+  if (seen.length === 0) return [];
+  // rewound-ok: 말풍선을 낸 적이 있는지 본다
+  const bubbles = await db.select({ clientId: messages.clientId }).from(messages).where(and(eq(messages.userId, userId), inArray(messages.clientId, seen.flatMap((e) => [`peer-answer:${e.id}`, `peer-told:${e.id}`]))));
+  const answered = new Set(bubbles.map((b) => b.clientId!.split(':')[1]!));
+  return seen.map((e) => {
+    const mine = e.requesterId === userId;
+    return {
+      id: e.id,
+      alias: name(mine ? e.responderId : e.requesterId),
+      ...(mine ? { quote: e.quote } : {}),
+      state: e.state === 'closed' ? ENDED[e.closedReason!] : '이야기하는 중',
+      ...(e.state === 'closed' ? { endedAt: e.closedAt ?? e.createdAt } : {}),
+      bubble: answered.has(e.id),
+    };
+  });
+}
 
 /** 대화 차례가 보는 연락처·용건. 연락처가 없으면 도구도 절도 없다. */
-export async function peerState(db: Db, userId: string): Promise<PromptPeer> {
+export async function peerState(db: Db, userId: string, now: Date = new Date()): Promise<PromptPeer> {
   let list = await db.select({ id: contacts.id, alias: contacts.alias, peer: contacts.peerUserId }).from(contacts).where(eq(contacts.userId, userId)).orderBy(asc(contacts.createdAt), asc(contacts.id));
   let more = false;
   if (identityKey()) {
@@ -82,7 +129,16 @@ export async function peerState(db: Db, userId: string): Promise<PromptPeer> {
     return (requester ? p.requesterAnswer : p.responderAnswer) === null;
   });
   const awaitingMe = [...questions, ...open].map((r) => name(r.requesterId === userId ? r.responderId : r.requesterId));
+  const requests = await pendingFriendRequests(db, userId);
+  const askers = requests.length
+    ? await db.select({ id: users.id, name: users.name, contactId: pickles.contactId }).from(users).leftJoin(pickles, eq(pickles.userId, users.id)).where(inArray(users.id, requests.map((r) => r.fromUserId)))
+    : [];
+  // 연락처 목록은 프롬프트에 싣는 수가 정해져 있어, 아는 사람은 따로 읽는다.
+  const known = new Set((await db.select({ peer: contacts.peerUserId }).from(contacts).where(eq(contacts.userId, userId))).map((c) => c.peer));
+  const past = await pastErrands(db, userId, now, name, known);
   return {
+    ...(past.length ? { past } : {}),
+    ...(askers.length ? { friendRequests: askers.map((a) => peerAlias(a.name, a.contactId ?? a.id.toUpperCase())) } : {}),
     contacts: list.map((c) => ({ id: c.id, alias: c.alias, groups: groupsOf(c.id) })),
     ...(more ? { more } : {}),
     // 연결 여부가 드러나지 않게 `held` 와 `active` 는 같은 말이다.
@@ -106,6 +162,10 @@ export interface PeerToolContext {
   peer?: PeerDeps;
   /** 번호 인증을 켠 서버만: 주소록 키와 이번 차례에 `find_phonebook` 에 준 이름들(명세 17 §7). */
   book?: { secret: string; sought: readonly string[] };
+  /** 있으면 read_errand 가 읽는 모델을 부른다. */
+  reader?: PeerReaderDeps;
+  /** 부탁에서 「말하지 않는 것」을 빼는 데 쓴다. 없으면 그대로 든 줄만 막는다. */
+  router?: ModelRouter;
 }
 
 export interface PeerResult extends SettingResult {
@@ -125,9 +185,11 @@ async function allow(c: PeerToolContext, call: AgentCall): Promise<PeerResult> {
   const quote = typeof input.quote === 'string' ? input.quote.trim() : '';
   if (!id || !quote) return fail('id 는 시스템 프롬프트의 용건·작업 id, quote 는 사용자의 말에서 옮긴 글이다. 고쳐서 다시 부른다.');
   if (!c.said.includes(quote)) return fail(QUOTE_MISMATCH_TEXT);
-  const never = (await c.db.select({ text: neverItems.text }).from(neverItems).where(eq(neverItems.userId, c.userId))).map((r) => r.text);
-  if (hitsNever(quote, never)) return fail('말하지 않는 것에 있는 내용이라 적지 않았다. 그 부분은 말하지 않고 진행한다고 사용자에게 알린다.');
-  const added = (column: AnyColumn) => sql`concat_ws(E'\\n', ${column}, ${quote}::text)`;
+  // 용건이면 그 상대에게만 말하지 않는 것도 뺀다.
+  const [errand] = await c.db.select({ peerId: peerErrands.responderId }).from(peerErrands).where(and(eq(peerErrands.id, id), eq(peerErrands.requesterId, c.userId)));
+  const { kept, removed } = await withoutNever(c, quote, await neverTexts(c.db, c.userId, errand?.peerId ?? 'anyone'));
+  if (!kept) return fail(`말하지 않는 것에 있는 내용이라 적지 않았다. ${LEFT_OUT}`);
+  const added = (column: AnyColumn) => sql`concat_ws(E'\\n', ${column}, ${kept}::text)`;
   const errands = await c.db
     .update(peerErrands)
     .set({ allowQuote: added(peerErrands.allowQuote) })
@@ -136,12 +198,22 @@ async function allow(c: PeerToolContext, call: AgentCall): Promise<PeerResult> {
   const mine = errands.length
     ? errands
     : await c.db.update(tasks).set({ allowQuote: added(tasks.allowQuote) }).where(and(eq(tasks.id, id), eq(tasks.userId, c.userId), isNull(tasks.peerErrandId))).returning({ id: tasks.id });
-  return mine.length ? { call, ok: true, text: '이 일에만 말해도 되는 것으로 적었다. 저장한 공개 범위와 당부는 그대로다.' } : fail('그런 용건·작업이 없다. 적었다고 말하지 않는다.');
+  return mine.length ? { call, ok: true, text: `이 일에만 말해도 되는 것으로 적었다. 저장한 공개 범위와 당부는 그대로다.${removed ? ` 말하지 않는 것은 뺐다. ${LEFT_OUT}` : ''}` } : fail('그런 용건·작업이 없다. 적었다고 말하지 않는다.');
+}
+
+const LEFT_OUT = '그 부분은 빼고 진행한다고 사용자에게 알린다.';
+
+/** 「이번만 알려 줘」라고 해도 말하지 않는 것은 빼고 진행한다(명세 21 §16.15). */
+async function withoutNever(c: PeerToolContext, text: string, never: string[]): Promise<{ kept: string; removed: boolean }> {
+  if (!never.length) return { kept: text, removed: false };
+  if (c.router) return stripNever(c.router, { text, never });
+  return hitsNever(text, never) ? { kept: '', removed: true } : { kept: text, removed: false };
 }
 
 const NO_RECIPIENT_TEXT = 'quote 나 받는 사람이 사용자의 말에서 확인되지 않아 보내지 않았다. 사용자에게 누구에게 무엇을 물을지 되묻는다.';
 
 const LIMIT_NOTICES: Record<OpenRefusal, (alias: string) => string> = {
+  unavailable: (alias) => `${alias}님에게는 지금 보낼 수 없어요.`,
   concurrent: (alias) => `${alias}님과 진행 중인 용건이 3개라 보내지 않았어요. 하나가 끝나면 다시 말해 주세요.`,
   daily: (alias) => `${alias}님께 하루에 물을 수 있는 횟수를 다 써서 보내지 않았어요. 내일 다시 말해 주세요.`,
   daily_total: () => '하루에 물을 수 있는 횟수를 다 써서 보내지 않았어요. 내일 다시 말해 주세요.',
@@ -152,6 +224,7 @@ const REFUSALS: Record<OpenRefusal | 'not_contact', string> = {
   concurrent: '이 상대와 진행 중인 용건이 3개라 새로 열지 않았다.',
   daily: '이 상대에게 오늘 열 수 있는 용건을 다 써서 새로 열지 않았다.',
   daily_total: '오늘 열 수 있는 용건을 다 써서 새로 열지 않았다.',
+  unavailable: '지금은 이 상대에게 보낼 수 없어 보내지 않았다. 까닭은 알 수 없으니 짐작해 말하지 않는다.',
 };
 
 const RELAY_REFUSAL = {
@@ -198,14 +271,23 @@ async function talk(c: PeerToolContext, call: AgentCall): Promise<PeerResult> {
     const twins = await c.db.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.userId, c.userId), eq(contacts.alias, contact.alias)));
     if (twins.length > 1 && !said.some((s) => s.includes(idSuffix(contact.id)))) return fail(`「${contact.alias}」이 둘이라 보내지 않았다. 사용자에게 뒤 4자(${twins.map((t) => idSuffix(t.id)).join(', ')}) 중 어느 쪽인지 되묻는다.`);
   }
-  const ok = { call, ok: true, text: JSON.stringify({ ok: true, to: name, note: '말을 전하기 시작했다. 답은 카드로 오며 아직 알 수 없다.' }), fallback: tellsOnly(c.said) ? `${name}님 피클에게 전할게요.` : `${name}님 피클에게 물어볼게요.` };
-  const [same] = await c.db
-    .select({ id: peerErrands.id })
-    .from(peerErrands)
-    .where(and(eq(peerErrands.requesterId, c.userId), eq(peerErrands.responderId, contact.peerUserId), eq(peerErrands.quote, input.quote), gte(peerErrands.createdAt, c.saidAt)));
-  if (same) return ok;
-  const opened = await openErrand(c.peer, { requesterId: c.userId, responderId: contact.peerUserId, quote: input.quote });
-  if (opened.ok) return ok;
+  if (input.followsErrandId) {
+    const found = UUID.test(input.followsErrandId) ? await readableErrand(c.db, c.userId, input.followsErrandId) : null;
+    if (!found || found.errand.state !== 'closed' || found.otherId !== contact.peerUserId) return fail('followsErrandId 는 이 사람과 끝난 용건의 id 다. 고쳐서 다시 부르거나 빼고 부른다.');
+  }
+  const ok = { call, ok: true, text: JSON.stringify({ ok: true, to: name, note: '말을 전하기 시작했다. 답은 말풍선으로 오며 아직 알 수 없다.' }), fallback: tellsOnly(c.said) ? `${name}님 피클에게 전할게요.` : `${name}님 피클에게 물어볼게요.` };
+  /** 이 차례에 같은 말로 이미 연 용건. */
+  const opening = async (quote: string) =>
+    (await c.db
+      .select({ id: peerErrands.id })
+      .from(peerErrands)
+      .where(and(eq(peerErrands.requesterId, c.userId), eq(peerErrands.responderId, contact.peerUserId), eq(peerErrands.quote, quote), gte(peerErrands.createdAt, c.saidAt)))).length > 0;
+  if (await opening(input.quote)) return ok;
+  const { kept, removed } = await withoutNever(c, input.quote, await neverTexts(c.db, c.userId, contact.peerUserId));
+  if (!kept) return fail(`말하지 않는 것에 있는 내용뿐이라 보내지 않았다. 그렇게 알린다.`);
+  if (removed && (await opening(kept))) return ok;
+  const opened = await openErrand(c.peer, { requesterId: c.userId, responderId: contact.peerUserId, quote: kept, ...(input.followsErrandId ? { followsErrandId: input.followsErrandId } : {}) });
+  if (opened.ok) return removed ? { ...ok, text: JSON.stringify({ ok: true, to: name, note: `말하지 않는 것은 빼고 전하기 시작했다. ${LEFT_OUT}` }), fallback: `말하지 않는 것은 빼고 ${name}님 피클에게 전할게요.` } : ok;
   if (opened.reason === 'not_contact') return fail(REFUSALS.not_contact);
   return refused(c, call, { id: contact.id, alias: name }, opened.reason);
 }
@@ -227,6 +309,26 @@ async function cancel(c: PeerToolContext, call: AgentCall): Promise<PeerResult> 
   const [e] = UUID.test(input.errandId) ? await c.db.select({ id: peerErrands.id }).from(peerErrands).where(and(eq(peerErrands.id, input.errandId), eq(peerErrands.requesterId, c.userId), inArray(peerErrands.state, ['held', 'active', 'waiting_owner']))) : [];
   if (!e || !c.peer || (await cancelErrand(c.peer, c.userId, e.id)).result !== 'ok') return fail('진행 중인 용건이 아니라 그만둘 것이 없다.');
   return { call, ok: true, text: JSON.stringify({ ok: true }), fallback: '그만뒀어요.' };
+}
+
+/** 상대의 말은 읽는 모델만 보고, 답은 사용자에게만 가는 바깥 말풍선이다. */
+async function read(c: PeerToolContext, call: AgentCall): Promise<PeerResult> {
+  const fail = (text: string): PeerResult => ({ call, ok: false, text });
+  const input = parseReadErrandInput(call.input);
+  if (!input.ok) return fail(input.error);
+  if (!c.said.includes(input.quote)) return fail(QUOTE_MISMATCH_TEXT);
+  const [e] = UUID.test(input.errandId) ? await c.db.select().from(peerErrands).where(eq(peerErrands.id, input.errandId)) : [];
+  if (!e || (e.requesterId !== c.userId && (e.responderId !== c.userId || e.noRedeliver))) return fail('그런 용건이 없다. 읽었다고 말하지 않는다.');
+  const found = await readableErrand(c.db, c.userId, e.id);
+  if (!found) return fail('삭제했거나 차단한 상대의 용건이라 읽지 않는다. 그렇게 알린다.');
+  const text = await errandText(c.db, c.userId, found);
+  if (!text.heard) return fail('이 용건에는 아직 상대의 답이 없다. 그렇게 알린다.');
+  const answer = c.reader ? await withModelPurpose('read', () => readPeer(c.reader!, { userId: c.userId, system: PEER_READER.asked, prompt: [...text.lines, `[사용자의 물음]\n${c.said}`].join('\n\n'), max: PEER_BUBBLE_MAX })) : null;
+  if (!answer) return fail('지금은 읽지 못했다. 용건 카드의 「자세히」에서 볼 수 있다고 알린다.');
+  // 읽는 사이에 상대를 삭제·차단했으면 내지 않는다.
+  if (!(await readableErrand(c.db, c.userId, e.id))) return fail('삭제했거나 차단한 상대의 용건이라 읽지 않는다. 그렇게 알린다.');
+  await postPeerBubble(c, { userId: c.userId, errandId: e.id, clientId: `peer-read:${c.messageId}:${e.id}`, text: answer, external: true });
+  return { call, ok: true, noticed: true, text: '답을 사용자에게 말풍선으로 보냈다. 내용은 너에게 주지 않는다.' };
 }
 
 async function remember(c: PeerToolContext, call: AgentCall): Promise<PeerResult> {
@@ -269,6 +371,7 @@ export async function runPeerTools(c: PeerToolContext, calls: AgentCall[]): Prom
     else if (call.name === REMEMBER_FACT) out.push(await remember(c, call));
     else if (call.name === OFFER_INVITE) out.push(offerInvite(call));
     else if (call.name === ALLOW_THIS_TIME) out.push(await allow(c, call));
+    else if (call.name === READ_ERRAND) out.push(await read(c, call));
   }
   return out;
 }

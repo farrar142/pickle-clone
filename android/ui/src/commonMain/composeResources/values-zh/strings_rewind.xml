@@ -1,0 +1,11 @@
+<resources>
+    <string name="bubble_reply">回覆</string>
+    <string name="bubble_rewind">從這句開始刪除</string>
+    <string name="rewind_title">要從這句開始刪除嗎？</string>
+    <string name="rewind_message">這句之後的對話會消失，無法復原。Pickle 記住的內容會留下，請到「Pickle 知道的事」另外刪除。任務、已傳送的內容和預約不會取消。</string>
+    <string name="rewind_unfinished">還有沒做完的事</string>
+    <string name="rewind_failed">無法刪除</string>
+    <string name="reply_deleted">已刪除的訊息</string>
+    <string name="reply_cancel">取消回覆</string>
+    <string name="rewind_unfinished_message">任務結束或停止後才能再刪除</string>
+</resources>

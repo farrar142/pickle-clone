@@ -28,6 +28,7 @@ describe('결과 파일 모으기·이름 정하기(순수)', () => {
   });
   it('.md 가 사라지면 다시 붙인다', () => {
     expect(artifactNames(['한.md', '../x'])).toEqual(['한.md', 'x.md']);
+    expect(artifactNames(['가게.html', 'a/가게.html', 'index.HTM'])).toEqual(['가게.html', '가게-2.html', 'index.HTM']);
   });
 });
 
@@ -157,5 +158,13 @@ describe('단계 원문 보관', () => {
     const ref = await out.put({ taskId: 't1', seq: 4, kind: 'a11y', mime: 'text/plain', data: new TextEncoder().encode('tree') });
     expect(ref).toBe('users/u1/tasks/t1/steps/4.a11y');
     expect(new TextDecoder().decode((await store.get(ref))!)).toBe('tree');
+  });
+});
+
+describe('웹 페이지 결과 파일', () => {
+  it('html 도 모으고 다른 형식은 모으지 않는다', () => {
+    const r = new ResultFiles();
+    for (const path of ['가게.html', 'a.js']) r.record({ name: 'file_write', input: { content: 'x' } }, { ok: true, text: '', file: { path } } as never);
+    expect(r.list().map((f) => f.path)).toEqual(['가게.html']);
   });
 });

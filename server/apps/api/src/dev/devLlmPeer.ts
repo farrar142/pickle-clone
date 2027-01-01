@@ -2,7 +2,7 @@
  * 가짜 모델의 피클끼리 대화 규칙(명세 05 §15). 알아듣는 말은 `docs/dev-llm.md` 「피클끼리 대화」다.
  * 말하는 쪽은 첫 차례와 받은 말의 규칙을 나눈다.
  */
-import { namesRecipient } from '@pickle/agent';
+import { namesRecipient, NOTE_PERMITS_SYSTEM, STRIP_NEVER_SYSTEM } from '@pickle/agent';
 import type { Block, LlmRequest } from './devLlmRules.js';
 
 const text = (t: string): Block => ({ type: 'text', text: t });
@@ -12,7 +12,31 @@ const use = (name: string, input: Record<string, unknown>): Block => ({ type: 't
 export const isGuard = (system: string): boolean => system.startsWith('당신은 개인 비서가 다른 사람에게 보내려는 글을 검사');
 export const guardPass = (): Block[] => [text(JSON.stringify({ blocked: 'none' }))];
 
+export const isNotePermits = (system: string): boolean => system === NOTE_PERMITS_SYSTEM;
+/** 당부에 「말해」가 있으면 그 당부에 낱말이 나오는 항목을 허락한 것으로 본다. */
+export function notePermits(content: string): Block[] {
+  const { note, items } = JSON.parse(content) as { note: string; items: string[] };
+  const named = (item: string) => item.split(/\s+/).some((w) => w.length > 1 && note.includes(w.slice(0, Math.max(2, w.length - 1))));
+  return [text(JSON.stringify({ allowed: /말해/.test(note) ? items.flatMap((item, n) => (named(item) ? [n] : [])) : [] }))];
+}
+
+export const isStripNever = (system: string): boolean => system === STRIP_NEVER_SYSTEM;
+/** 말하지 않는 줄이 글에 그대로 있으면 그 부분만 뺀다. */
+export function stripStub(content: string): Block[] {
+  const { text: said, never } = JSON.parse(content) as { text: string; never: string[] };
+  const kept = never.reduce((t, line) => t.split(line).join(''), said);
+  return [text(JSON.stringify({ kept: kept.trim(), removed: kept !== said }))];
+}
+
 export const isSpeaker = (system: string): boolean => system.startsWith('당신은 「') && system.includes('대신해 상대 「');
+
+/** 용건 말을 읽는 모델(도구 없음). */
+export const isPeerReader = (system: string): boolean => /너는 사용자의 피클이다\.[^\n]*상대/.test(system);
+/** 상대 쪽이 마지막으로 한 말을 그대로 옮긴다. */
+export function readPeerStub(content: string): Block[] {
+  const heard = [...content.matchAll(/쪽 피클: (.*)$/gm)].at(-1)?.[1];
+  return [text(heard ?? '답을 찾지 못했어요.')];
+}
 
 /** 문맥의 「알려 줘도 되는 주인의 정보」 줄. */
 function factsIn(system: string): string[] {
@@ -71,8 +95,12 @@ export function ownerPeerCalls(said: string, system: string, tools: Set<string |
   }
   if (SHARING.test(said) && tools.has('open_screen')) {
     const found = contactLines(system).find(([, , alias]) => said.includes(alias!));
-    if (found) return [use('open_screen', { target: 'contact', contactId: found[1] })];
+    if (found) return [use('open_screen', { target: 'contact', contactId: found[1], about: 'sharing' })];
     if (!/말하지/.test(said)) return [use('open_screen', { target: 'sharing' })];
+  }
+  if (tools.has('read_errand') && /뭐래|뭐라/.test(said)) {
+    const errand = [...system.matchAll(/^- \[id ([^\]]+)\] 「([^」]*)」 · /gm)].find(([, , alias]) => said.includes(alias!));
+    if (errand) return [use('read_errand', { errandId: errand[1], quote: said })];
   }
   if (!tools.has('talk_to_contact') || !/물어/.test(said)) return null;
   const found = contactLines(system).find(([, , alias]) => namesRecipient(said, alias!));

@@ -1,5 +1,5 @@
 /** 도구 이름. 에이전트 루프와 단계 기록이 같은 값을 쓴다. */
-export const COMPUTER_TOOLS = ['browser_open', 'browser_click', 'browser_type', 'browser_read', 'browser_screenshot', 'file_write'] as const;
+export const COMPUTER_TOOLS = ['browser_open', 'browser_click', 'browser_type', 'browser_read', 'browser_screenshot', 'browser_upload', 'browser_download', 'file_write'] as const;
 export type ComputerToolName = (typeof COMPUTER_TOOLS)[number];
 
 export const isComputerTool = (name: string): name is ComputerToolName => (COMPUTER_TOOLS as readonly string[]).includes(name);
@@ -91,8 +91,20 @@ export function stepLabel(tool: string, input: unknown, ctx: LabelContext = {}):
       if (ctx.failed) return site ? `${site} 페이지를 읽지 못했어요` : '페이지를 읽지 못했어요';
       return site ? `${site} 페이지를 읽었어요` : '페이지를 읽었어요';
     }
+    case 'get_weather':
+      return ctx.failed ? '날씨를 확인하지 못했어요' : '날씨를 확인했어요';
+    case 'find_route':
+      return ctx.failed ? '길을 찾지 못했어요' : '길을 찾았어요';
+    case 'get_traffic':
+      return ctx.failed ? '교통을 확인하지 못했어요' : '교통을 확인했어요';
+    case 'get_my_location':
+      return ctx.failed ? '지금 위치를 확인하지 못했어요' : '지금 위치를 확인했어요';
     case 'make_image':
       return ctx.failed ? '그림을 만들지 못했어요' : '그림을 만들었어요';
+    case 'edit_image':
+      return ctx.failed ? '그림을 고치지 못했어요' : '그림을 고쳤어요';
+    case 'list_images':
+      return ctx.failed ? '그림을 찾지 못했어요' : '보관함의 그림을 찾았어요';
     case 'file_write': {
       const p = typeof i.path === 'string' ? i.path : '';
       const name = p.split('/').filter(Boolean).at(-1);
@@ -103,6 +115,16 @@ export function stepLabel(tool: string, input: unknown, ctx: LabelContext = {}):
     case 'make_document':
     case 'append_document':
       return ctx.failed ? '문서를 만들지 못했어요' : '문서를 만들었어요';
+    case 'edit_document':
+      return ctx.failed ? '문서를 고치지 못했어요' : '문서를 고쳤어요';
+    case 'find_drive_files':
+      return ctx.failed ? '드라이브에서 찾지 못했어요' : '드라이브에서 찾았어요';
+    case 'read_drive_file':
+      return ctx.failed ? '드라이브 파일을 읽지 못했어요' : '드라이브 파일을 읽었어요';
+    case 'upload_drive_file':
+      return ctx.failed ? '드라이브에 올리지 못했어요' : '드라이브에 올렸어요';
+    case 'edit_drive_file':
+      return ctx.failed ? '드라이브 문서를 고치지 못했어요' : '드라이브 문서를 고쳤어요';
     case 'read_document':
       return ctx.failed ? '문서를 읽지 못했어요' : '문서를 읽었어요';
     case 'browser_click':
@@ -112,7 +134,12 @@ export function stepLabel(tool: string, input: unknown, ctx: LabelContext = {}):
       if (ctx.failed) return '입력칸에 입력하지 못했어요';
       return i.submit ? '입력하고 보냈어요' : '입력칸에 입력했어요';
     case 'browser_screenshot':
+      if (i.send === true) return ctx.failed ? '화면을 보내지 못했어요' : '화면을 찍어 보냈어요';
       return ctx.failed ? '화면을 찍지 못했어요' : '화면을 찍었어요';
+    case 'browser_upload':
+      return ctx.failed ? '파일을 올리지 못했어요' : '파일을 올렸어요';
+    case 'browser_download':
+      return ctx.failed ? '파일을 내려받지 못했어요' : '파일을 내려받았어요';
     default:
       return '요청한 동작을 하지 못했어요';
   }

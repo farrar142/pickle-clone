@@ -3,8 +3,8 @@ import { phoneWhen } from '@pickle/protocol';
 import { asc, eq, ne } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { calls, cards, messages, pendingActions, phoneCalls, pickles, schedules, users } from '@pickle/db';
-import { phoneDayStart, postMessage } from '@pickle/events';
-import { CALL_LIMITS, loadCallSettings, parseScheduleRule, type PhoneCallCardState } from '@pickle/protocol';
+import { createSchedule, phoneDayStart, postMessage } from '@pickle/events';
+import { CALL_LIMITS, loadCallSettings, parseScheduleRule, WAKE_CALL_TITLE, type PhoneCallCardState } from '@pickle/protocol';
 import { StubVoiceGateway } from '@pickle/voice/testing';
 import { loadChatTools, loadTaskTools, type FeatureDeps, type Features } from '@pickle/core/base/feature.js';
 import { callsLater } from '@pickle/core/base/contactGate.js';
@@ -84,9 +84,9 @@ describe('카드 없이 거는 조건', () => {
       expect(parsePhoneCall({ contact: '치과', purpose: '묻기', ...bad })).toBeNull();
     }
   });
-  it('하루는 사용자 시간대의 새벽 4시에 바뀐다', () => {
-    expect(phoneDayStart(new Date('2026-12-23T18:59:00Z'), 'Asia/Seoul').toISOString()).toBe('2026-12-22T19:00:00.000Z');
-    expect(phoneDayStart(new Date('2026-12-23T19:00:00Z'), 'Asia/Seoul').toISOString()).toBe('2026-12-23T19:00:00.000Z');
+  it('통수의 하루는 새벽 4시(Asia/Seoul)에 바뀐다', () => {
+    expect(phoneDayStart(new Date('2026-12-23T18:59:00Z')).toISOString()).toBe('2026-12-22T19:00:00.000Z');
+    expect(phoneDayStart(new Date('2026-12-23T19:00:00Z')).toISOString()).toBe('2026-12-23T19:00:00.000Z');
   });
 });
 
@@ -114,6 +114,15 @@ describe('정한 때의 전화', () => {
 
     await due('2026-12-24T06:00:10Z');
     expect((await phones(userId)).map((p) => p.status).sort()).toEqual(['awaiting_approval', 'cancelled']);
+  });
+
+  it('정지된 계정은 때가 되어도 전화 카드를 올리지 않는다', async () => {
+    const userId = await newUser();
+    await say(userId, { ...ask, when: { every: 'daily', time: '15:00' } });
+    await e.t.db.update(users).set({ suspendedAt: clock }).where(eq(users.id, userId));
+    await due('2026-12-23T06:00:10Z');
+    expect(await phones(userId)).toEqual([]);
+    expect(await texts(userId)).toHaveLength(1);
   });
 
   it('한 번짜리는 올린 뒤 값을 지우고, 지난 시각과 하루 한도는 말한다', async () => {
@@ -260,5 +269,31 @@ describe('조건의 날짜·시각 표시', () => {
     expect(phoneWhen(undefined, '00:30')).toBe('오전 12시 30분');
     expect(phoneWhen(undefined, '12:00')).toBe('오후 12시');
     expect(phoneWhen('2026-01-05')).toBe('1월 5일');
+  });
+});
+
+describe('본인에게 거는 정해 둔 전화', () => {
+  const wake = { contact: '나', purpose: '일어날 시간이에요', quote: '깨워 줘', self: true, when: { every: 'daily' as const, time: '07:00' } };
+
+  it('예약할 때는 확인 카드만 올리고, 정한 때마다 카드 없이 건다', async () => {
+    const userId = await newUser();
+    await say(userId, wake);
+    const [asked] = await phones(userId);
+    expect(asked).toMatchObject({ status: 'awaiting_approval', terms: { wake: true }, practice: true });
+    const [card] = await e.t.db.select().from(pendingActions).where(eq(pendingActions.userId, userId));
+    expect(card!.payload).toMatchObject({ phoneCallId: asked!.id, repeat: { every: 'daily', time: '07:00' } });
+    expect(jobs.filter((j) => j.queue === 'phone')).toHaveLength(0);
+
+    // 승인(api)이 만드는 예약.
+    await e.t.db.delete(phoneCalls);
+    const said_ = `${WAKE_CALL_TITLE} — ${wake.purpose}`;
+    const { schedule } = await createSchedule(e.t.db, e.redis, { userId, kind: 'task', madeBy: 'user', title: WAKE_CALL_TITLE, instruction: said_, rule: wake.when, target: { call: { said: said_, practice: true, values: { label: '나', purpose: wake.purpose, terms: { wake: true }, disclose: [] } } } }, clock);
+    clock = schedule.nextAt!;
+    await sweepSchedules(deps);
+    await feature.sweep!(deps);
+    const [called] = await phones(userId);
+    expect(called).toMatchObject({ status: 'queued', terms: { wake: true } });
+    expect(jobs.filter((j) => j.queue === 'phone')).toHaveLength(1);
+    expect(await e.t.db.select().from(pendingActions).where(eq(pendingActions.userId, userId))).toHaveLength(1);
   });
 });

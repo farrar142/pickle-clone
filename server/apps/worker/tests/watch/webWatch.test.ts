@@ -2,7 +2,7 @@
 import { and, asc, eq, ne } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { automationEvents, automations, automationUsage, events, messages, scheduleRuns, tasks } from '@pickle/db';
-import { createAutomation, toWireAutomation, updateAutomation, type NewAutomation } from '@pickle/events';
+import { chargeUsage, createAutomation, toWireAutomation, updateAutomation, usageSettings, type NewAutomation } from '@pickle/events';
 import { loadConnectSettings, type WebTrigger } from '@pickle/protocol';
 import { runAutomationJob, sweepAutomations } from '@pickle/core/automation/engine.js';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
@@ -106,6 +106,25 @@ describe('지켜보기 — 엔진', () => {
 
   const texts = async (userId: string) => (await said(userId)).map((m) => (m.body as { text: string }).text);
   const only = async (id: string) => e.t.db.delete(automations).where(ne(automations.id, id));
+
+  it('사용량이 소진이면 건너뜀을 창마다 한 번 적고 기준을 두어, 초기화 뒤의 첫 확인이 그 사이의 변화를 알린다', async () => {
+    const userId = await newSettingUser(e);
+    show(60_000);
+    const a = await make(userId, { action: 'notify' });
+    await only(a.id);
+    await check(60_000);
+    await chargeUsage(e.t.db, e.redis, userId, usageSettings().dailyUnits, deps.now());
+    show(49_000);
+    const calls = scripted.seen.length;
+    await check(3_600_000);
+    await check(3_600_000);
+    expect(scripted.seen).toHaveLength(calls);
+    const events = () => e.t.db.select({ status: automationEvents.status }).from(automationEvents).where(eq(automationEvents.automationId, a.id));
+    expect(await events()).toEqual([{ status: 'skipped' }]);
+    await check(24 * 3_600_000);
+    expect((await texts(userId)).at(-1)).toContain('49,000원');
+    expect((await events()).map((x) => x.status).sort()).toEqual(['delivered', 'skipped']);
+  });
 
   it('첫 확인의 결과는 읽은 값과 주기를 담은 말풍선 하나이고, 다시 켠 뒤에는 되풀이하지 않는다', async () => {
     const userId = await newSettingUser(e);

@@ -23,8 +23,6 @@ import androidx.compose.ui.platform.LocalDensity
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import app.pickleclone.designsystem.resources.Res
 import app.pickleclone.designsystem.resources.ds_off
@@ -122,7 +120,7 @@ data class CallToggle(
 
 /**
  * 전화·음성 통화·접힌 통화 바의 조작 묶음. 위에 토글(켜짐은 진한 채움), 아래에 따로 떨어진 [end](끊기).
- * 글씨를 1.5배 넘게 키우면 한 줄로 놓고 아이콘과 상태 글을 숨긴다. 상태 글은 읽어 주기에는 남는다.
+ * 글씨를 1.5배 넘게 키우면 글이 들어갈 자리를 위해 아이콘을 뺀다.
  */
 @Composable
 fun CallControls(
@@ -134,18 +132,11 @@ fun CallControls(
 ) {
     val compact = effectiveFontScale() > COMPACT_FONT_SCALE
     val gap = Arrangement.spacedBy(PickleTheme.spacing.sm)
-    if (compact) {
-        Row(modifier.fillMaxWidth(), horizontalArrangement = gap) {
-            toggles.forEach { Toggle(it, compact = true, Modifier.weight(1f)) }
-            PickleButton(end, onEnd, Modifier.weight(1f), ButtonKind.Danger)
+    Column(modifier.fillMaxWidth(), verticalArrangement = gap) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = if (compact) gap else Arrangement.spacedBy(PickleTheme.spacing.md)) {
+            toggles.forEach { Toggle(it, compact = compact, Modifier.weight(1f)) }
         }
-    } else {
-        Column(modifier.fillMaxWidth(), verticalArrangement = gap) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
-                toggles.forEach { Toggle(it, compact = false, Modifier.weight(1f)) }
-            }
-            PickleButton(end, onEnd, Modifier.fillMaxWidth(), ButtonKind.Danger, icon = endIcon)
-        }
+        PickleButton(end, onEnd, Modifier.fillMaxWidth(), ButtonKind.Danger, icon = endIcon.takeUnless { compact })
     }
 }
 
@@ -158,8 +149,7 @@ private fun Toggle(toggle: CallToggle, compact: Boolean, modifier: Modifier) {
     Surface(
         modifier = modifier
             .heightIn(min = if (compact) PickleTheme.sizes.button else PickleTheme.sizes.row)
-            .toggleable(toggle.on, role = Role.Switch) { toggle.onToggle() }
-            .then(if (compact) Modifier.semantics { stateDescription = state } else Modifier),
+            .toggleable(toggle.on, role = Role.Switch) { toggle.onToggle() },
         shape = PickleTheme.shapes.button,
         color = if (toggle.on) c.primary else Color.Transparent,
         contentColor = if (toggle.on) c.onPrimary else c.onSurface,
@@ -173,7 +163,7 @@ private fun Toggle(toggle: CallToggle, compact: Boolean, modifier: Modifier) {
             if (!compact) Icon(painterResource(toggle.icon), null, Modifier.size(PickleTheme.sizes.icon))
             Column {
                 Text(toggle.label, style = MaterialTheme.typography.labelLarge)
-                if (!compact) Text(state, style = MaterialTheme.typography.bodySmall)
+                Text(state, style = MaterialTheme.typography.bodySmall)
             }
         }
     }

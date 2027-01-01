@@ -2,6 +2,8 @@ package app.pickleclone.call
 
 import android.content.Context
 import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
 import com.twilio.audioswitch.AudioDevice
 import io.livekit.android.AudioOptions
 import io.livekit.android.LiveKit
@@ -40,7 +42,11 @@ class LiveKitCallTransport(
         }
     }
 
-    private val room: Room = LiveKit.create(context.applicationContext, overrides = LiveKitOverrides(audioOptions = AudioOptions(audioHandler = audio)))
+    // 녹음 스레드는 마이크를 실제로 올릴 때 WebRTC 가 띄운다(미리 띄우기 끔, livekit/libwebrtc#358).
+    private val room: Room = LiveKit.create(
+        context.applicationContext,
+        overrides = LiveKitOverrides(audioOptions = AudioOptions(audioHandler = audio, disableAudioPrewarming = true)),
+    )
 
     override suspend fun connect(url: String, token: String, onEvent: (TransportEvent) -> Unit) {
         this.onEvent = onEvent
@@ -84,6 +90,11 @@ class LiveKitCallTransport(
         onEvent = {}
         scope.cancel()
         room.disconnect()
-        room.release()
+        // 연결 닫기는 다른 스레드에서 끝날 수 있고 이를 알리는 공개 사건이 없어, release 는 뒤로 미룬다.
+        Handler(Looper.getMainLooper()).postDelayed({ room.release() }, RELEASE_DELAY_MS)
+    }
+
+    private companion object {
+        const val RELEASE_DELAY_MS = 2_000L
     }
 }

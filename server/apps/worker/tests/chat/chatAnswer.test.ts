@@ -10,6 +10,7 @@ import { markPending, permissionChannel, postMessage, type PermissionCardState, 
 import { TURN_FAILED_TEXT, TURN_UNAVAILABLE_TEXT, type ModelRouter } from '@pickle/agent';
 import { changeInstruction } from '@pickle/core/chat/chatAnswer.js';
 import { askInput } from '@pickle/core/purchase/vaultInput.js';
+import { walletOptionLabel } from '@pickle/core/purchase/wallet.js';
 import { askPermission, DEFAULT_PERMISSION_LIMITS } from '@pickle/core/task/permission.js';
 import { listRules } from '@pickle/core/base/settings.js';
 import { transitionTask } from '@pickle/core/task/taskState.js';
@@ -54,6 +55,7 @@ afterAll(async () => {
   await e.close();
 });
 beforeEach(() => {
+  options = YES_NO;
   model = () => textReply('네.');
   calls = 0;
   ids = new Map();
@@ -62,6 +64,9 @@ beforeEach(() => {
   titleSaw = [];
 });
 
+/** 다음에 여는 카드의 단추. */
+const YES_NO = [{ label: '주문하기' }, { label: '주문하지 않기', declines: true as const }];
+let options: Array<{ label: string; declines?: true }> = YES_NO;
 let used = 0;
 const call = (name: string, input: unknown): Call => ({ id: `t${(used += 1)}`, name, input });
 /** 말만 하는 모델. */
@@ -86,7 +91,7 @@ async function userWithCards(...titles: string[]) {
       taskId,
       taskCardId: cardId,
       callId: 'p1',
-      input: { emoji: '🛒', title, rows: [{ label: '수량', value: /\d+개/.exec(title)?.[0] ?? '1개' }], options: [{ label: '주문하기' }, { label: '주문하지 않기', declines: true }] },
+      input: { emoji: '🛒', title, rows: [{ label: '수량', value: /\d+개/.exec(title)?.[0] ?? '1개' }], options },
       seq: 1,
       keep: async () => {}, now: new Date(),
     });
@@ -157,6 +162,17 @@ describe('입력 카드를 채팅으로 닫기(#324)', () => {
     await u.say(words, ({ id }) => toolReply([call('cancel_work', { ids: [id(LOGIN)], quote: words, password_unknown: passwordUnknown })]));
     expect(await u.request(LOGIN)).toMatchObject({ status: 'answered', answeredBy: 'chat', vault: { result } });
     expect(await u.cardState(LOGIN)).toMatchObject({ status: 'closed', doneText });
+  });
+
+  it('선택지가 여럿이면 말한 것과 고른 것이 같을 때만 승인하고, 거절 단추의 차례를 말하면 하지 않는다', async () => {
+    options = [{ label: '카드 결제' }, { label: '계좌 이체' }, { label: '주문하지 않기', declines: true }];
+    const u = await userWithCards('머그컵 1개 주문');
+    for (const said of ['두 번째', '계좌 이체']) {
+      await u.say(said, approve('머그컵 1개 주문', said, 'o1'));
+      expect(await u.open()).toEqual(['머그컵 1개 주문']);
+    }
+    await u.say('세 번째', approve('머그컵 1개 주문', '세 번째', 'o1'));
+    expect(await u.request('머그컵 1개 주문')).toMatchObject({ status: 'answered', optionId: 'o3' });
   });
 });
 
@@ -279,6 +295,66 @@ describe('승인', () => {
     expect(await u.cardState(MUG)).toMatchObject({ status: 'answered', answeredBy: 'chat', answerText: r.answerText });
     expect(u.resumed).toEqual([[r.taskId, u.userId, r.id]]);
     expect(await u.bubbles()).toEqual([]);
+  });
+
+  it('간편결제 선택지가 있어도 뜻만 있는 승낙은 원래 선택지로 확정한다', async () => {
+    const u = await userWithCards(MUG);
+    const id = (await u.request(MUG)).id;
+    await e.t.db.update(permissionRequests).set({ options: [{ id: 'o1', label: '주문하기' }, { id: 'o2', label: '주문하지 않기', declines: true }, { id: 'o3', label: '가짜 간편결제', wallet: true }] }).where(eq(permissionRequests.id, id));
+    await u.run(await u.post('응 해줘'));
+    expect(calls).toBe(0);
+    expect(await u.request(MUG)).toMatchObject({ status: 'answered', optionId: 'o1' });
+  });
+
+  it.each([
+    ['동의뿐인 말은 선택지를 골라 와도 되묻는다', '응 진행해', null],
+    ['어느 것인지 가리키면 그 선택지로 확정한다', '두 번째 걸로 해', 'o2'],
+  ])('선택지가 여럿이면 %s', async (_name, said, chosen) => {
+    const u = await userWithCards(MUG);
+    const id = (await u.request(MUG)).id;
+    await e.t.db.update(permissionRequests).set({ options: [{ id: 'o1', label: '카드 결제' }, { id: 'o2', label: '계좌 이체' }, { id: 'o3', label: '주문하지 않기', declines: true }] }).where(eq(permissionRequests.id, id));
+    await u.say(said, approve(MUG, said, 'o2'));
+    expect((await u.request(MUG)).optionId).toBe(chosen);
+  });
+
+  it('간편결제를 가리키지 않은 말에는 모델이 골라 와도 간편결제로 확정하지 않는다', async () => {
+    const u = await two();
+    const id = (await u.request(MUG)).id;
+    await e.t.db.update(permissionRequests).set({ options: [{ id: 'o1', label: '주문하기' }, { id: 'o2', label: '주문하지 않기', declines: true }, { id: 'o3', label: '가짜 간편결제', wallet: true }] }).where(eq(permissionRequests.id, id));
+    await u.say('머그컵 주문해 줘', approve(MUG, '주문해 줘', 'o3'));
+    expect(await u.open()).toEqual([MUG, COOKIE]);
+  });
+
+  describe.each([
+    ['ko', '주문하기', '응 결제해', 'Stub Pay로 해'],
+    ['en', 'Place order', 'yes, pay', 'use Stub Pay'],
+    ['ja', '注文する', 'はい、支払って', 'Stub Payで'],
+    ['zh-Hant', '下單', '好，付款吧', '用Stub Pay付款'],
+    ['tr', 'Sipariş ver', 'evet öde', 'Stub Pay ile'],
+  ])('간편결제는 그 이름을 말해야 고른다(%s)', (locale, order, generic, named) => {
+    const cardWithWallet = async () => {
+      const u = await userWithCards(MUG);
+      const id = (await u.request(MUG)).id;
+      const wallet = { id: 'o3', label: walletOptionLabel('Stub Pay', locale), wallet: true };
+      await e.t.db.update(permissionRequests).set({ options: [{ id: 'o1', label: order }, { id: 'o2', label: '주문하지 않기', declines: true }, wallet] }).where(eq(permissionRequests.id, id));
+      return u;
+    };
+
+    it.each([undefined, 'o3'])('결제의 말뿐이면 모델이 %s 를 골라 와도 되묻는다', async (optionId) => {
+      const u = await cardWithWallet();
+      await u.say(generic, approve(MUG, generic, optionId));
+      expect(calls).toBeGreaterThan(0);
+      expect(await u.open()).toEqual([MUG]);
+    });
+
+    it.each([
+      [named, 'o3'],
+      [order, 'o1'],
+    ])('「%s」 → %s', async (said, chosen) => {
+      const u = await cardWithWallet();
+      await u.say(said, approve(MUG, said, chosen));
+      expect((await u.request(MUG)).optionId).toBe(chosen);
+    });
   });
 
   it('이름으로 부른 카드만 승인한다', async () => {

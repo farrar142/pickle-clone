@@ -1,0 +1,35 @@
+<resources>
+    <string name="deletion_row">刪除我的帳號</string>
+    <string name="deletion_title">刪除帳號</string>
+    <string name="deletion_erased_title">會刪除的資料</string>
+    <string name="deletion_erased">· 對話、卡片、任務、記憶、許可規則
+· 附件、結果檔案、畫面截圖
+· 預約、自動化
+· 工作電腦裡的檔案和登入
+· 儲存的密碼和卡片、連結的服務
+· 聯絡人、群組、通話紀錄、我的號碼
+· 登入資料、姓名、出生日期、Pickle</string>
+    <string name="deletion_kept_title">會保留的資料</string>
+    <string name="deletion_kept">· 已送出的付款和訂位、Pickle 建立的行程、服務端的連線紀錄
+· 對方手機和電信業者的通話紀錄、轉換成無法辨識的電話號碼與通話時間、不再撥打的號碼
+· 傳給別人的話和已確定的約定（名字顯示為「已退出的使用者」）、別人給你取的暱稱、別人對話裡寫到你的內容
+· PC 上收到的檔案和安裝的程式
+· 存取紀錄（滿 1 年前無法刪除，只能用我的金鑰開啟）、不再連線的裝置上的金鑰、未同步的金鑰備份
+· 傳給模型供應商的文字（依供應商的保存政策）
+· 伺服器日誌（30 天內）、備份（35 天內）\n· 付款紀錄(依會計與法律義務保留,不含帳號資訊)</string>
+    <string name="deletion_running_title">進行中</string>
+    <string name="deletion_running">任務 %1$d · 預約 %2$d · 通話 %3$d</string>
+    <string name="deletion_revoke_title">解除權限</string>
+    <string name="deletion_revoke_google">到 Google 帳戶 → 安全性 → 第三方連結中解除</string>
+    <string name="deletion_revoke_microsoft">到 Microsoft 帳戶 → 隱私權 → 應用程式與服務中解除</string>
+    <string name="deletion_revoke_naver">到 Naver → 我的資訊 → 安全設定中刪除 Naver 應用程式密碼</string>
+    <string name="deletion_name_field">輸入 Pickle 名稱「%1$s」</string>
+    <string name="deletion_irreversible">無法復原</string>
+    <string name="deletion_confirm">刪除</string>
+    <string name="deletion_confirm_title">要刪除帳號嗎？</string>
+    <string name="deletion_reauth">重新登入後 5 分鐘內可以刪除</string>
+    <string name="deletion_name_mismatch">Pickle 名稱不符</string>
+    <string name="deletion_failed">無法刪除。請再試一次</string>
+    <string name="deletion_load_failed">無法載入</string>
+    <string name="deletion_done">帳號已刪除</string>
+</resources>

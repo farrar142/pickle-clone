@@ -1,6 +1,7 @@
 // 통화·연습 전화의 설정·한도·API·카드 상태(명세 07).
 
 import type { PendingActionState } from './connect.js';
+import type { Locale, Translated } from './i18n.js';
 import { loadPhoneSettings, type PhonePlanSettings, type PhoneSipSettings } from './phoneSettings.js';
 
 export type PhoneLineMode = 'off' | 'practice' | 'stub' | 'sip';
@@ -14,6 +15,20 @@ export const EDGE_VOICES: readonly CallVoice[] = [
   { id: 'ko-KR-InJoonNeural', label: '인준' },
 ];
 
+/**
+ * 한국어가 아닌 말의 통화 목소리. 고르는 목록에는 내지 않는다.
+ * mac 합성에는 이 말의 목소리가 없어, mac 으로 넘어가면 통화를 끝내고 채팅으로 잇는다.
+ */
+export const EDGE_LANGUAGE_VOICES: Readonly<Partial<Record<Locale, string>>> = {
+  en: 'en-US-AriaNeural',
+  ja: 'ja-JP-NanamiNeural',
+  'zh-Hant': 'zh-TW-HsiaoChenNeural',
+  tr: 'tr-TR-EmelNeural',
+};
+
+/** 로케일의 음성 인식 언어 코드. 인식기는 두 글자만 받는다. */
+export const sttLanguage = (locale: string): string => locale.slice(0, 2).toLowerCase();
+
 export interface CallVoice {
   id: string;
   label: string;
@@ -23,12 +38,12 @@ export interface CallVoice {
 export interface PickleVoices {
   voices: CallVoice[];
   voice: string | null;
+  /** 고른 목소리가 없어져 이번 조회에서 기본 목소리로 되돌렸다. */
+  reset?: true;
 }
 
-/** 「목소리」 줄에 내는 목록. 둘 미만이면 비운다. mac 의 한국어 목소리는 하나다. */
-export function selectableVoices(settings: { enabled: boolean; ttsProvider: 'edge' | 'mac' }): CallVoice[] {
-  return settings.enabled && settings.ttsProvider === 'edge' && EDGE_VOICES.length > 1 ? [...EDGE_VOICES] : [];
-}
+/** 「목소리」 줄에 내는 목록: 합성 어댑터가 준 것. 고를 것이 둘 미만이면 비운다. */
+export const selectableVoices = (voices: readonly CallVoice[]): CallVoice[] => (voices.length > 1 ? [...voices] : []);
 
 export interface LiveKitSettings {
   /** 앱이 붙는 주소. */
@@ -130,16 +145,14 @@ export const CALL_KINDS = ['user', 'phone', 'inbound'] as const;
 export type CallKind = (typeof CALL_KINDS)[number];
 export const CALL_STATUSES = ['starting', 'active', 'ended'] as const;
 export type CallStatus = (typeof CALL_STATUSES)[number];
-export const CALL_END_REASONS = ['user', 'phone', 'silence', 'max_length', 'lost', 'not_joined', 'agent_lost', 'restart', 'voice_unavailable', 'model_stall'] as const;
+export const CALL_END_REASONS = ['user', 'phone', 'silence', 'max_length', 'lost', 'not_joined', 'agent_lost', 'restart', 'voice_unavailable', 'model_stall', 'usage_exhausted'] as const;
 export type CallEndReason = (typeof CALL_END_REASONS)[number];
 
-export type CallError = 'calls_busy' | 'voice_unavailable' | 'call_active' | 'rate_limited';
+export type CallError = 'calls_busy' | 'voice_unavailable' | 'call_active' | 'rate_limited' | 'usage_exhausted';
 
 /** `GET /v1/calls/availability`. */
 export interface CallAvailability {
   enabled: boolean;
-  /** 지금 걸 수 없는 까닭. 걸 수 있으면 null. */
-  blocked: CallError | null;
 }
 
 /** `POST /v1/calls`, `POST /v1/phone-calls/{id}/pick-up`. */
@@ -155,6 +168,9 @@ export type PhoneOutcome = 'done' | 'not_done' | 'needs_owner' | 'cut' | 'refuse
 export type PhoneCallKind = 'book' | 'change' | 'cancel' | 'ask' | 'tell';
 export type PhoneNumberSource = 'user' | 'web' | 'phonebook';
 export type PhoneAgreed = 'yes' | 'no' | 'unclear';
+
+/** 본인에게 거는 정해 둔 전화의 예약 이름. */
+export const WAKE_CALL_TITLE = '나에게 전화';
 
 /** 확정해도 되는 조건. 자유 글 칸은 없다. */
 export interface PhoneTerms {
@@ -178,6 +194,12 @@ export interface PhoneTerms {
   slots?: PhoneSlot[];
   /** 사용자의 말(영어·일본어)로 쓴 용건. 카드·기록에만 보이고 상대에게 말하지 않는다. */
   shown?: string;
+  /** 사용자가 이 전화에서 쓰라고 분명히 말한 언어. 없으면 거는 번호의 나라말(한국어)이다. */
+  language?: Translated;
+  /** `language` 로 옮긴 용건. 카드에 보인다. */
+  spoken?: string;
+  /** 본인에게 거는 정해 둔 전화(모닝콜). 서버만 둔다. */
+  wake?: boolean;
 }
 
 export type PhoneSlot = { date: string } & Pick<PhoneTerms, 'time' | 'timeTo' | 'timeFrom' | 'times' | 'anyTime'>;
@@ -240,8 +262,8 @@ export interface PhoneResult {
 /** `GET /v1/phone-calls` 의 항목. */
 /** 질문 카드의 이 답은 상대의 제안을 병합한 값을 조건으로 한다(음성 에이전트와 같은 글). */
 export const PHONE_AGREE_ANSWER = '그렇게 해요';
-/** 영어·일본어 화면의 단추 글. 앱의 단추는 원문을 보내지만, 단추 글을 그대로 적어 보낸 답도 같은 동의다. */
-const AGREE_WORDS = [PHONE_AGREE_ANSWER, 'Yes, do that', 'Let’s do that', "Let's do that", 'そうしてください'];
+/** 다른 언어 화면의 단추 글. 앱의 단추는 원문을 보내지만, 단추 글을 그대로 적어 보낸 답도 같은 동의다. */
+const AGREE_WORDS = [PHONE_AGREE_ANSWER, 'Yes, do that', 'Let’s do that', "Let's do that", 'そうしてください', '就那樣做', 'Öyle olsun'];
 export const asPhoneAnswer = (text: string): string => (AGREE_WORDS.includes(text.trim().replace(/[.!。]$/, '')) ? PHONE_AGREE_ANSWER : text);
 
 export interface WirePhoneCall {

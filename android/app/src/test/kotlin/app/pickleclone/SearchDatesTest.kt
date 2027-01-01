@@ -20,7 +20,6 @@ import app.pickleclone.protocol.SearchHit
 import app.pickleclone.protocol.SearchPage
 import app.pickleclone.ui.ChatHomeScreen
 import java.time.LocalDate
-import java.time.ZoneOffset
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,7 +32,7 @@ class SearchDatesTest {
     @get:Rule
     val rule = createComposeRule()
 
-    private val today = LocalDate.now(ZoneOffset.UTC)
+    private val today = LocalDate.now()
 
     private val search = object : ChatSearch {
         override suspend fun search(query: String, cursor: String?) = ApiResult.Ok(SearchPage(listOf(SearchHit("chat", "2026-12-30T00:00:00Z", "합계는 **15,500원**이에요", from = "pickle", seq = 1))))
@@ -44,7 +43,8 @@ class SearchDatesTest {
     @Test
     fun 달력이_뜬_뒤에_받은_대화_날짜를_누를_수_있다() {
         rule.setContent { PickleTheme { ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, {}, find = search) } }
-        rule.onNodeWithContentDescription("검색").performClick()
+        rule.onNodeWithContentDescription("메뉴").performClick()
+        rule.onNodeWithText("검색").performClick()
         rule.onNodeWithText("날짜").performClick()
         rule.waitForIdle()
         val day = rule.onNode(hasText("${today.monthValue}월 ${today.dayOfMonth}일", substring = true) and hasClickAction())
@@ -56,7 +56,8 @@ class SearchDatesTest {
     @Test
     fun 찾은_줄은_표시_기호를_빼고_지은_피클_이름을_쓴다() {
         rule.setContent { PickleTheme { ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, {}, find = search) } }
-        rule.onNodeWithContentDescription("검색").performClick()
+        rule.onNodeWithContentDescription("메뉴").performClick()
+        rule.onNodeWithText("검색").performClick()
         rule.onNode(hasSetTextAction() and hasText("찾을 말")).assertIsFocused()
         rule.onNode(hasSetTextAction() and hasText("찾을 말")).performTextInput("영수증")
         rule.onNodeWithContentDescription("찾기").performClick()

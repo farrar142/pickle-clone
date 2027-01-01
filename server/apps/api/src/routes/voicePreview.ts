@@ -1,14 +1,17 @@
 import type { FastifyInstance } from 'fastify';
-import { selectableVoices, type Locale } from '@pickle/protocol';
+import { LOCALES, type Locale } from '@pickle/protocol';
 import { TTS_SAMPLE_RATE, type TextToSpeech } from '@pickle/voice';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
+import { pickleVoices } from './voices.js';
 
 const SAMPLE: Record<Locale, string> = {
   ko: '안녕하세요. 이 목소리로 통화할게요.',
   en: "Hello. This is the voice I'll use on calls.",
   ja: 'こんにちは。この声で通話します。',
+  'zh-Hant': '你好，我會用這個聲音通話。',
+  tr: 'Merhaba. Aramalarda bu sesi kullanacağım.',
 };
 const TIMEOUT_MS = 15_000;
 
@@ -47,12 +50,12 @@ export function registerVoicePreviewRoutes(app: FastifyInstance, ctx: AppContext
 
   app.get<{ Params: { voice: string }; Querystring: { lang?: string } }>('/v1/pickle/voice/:voice/preview', { preHandler: requireAuth(ctx) }, async (req, reply) => {
     const lang = req.query.lang;
-    if (lang !== 'ko' && lang !== 'en' && lang !== 'ja') return sendError(reply, new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.'));
-    const voice = selectableVoices(ctx.calls).find((v) => v.id === req.params.voice);
+    if (!(LOCALES as readonly string[]).includes(lang ?? '')) return sendError(reply, new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.'));
+    const voice = (await pickleVoices(ctx, req.auth!.userId))?.shown.find((v) => v.id === req.params.voice);
     if (!voice) return sendError(reply, new ApiError(404, 'not_found', '목소리를 확인해 주세요.'));
     // 그 언어를 못 읽는 목소리는 제 언어의 견본을 낸다(id 앞 두 글자).
     const prefix = voice.id.slice(0, 2);
-    const spoken: Locale = prefix === 'en' || prefix === 'ja' ? prefix : 'ko';
+    const spoken: Locale = prefix === 'en' || prefix === 'ja' || prefix === 'tr' ? prefix : prefix === 'zh' ? 'zh-Hant' : 'ko';
     const key = `${voice.id}:${spoken}`;
     let audio = made.get(key);
     if (!audio) {

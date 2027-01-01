@@ -1,8 +1,8 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { devices, users } from '@pickle/db';
-import { createPush, dataOf, FcmPush, noopPush, oneLine, parseServiceAccount, permissionDataOf, type PermissionPush, type PushSender, type TaskDonePush } from '@pickle/core/notify/push.js';
+import { devices, liveActivities, users } from '@pickle/db';
+import { createPush, dataOf, FcmPush, IosSocketPush, noopPush, oneLine, parseServiceAccount, permissionDataOf, type PermissionPush, type PushSender, type TaskDonePush } from '@pickle/core/notify/push.js';
 import { runTask } from '../../src/run/task.js';
 import { FakeComputer, scriptedRouter, seedTask, textReply } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
@@ -50,6 +50,22 @@ describe('WebSocket 알림', () => {
     await e.t.db.update(users).set({ notifyTaskDone: false }).where(eq(users.id, userId));
     await push.sendTaskDone(p);
     expect(sent).toHaveLength(1);
+  });
+
+  it('대화 알림을 끄면 작업 끝은 보내지 않고 허락 카드는 보낸다', async () => {
+    const userId = await newSettingUser(e);
+    const sent: Array<{ payload: { data: { type: string } } }> = [];
+    const redis = { publish: async (_: string, raw: string) => sent.push(JSON.parse(raw)) } as never;
+    const push = createPush(e.t.db, {}, redis);
+    const both = async () => {
+      sent.length = 0;
+      await push.sendTaskDone({ userId, taskId: 't', cardId: 'c', title: '제목', ok: true, summary: '끝' });
+      await push.sendPermissionRequest({ userId, requestId: 'r', taskId: 't', cardId: 'c', title: '할까요?' });
+      return sent.map((m) => m.payload.data.type);
+    };
+    expect(await both()).toEqual(['task_done', 'permission_request']);
+    await e.t.db.update(users).set({ notifyChat: false }).where(eq(users.id, userId));
+    expect(await both()).toEqual(['permission_request']);
   });
 
   it('「모든 알림」을 끄면 어느 것도 보내지 않고, 진행 중 알림을 지우는 것만 보낸다', async () => {
@@ -207,5 +223,87 @@ describe('작업 끝에 발송기가 정확히 한 번', () => {
     await run(taskId);
     await run(taskId);
     expect(sent).toHaveLength(1);
+  });
+});
+
+describe('아이폰 푸시와 잠금 화면 현황', () => {
+  let e: Env;
+  beforeAll(async () => {
+    e = await createEnv();
+  });
+  afterAll(() => e.close());
+
+  const account = { project_id: 'p', client_email: 'x@p', private_key: generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } }).privateKey };
+
+  async function sender() {
+    const userId = await newSettingUser(e);
+    await e.t.db.insert(devices).values([
+      { userId, fcmToken: `a-${userId}`, taskProgress: true },
+      { userId, fcmToken: `i-${userId}`, platform: 'ios' },
+    ]);
+    const [phone] = await e.t.db.select({ id: devices.id }).from(devices).where(eq(devices.fcmToken, `i-${userId}`));
+    const sent: Array<{ token: string; data?: Record<string, string>; android?: unknown; apns?: Record<string, never> & { live_activity_token?: string; headers: Record<string, string>; payload: { aps: Record<string, unknown> } } }> = [];
+    const fetchFn = (async (url: string, init: RequestInit) => {
+      if (url.includes('oauth2')) return new Response(JSON.stringify({ access_token: 't', expires_in: 3600 }));
+      sent.push(JSON.parse(String(init.body)).message);
+      return new Response('{}');
+    }) as typeof fetch;
+    return { userId, deviceId: phone!.id, sent, push: new FcmPush({ db: e.t.db, account, fetchFn, now: () => 1_000_000 }) };
+  }
+
+  it('아이폰에는 고정 문구 알림에 데이터를 얹고 안드로이드에는 데이터만 보낸다', async () => {
+    const { userId, sent, push } = await sender();
+    await push.sendPermissionRequest({ userId, requestId: 'r', taskId: 't', cardId: 'c', title: '주문할까요?', ttlMs: 60_000 });
+    const ios = sent.find((m) => m.token.startsWith('i-'))!;
+    expect(ios.android).toBeUndefined();
+    expect(ios.data).toMatchObject({ type: 'permission_request', title: '주문할까요?' });
+    expect(ios.apns!.headers).toEqual({ 'apns-priority': '10', 'apns-collapse-id': 'r', 'apns-expiration': '1060' });
+    expect(ios.apns!.payload.aps).toEqual({ alert: { 'loc-key': 'push_new' }, 'mutable-content': 1, sound: 'default' });
+    expect(sent.find((m) => m.token.startsWith('a-'))!.apns).toBeUndefined();
+  });
+
+  it('작업 진행은 알림 대신 등록한 잠금 화면 현황을 고치고, 끝나면 토큰을 지운다', async () => {
+    const { userId, deviceId, sent, push } = await sender();
+    await e.t.db.insert(liveActivities).values({ deviceId, userId, key: 't', token: 'ab' });
+    const data = { type: 'task_progress' as const, userId, taskId: 't', cardId: 'c', seq: '1', state: 'running' as const, title: '제목', body: '하는 중' };
+    await push.progress(data, { priority: 'NORMAL' });
+    expect(sent.map((m) => m.token.slice(0, 2)).sort()).toEqual(['a-', 'i-']);
+    expect(sent.find((m) => m.token.startsWith('i-'))!.apns).toMatchObject({ live_activity_token: 'ab', payload: { aps: { event: 'update', 'content-state': { state: 'running', title: '제목', body: '하는 중' } } } });
+    await push.progress({ ...data, seq: '2', state: 'done', ended: '1' }, { priority: 'NORMAL' });
+    expect(sent.filter((m) => m.apns).at(-1)!.apns!.payload.aps.event).toBe('end');
+    expect(await e.t.db.select().from(liveActivities).where(eq(liveActivities.userId, userId))).toEqual([]);
+  });
+
+  it('토큰 없는 아이폰 빌드를 쓰는 사람에게는 WebSocket 으로도 알린다', async () => {
+    const userId = await newSettingUser(e);
+    const published: string[] = [];
+    const redis = { publish: async (_: string, raw: string) => published.push(raw) } as never;
+    const push = new IosSocketPush(e.t.db, redis);
+    await push.sendTaskDone({ userId, taskId: 't', cardId: 'c', title: '제목', ok: true, summary: '끝' });
+    expect(published).toHaveLength(0);
+    await e.t.db.insert(devices).values({ userId, platform: 'ios' });
+    await push.sendTaskDone({ userId, taskId: 't', cardId: 'c', title: '제목', ok: true, summary: '끝' });
+    expect(published).toHaveLength(1);
+  });
+
+  it('통화 진행은 토큰 있는 아이폰에도 WebSocket 으로 보내 현황을 만들게 한다', async () => {
+    const userId = await newSettingUser(e);
+    await e.t.db.insert(devices).values({ userId, platform: 'ios', fcmToken: `i-${userId}` });
+    const published: string[] = [];
+    const redis = { publish: async (_: string, raw: string) => published.push(raw) } as never;
+    const push = new IosSocketPush(e.t.db, redis);
+    await push.sendNotice(userId, { type: 'phone_live', phoneCallId: 'p', title: '통화' });
+    expect(published).toHaveLength(1);
+  });
+
+  it('끝난 현황의 토큰이 거절되면 현황만 지우고 기기의 푸시 토큰은 둔다', async () => {
+    const userId = await newSettingUser(e);
+    const [phone] = await e.t.db.insert(devices).values({ userId, platform: 'ios', fcmToken: `i-${userId}` }).returning();
+    await e.t.db.insert(liveActivities).values({ deviceId: phone!.id, userId, key: 't', token: 'ab' });
+    const fetchFn = (async (url: string) => (url.includes('oauth2') ? new Response(JSON.stringify({ access_token: 't', expires_in: 3600 })) : new Response('{}', { status: 404 }))) as typeof fetch;
+    const push = new FcmPush({ db: e.t.db, account, fetchFn });
+    await push.progress({ type: 'task_progress', userId, taskId: 't', cardId: 'c', seq: '1', state: 'running', title: '제목', body: '' }, { priority: 'NORMAL' });
+    expect(await e.t.db.select().from(liveActivities).where(eq(liveActivities.userId, userId))).toEqual([]);
+    expect((await e.t.db.select().from(devices).where(eq(devices.userId, userId)))[0]!.fcmToken).toBe(`i-${userId}`);
   });
 });

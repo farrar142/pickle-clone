@@ -1,5 +1,13 @@
 package app.pickleclone.ui
 
+import app.pickleclone.ui.call.PhoneVerifyHost
+import app.pickleclone.ui.peer.LocalContacts
+import app.pickleclone.ui.peer.PhonebookPage
+import app.pickleclone.ui.peer.rememberPhonebook
+import app.pickleclone.ui.resources.phonebook_allow
+import app.pickleclone.ui.resources.phonebook_read
+import app.pickleclone.ui.resources.phonebook_read_label
+import app.pickleclone.ui.resources.phonebook_title
 import app.pickleclone.vault.VaultStatus
 import app.pickleclone.ui.resources.vault_taken_by
 import app.pickleclone.ui.resources.vault_send
@@ -41,8 +49,11 @@ import app.pickleclone.ui.proactive.CONNECT_PAGE
 import app.pickleclone.ui.proactive.ConnectPage
 import app.pickleclone.ui.proactive.ConnectSection
 import app.pickleclone.ui.proactive.PhoneCalendarSection
+import app.pickleclone.ui.proactive.PhoneDataSection
 import app.pickleclone.ui.proactive.LocalProactive
+import app.pickleclone.ui.proactive.FinanceSection
 import app.pickleclone.ui.proactive.McpSection
+import app.pickleclone.ui.proactive.PartnerSection
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.cancel
 import app.pickleclone.ui.resources.vault_apps_empty
@@ -51,7 +62,6 @@ import app.pickleclone.ui.resources.vault_disconnect
 import app.pickleclone.ui.resources.vault_disconnect_confirm
 import app.pickleclone.ui.resources.vault_disconnect_message
 import app.pickleclone.ui.resources.vault_load_failed
-import app.pickleclone.ui.resources.vault_log_title
 import app.pickleclone.ui.resources.vault_password
 import app.pickleclone.ui.resources.vault_save_failed
 import app.pickleclone.ui.resources.vault_totp
@@ -69,7 +79,7 @@ import org.jetbrains.compose.resources.stringResource
 
 /** 「연결된 앱 및 서비스」: 저장한 로그인의 목록과 바꾸기·연결 끊기. [editing] 은 연 항목의 id. */
 @Composable
-fun ConnectedApps(vault: Vault, editing: String?, onEdit: (String?) -> Unit) {
+fun ConnectedApps(vault: Vault, editing: String?, onSignOut: () -> Unit = {}, onEdit: (String?) -> Unit) {
     val revision by vault.revision.collectAsState()
     var attempt by remember { mutableIntStateOf(0) }
     var items by remember { mutableStateOf<VaultResult<List<VaultItemView>>?>(null) }
@@ -88,8 +98,9 @@ fun ConnectedApps(vault: Vault, editing: String?, onEdit: (String?) -> Unit) {
     SecureScreen()
     val ready = LocalProactive.current.ready
     if (ready.connections && editing?.startsWith(CONNECT_PAGE) == true) return ConnectPage(vault, editing, onEdit)
+    if (editing == PHONE_CONTACTS_PAGE) return PhoneVerifyHost { LocalContacts.current?.phonebook?.let { PhonebookPage(it, rememberPhonebook(it)) } }
     if (editing == ACCESS_LOG) return AccessLogScreen(vault)
-    if (editing == KEY_SEND) return KeySendScreen(vault) { onEdit(null) }
+    if (editing == KEY_SEND) return KeySendScreen(vault, onClose = { onEdit(null) }, onSignOut = onSignOut)
     Box(Modifier.fillMaxSize()) {
         when (val s = items) {
             null -> Progress(Modifier.align(Alignment.Center))
@@ -101,9 +112,14 @@ fun ConnectedApps(vault: Vault, editing: String?, onEdit: (String?) -> Unit) {
                 } else {
                     // 빈 상태 글도 목록 안에 둔다: 목록에 덮인 요소는 화면 읽기의 트리에서 빠진다.
                     LazyColumn(Modifier.fillMaxSize()) {
+                        item { AccessBanner(vault) { onEdit(ACCESS_LOG) } }
                         if (ready.connections) item { ConnectSection(vault, otherConnected = mcpConnected, onOpen = onEdit) }
                         item { McpSection(vault) { mcpConnected = it } }
+                        item { FinanceSection(vault) }
+                        item { PartnerSection() }
                         if (ready.connections) item { PhoneCalendarSection() }
+                        item { PhoneDataSection() }
+                        item { PhoneContactsCard { onEdit(PHONE_CONTACTS_PAGE) } }
                         item { SectionTitle(stringResource(Res.string.vault_apps_logins)) }
                         if (s.value.isEmpty()) item {
                             Text(
@@ -117,12 +133,29 @@ fun ConnectedApps(vault: Vault, editing: String?, onEdit: (String?) -> Unit) {
                             ListRow(row.site.orEmpty(), detail = row.username.orEmpty(), onClick = { onEdit(row.id) }, trailing = { Chevron() })
                         }
                         item { KeyTransferRows(vault) { onEdit(KEY_SEND) } }
-                        item { ListRow(stringResource(Res.string.vault_log_title), onClick = { onEdit(ACCESS_LOG) }, trailing = { Chevron() }) }
                         item { Box(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)) { KeyGate(vault) {} } }
                         item { AdminNote() }
                     }
                 }
             }
+        }
+    }
+}
+
+/** 휴대폰 연락처의 접근 허용 카드. 연결한 뒤에는 그 화면으로 가는 줄이다. 서버가 켜지 않았으면 그리지 않는다. */
+@Composable
+private fun PhoneContactsCard(onOpen: () -> Unit) {
+    val ui = LocalContacts.current?.phonebook ?: return
+    val book = rememberPhonebook(ui).value ?: return
+    val connected = book.thisDevice != null
+    Column(Modifier.fillMaxWidth().padding(vertical = PickleTheme.spacing.sm), Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+        SectionTitle(stringResource(Res.string.phonebook_title))
+        if (connected) {
+            ListRow(stringResource(Res.string.phonebook_read_label), detail = stringResource(Res.string.phonebook_read), onClick = onOpen, trailing = { Chevron() })
+        } else {
+            val side = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal)
+            Text(stringResource(Res.string.phonebook_read), side, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            PickleButton(stringResource(Res.string.phonebook_allow), onOpen, side, ButtonKind.Outline)
         }
     }
 }
@@ -193,6 +226,9 @@ private fun EditLogin(vault: Vault, item: VaultItemView, onDone: () -> Unit) {
 }
 
 const val KEY_SEND = "send"
+
+/** 「연결된 앱」에서 연 휴대폰 연락처 화면. */
+const val PHONE_CONTACTS_PAGE = "phone-contacts"
 
 /** 「다른 기기에 보내기」(이 기기에 지금 키가 있을 때)와 마지막으로 키를 가져간 기기(명세 13). */
 @Composable

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pickle_edit">Pickle'ı düzenle</string>
+    <string name="pickle_tab_look">Görünüm</string>
+    <string name="pickle_tab_name">Ad</string>
+    <string name="pickle_tab_voice">Ses</string>
+    <string name="pickle_tab_speech">Üslup</string>
+</resources>

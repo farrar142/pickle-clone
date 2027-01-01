@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="friend_not">Henüz arkadaş değilsiniz</string>
+    <string name="friend_waiting">Arkadaşlık isteği gönderildi, yanıt bekleniyor</string>
+    <string name="friend_waiting_short">Bekliyor</string>
+    <string name="friend_add">Arkadaş ekle</string>
+    <string name="friend_now">%1$s ile artık arkadaşsınız</string>
+    <string name="friend_open_talk">Sohbeti gör</string>
+    <string name="friend_birthdays">Arkadaş doğum günleri</string>
+    <string name="friend_birthday_today">Bugün</string>
+    <string name="friend_suggestions">Önerilen arkadaşlar</string>
+    <string name="friend_mutual">Ortak arkadaş: %1$d</string>
+    <string name="friend_skip">Geç</string>
+    <string name="benefit_title">Arkadaş olunca</string>
+    <string name="benefit_ask">Pickle'larınız istek ve yanıtları iletir</string>
+    <string name="benefit_schedule">Pickle'larınız buluşma saatini birlikte ayarlar</string>
+    <string name="benefit_birthday">Doğum günlerini hatırlayabilirsin</string>
+    <string name="invite_card_title">Pickle'da arkadaş olalım</string>
+    <string name="invite_message">Pickle'da arkadaş olalım %1$s</string>
+    <string name="invite_messenger">Mesajlaşma uygulaması</string>
+    <string name="invite_kakao">KakaoTalk</string>
+    <string name="invite_line">LINE</string>
+    <string name="invite_threads">Threads</string>
+    <string name="invite_sms">SMS</string>
+    <string name="invite_copy_link">Bağlantıyı kopyala</string>
+    <string name="invite_copied">Kopyalandı</string>
+    <string name="friend_request_send">Arkadaşlık isteği gönder</string>
+</resources>

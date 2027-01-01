@@ -1,22 +1,24 @@
 // 새 메일로 시작하는 자동화의 확인(명세 11 §7). 코드가 거르고, 뜻 조건만 도구 없는 읽는 모델이 가려낸다.
 // 메일 글은 읽는 모델에만 간다: 신호에는 가린 보낸이·제목만 싣고, 작업에는 아무것도 넘기지 않는다.
+import { usageStanding } from '@pickle/events';
 import { eq } from 'drizzle-orm';
 import { jsonReply, logFailure, material, ReaderError, runReader } from '@pickle/agent';
-import { users } from '@pickle/db';
+import { automationEvents, users } from '@pickle/db';
 import { DEFAULT_TIME_ZONE, wallTime, type MailTrigger } from '@pickle/protocol';
 import { proposeFromNewMail } from '../connect/addEvent.js';
 import { ConnectionClosed } from '@pickle/core/connect/google.js';
 import { gmailSource } from '../connect/gmail.js';
-import { loginNaver } from '@pickle/core/connect/imap.js';
+import { loginNaver, openNodeNaver } from '@pickle/core/connect/imap.js';
 import { mailLines } from '../connect/lookUp.js';
 import { gmailWatch, imapWatch, type MailPosition, type MailWatch, type WatchedMail } from '../connect/mailWatch.js';
+import { outlookMailWatch } from '../connect/outlook.js';
 import { isPrivateSubject, isSecretMail, isSensitiveMail, maskOutside, narrowingWords, outsideLine, topicsOfMail } from '@pickle/core/connect/mask.js';
 import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { notifySchedule } from '@pickle/core/schedule/runs.js';
 import type { AutomationRow, ConnectionRow, ConnectionWatcher, Signal } from '@pickle/core/base/automationContract.js';
 import { droppedSince, saveWatchCursor, watchCursor } from './cursor.js';
 import { readFailed } from './failure.js';
-import { watchSecret } from './secrets.js';
+import { WATCH_CONTEXT, watchSecret } from './secrets.js';
 import { takeUsage } from './usage.js';
 
 const MINUTE = 60_000;
@@ -80,10 +82,18 @@ export function passesPrivateFilters(mail: Pick<WatchedMail, 'skip' | 'bulk' | '
 const senderName = (from: string): string => /^\s*"?(.*?)"?\s*<[^<>]*>\s*$/.exec(from)?.[1] || from;
 
 async function openWatch(deps: FeatureDeps, connection: ConnectionRow): Promise<MailWatch> {
+  if (connection.provider === 'naver') {
+    const node = await openNodeNaver(deps, { userId: connection.userId, connectionId: connection.id, context: WATCH_CONTEXT });
+    if (node) return imapWatch(node, connection.accountEmail);
+  }
   const secret = await watchSecret(deps, connection);
   if (secret.provider === 'naver') return imapWatch(await loginNaver(deps, { userId: connection.userId, connectionId: connection.id }, secret), secret.email);
+  if (secret.provider === 'microsoft') {
+    if (!deps.connect.microsoft) throw new ConnectionClosed('error');
+    return outlookMailWatch(deps.connect.microsoft.graphUrl, secret.call);
+  }
   if (!deps.connect.google) throw new ConnectionClosed('error');
-  return gmailWatch(deps.connect.google.gmailUrl, secret.token);
+  return gmailWatch(deps.connect.google.gmailUrl, secret.call);
 }
 
 async function tellOnce(deps: FeatureDeps, a: AutomationRow, kind: 'gap' | 'limit' | 'model', text: string): Promise<void> {
@@ -148,11 +158,12 @@ function cardOf(deps: FeatureDeps, connection: ConnectionRow, { mail, automation
     const [u] = await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId));
     const timeZone = u?.timezone ?? DEFAULT_TIME_ZONE;
     // IMAP 은 확인할 때 본문까지 받았다.
-    const secret = connection.provider === 'google' ? await watchSecret(deps, connection) : null;
-    const body = secret?.provider === 'google' && deps.connect.google ? (await gmailSource(deps.connect.google.gmailUrl, secret.token).message(mail.id))?.body : await mail.body();
+    const secret = connection.provider === 'naver' ? null : await watchSecret(deps, connection);
+    const body = secret?.provider === 'google' && deps.connect.google ? (await gmailSource(deps.connect.google.gmailUrl, secret.call).message(mail.id))?.body : await mail.body();
     const [line] = mailLines([{ ...mail, body: body ?? '', fromMe: false, threadKey: mail.thread, replyTo: [] }], timeZone);
     if (!(await proposeFromNewMail(deps, { userId, asked: automation.instruction, line: line!, sender: mail.from, timeZone }))) throw new Error('no_event');
-    await deps.push.sendNotice?.(userId, { type: 'schedule', scheduleId: automation.id, title: CARD_PUSH_TITLE });
+    // 카드는 이미 올렸다. 푸시만 실패한 것을 알림 말풍선으로 다시 알리지 않는다.
+    await deps.push.sendNotice?.(userId, { type: 'schedule', scheduleId: automation.id, title: CARD_PUSH_TITLE })?.catch((e: unknown) => console.warn('[worker] 일정 카드 푸시 실패', { error: (e as Error).name }));
   };
 }
 
@@ -206,7 +217,9 @@ export const mailWatcher: ConnectionWatcher = {
 
     const next: MailState = { position: read.position, readAt: now.toISOString() };
     let judged: Candidate[] = [];
-    if (meaning.length > 0) {
+    // 소진이면 뜻 조건은 보지 않고 건너뜀으로만 적은 뒤 위치를 넘긴다(명세 21 §3).
+    const exhausted = meaning.length > 0 && (await usageStanding(deps.db, connection.userId, now)) !== 'ok';
+    if (meaning.length > 0 && !exhausted) {
       try {
         const got = await judge(deps, connection.userId, meaning, !!state.modelFailedAt);
         judged = got.matched;
@@ -237,6 +250,10 @@ export const mailWatcher: ConnectionWatcher = {
       // 고친 자동화의 신호는 버려지므로 위치를 두고 다시 읽는다. 적힌 신호와 카드는 다시 나가지 않는다.
       commit: async (tx) => {
         if ((await droppedSince(tx, automations)).some((d) => d.on && d.before.baselineAt)) return;
+        for (const c of exhausted ? meaning : []) {
+          const { dedupeKey, summary } = signalOf(deps, connection, c);
+          await tx.insert(automationEvents).values({ automationId: c.automation.id, dedupeKey, summary, status: 'skipped', createdAt: now }).onConflictDoNothing();
+        }
         await save(next)(tx);
       },
     };

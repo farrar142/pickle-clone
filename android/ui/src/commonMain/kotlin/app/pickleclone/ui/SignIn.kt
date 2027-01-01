@@ -1,5 +1,7 @@
 package app.pickleclone.ui
 
+import app.pickleclone.Passkeys
+import app.pickleclone.MfaStep
 import app.pickleclone.ui.resources.deletion_done
 import app.pickleclone.designsystem.PickleConfirmDialog
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -47,11 +49,25 @@ class SignInActions(
     val startSignup: () -> Unit,
     val chooseProvider: (String) -> Unit,
     val backToInvite: () -> Unit,
+    val passkeyLogin: (Passkeys) -> Unit,
+    val mfaChoose: (MfaStep) -> Unit,
+    val mfaSubmit: (String) -> Unit,
+    val mfaResend: () -> Unit,
+    /** 승인을 한 번 확인한다. */
+    val mfaPoll: suspend () -> Unit,
+    val mfaCancel: () -> Unit,
+    val startPhone: () -> Unit = {},
+    val sendPhoneCode: (number: String, country: String) -> Unit = { _, _ -> },
+    val submitPhoneCode: (String) -> Unit = {},
+    val leavePhone: () -> Unit = {},
+    val startWaitlist: () -> Unit = {},
+    val leaveWaitlist: () -> Unit = {},
+    val regionSupported: (List<String>) -> Boolean = { true },
 )
 
 /** 로그인 전의 화면. 서버가 켠 방식에 따라 고른다. */
 @Composable
-fun SignIn(screen: Screen, ways: LoginWays, actions: SignInActions) {
+fun SignIn(screen: Screen, ways: LoginWays, actions: SignInActions, waitlisted: Boolean = false) {
     LaunchedEffect(Unit) { actions.loadLoginWays() }
 
     val known = ways as? LoginWays.Known
@@ -71,6 +87,16 @@ fun SignIn(screen: Screen, ways: LoginWays, actions: SignInActions) {
         )
         return
     }
+    if (screen is Screen.Phone) {
+        PhoneLoginScreen(screen, known?.phone.orEmpty(), screen.error?.let { emailErrorText(it) }, actions)
+        return
+    }
+    if (screen is Screen.Mfa) {
+        MfaScreen(screen, screen.error?.let { emailErrorText(it) }, actions)
+        return
+    }
+    val passkeys = LocalPasskeys.current
+    val onPasskey: (() -> Unit)? = passkeys?.takeIf { known?.passkey == true }?.let { { actions.passkeyLogin(it) } }
     val invite = screen as? Screen.Invite
     val login = screen as? Screen.Login
     val error = invite?.error ?: login?.error
@@ -80,6 +106,8 @@ fun SignIn(screen: Screen, ways: LoginWays, actions: SignInActions) {
     if (invite?.deleted == true && !told) {
         PickleConfirmDialog(stringResource(Res.string.deletion_done), confirm = null, onConfirm = {}, onDismiss = { told = true })
     }
+
+    val onPhone = actions.startPhone.takeIf { known?.phone?.isNotEmpty() == true }
 
     when (signInView(ways, invite != null)) {
         SignInView.Failed -> Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -93,6 +121,8 @@ fun SignIn(screen: Screen, ways: LoginWays, actions: SignInActions) {
             onSubmit = actions.submitInvite,
             onHaveAccount = actions.haveAccount,
             linkCode = invite?.code,
+            waitlist = if (known?.waitlist == true && known.phone.isNotEmpty()) WaitlistUi(waitlisted, actions.startWaitlist, actions.leaveWaitlist, known.waitlistDays) else null,
+            regionSupported = actions.regionSupported(known?.signupCountries.orEmpty()),
         )
         SignInView.Login -> if (known?.password == true) EmailLoginScreen(
             error = login?.emailError?.let { emailErrorText(it) } ?: error?.let { errorText(it) },
@@ -103,12 +133,17 @@ fun SignIn(screen: Screen, ways: LoginWays, actions: SignInActions) {
             onSignup = if (known.signup && (!known.inviteRequired || login?.inviteToken != null)) actions.startSignup else null,
             onProvider = actions.chooseProvider,
             onBack = actions.backToInvite,
+            onPasskey = onPasskey,
+            onPhone = onPhone,
         ) else LoginScreen(
             error = error,
             busy = busy,
             onProvider = actions.chooseProvider,
             onBack = actions.backToInvite,
             buttons = known?.buttons,
+            onPasskey = onPasskey,
+            onPhone = onPhone,
+            message = login?.emailError?.let { emailErrorText(it) },
         )
     }
 }

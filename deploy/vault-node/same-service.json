@@ -1,0 +1,7 @@
+[
+  ["amazon.com", "amazon.ae", "amazon.ca", "amazon.co.jp", "amazon.co.uk", "amazon.com.au", "amazon.com.be", "amazon.com.br", "amazon.com.mx", "amazon.com.tr", "amazon.de", "amazon.eg", "amazon.es", "amazon.fr", "amazon.in", "amazon.it", "amazon.nl", "amazon.pl", "amazon.sa", "amazon.se", "amazon.sg"],
+  ["airbnb.com", "airbnb.co.kr", "airbnb.co.uk", "airbnb.jp", "airbnb.ca", "airbnb.com.au", "airbnb.de", "airbnb.es", "airbnb.fr", "airbnb.it"],
+  ["ebay.com", "ebay.ca", "ebay.co.uk", "ebay.com.au", "ebay.de", "ebay.es", "ebay.fr", "ebay.it"],
+  ["expedia.com", "expedia.ca", "expedia.co.jp", "expedia.co.kr", "expedia.co.uk", "expedia.com.au", "expedia.de", "expedia.fr"],
+  ["tripadvisor.com", "tripadvisor.co.kr", "tripadvisor.co.uk", "tripadvisor.com.au", "tripadvisor.de", "tripadvisor.es", "tripadvisor.fr", "tripadvisor.it", "tripadvisor.jp"]
+]

@@ -4,7 +4,7 @@ import { simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ModelRouter } from '@pickle/agent';
-import { calls, cards, connections, contacts, facts, memories, messages, phoneCalls, phoneLines, phoneQuestions, schedules, tasks, users } from '@pickle/db';
+import { calls, cards, connections, contacts, facts, memories, messages, phoneCalls, phoneLines, phoneQuestions, schedules, tasks, users, neverItems } from '@pickle/db';
 import { phoneScriptKey, publishEvent } from '@pickle/events';
 import { CALL_LIMITS, loadCallSettings, PHONE_QUESTION_CARD_REF, quotableText, type PhoneScript, type PhoneTerms } from '@pickle/protocol';
 import { userIdentity } from '@pickle/voice';
@@ -124,6 +124,21 @@ describe('받은 연습 전화의 대본', () => {
     await c.run();
     expect(c.seen[0]!.system).toContain('「열린 기억」');
     expect(c.seen[0]!.system).not.toContain('닫힌 기억');
+  });
+
+  it('그 연락처에게 말하지 않기로 한 것은 문맥·당부에서 빼고, 말하려 하면 고정 문구로 바꾼다', async () => {
+    const seed = async (userId: string) => {
+      const peer = await newSettingUser(e);
+      const [contact] = await e.t.db.insert(contacts).values({ userId, peerUserId: peer, alias: '치과', level: 'all', note: '창가 자리가 좋아\n보라색 우산 얘기' }).returning({ id: contacts.id });
+      await e.t.db.insert(neverItems).values({ userId, contactId: contact!.id, text: '보라색 우산' });
+      await e.t.db.insert(facts).values({ userId, text: '보라색 우산을 샀어', category: 'general', minLevel: 'stranger' });
+      return { contactId: contact!.id };
+    };
+    const c = await setup('accept', () => end({ outcome: 'done', agreed: 'yes', ...TERMS }, '보라색 우산 들고 갈게요.'), TERMS, seed);
+    await c.run();
+    expect(c.seen[0]!.system).toContain('창가 자리가 좋아');
+    expect(c.seen[0]!.system).not.toContain('보라색 우산');
+    expect((await c.lines()).join()).not.toContain('보라색 우산');
   });
 
   it('바로 승낙: 고정 첫마디와 용건 뒤에 조건대로 끝나고, 결과는 실제가 아니라고 남는다', async () => {
@@ -248,7 +263,7 @@ describe('결과의 고정 틀', () => {
     expect(agreedOf(TERMS, { agreed: 'no', ...TERMS })).toBe('no');
   });
   it('받지 않았거나 걸지 못한 전화도 실제가 아니라고 말하고 「예약됐」이 없다', () => {
-    for (const [status, word] of [['no_answer', '응답 없음'], ['declined', '거절됨'], ['failed', '연결 실패']] as const) {
+    for (const [status, word] of [['no_answer', '응답 없음'], ['declined', '안 받음'], ['failed', '연결 실패']] as const) {
       const { text, record } = phoneResultText({ label: '치과', status, result: null });
       expect(text).toBe(`연습 전화 · 치과 · ${word}\n실제로 예약·결제·약속된 것은 없어요`);
       expect(record).toBe(`[기록] 연습 전화(실제 아님) · 치과 · ${word}`);
@@ -286,7 +301,7 @@ describe('결과의 고정 틀', () => {
   });
   it('알림 본문은 상대 이름과 결과 줄뿐이다', () => {
     const push = (status: 'completed' | 'declined' | 'no_answer') => phoneResultText({ label: '치과', status, result: null }).push;
-    expect([push('declined'), push('no_answer'), push('completed')]).toEqual(['치과 · 거절됨', '치과 · 응답 없음', '치과 · 확인이 필요해요']);
+    expect([push('declined'), push('no_answer'), push('completed')]).toEqual(['치과 · 안 받음', '치과 · 응답 없음', '치과 · 확인이 필요해요']);
   });
   it('질문의 링크는 지운다', () => {
     expect(cleanQuestion('여기 http://a.b/c 나 evil.com/x 로 보내래요')).toBe('여기 나 로 보내래요');

@@ -24,9 +24,12 @@ export interface McpSecret {
   /** epoch ms. 서버가 알리지 않으면 없다. */
   expiresAt?: number;
   oauth?: McpOAuth;
+  /** 노드가 들 수 없어 봉해 둔 것. 이 표시가 없는 노드 대상 OAuth 연결은 다시 연결하게 한다. */
+  sealed?: true;
 }
 
 export async function discover(server: McpServerConfig, fetch: McpFetch): Promise<{ metadata: AuthorizationServerMetadata; resource?: string }> {
+  if (server.metadata) return { metadata: server.metadata };
   const resourceMetadata = await discoverOAuthProtectedResourceMetadata(server.url, {}, fetch).catch(() => undefined);
   const authorizationServer = resourceMetadata?.authorization_servers?.[0] ?? new URL('/', server.url).toString();
   const found = await discoverAuthorizationServerMetadata(authorizationServer, { fetchFn: fetch });
@@ -71,12 +74,13 @@ export async function clientFor(
   return client;
 }
 
-export async function authorizationUrl(o: McpOAuth & { redirectUri: string; state: string }): Promise<{ url: string; codeVerifier: string }> {
+export async function authorizationUrl(o: McpOAuth & { redirectUri: string; state: string; scope?: string }): Promise<{ url: string; codeVerifier: string }> {
   const { authorizationUrl: url, codeVerifier } = await startAuthorization(o.metadata.issuer, {
     metadata: o.metadata,
     clientInformation: o.client,
     redirectUrl: o.redirectUri,
     state: o.state,
+    ...(o.scope ? { scope: o.scope } : {}),
     ...(o.resource ? { resource: new URL(o.resource) } : {}),
   });
   return { url: url.toString(), codeVerifier };

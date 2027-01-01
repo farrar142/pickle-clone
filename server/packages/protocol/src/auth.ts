@@ -1,5 +1,5 @@
 /** 로그인 방식(명세 09 §3). `GET /v1/auth/methods` 가 켜진 것만 이 순서로 낸다. */
-export const LOGIN_METHODS = ['oidc', 'password'] as const;
+export const LOGIN_METHODS = ['oidc', 'password', 'phone'] as const;
 export type LoginMethod = (typeof LOGIN_METHODS)[number];
 
 /** 앱이 도는 곳(명세 13). `/auth/start?platform=` 과 연결 시작에 싣는다. 없으면 안드로이드다. */
@@ -14,11 +14,21 @@ export interface LoginButton {
 
 export type AuthMethodInfo =
   | { type: 'oidc'; buttons: LoginButton[] }
-  | { type: 'password'; signup: boolean; inviteRequired: boolean };
+  | { type: 'password'; signup: boolean; inviteRequired: boolean }
+  /** `countries` 는 문자를 받을 수 있는 국가 번호(`82`). */
+  | { type: 'phone'; countries: string[] };
 
 /** `GET /v1/auth/methods` 의 응답. 로그인 없이 부른다. */
 export interface AuthMethodsResponse {
   methods: AuthMethodInfo[];
+  /** 패스키로 로그인할 수 있는 서버. */
+  passkey?: boolean;
+  /** 가입 대기 신청(`/v1/waitlist`)을 받는 서버. */
+  waitlist?: boolean;
+  /** 가입을 받는 나라(ISO 3166-1). 없으면 가리지 않는다. */
+  signupCountries?: string[];
+  /** 대기 신청을 두는 날 수. */
+  waitlistDays?: number;
 }
 
 /** 자체 로그인(`/v1/auth/password/…`, 명세 09 §5·§10). `device` 는 티켓 교환과 같은 꼴이다. */
@@ -107,4 +117,38 @@ export interface AddVerifyRequest {
 export interface ChangePasswordRequest {
   currentPassword: string;
   password: string;
+}
+
+/** 2단계 인증 수단(명세 21 §16.25). 복구 코드와 다른 기기의 승인은 기본 방식 후보가 아니다. */
+export type MfaMethod = 'totp' | 'sms';
+
+/** 로그인 답: 2단계가 남았다. `token` 은 이 로그인에만 쓰고 10분 산다. */
+export interface MfaRequired {
+  status: 'mfa_required';
+  mfa: { token: string; methods: MfaMethod[]; defaultMethod: MfaMethod };
+}
+
+/** `GET /v1/mfa`. */
+export interface MfaStatusResponse {
+  totp: boolean;
+  sms: boolean;
+  /** 이 서버가 문자를 보낼 수 있고 인증한 번호가 있다. */
+  smsAvailable: boolean;
+  defaultMethod: MfaMethod | null;
+  backupCodesLeft: number;
+  /** 패스키를 쓰는 서버가 아니면 null. */
+  passkeys: Array<{ id: string; name: string; createdAt: string }> | null;
+}
+
+/** 로그인한 기기에 온 로그인 요청. */
+export interface LoginRequestInfo {
+  id: string;
+  device: string | null;
+  requestedAt: string;
+}
+
+/** 대기 신청을 두는 날 수(`WAITLIST_KEEP_DAYS`). 비우거나 1 이상의 정수가 아니면 180. */
+export function waitlistKeepDays(env: Record<string, string | undefined>): number {
+  const days = Number(env.WAITLIST_KEEP_DAYS);
+  return Number.isInteger(days) && days > 0 ? days : 180;
 }

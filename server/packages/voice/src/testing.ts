@@ -5,11 +5,17 @@ import { TTS_SAMPLE_RATE, type DialRequest, type DialResult, type PhoneLine, typ
 export class StubSpeechToText implements SpeechToText {
   private readonly script: string[] = [];
 
+  /** 연 언어. */
+  readonly opened: string[] = [];
+
   say(text: string): void {
     this.script.push(text);
   }
 
-  async open(): Promise<SttSession> {
+  async open(lang = 'ko'): Promise<SttSession> {
+    // 게이트웨이와 같은 형식만 받는다.
+    if (!/^[a-z]{2}$/.test(lang)) throw new Error(`stt lang ${lang}`);
+    this.opened.push(lang);
     const finals: Array<(text: string) => void> = [];
     let closed = false;
     return {
@@ -48,8 +54,9 @@ export class StubVoiceGateway implements VoiceGateway {
   /** 게이트웨이의 자리 수와 쓰는 수. 비우면 알리지 않는다. */
   maxSessions?: number;
   sessions?: number;
+  dictationStream?: boolean;
   async health(): Promise<VoiceHealth> {
-    return { loaded: this.loaded, maxSessions: this.maxSessions, sessions: this.sessions };
+    return { loaded: this.loaded, maxSessions: this.maxSessions, sessions: this.sessions, dictationStream: this.dictationStream };
   }
   async load(): Promise<void> {
     this.loaded = true;

@@ -50,10 +50,20 @@ export function registerPeerRoutes(app: FastifyInstance, ctx: AppContext): void 
       ...(outcome ? { outcomeText: localize(locale, outcome.text), outcomeKind: outcome.kind } : {}),
     };
   };
+  /** 이 사람이 지금 답할 질문이나 확인 카드가 있는지. */
+  const asksMe = async (e: Errand, userId: string): Promise<boolean> => {
+    const now = ctx.now();
+    const [q] = await db.select({ expiresAt: peerQuestions.expiresAt }).from(peerQuestions).where(and(eq(peerQuestions.errandId, e.id), eq(peerQuestions.userId, userId), eq(peerQuestions.status, 'open')));
+    if (q && q.expiresAt.getTime() > now) return true;
+    const [p] = await db.select().from(peerProposals).where(eq(peerProposals.errandId, e.id)).orderBy(desc(peerProposals.version)).limit(1);
+    if (!p || p.status !== 'open' || p.expiresAt.getTime() <= now || (p.kind === 'action' && p.targetUserId !== userId)) return false;
+    return (e.requesterId === userId ? p.requesterAnswer : p.responderAnswer) === null;
+  };
   const summary = async (e: Errand, userId: string, locale: Locale): Promise<ErrandSummaryDto> => ({
     id: e.id,
     firstLine: await firstLine(e, userId),
-    state: e.state,
+    // 상대의 답을 기다리는 것은 내게는 진행 중이다.
+    state: e.state === 'waiting_owner' && !(await asksMe(e, userId)) ? 'active' : e.state,
     closedReason: e.closedReason,
     ...(e.state === 'closed' ? await ending(e, userId, locale) : {}),
     createdAt: e.createdAt.toISOString(),
@@ -88,11 +98,13 @@ export function registerPeerRoutes(app: FastifyInstance, ctx: AppContext): void 
     // 응답자가 끝내면 요청자에게 결과 알림이 간다. 요청자가 끝낼 때는 승인해 둔 약속이 깨지는 상대에게만 간다(worker 의 syncPeerCards).
     const last = proposals.at(-1);
     const stopNotifies = !mine || (last?.kind === 'appointment' && last.status === 'open' && last.responderAnswer === 'approve');
+    const [known] = await db.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.userId, userId), eq(contacts.peerUserId, mine ? e.responderId : e.requesterId)));
     const out: ErrandDetailDto = {
+      ...(known ? { contactId: known.id } : {}),
       ...(e.state === 'closed' ? {} : { stopNotifies }),
       ...(await summary(e, userId, localeOf(req.headers['accept-language']))),
       contactName: await peerNameOf(db, userId, mine ? e.responderId : e.requesterId),
-      messages: messages.map((m) => ({ mine: m.senderId === userId, text: m.text, at: m.createdAt.toISOString() })),
+      messages: messages.map((m) => ({ n: m.n, mine: m.senderId === userId, text: m.text, at: m.createdAt.toISOString() })),
       question: question && question.expiresAt.getTime() > now ? { id: question.id, question: question.question, expiresAt: question.expiresAt.toISOString() } : null,
       proposals: proposals
         // 부탁은 해 줄 사람에게만 보인다(명세 §5).

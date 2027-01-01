@@ -16,7 +16,7 @@ describe('deploy/check-pc.sh 의 확인', () => {
   beforeAll(async () => {
     off = await createHarness({ pcEnabled: false });
     offBase = await off.app.listen({ port: 0, host: '127.0.0.1' });
-    on = await createHarness();
+    on = await createHarness({ pcEnabled: true });
     onBase = await on.app.listen({ port: 0, host: '127.0.0.1' });
   });
   afterAll(async () => {

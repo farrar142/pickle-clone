@@ -1,7 +1,5 @@
 <resources>
     <string name="sharing_group">%1$s %2$d명</string>
-    <string name="sharing_move">옮기기</string>
-    <string name="sharing_move_title">옮길 단계</string>
     <plurals name="sharing_wider">
         <item quantity="other">%1$d명에게 더 많이 알려 줘요</item>
     </plurals>
@@ -9,4 +7,8 @@
     <string name="sharing_default_invite">초대로 이어진 사람</string>
     <string name="sharing_group_empty">아무도 없어요</string>
     <string name="sharing_default_phonebook">주소록에서 온 사람</string>
+    <string name="sharing_find">친구 찾기와 생일</string>
+    <string name="sharing_suggest_me">추천에 나 보이기</string>
+    <string name="sharing_birthday">생일을 친구에게 보이기</string>
+    <string name="sharing_needs_birth">생년월일을 넣으면 쓸 수 있어요</string>
 </resources>

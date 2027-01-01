@@ -8,6 +8,7 @@ import {
   PHONE_CALL,
   phoneCardKorean,
   phonePurposeShown,
+  phoneSpokenLine,
   phoneContentAllowed,
   phoneSourceAllowed,
   pickRouter,
@@ -31,8 +32,7 @@ import {
   publishEvent,
   shortMinutesWarning,
   type RealPhoneConfig,
-  type TaskCardState,
-} from '@pickle/events';
+  type TaskCardState, userLocale } from '@pickle/events';
 import {
   checkPhoneNumber,
   hasTimeTerm,
@@ -59,11 +59,15 @@ import {
   phoneShareDefault,
   isText,
   languageOf,
+  LOCALES,
+  type Translated,
 } from '@pickle/protocol';
 import { loadPhonebook, manyInPhonebookText, namesakes, notInPhonebookText, phonebookSource, pickPhonebookNumber, searchPhonebook, type PickedNumber, whichNamesakeText, whichNumberText } from '../base/phonebook.js';
 import { ITEMS_MAX, spokenWhen } from './realRules.js';
 import { dateConflict } from './saidDates.js';
 import { scheduleCall, WHEN_ERROR, whenOf } from './scheduledCall.js';
+import { phoneSecrets, SECRETS_ERROR, SECRETS_FALLBACK } from './phoneSecrets.js';
+import { proposeWake, wakeRequest } from './wakeCall.js';
 import type { StoredCall } from '../schedule/storedCall.js';
 import type { ChatToolContext, ChatToolResult, ChatTools, FeatureDeps, TaskTools } from '../base/feature.js';
 import type { Handoff, PhoneLookup, PhoneRequestValues } from '../task/handoff.js';
@@ -314,7 +318,7 @@ export function missingTermsQuestion(v: Pick<PhoneRequestValues, 'kind' | 'terms
   if (v.kind !== 'book' && v.kind !== 'change') return null;
   const date = !!(v.terms.date || v.terms.dates?.length || v.existing?.date);
   const time = hasTimeTerm(v.terms) || !!v.existing?.time;
-  if (v.kind === 'change' && date && time && Object.keys(v.terms).every((k) => k === 'shown')) return '예약을 어떻게 바꿀까요? 바꿀 날짜나 시간, 인원을 알려 주세요.';
+  if (v.kind === 'change' && date && time && Object.keys(v.terms).every((k) => ['shown', 'language', 'spoken'].includes(k))) return '예약을 어떻게 바꿀까요? 바꿀 날짜나 시간, 인원을 알려 주세요.';
   if (date && time) return null;
   if (date) return '몇 시가 좋으세요? 상관없으면 그렇게 말해 주세요.';
   const day = v.kind === 'change' ? '지금 예약과 바꿀 날짜' : '날짜';
@@ -356,6 +360,7 @@ export function checkRealPhoneCall(input: unknown): { call: RealPhoneRequest } |
   const shown = typeof i.purposeShown === 'string' ? line(i.purposeShown, LIMITS.purpose) : '';
   const terms = newTerms(i.terms, 'terms');
   if (rejected(terms)) return { bad: terms };
+  const language = LOCALES.find((l): l is Translated => l !== 'ko' && l === i.language);
   const existing = fields(i.existing, ['date', 'time', 'name'], 'existing');
   if (rejected(existing)) return { bad: existing };
   const raw = i.disclose ?? [];
@@ -369,7 +374,7 @@ export function checkRealPhoneCall(input: unknown): { call: RealPhoneRequest } |
       label,
       purpose,
       // 확정하는 것은 예약·변경뿐이고, 지금 예약은 변경·취소에만 있다.
-      terms: { ...(kind === 'book' || kind === 'change' ? terms : {}), ...(shown ? { shown } : {}) },
+      terms: { ...(kind === 'book' || kind === 'change' ? terms : {}), ...(shown ? { shown } : {}), ...(language ? { language } : {}) },
       existing: (kind === 'change' || kind === 'cancel') && Object.keys(existing).length > 0 ? existing : null,
       disclose: (raw as string[]).map((d) => line(d, LIMITS.discloseItem)).filter(Boolean),
       leaveNumber: i.leaveNumber === true,
@@ -434,7 +439,7 @@ async function bookingName(deps: FeatureDeps, userId: string, label: string, ter
 }
 
 export function realPhoneTools(opts: CallFeatureOptions) {
-  const { settings, computer, phonebookKey } = opts;
+  const { settings, computer, phonebookKey, queues } = opts;
   const sip = settings.phoneSip;
   if (settings.phoneLine !== 'sip' || !sip) return null;
   const config: RealPhoneConfig = { sip, plan: settings.phonePlan };
@@ -493,8 +498,8 @@ export function realPhoneTools(opts: CallFeatureOptions) {
         .select()
         .from(phoneCalls)
         .where(and(eq(phoneCalls.userId, userId), eq(phoneCalls.practice, false), eq(phoneCalls.status, 'awaiting_approval'), eq(phoneCalls.number, number), eq(phoneCalls.numberSource, found.source), isNull(phoneCalls.deletedAt)));
-      const key = (x: { kind: unknown; label: string; purpose: string; terms: unknown; existing: unknown; disclose: unknown; leaveNumber?: boolean }) =>
-        JSON.stringify([x.kind, x.label, x.purpose, x.terms, x.existing ?? null, x.disclose, !!x.leaveNumber], (_k, val: unknown) => (val && typeof val === 'object' && !Array.isArray(val) ? Object.fromEntries(Object.entries(val).sort()) : val));
+      const key = (x: { kind: unknown; label: string; purpose: string; terms: unknown; existing: unknown; disclose: unknown; leaveNumber?: boolean; secrets?: Array<{ id: string }> }) =>
+        JSON.stringify([x.kind, x.label, x.purpose, x.terms, x.existing ?? null, x.disclose, !!x.leaveNumber, (x.secrets ?? []).map((s) => s.id)], (_k, val: unknown) => (val && typeof val === 'object' && !Array.isArray(val) ? Object.fromEntries(Object.entries(val).sort()) : val));
       // 알려 주지 말라는 말은 켠 카드를 새 카드로 바꾼다.
       const declined = phoneShareDefault(v.kind) && !v.shareNumber;
       if (!replace && open.some((o) => key(o) === key(v) && !(declined && o.shareNumber))) return null;
@@ -511,7 +516,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
         .insert(phoneCalls)
         .values({
           userId, practice: false, contactId: contact?.id ?? null, fromCallId, status: 'awaiting_approval', createdAt: now,
-          kind: v.kind, label: v.label, purpose: v.purpose, terms: v.terms, existing: v.existing, disclose: v.disclose, leaveNumber: v.leaveNumber, shareNumber: v.shareNumber,
+          kind: v.kind, label: v.label, purpose: v.purpose, terms: v.terms, existing: v.existing, disclose: v.disclose, leaveNumber: v.leaveNumber, shareNumber: v.shareNumber, secrets: v.secrets ?? [],
           number, numberSource: found.source, numberHash: phoneNumberHash(number, sip!.numberHashKey), sourceUrl: found.sourceUrl, sourceTitle: found.sourceTitle, phonebookEntryId: found.phonebookEntryId ?? null,
         })
         .returning({ id: phoneCalls.id });
@@ -588,6 +593,8 @@ export function realPhoneTools(opts: CallFeatureOptions) {
     };
     const unsayable = unsayableText(call.input);
     if (unsayable) return say(unsayable);
+    const wake = wakeRequest(call.input);
+    if (wake) return proposeWake(deps, ctx, call, wake, { real: config, matchKey: phonebookKey, enqueue: (job) => queues.phone.add('call', job, { jobId: `phone-${job.phoneCallId}` }) }, inCall);
     const when = whenOf(call.input);
     if (when === null) return { call, ok: false, text: WHEN_ERROR, fallback: '언제 걸지 다시 말해 주세요.' };
     const checked = checkRealPhoneCall(call.input);
@@ -595,8 +602,11 @@ export function realPhoneTools(opts: CallFeatureOptions) {
       console.warn('[worker] phone_call 입력 거절', checked.bad);
       return { call, ok: false, text: rejectionText(checked.bad), fallback: '전화를 준비하지 못했어요. 누구에게 어떤 용건인지 다시 말해 주세요.' };
     }
-    const { number, previous, ...asked } = checked.call;
-    const spokenIn = languageOf(ctx.said ?? ctx.userText);
+    const { number, previous, ...rest } = checked.call;
+    const picks = await phoneSecrets(deps.db, ctx.userId, deps.now(), call.input);
+    if ('error' in picks) return { call, ok: false, text: SECRETS_ERROR, fallback: SECRETS_FALLBACK };
+    const asked: PhoneRequestValues = { ...rest, ...(picks.secrets.length > 0 ? { secrets: picks.secrets } : {}) };
+    const spokenIn = languageOf(ctx.said ?? ctx.userText, await userLocale(deps.db, ctx.userId));
     const userKorean = spokenIn === 'ko';
     const values = await koreanWords(deps, ctx.userId, asked, userKorean);
     if (!values) return { call, ok: false, text: 'purpose·terms.items·disclose 는 통화에서 말하므로 한국어로 써서 다시 부른다. 사용자의 말로 쓴 용건은 purposeShown 에 넣는다.', fallback: '전화를 준비하지 못했어요. 누구에게 어떤 용건인지 다시 말해 주세요.' };
@@ -609,10 +619,19 @@ export function realPhoneTools(opts: CallFeatureOptions) {
     // 카드에 따로 보일 것은 다른 언어로 말한 사용자의 용건뿐이다.
     if (values.terms.shown && (values.terms.shown === values.purpose || userKorean)) delete values.terms.shown;
     // 모델이 빠뜨렸으면 서버가 옮겨 채운다. 옮기지 못하면 한국어만 보인다.
-    if (!values.terms.shown && (spokenIn === 'en' || spokenIn === 'ja')) {
+    if (!values.terms.shown && spokenIn && spokenIn !== 'ko') {
       try {
         const shown = line(await phonePurposeShown(pickRouter(deps.router, ctx.userId).router, values.purpose, spokenIn), LIMITS.purpose);
         if (foreignAnswer(shown)) values.terms = { ...values.terms, shown };
+      } catch (e) {
+        logErrorKind('phone_card_unshown', { userId: ctx.userId }, e);
+      }
+    }
+    // 통화 언어를 골랐으면 통화에서 할 말을 그 말로도 카드에 보인다. 옮기지 못하면 한국어만 보인다.
+    if (values.terms.language) {
+      try {
+        const spoken = line(await phoneSpokenLine(pickRouter(deps.router, ctx.userId).router, values.purpose, values.terms.language), LIMITS.purpose);
+        values.terms = { ...values.terms, spoken };
       } catch (e) {
         logErrorKind('phone_card_unshown', { userId: ctx.userId }, e);
       }
@@ -757,11 +776,13 @@ export function realPhoneTools(opts: CallFeatureOptions) {
   }
 
   return {
+    config,
+    matchKey: phonebookKey,
     fire,
     async chatTools(deps: FeatureDeps, ctx: ChatToolContext, inCall: { callId: string } | null): Promise<ChatTools> {
       return {
         tools: realPhoneCallToolSet({ phonebook: !!phonebookKey }),
-        guides: [realGuide(!!phonebookKey)],
+        guides: [realGuide(!!phonebookKey)], plain: true,
         connected: { phone: true },
         run: async (requests: AgentCall[]) => {
           const out: ChatToolResult[] = [];
@@ -779,7 +800,7 @@ export function realPhoneTools(opts: CallFeatureOptions) {
       if (!lookup) return null;
       return {
         tools: proposePhoneCallToolSet(),
-        guides: [LOOKUP_GUIDE],
+        guides: [LOOKUP_GUIDE], plain: true,
         connected: { phone: true },
         run: async (call, seen = []) =>
           call.name === PROPOSE_PHONE_CALL ? propose(deps, ctx.userId, lookup, call, seen, ctx.taskId) : { ok: false, label: '실행하지 않았어요', text: `알 수 없는 도구: ${call.name}` },

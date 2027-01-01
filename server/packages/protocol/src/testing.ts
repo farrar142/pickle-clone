@@ -14,6 +14,8 @@ export class FakeLiveApi implements LiveInternalApi {
   /** 토큰 → 다음 `openSession` 의 답. 한 번 쓰면 없어진다. */
   readonly tokens = new Map<string, LiveSessionResponse>();
   readonly activities: LiveActivityRequest[] = [];
+  /** 보던 연결이 끊겼다고 알린 요청. */
+  readonly lefts: string[] = [];
   /** `activity` 의 답. `null` 은 세션이 끝났다. */
   deadline: LiveDeadline | null = { remainingMs: 600_000, capped: false };
 
@@ -26,5 +28,9 @@ export class FakeLiveApi implements LiveInternalApi {
   async activity(req: LiveActivityRequest): Promise<LiveDeadline | null> {
     this.activities.push(req);
     return this.deadline;
+  }
+
+  async left({ requestId }: { requestId: string }): Promise<void> {
+    this.lefts.push(requestId);
   }
 }

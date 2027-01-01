@@ -1,0 +1,7 @@
+<resources>
+    <string name="phone_channel">Alıştırma araması</string>
+    <string name="phone_live_channel">Devam eden arama</string>
+    <string name="phone_live_title">Adıma arama</string>
+    <string name="phone_live_body">%1$s aranıyor</string>
+    <string name="phone_ring_body">Lütfen %1$s olarak yanıtla</string>
+</resources>

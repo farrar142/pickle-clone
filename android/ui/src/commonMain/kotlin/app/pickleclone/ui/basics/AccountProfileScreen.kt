@@ -1,5 +1,12 @@
 package app.pickleclone.ui.basics
 
+import app.pickleclone.ui.BirthLockConfirm
+import app.pickleclone.ui.deviceRegion
+import app.pickleclone.ui.resources.save_unknown
+import app.pickleclone.designsystem.ButtonKind
+import app.pickleclone.ui.resources.account_share_profile_link
+import app.pickleclone.ui.peer.rememberShareOut
+import app.pickleclone.protocol.ContactLink
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -46,6 +53,8 @@ import app.pickleclone.ui.regionName
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.account_birth_date
 import app.pickleclone.ui.resources.account_birth_locked
+import app.pickleclone.ui.resources.account_birth_locked_report
+import app.pickleclone.ui.resources.account_birth_mail_subject
 import app.pickleclone.ui.resources.account_country
 import app.pickleclone.ui.resources.account_country_search
 import app.pickleclone.ui.resources.account_id_taken
@@ -95,7 +104,7 @@ private fun rememberPickleId(): String? {
 
 /** 「계정」의 값 줄. 누르면 `onEdit` 에 [AccountField] 의 이름을 준다. */
 @Composable
-internal fun AccountRows(onEdit: (String) -> Unit) {
+internal fun AccountRows(onReport: (() -> Unit)? = null, onEdit: (String) -> Unit) {
     val account = LocalAccountProfile.current ?: return
     val values = produceState<AccountValues?>(null, account) { value = account.load() }.value ?: return
     val id = rememberPickleId()
@@ -109,15 +118,21 @@ internal fun AccountRows(onEdit: (String) -> Unit) {
         trailing = if (editable) ({ Chevron() }) else null,
     )
     row(AccountField.Name, values.name)
-    if (id != null) row(AccountField.PickleId, id)
+    if (id != null) {
+        row(AccountField.PickleId, id)
+        ProfileLinkShare(id)
+    }
     row(AccountField.BirthDate, values.birthDate, editable = !values.birthLocked)
     row(AccountField.Country, values.country?.let(::regionName), editable = !values.birthLocked)
     if (values.birthLocked) {
+        // 고쳐 달라는 요청은 피클 ID 를 붙여 메일로 받고, 메일 주소가 없으면 의견 보내기로 받는다.
         val email = LocalFeedbackEmail.current
         val uris = LocalUriHandler.current
+        val subject = stringResource(Res.string.account_birth_mail_subject)
+        val pickleIdLabel = stringResource(Res.string.account_pickle_id)
         ListRow(
-            stringResource(Res.string.account_birth_locked),
-            onClick = email?.let { { runCatching { uris.openUri(feedbackUri(it)) }; Unit } },
+            stringResource(if (email != null) Res.string.account_birth_locked else Res.string.account_birth_locked_report),
+            onClick = if (email != null) ({ runCatching { uris.openUri(feedbackUri(email, subject, id?.let { "$pickleIdLabel: $it" })) }; Unit }) else onReport,
         )
     }
 }
@@ -150,9 +165,9 @@ internal fun AccountEditor(field: String, onDone: () -> Unit) {
         failed?.let { ErrorBox(failureText(it)) }
         when (AccountField.valueOf(field)) {
             AccountField.Name -> TextEditor(values.name.orEmpty(), Res.string.account_name, 40, busy) { save(AccountPatch(name = it)) }
-            AccountField.PickleName -> TextEditor(values.pickleName.orEmpty(), Res.string.pickle_profile_name, 20, busy) { save(AccountPatch(pickleName = it)) }
+            AccountField.PickleName -> TextEditor(values.pickleName.orEmpty(), Res.string.pickle_profile_name, 40, busy) { save(AccountPatch(pickleName = it)) }
             AccountField.PickleId -> IdEditor(rememberPickleId(), busy) { save(AccountPatch(pickleId = it)) }
-            AccountField.BirthDate -> BirthEditor(values.birthDate, busy) { save(AccountPatch(birthDate = it)) }
+            AccountField.BirthDate -> BirthEditor(values.birthDate, values.country ?: deviceRegion(), busy) { save(AccountPatch(birthDate = it)) }
             AccountField.Country -> CountryEditor(values.country, busy) { save(AccountPatch(country = it)) }
         }
     }
@@ -160,6 +175,7 @@ internal fun AccountEditor(field: String, onDone: () -> Unit) {
 
 @Composable
 private fun failureText(f: AccountSave.Failed): String = when {
+    f.unknown -> stringResource(Res.string.save_unknown)
     f.code == "underage" && f.minAge != null -> stringResource(Res.string.error_underage, f.minAge)
     f.code == "offensive" -> stringResource(Res.string.error_offensive)
     f.code == "id_taken" -> stringResource(Res.string.account_id_taken)
@@ -195,7 +211,7 @@ private fun IdEditor(current: String?, busy: Boolean, onSave: (String) -> Unit) 
 }
 
 @Composable
-private fun BirthEditor(initial: String?, busy: Boolean, onSave: (String) -> Unit) {
+private fun BirthEditor(initial: String?, country: String?, busy: Boolean, onSave: (String) -> Unit) {
     val parts = initial?.split('-')?.takeIf { it.size == 3 }
     var year by rememberSaveable { mutableStateOf(parts?.get(0).orEmpty()) }
     var month by rememberSaveable { mutableStateOf(parts?.get(1).orEmpty()) }
@@ -210,7 +226,14 @@ private fun BirthEditor(initial: String?, busy: Boolean, onSave: (String) -> Uni
     BirthDateInput.issue(year, month, day, today)?.let {
         ErrorBox(stringResource(if (it == BirthIssue.Future) Res.string.error_birth_future else Res.string.error_birth_invalid))
     }
-    SaveButton(!busy && iso != null && iso != initial) { iso?.let(onSave) }
+    var confirming by rememberSaveable { mutableStateOf(false) }
+    if (confirming && iso != null) {
+        BirthLockConfirm(iso, onConfirm = {
+            confirming = false
+            onSave(iso)
+        }, onDismiss = { confirming = false })
+    }
+    SaveButton(!busy && iso != null && iso != initial) { iso?.let { if (BirthDateInput.locks(it, country, today)) confirming = true else onSave(it) } }
 }
 
 @Composable
@@ -223,4 +246,11 @@ private fun CountryEditor(current: String?, busy: Boolean, onSave: (String) -> U
             ListRow(name, onClick = { if (!busy && code != current) onSave(code) }, trailing = { RadioButton(selected = code == current, onClick = null) })
         }
     }
+}
+
+@Composable
+private fun ProfileLinkShare(id: String) {
+    val base = LocalContacts.current?.serverBaseUrl ?: return
+    val out = rememberShareOut()
+    PickleButton(stringResource(Res.string.account_share_profile_link), { out.share(ContactLink.of(base, id)) }, kind = ButtonKind.Text)
 }

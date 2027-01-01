@@ -5,8 +5,10 @@ import app.pickleclone.designsystem.PickleField
 import app.pickleclone.protocol.McpServer
 import app.pickleclone.protocol.features
 import app.pickleclone.protocol.mcpServers
+import app.pickleclone.ui.resources.connect_reads_microsoft
 import app.pickleclone.ui.resources.mcp_user_add
 import app.pickleclone.ui.resources.mcp_user_say
+import app.pickleclone.ui.resources.connect_search
 import app.pickleclone.ui.resources.mcp_user_search
 import app.pickleclone.ui.resources.mcp_user_add_address
 import androidx.compose.foundation.clickable
@@ -19,7 +21,10 @@ import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
+import app.pickleclone.protocol.requestConnection
 import app.pickleclone.protocol.setPeerShare
+import app.pickleclone.ui.resources.connect_request
+import app.pickleclone.ui.resources.connect_requested
 import app.pickleclone.ui.resources.peer_share_by_level
 import app.pickleclone.ui.resources.peer_share_hint
 import app.pickleclone.ui.resources.peer_share_label
@@ -72,6 +77,7 @@ import app.pickleclone.protocol.ProactiveServer
 import app.pickleclone.protocol.cancelSync
 import app.pickleclone.protocol.connections
 import app.pickleclone.protocol.disconnect
+import app.pickleclone.protocol.setActionMode
 import app.pickleclone.protocol.switchConnection
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.cancel
@@ -83,11 +89,13 @@ import app.pickleclone.ui.resources.connect_calendar
 import app.pickleclone.ui.resources.connect_change_failed
 import app.pickleclone.ui.resources.connect_consent_title
 import app.pickleclone.ui.resources.connect_delete_memories
+import app.pickleclone.ui.resources.connect_memories_where
 import app.pickleclone.ui.resources.connect_delete_memories_warning
 import app.pickleclone.ui.resources.connect_disconnect
 import app.pickleclone.ui.resources.connect_disconnect_chat_stays
 import app.pickleclone.ui.resources.connect_disconnect_confirm
 import app.pickleclone.ui.resources.connect_halted
+import app.pickleclone.ui.resources.connect_drive
 import app.pickleclone.ui.resources.connect_mail
 import app.pickleclone.ui.resources.connect_not_granted
 import app.pickleclone.ui.resources.connect_read_stopped
@@ -95,6 +103,7 @@ import app.pickleclone.ui.resources.connect_reading
 import app.pickleclone.ui.resources.connect_reads_google
 import app.pickleclone.ui.resources.connect_reads_naver
 import app.pickleclone.ui.resources.connect_reconnect_calendar
+import app.pickleclone.ui.resources.connect_reconnect_drive
 import app.pickleclone.ui.resources.connect_reconnect_mail
 import app.pickleclone.ui.resources.connect_reconnect_stopped
 import app.pickleclone.ui.resources.connect_row_naver
@@ -103,6 +112,7 @@ import app.pickleclone.ui.resources.connect_status_disconnecting
 import app.pickleclone.ui.resources.connect_status_reconnect
 import app.pickleclone.ui.resources.connect_stop_reading
 import app.pickleclone.ui.resources.connect_title
+import app.pickleclone.ui.resources.connect_disconnect_all_confirm
 import app.pickleclone.ui.resources.connections_empty
 import app.pickleclone.vault.Vault
 import app.pickleclone.vault.VaultError
@@ -137,14 +147,18 @@ fun ConnectSection(vault: Vault, naverReady: Boolean = NAVER_CONNECT_READY, othe
         accessOff = data?.connections?.isNotEmpty() == true && vault.accessOff()
     }
     var userServers by remember { mutableStateOf(false) }
+    var requests by remember { mutableStateOf(false) }
     var mcp by remember { mutableStateOf<List<McpServer>>(emptyList()) }
     LaunchedEffect(server) {
-        (server.sessions.authorized { server.api.features(it) } as? ApiResult.Ok)?.let { userServers = it.value.mcpUserServers }
+        (server.sessions.authorized { server.api.features(it) } as? ApiResult.Ok)?.let {
+            userServers = it.value.mcpUserServers
+            requests = it.value.connectRequests
+        }
     }
     LaunchedEffect(userServers, attempt) {
         if (userServers) (server.sessions.authorized { server.api.mcpServers(it) } as? ApiResult.Ok)?.let { mcp = it.value.servers }
     }
-    val shown = data?.takeIf { it.available.isNotEmpty() || it.connections.isNotEmpty() || userServers } ?: return
+    val shown = data?.takeIf { it.available.isNotEmpty() || it.connections.isNotEmpty() || userServers || requests } ?: return
 
     val scope = rememberCoroutineScope()
     var turningOn by remember { mutableStateOf(false) }
@@ -173,10 +187,10 @@ fun ConnectSection(vault: Vault, naverReady: Boolean = NAVER_CONNECT_READY, othe
         }
         if (shown.connections.isEmpty() && !otherConnected) Text(stringResource(Res.string.connections_empty), side, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         for (connection in shown.connections) {
-            ConnectionRow(server, connection, naverReady, onReconnect = { onOpen(consentPage(connection.provider, connection.id, connection.accountEmail)) }) { attempt++ }
+            ConnectionRow(server, connection, shown.connections.filter { it.provider == connection.provider }.map { it.id }, naverReady, onReconnect = { onOpen(consentPage(connection.provider, connection.id, connection.accountEmail)) }) { attempt++ }
         }
-        val addable = shown.available.filter { it == ConnectRequest.GOOGLE || (naverReady && it == ConnectRequest.NAVER) }
-        if (addable.isNotEmpty() || userServers) AddConnection(vault, addable, shown.connections, mcp.takeIf { userServers }, { attempt++ }) { onOpen(consentPage(it)) }
+        val addable = shown.available.filter { it == ConnectRequest.GOOGLE || it == ConnectRequest.MICROSOFT || (naverReady && it == ConnectRequest.NAVER) }
+        if (addable.isNotEmpty() || userServers || requests) AddConnection(vault, addable, shown.connections, mcp.takeIf { userServers }, requests, { attempt++ }) { onOpen(consentPage(it)) }
     }
 }
 
@@ -185,21 +199,28 @@ fun ConnectSection(vault: Vault, naverReady: Boolean = NAVER_CONNECT_READY, othe
  * 이름으로 찾고, 없으면 채팅에 연결하고 싶다고 말한다(명세 19 §4).
  */
 @Composable
-private fun AddConnection(vault: Vault, providers: List<String>, connected: List<Connection>, mcp: List<McpServer>?, onMcpChanged: () -> Unit, onPick: (String) -> Unit) {
+private fun AddConnection(vault: Vault, providers: List<String>, connected: List<Connection>, mcp: List<McpServer>?, requests: Boolean, onMcpChanged: () -> Unit, onPick: (String) -> Unit) {
+    val server = LocalProactive.current.server
+    val scope = rememberCoroutineScope()
+    // 이번에 부탁을 남긴 이름. 실패했으면 [failed].
+    var asked by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     val say = LocalSayInChat.current
     Box(Modifier.fillMaxWidth()) {
         AddButton(stringResource(Res.string.connect_add), {
             query = ""
-            providers.singleOrNull()?.takeIf { mcp == null }?.let(onPick) ?: run { choosing = true }
+            asked = null
+            failed = false
+            providers.singleOrNull()?.takeIf { mcp == null && !requests }?.let(onPick) ?: run { choosing = true }
         })
     }
     if (choosing) {
         PickleSheet(stringResource(Res.string.connect_add), { choosing = false }) {
             val wanted = query.trim()
-            if (mcp != null) {
-                PickleField(query, { query = it }, stringResource(Res.string.mcp_user_search), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal))
+            if (mcp != null || requests) {
+                PickleField(query, { query = it }, stringResource(if (mcp != null) Res.string.mcp_user_search else Res.string.connect_search), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal))
             }
             var found = false
             for (provider in providers) {
@@ -215,7 +236,13 @@ private fun AddConnection(vault: Vault, providers: List<String>, connected: List
                 }
                 ListRow(
                     name,
-                    detail = stringResource(if (provider == ConnectRequest.GOOGLE) Res.string.connect_reads_google else Res.string.connect_reads_naver),
+                    detail = stringResource(
+                        when (provider) {
+                            ConnectRequest.GOOGLE -> Res.string.connect_reads_google
+                            ConnectRequest.MICROSOFT -> Res.string.connect_reads_microsoft
+                            else -> Res.string.connect_reads_naver
+                        },
+                    ),
                     onClick = {
                         choosing = false
                         onPick(provider)
@@ -237,6 +264,19 @@ private fun AddConnection(vault: Vault, providers: List<String>, connected: List
                     choosing = false
                     say(words)
                 })
+            }
+            if (requests && server != null && !found && !address && wanted.isNotEmpty()) {
+                if (asked == wanted) {
+                    Note(stringResource(Res.string.connect_requested, wanted), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal))
+                } else {
+                    ListRow(stringResource(Res.string.connect_request, wanted), onClick = {
+                        scope.launch {
+                            failed = server.sessions.authorized { server.api.requestConnection(it, wanted) } !is ApiResult.Ok
+                            if (!failed) asked = wanted
+                        }
+                    })
+                }
+                if (failed) ErrorBox(stringResource(Res.string.connect_change_failed), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal))
             }
         }
     }
@@ -260,7 +300,7 @@ internal fun ConnectPage(vault: Vault, page: String, onOpen: (String?) -> Unit) 
 }
 
 @Composable
-private fun ConnectionRow(server: ProactiveServer, connection: Connection, naverReady: Boolean, onReconnect: () -> Unit, onChanged: () -> Unit) {
+private fun ConnectionRow(server: ProactiveServer, connection: Connection, sameService: List<String>, naverReady: Boolean, onReconnect: () -> Unit, onChanged: () -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
@@ -314,6 +354,8 @@ private fun ConnectionRow(server: ProactiveServer, connection: Connection, naver
         val sides = listOfNotNull(
             Triple(Res.string.connect_mail, connection.mailOn, connection.granted?.mail),
             if (naver) null else Triple(Res.string.connect_calendar, connection.calendarOn, connection.granted?.calendar),
+            // 드라이브를 켠 서버만 값을 준다.
+            connection.granted?.drive?.let { Triple(Res.string.connect_drive, connection.driveOn, it) },
         )
         val denied = sides.filter { (label, _, granted) -> granted == false || label in refused }.map { it.first }
         val again = (reconnect || denied.isNotEmpty()) && (!naver || naverReady)
@@ -321,6 +363,7 @@ private fun ConnectionRow(server: ProactiveServer, connection: Connection, naver
             val why = when {
                 Res.string.connect_calendar in denied -> Res.string.connect_reconnect_calendar
                 Res.string.connect_mail in denied -> Res.string.connect_reconnect_mail
+                Res.string.connect_drive in denied -> Res.string.connect_reconnect_drive
                 else -> Res.string.connect_reconnect_stopped
             }
             ErrorBox(stringResource(why), side)
@@ -341,7 +384,11 @@ private fun ConnectionRow(server: ProactiveServer, connection: Connection, naver
                     on && note == null,
                     { next ->
                         run(onRefused = { refused = refused + label }) {
-                            if (label == Res.string.connect_mail) server.api.switchConnection(it, connection.id, mailOn = next) else server.api.switchConnection(it, connection.id, calendarOn = next)
+                            when (label) {
+                                Res.string.connect_mail -> server.api.switchConnection(it, connection.id, mailOn = next)
+                                Res.string.connect_drive -> server.api.switchConnection(it, connection.id, driveOn = next)
+                                else -> server.api.switchConnection(it, connection.id, calendarOn = next)
+                            }
                         }
                     },
                     detail = note,
@@ -352,6 +399,11 @@ private fun ConnectionRow(server: ProactiveServer, connection: Connection, naver
         // 옛 서버는 공개 범위를 주지 않는다.
         connection.peerShare?.let { share ->
             PeerShareRow(share, !busy, side) { next -> run { server.api.setPeerShare(it, connection.id, next) } }
+        }
+        // 옛 서버는 동작별 설정을 주지 않는다.
+        val actions = (if (connection.mailOn && !naver) MAIL_ACTION_MODES else emptyList()) + (if (connection.calendarOn) CALENDAR_ACTIONS else emptyList()) + (if (connection.driveOn) DRIVE_ACTIONS else emptyList())
+        connection.actions?.takeIf { actions.isNotEmpty() && !reconnect }?.let { modes ->
+            ActionModeRows(modes, actions, !busy, side) { action, mode -> run { server.api.setActionMode(it, connection.id, action, mode) } }
         }
         if (failed) ErrorBox(stringResource(Res.string.connect_change_failed), side)
         if (again && !reconnect) PickleButton(stringResource(Res.string.connect_again), onReconnect, side)
@@ -367,7 +419,7 @@ private fun ConnectionRow(server: ProactiveServer, connection: Connection, naver
     if (confirming) {
         var deleteMemories by remember { mutableStateOf(false) }
         PickleConfirmDialog(
-            title = stringResource(Res.string.connect_disconnect_confirm, connection.accountEmail),
+            title = if (sameService.size > 1) stringResource(Res.string.connect_disconnect_all_confirm, stringResource(providerName(connection.provider)), sameService.size) else stringResource(Res.string.connect_disconnect_confirm, connection.accountEmail),
             message = stringResource(Res.string.connect_disconnect_chat_stays),
             dismiss = stringResource(Res.string.cancel),
             confirm = stringResource(Res.string.connect_disconnect),
@@ -376,7 +428,16 @@ private fun ConnectionRow(server: ProactiveServer, connection: Connection, naver
             onConfirm = {
                 confirming = false
                 val delete = deleteMemories
-                run { server.api.disconnect(it, connection.id, delete) }
+                // 같은 서비스의 계정은 함께 끊는다. 함께 끊지 않는 서버도 있어 하나씩 부른다.
+                run { token ->
+                    var last = server.api.disconnect(token, connection.id, delete)
+                    for (id in sameService - connection.id) {
+                        if (last !is ApiResult.Ok) break
+                        // 함께 끊는 서버는 그사이 이 계정을 지웠을 수 있다.
+                        last = server.api.disconnect(token, id, delete).let { r -> if (r is ApiResult.Failure && r.status == 404) last else r }
+                    }
+                    last
+                }
             },
         ) {
             Row(
@@ -387,6 +448,7 @@ private fun ConnectionRow(server: ProactiveServer, connection: Connection, naver
                 Checkbox(checked = deleteMemories, onCheckedChange = null)
                 Text(stringResource(Res.string.connect_delete_memories), style = MaterialTheme.typography.bodyLarge)
             }
+            Text(stringResource(Res.string.connect_memories_where), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (deleteMemories) ErrorBox(stringResource(Res.string.connect_delete_memories_warning))
         }
     }
@@ -395,13 +457,13 @@ private fun ConnectionRow(server: ProactiveServer, connection: Connection, naver
 /** 이 연결에서 기억한 것을 상대에게 말할지(명세 18 §8). 라벨을 누르면 툴팁이 뜬다. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun PeerShareRow(share: String, enabled: Boolean, modifier: Modifier, onPick: (String) -> Unit) {
+internal fun PeerShareRow(share: String, enabled: Boolean, modifier: Modifier, hintText: StringResource = Res.string.peer_share_hint, onPick: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     val hint = rememberTooltipState(isPersistent = true)
     Column(modifier) {
         TooltipBox(
             positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-            tooltip = { PlainTooltip { SystemTextSize { Text(stringResource(Res.string.peer_share_hint)) } } },
+            tooltip = { PlainTooltip { SystemTextSize { Text(stringResource(hintText)) } } },
             state = hint,
         ) {
             Box(Modifier.heightIn(min = PickleTheme.sizes.touchTarget).clickable { scope.launch { hint.show() } }, Alignment.CenterStart) {

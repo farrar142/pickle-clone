@@ -40,7 +40,7 @@ export function resultOf(terms: PhoneTerms, input: unknown): PhoneResult {
 
 const REPORTED = ['completed', 'no_answer', 'declined', 'failed'] as const;
 type Reported = (typeof REPORTED)[number];
-const STATUS_WORD: Record<Reported, string> = { completed: '통화 종료', no_answer: '응답 없음', declined: '거절됨', failed: '연결 실패' };
+const STATUS_WORD: Record<Reported, string> = { completed: '통화 종료', no_answer: '응답 없음', declined: '안 받음', failed: '연결 실패' };
 const AGREED_LINE: Record<PhoneAgreed, string> = { yes: '상대가 조건대로 답했어요', no: '조건대로 되지 않았어요', unclear: '확인이 필요해요' };
 const ANSWER_LINE: Record<PhoneAgreed, string> = { yes: '그렇다고 답했어요', no: '아니라고 답했어요', unclear: AGREED_LINE.unclear };
 /** 걸기 전에 정한 용건 한 줄. 끝의 마침표와 줄바꿈은 뺀다. */
@@ -94,7 +94,7 @@ export async function postPhoneResult(deps: Pick<FeatureDeps, 'db' | 'redis' | '
   if (!phone) return;
   const { text, record, push } = phoneResultText({ label: phone.label, purpose: phone.purpose, status: phone.status, result: phone.result as PhoneResult | null, terms: phone.terms as PhoneTerms });
   const { created } = await postMessage(deps.db, deps.redis, { userId: job.userId, role: 'pickle', kind: 'text', body: { text, fromCall: job.phoneCallId, record }, clientId: clientIdOf(job.phoneCallId) });
-  if (created) await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: PHONE_TITLE, body: push });
+  if (created) await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: PHONE_TITLE, body: push }, { chatPost: true });
 }
 
 /** 하루 안에 끝났는데 결과 말풍선이 없는 전화. */

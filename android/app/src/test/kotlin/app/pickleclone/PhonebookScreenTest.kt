@@ -47,7 +47,6 @@ internal class FakePhone(private val answer: PhonebookAccess) : PhonebookPlatfor
     private var granted = PhonebookAccess.None
     override var consented: String? = null
     override var sawAccess = false
-    override var synced: String? = null
     override fun access() = granted
     override suspend fun read() = listOf(DeviceContact("1", "민지", listOf(PhonebookNumber("01012345678"))))
     override fun region() = "KR"
@@ -88,7 +87,7 @@ class PhonebookScreenTest {
         rule.setContent {
             PickleTheme { CompositionLocalProvider(LocalContacts provides ui) { ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, {}) } }
         }
-        tap("연락처")
+        rule.tab("연락처")
         rule.onNodeWithText("엄마").assertExists()
         // 번호 목록이 있으면 비었다고 하지 않고, 번호가 여럿이면 나머지 수를 적는다.
         rule.onNodeWithText("아직 연락처가 없어요").assertDoesNotExist()
@@ -155,7 +154,7 @@ class PhonebookScreenTest {
         rule.setContent {
             PickleTheme { CompositionLocalProvider(LocalContacts provides ui) { ChatHomeScreen("삐뺘", ChatState(), { sent += it }, { _, _ -> }, {}) } }
         }
-        tap("연락처")
+        rule.tab("연락처")
         tap("엄마")
         tap("전화 부탁")
         rule.waitForIdle()

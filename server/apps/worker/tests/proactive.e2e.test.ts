@@ -5,7 +5,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createModelRouter, loadLlmConfig } from '@pickle/agent';
+import { createModelRouter, loadLlmConfig, withUsageCharge } from '@pickle/agent';
 import { cards, connectFlows, connections, messages, pendingActions, scheduleRuns, schedules, users, vaultKeys } from '@pickle/db';
 import { postMessage, pullSchedule } from '@pickle/events';
 import { loadConnectSettings, type BriefingCardState, type CalendarAddCardState } from '@pickle/protocol';
@@ -54,18 +54,20 @@ async function drain(): Promise<void> {
     for (const job of found) {
       await job.remove();
       const data = job.data as { kind?: string };
+      await withUsageCharge(async () => {}, async () => {
       for (const f of FEATURES) {
         if (job.queueName === e.queues.sync.name) await f.syncJob?.(deps, job.data as never);
         else if (job.queueName === e.queues.read.name) await f.readJob?.(deps, job.data as never);
         else await f.scheduleJobs?.[data.kind as 'reminder']?.(deps, job.data as never);
       }
+      });
     }
   }
 }
 
 async function say(text: string): Promise<void> {
   const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text }, clientId: randomUUID() });
-  await createTurnRunner(deps.router, { features })({ db: e.t.db, redis: e.redis }, userId, message.id);
+  await withUsageCharge(async () => {}, () => createTurnRunner(deps.router, { features })({ db: e.t.db, redis: e.redis }, userId, message.id));
 }
 const bubbles = async () => (await e.t.db.select({ body: messages.body }).from(messages).where(eq(messages.userId, userId)).orderBy(asc(messages.seq))).map((m) => (m.body as { text?: string }).text ?? '');
 const cardOf = async <T>(ref: string) => (await e.t.db.select().from(cards).where(and(eq(cards.userId, userId), eq(cards.bundleRef, ref))))[0]?.state as T | undefined;
@@ -107,8 +109,10 @@ describe('능동형 핵심 흐름', { timeout: 30_000 }, () => {
 
   it('일정 카드 승인', async () => {
     // 가짜 구글의 「치과」는 지금(정시)+20시간이라, 19시(KST)대에는 내일 15시와 겹쳐 「같은 일정」이 된다. 다른 제목을 쓴다.
+    // 처음 값은 카드 없이 넣으므로 「먼저 묻기」로 둔다.
+    await e.t.db.update(connections).set({ actions: { eventAdd: 'ask' } }).where(eq(connections.userId, userId));
     await say('일정에 안과 넣어 줘');
-    expect(await cardOf<CalendarAddCardState>('calendar-add-card@2')).toBeDefined();
+    expect(await cardOf<CalendarAddCardState>('calendar-add-card@3')).toBeDefined();
     const [action] = await e.t.db.select().from(pendingActions).where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'calendar_add')));
     // api 의 승인이 하는 일.
     await e.t.db.update(pendingActions).set({ state: 'approved', version: action!.version + 1, payload: { ...(action!.payload as object), approvedAt: new Date().toISOString() } }).where(eq(pendingActions.id, action!.id));

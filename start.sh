@@ -75,6 +75,8 @@ put .env MINIO_ROOT_PASSWORD "$(random 24)"
 put .env SESSION_JWT_SECRET "$(random)"
 put .env PHONEBOOK_KEY "$(random)"
 [ -z "$domain" ] || put .env PUBLIC_BASE_URL "https://api.$domain"
+# 값 없이 처음 띄우는 서버는 문자도 스텁이라 전화번호 로그인과 초대 대기 신청을 함께 켠다.
+[ -z "$auto" ] || [ -z "$new_server" ] || [ -n "$(get .env SMS_PROVIDER)" ] || put .env LOGIN_METHODS password,phone
 put .env LOGIN_METHODS password
 # 작업 컴퓨터(브라우저 일·결과 문서). .env 에 COMPUTER_ENABLED=0 이면 컴퓨터를 띄우지 않고 이미지도 받지 않는다.
 put .env COMPUTER_ENABLED 1
@@ -180,8 +182,13 @@ mcp=
 sms="$(get .env SMS_PROVIDER)"
 image_provider="$(get .env IMAGE_PROVIDER)"
 reader_provider="$(get .env MEDIA_READER_PROVIDER)"
+finance_provider="$(get .env FINANCE_PROVIDER)"
+wallet_provider="$(get .env WALLET_PROVIDER)"
+ticket_store="$(get .env TICKET_STORE_PROVIDER)"
 
 if [ -n "$auto" ]; then
+  # 배포 이미지는 이 값이 있어야 스텁 제공자를 받는다.
+  stub STUB_ALLOW 1
   if [ -n "$mail_stub" ]; then
     profiles="$profiles,mail"
     stub MAIL_PRESET mailpit
@@ -203,6 +210,8 @@ if [ -n "$auto" ]; then
     profiles="$profiles,stub-naver"
     stub NAVER_IMAP_HOST dev-imap
     stub NAVER_IMAP_PORT 8143
+    stub NAVER_SMTP_HOST dev-imap
+    stub NAVER_SMTP_PORT 8145
     stub DEV_IMAP_ALLOW 1
   fi
   if [ -z "$mcp" ]; then
@@ -220,6 +229,18 @@ if [ -n "$auto" ]; then
   if [ -z "$image_provider" ]; then
     image_provider=stub
     stub IMAGE_PROVIDER stub
+  fi
+  if [ -z "$finance_provider" ]; then
+    finance_provider=stub
+    stub FINANCE_PROVIDER stub
+  fi
+  if [ -z "$wallet_provider" ]; then
+    wallet_provider=stub
+    stub WALLET_PROVIDER stub
+  fi
+  if [ -z "$ticket_store" ]; then
+    ticket_store=stub
+    stub TICKET_STORE_PROVIDER stub
   fi
   if [ -z "$reader_provider" ]; then
     reader_provider=stub
@@ -401,6 +422,12 @@ row 문자 "$(state "$sms")" "SMS_PROVIDER (실제 문자 업체는 아직 없�
 row MCP "$(state "$mcp")" MCP_SERVERS_FILE
 row 그림 "$(state "$image_provider")" "IMAGE_PROVIDER (실제 업체는 아직 없다)"
 row 읽기 "$(state "$reader_provider")" "MEDIA_READER_PROVIDER (실제 업체는 아직 없다)"
+row 금융 "$(state "$finance_provider")" "FINANCE_PROVIDER (실제 업체는 아직 없다)"
+paid_by() { [ "$1" != stub ] || printf '결제 없이 된다 · 끄려면 %s=off · ' "$2"; }
+row 간편결제 "$(state "$wallet_provider")" "$(paid_by "$wallet_provider" WALLET_PROVIDER)WALLET_PROVIDER (실제 업체는 아직 없다)"
+# 실제 스토어 키가 있는 플랫폼은 실제 스토어가 판다. 스텁은 그 밖의 구매를 계속 결제 없이 받는다.
+[ "$ticket_store" = stub ] || [ -z "$(get .env PLAY_BILLING_SERVICE_ACCOUNT_JSON)$(get .env APPSTORE_KEY_ID)" ] || ticket_store=real
+row 티켓구매 "$(state "$ticket_store")" "$(paid_by "$ticket_store" TICKET_STORE_PROVIDER)PLAY_BILLING_*·APPSTORE_* (docs/keys.md)"
 case "$line" in
   sip) row 전화 실제 PHONE_LINE ;;
   *) row 전화 "연습 전화" "PHONE_LINE=sip 과 PHONE_SIP_* (docs/operations.md 「실제 전화」)" ;;

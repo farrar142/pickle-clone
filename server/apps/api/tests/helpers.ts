@@ -56,7 +56,10 @@ export interface Harness {
   close(): Promise<void>;
 }
 
-/** 시험 파일마다 새 DB·가짜 인가 서버·앱을 만든다. 시각은 `clock.now` 로 당긴다. */
+/**
+ * 시험 파일마다 새 DB·가짜 인가 서버·앱을 만든다. 시각은 `clock.now` 로 당긴다.
+ * PC 요청 채널은 Redis 전체에 하나라 PC 를 보는 시험만 `pcEnabled: true` 로 듣는다.
+ */
 export async function createHarness(over: Partial<Config> = {}, deps: Partial<AppDeps> = {}): Promise<Harness> {
   const setups: string[] = [];
   const resumes: Harness['resumes'] = [];
@@ -73,7 +76,7 @@ export async function createHarness(over: Partial<Config> = {}, deps: Partial<Ap
   const store = new MemoryStore();
   const idp = await startFakeIdp();
   const clock = { now: Date.parse('2026-12-21T00:00:00Z') };
-  const config = testConfig({ oidc: oidcAt(idp.url), ...over });
+  const config = testConfig({ oidc: oidcAt(idp.url), pcEnabled: false, ...over });
   const app = buildApp({ ...deps, db: t.db, config, now: () => clock.now, redis, store, setupQueue: { enqueue: async (id) => void setups.push(id) },
     computerQueue: { enqueueResume: async (taskId, _userId, requestId) => void resumes.push({ taskId, requestId }) },
     chatQueue: {

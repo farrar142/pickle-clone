@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { vaultKeys } from '@pickle/db';
+import { contacts, friendRequests, users, vaultKeys } from '@pickle/db';
 import { transferKey, transferTakenKey } from '@pickle/events';
 import { startNoticeMailWorker } from '@pickle/queues';
-import { runNoticeJob } from '../../src/notify/notice.js';
+import { runNoticeJob, sweepBirthdays } from '../../src/notify/notice.js';
 import { startWorkers, type Workers } from '../../src/workers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 
@@ -73,4 +73,77 @@ it('api 의 알림 메일 큐를 처리한다', async () => {
   await e.queues.noticeMail.add('mail', { userId, requestId: 'r' });
   expect(await handled).toEqual({ userId, requestId: 'r' });
   await consumer.close();
+});
+
+it('친구 알림은 스위치를 보고, 아직 기다리는 요청과 남아 있는 연락처만 알린다', async () => {
+  const [me, peer] = [await newSettingUser(e), await newSettingUser(e)];
+  await e.t.db.update(users).set({ name: '민수' }).where(eq(users.id, peer));
+  const sentTo: unknown[] = [];
+  const run = (what: 'request' | 'accept') =>
+    runNoticeJob(
+      { db: e.t.db, redis: e.redis, push: { ...push(), sendNotice: async (_to: string, data: unknown) => void sentTo.push(data) } },
+      { kind: 'friend', what, userId: me, peerId: peer },
+    );
+  await run('request');
+  await run('accept');
+  expect(sentTo).toEqual([]);
+  await e.t.db.insert(friendRequests).values({ fromUserId: peer, toUserId: me });
+  await e.t.db.insert(contacts).values({ userId: peer, peerUserId: me, alias: '지은' });
+  await run('request');
+  await e.t.db.insert(contacts).values({ userId: me, peerUserId: peer, alias: '단짝' });
+  await run('accept');
+  expect(sentTo).toEqual([
+    { type: 'friend_request', title: '민수 님이 친구가 되고 싶어 해요' },
+    { type: 'friend_accept', title: '단짝 님이 친구 요청을 수락했어요' },
+  ]);
+  await e.t.db.update(users).set({ notifyFriendAccept: false }).where(eq(users.id, me));
+  await run('accept');
+  expect(sentTo).toHaveLength(2);
+});
+
+it('친구 생일은 그날 그 시간대의 아침부터 한 번만 알린다', async () => {
+  const [me, peer] = [await newSettingUser(e), await newSettingUser(e)];
+  await e.t.db.update(users).set({ timezone: 'Asia/Seoul' }).where(eq(users.id, me));
+  await e.t.db.update(users).set({ birthDate: '1990-03-14' }).where(eq(users.id, peer));
+  await e.t.db.insert(contacts).values([{ userId: me, peerUserId: peer, alias: '단짝' }, { userId: peer, peerUserId: me, alias: '지은' }]);
+  const got: unknown[] = [];
+  const o = { db: e.t.db, redis: e.redis, push: { ...push(), sendNotice: async (to: string, data: unknown) => void (to === me && got.push(data)) } };
+  // 서울 3월 14일 8시, 9시, 10시.
+  await sweepBirthdays(o, new Date('2027-03-13T23:00:00Z'));
+  expect(got).toEqual([]);
+  await sweepBirthdays(o, new Date('2027-03-14T00:00:00Z'));
+  await sweepBirthdays(o, new Date('2027-03-14T01:00:00Z'));
+  expect(got).toEqual([{ type: 'friend_birthday', title: '오늘은 단짝 님의 생일이에요' }]);
+  // 그 사람 알림을 끄면 다음 해에는 보내지 않는다.
+  await e.t.db.update(contacts).set({ muted: true }).where(and(eq(contacts.userId, me), eq(contacts.peerUserId, peer)));
+  await sweepBirthdays(o, new Date('2028-03-14T00:00:00Z'));
+  expect(got).toHaveLength(1);
+  // 2월 29일생은 평년에는 2월 28일에 알린다.
+  await e.t.db.update(contacts).set({ muted: false }).where(and(eq(contacts.userId, me), eq(contacts.peerUserId, peer)));
+  await e.t.db.update(users).set({ birthDate: '1992-02-29' }).where(eq(users.id, peer));
+  await sweepBirthdays(o, new Date('2029-02-28T00:00:00Z'));
+  expect(got).toHaveLength(2);
+});
+
+it('한 사람의 실패나 모르는 시간대 이름이 다른 사람의 생일 알림을 막지 않는다', async () => {
+  const [a, b, peer] = [await newSettingUser(e), await newSettingUser(e), await newSettingUser(e)];
+  await e.t.db.update(users).set({ timezone: 'Mars/Olympus' }).where(eq(users.id, a));
+  await e.t.db.update(users).set({ birthDate: '1990-07-07' }).where(eq(users.id, peer));
+  for (const me of [a, b]) await e.t.db.insert(contacts).values([{ userId: me, peerUserId: peer, alias: '단짝' }, { userId: peer, peerUserId: me, alias: '지은' }]);
+  const got: string[] = [];
+  let broken = true;
+  // 먼저 받는 사람의 푸시가 한 번 실패한다.
+  const send = async (to: string): Promise<void> => {
+    if (broken && (to === a || to === b)) {
+      broken = false;
+      throw new Error('push_down');
+    }
+    got.push(to);
+  };
+  const o = { db: e.t.db, redis: e.redis, push: { ...push(), sendNotice: send } };
+  const now = new Date('2031-07-07T03:00:00Z');
+  await expect(sweepBirthdays(o, now)).rejects.toThrow('push_down');
+  expect(got.filter((to) => to === a || to === b)).toHaveLength(1);
+  await sweepBirthdays(o, now);
+  expect(got.filter((to) => to === a || to === b).sort()).toEqual([a, b].sort());
 });

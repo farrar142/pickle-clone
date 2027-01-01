@@ -9,6 +9,7 @@ import {
   isPhoneDevClock,
   isPhoneNight,
   phoneBillingPeriod,
+  phoneDayStart,
   realPhoneDayStart,
   REAL_PHONE_LIMITS,
   reserveMinutes,
@@ -23,7 +24,8 @@ import {
 import { publishEnvelope, publishEvent } from './bus.js';
 import { closeCall, lockCallSlots, type CallDeps } from './calls.js';
 import { postMessageTx } from './messages.js';
-import { closeSamePhoneCards, insertRealPhoneCallCard } from './phone.js';
+import { closeSamePhoneCards, insertRealPhoneCallCard, carriedPhone } from './phone.js';
+import { phoneCountedSince } from './usage.js';
 
 export interface RealPhoneConfig {
   sip: Pick<PhoneSipSettings, 'number' | 'numberHashKey'>;
@@ -96,10 +98,11 @@ export async function checkRealPhone(
   if (await isPhoneBlocked(db, numberHash)) return { ok: false, reason: 'opted_out' };
 
   // INVITE 를 보낸 행을 센다(지운 것도). 거는 중인데 아직 보내지 않은 행도 자리를 차지한다.
-  const today = or(gte(phoneCalls.dialedAt, realPhoneDayStart(o.now)), and(eq(phoneCalls.status, 'dialing'), isNull(phoneCalls.dialedAt)));
-  const dialed = async (who: ReturnType<typeof eq>) => (await db.select({ n: count() }).from(phoneCalls).where(and(who, eq(phoneCalls.practice, false), today)))[0]!.n;
-  if ((await dialed(eq(phoneCalls.userId, o.userId))) >= config.plan.perDay) return { ok: false, reason: 'user_day' };
-  if ((await dialed(eq(phoneCalls.numberHash, numberHash))) >= (isPhoneDevClock() ? config.plan.perDay : REAL_PHONE_LIMITS.sameNumberPerDay)) return { ok: false, reason: 'number_day' };
+  const since = (from: Date) => or(gte(phoneCalls.dialedAt, from), and(eq(phoneCalls.status, 'dialing'), isNull(phoneCalls.dialedAt)));
+  const dialed = async (who: ReturnType<typeof eq>, from: Date) => (await db.select({ n: count() }).from(phoneCalls).where(and(who, eq(phoneCalls.practice, false), since(from))))[0]!.n;
+  // 티켓은 내 통수만 되돌린다. 같은 번호의 하루 상한은 그대로다.
+  if ((await dialed(eq(phoneCalls.userId, o.userId), await phoneCountedSince(db, o.userId, phoneDayStart(o.now)))) >= config.plan.perDay) return { ok: false, reason: 'user_day' };
+  if ((await dialed(eq(phoneCalls.numberHash, numberHash), realPhoneDayStart(o.now))) >= (isPhoneDevClock() ? config.plan.perDay : REAL_PHONE_LIMITS.sameNumberPerDay)) return { ok: false, reason: 'number_day' };
 
   const { left, settledLeft, start, end } = await phoneMinutes(db, config.plan, o.now);
   if (reserveMinutes(settledLeft) === null) return { ok: false, reason: 'month', until: end };
@@ -238,12 +241,7 @@ export async function reaskRealPhone(
     const closed = await closeSamePhoneCards(tx, { userId: old.userId, phone: old, now: o.now });
     const [made] = await tx
       .insert(phoneCalls)
-      .values({
-        userId: old.userId, practice: false, contactId: old.contactId, label: old.label, purpose: old.purpose, terms: old.terms, disclose: old.disclose,
-        kind: old.kind, existing: old.existing, number: old.number, numberSource: old.numberSource, numberHash: old.numberHash, sourceUrl: old.sourceUrl, sourceTitle: old.sourceTitle,
-        leaveNumber: old.leaveNumber, shareNumber: old.shareNumber,
-        status: 'awaiting_approval', createdAt: o.now,
-      })
+      .values({ ...carriedPhone(old), status: 'awaiting_approval', createdAt: o.now })
       .returning({ id: phoneCalls.id });
     const envs = await insertRealPhoneCallCard(tx, { userId: o.userId, phoneCallId: made!.id, now: o.now, warning: await shortMinutesWarning(tx, o.plan, o.now) });
     const posted = await postMessageTx(tx, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: o.text }, clientId: `phone-reask:${old.id}` });

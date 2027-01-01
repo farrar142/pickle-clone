@@ -8,6 +8,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit --incremental",
     "test": "sh ../../../scripts/build-deps.sh && vitest run",
     "start": "node --env-file-if-exists=../../../.env dist/main.js",
+    "waitlist": "node --env-file-if-exists=../../../.env dist/waitlistMain.js",
+    "review": "node --env-file-if-exists=../../../.env dist/reviewMain.js",
     "dev:idp": "node --env-file-if-exists=../../../.env dist/devIdpMain.js"
   },
   "dependencies": {
@@ -24,6 +26,7 @@
     "@pickle/storage": "workspace:*",
     "@pickle/vault": "workspace:*",
     "@pickle/voice": "workspace:*",
+    "@simplewebauthn/server": "^14.2.1",
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.10",
     "ioredis": "^5.6.1",

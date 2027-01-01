@@ -42,8 +42,8 @@ export async function wasDeletedSession(db: DbExecutor, sessionId: string): Prom
   return !!row;
 }
 
-/** 지우는 중이거나 지운 사용자. 그 사용자의 일은 시작할 때와 끝낼 때 이것을 본다. 행이 없어도 참이다. */
+/** 지우는 중이거나 지웠거나 정지한 사용자. 그 사용자의 일은 시작할 때와 끝낼 때 이것을 본다. 행이 없어도 참이다. */
 export async function isGone(db: DbExecutor, userId: string): Promise<boolean> {
-  const [u] = await db.select({ deletingAt: users.deletingAt, deletedAt: users.deletedAt }).from(users).where(eq(users.id, userId));
-  return !u || u.deletingAt !== null || u.deletedAt !== null;
+  const [u] = await db.select({ deletingAt: users.deletingAt, deletedAt: users.deletedAt, suspendedAt: users.suspendedAt }).from(users).where(eq(users.id, userId));
+  return !u || u.deletingAt !== null || u.deletedAt !== null || u.suspendedAt !== null;
 }

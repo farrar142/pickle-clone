@@ -38,6 +38,8 @@ export interface PcCall {
   outside?: number;
   /** 물음에 대한 폰의 서명. */
   approval?: PcApproval;
+  /** `input.secrets` 의 값(환경 변수 이름 → 값). 승인과 함께만 온다. PC 는 디스크에 두지 않는다. */
+  env?: Record<string, string>;
 }
 
 export interface PcApproval {
@@ -144,8 +146,8 @@ export function isPcResult(v: unknown): v is PcResult {
 
 /** `request` 프레임의 `PcCall` 칸만. */
 export function toCall(frame: PcCall): PcCall {
-  const { id, taskId, seq, tool, input, level, tainted, pcRead, outside, approval } = frame;
-  return { id, taskId, seq, tool, input, level, tainted, ...(pcRead ? { pcRead } : {}), ...(outside !== undefined ? { outside } : {}), ...(approval ? { approval } : {}) };
+  const { id, taskId, seq, tool, input, level, tainted, pcRead, outside, approval, env } = frame;
+  return { id, taskId, seq, tool, input, level, tainted, ...(pcRead ? { pcRead } : {}), ...(outside !== undefined ? { outside } : {}), ...(approval ? { approval } : {}), ...(env ? { env } : {}) };
 }
 
 /** 점으로 나눈 판 번호 비교. `version` 이 `min` 보다 낮으면 true. `min` 이 비면 늘 false. */

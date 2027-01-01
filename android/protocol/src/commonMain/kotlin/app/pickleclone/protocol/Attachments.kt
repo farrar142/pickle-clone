@@ -7,7 +7,7 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /** 말에 붙은 첨부 하나(`body.attachments`). `deleted` 면 「지운 파일」로 보인다. */
 @Serializable
-data class MessageAttachment(val artifactId: String, val name: String, val mime: String, val size: Long = 0, val deleted: Boolean = false)
+data class MessageAttachment(val artifactId: String, val name: String, val mime: String, val size: Long = 0, val deleted: Boolean = false, val scan: String? = null)
 
 /** `GET /v1/attachments/policy`. 받기 전에는 서버의 기본 한도를 쓴다. */
 @Serializable

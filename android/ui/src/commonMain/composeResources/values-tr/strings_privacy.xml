@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="safety_title">Güvenlik kuralları</string>
+    <string name="safety_body">Pickle yanılabilir. Önemli şeyleri tekrar kontrol et.\n\nOnay kartı çıkınca dokunmadan önce oku. Gönderilen postayı, yapılan aramayı veya ödemeyi geri almak zordur.\n\nParola, kart numarası ve doğrulama kodunu sohbete yazma; “Diğer gizli bilgiler” ve “Bağlı ödeme yöntemleri” bölümlerini kullan.\n\nAcil durumda Pickle'ı bekleme, hemen acil yardım numarasını ara.\n\nBaşkalarını kandırmak, rahatsız etmek veya başkası gibi davranmak için kullanma.\n\nSeni rahatsız edenleri engelle ve sorunları bildir.</string>
+    <string name="data_title">Veriler ve gizlilik</string>
+    <string name="improve_title">Pickle'ı geliştirmeye katıl</string>
+    <string name="improve_detail">Bunu açtığın andan itibaren yazdıkların, Pickle'ın yanıtları, Pickle ile aramaların ve görev kayıtları onu geliştirmek için örnek olarak toplanır. Bağlı hesaplar, telefon, anılar, kamera veya kasa okunduktan sonraki yanıtlar ve devamındakiler, başkalarının sözleri ve ekler toplanmaz; gizli bilgiler maskelenir. Kapatınca kullanılmamış örnekler silinir.</string>
+    <string name="improve_failed">Değiştirilemedi</string>
+    <string name="privacy_load_failed">Ayarlar yüklenemedi</string>
+    <string name="data_chat_title">Sohbetler ve ekler</string>
+    <string name="data_chat_detail">Yanıt vermek ve iş yapmak için okunur. Sen silene veya hesabını silene kadar saklanır.</string>
+    <string name="data_memory_title">Anılar</string>
+    <string name="data_memory_detail">Sohbetlerden ve bağlı hesaplardan öğrenilenler yanıtlarda kullanılır. Sen silene veya hesabını silene kadar saklanır.</string>
+    <string name="data_accounts_title">Bağlı hesaplar</string>
+    <string name="data_accounts_detail">İzin verdiğin kapsamda posta, takvim vb. okunur. Erişim, bağlantıyı kesene veya hesabını silene kadar saklanır.</string>
+    <string name="data_contacts_title">Kişiler ve rehber</string>
+    <string name="data_contacts_detail">Tanıdıklarını bulmak ve mesaj iletmek için okunur. Sen silene, bağlantıyı kesene veya hesabını silene kadar saklanır.</string>
+    <string name="data_calls_title">Aramalar</string>
+    <string name="data_calls_detail">Arama geçmişi ve dökümleri sen silene veya hesabını silene kadar saklanır. Karşı telefondaki ve operatördeki kayıtlar kalır.</string>
+    <string name="data_reports_title">Sorun bildirimleri</string>
+    <string name="data_reports_detail">Yazdıkların, uygulama sürümü ve cihaz modeli alınır. Hesabını silene kadar saklanır.</string>
+    <string name="data_access_title">Kasa kullanım kayıtları</string>
+    <string name="data_access_detail">Değerler olmadan, ne zaman ve ne için kullanıldığı kaydedilir. Hesabını silsen de 365 gün saklanır.</string>
+    <string name="data_logs_title">Tanılama kayıtları</string>
+    <string name="data_logs_detail">Sunucu günlükleri 30 gün, yedekler 35 gün içinde silinir.</string>
+    <string name="data_no_sale">Sohbetlerini ve bağlı hesap verilerini satmayız, reklam için kullanmayız.</string>
+    <string name="data_ai_provider">Yanıtları üreten yapay zekâ sağlayıcısı, kötüye kullanımı önlemek için gönderilenleri kendi politikasına göre kısa süre saklayabilir.</string>
+    <string name="data_deletion">Hesabını silince destekleyen hizmetlerdeki erişim kaldırılır; kişiler, gruplar ve arkadaşlıklar silinir. Başkalarının kendi yazdığı ad ve numaralar kalır.</string>
+    <string name="data_request_mail">Erişim, düzeltme veya silme iste</string>
+    <string name="data_policy_web">Gizlilik politikası (web)</string>
+    <string name="data_staff">Yetkili çalışanlar bir sorunu incelemek için sohbetleri açabilir. Her açış gerekçesiyle kaydedilip 1 yıl saklanır; parola, kart numarası ve kodlar gizlenir.</string>
+</resources>

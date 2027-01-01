@@ -1,5 +1,6 @@
 package app.pickleclone
 
+import app.pickleclone.protocol.MfaChallenge
 import app.pickleclone.protocol.RedeemResponse
 
 /** 이메일 가입·새 기기 확인의 한 단계(명세 09 §5). */
@@ -20,8 +21,8 @@ sealed interface EmailStep {
     /** 메일 코드나 복구 코드와 새 비밀번호. */
     data class Reset(val email: String, val flowId: String, val mail: Boolean) : EmailStep
 
-    /** 가입·재설정 직후 한 번만 보이는 복구 코드. 「저장했어요」를 누르면 [session] 으로 들어간다. */
-    data class Recovery(val codes: List<String>, val session: RedeemResponse, val keyTaken: Boolean = false) : EmailStep
+    /** 가입·재설정 직후 한 번만 보이는 복구 코드. 「저장했어요」를 누르면 [session] 으로 들어가거나 [mfa] 의 2단계로 간다. */
+    data class Recovery(val codes: List<String>, val session: RedeemResponse?, val keyTaken: Boolean = false, val mfa: MfaChallenge? = null) : EmailStep
 }
 
 /** 서버가 준 글. null 이면 서버에 닿지 못했다. */

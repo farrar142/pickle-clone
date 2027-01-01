@@ -4,6 +4,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { automations as automationRows, pendingActions, users } from '@pickle/db';
 import { CHECK_EVERY, DEFAULT_TIME_ZONE, instantOf, wallTime, type CalendarTrigger } from '@pickle/protocol';
 import { googleCalendarWatch, type CalendarWatch, type WatchedEvent } from '../connect/calendarWatch.js';
+import { outlookCalendarWatch } from '../connect/outlook.js';
 import { ConnectionClosed } from '@pickle/core/connect/google.js';
 import { outsideLine } from '@pickle/core/connect/mask.js';
 import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
@@ -72,13 +73,19 @@ const titleText = (title: string): string => `「${outsideLine(title, 60) || '(�
 /** 피클이 카드로 넣은 일정의 id 는 요청 id 에서 `-` 를 뺀 것이다. */
 async function addedByPickle(deps: FeatureDeps, userId: string, ids: string[]): Promise<Set<string>> {
   const hex = ids.filter((id) => /^[0-9a-f]{32}$/.test(id));
-  if (hex.length === 0) return new Set();
+  if (ids.length === 0) return new Set();
   const plain = sql<string>`replace(${pendingActions.id}::text, '-', '')`;
   const rows = await deps.db
     .select({ id: plain })
     .from(pendingActions)
-    .where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'calendar_add'), inArray(plain, hex)));
-  return new Set(rows.map((r) => r.id));
+    .where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'calendar_add'), inArray(plain, hex.length ? hex : [''])));
+  // 카드 없이 넣은 일정의 id 는 「되돌리기」가 지울 대상에 적혀 있다.
+  const written = sql<string>`${pendingActions.payload}#>>'{google,eventId}'`;
+  const direct = await deps.db
+    .select({ id: written })
+    .from(pendingActions)
+    .where(and(eq(pendingActions.userId, userId), sql`${pendingActions.payload}->>'undo' = 'true'`, inArray(written, ids)));
+  return new Set([...rows, ...direct].map((r) => r.id));
 }
 
 /**
@@ -188,12 +195,13 @@ export const calendarWatcher: ConnectionWatcher = {
     const state = watchCursor<CalendarState>(connection.cursors, 'calendar') ?? {};
     const save = (value: CalendarState) => (tx: Parameters<typeof saveWatchCursor>[0]) => saveWatchCursor(tx, connection.id, 'calendar', value);
     try {
-      if (!deps.connect.google) throw new ConnectionClosed('error');
       const [user] = await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, connection.userId));
       const timeZone = user?.timezone ?? DEFAULT_TIME_ZONE;
       const secret = await watchSecret(deps, connection);
-      if (secret.provider !== 'google') return { automations: [] };
-      const watch = googleCalendarWatch(deps.connect.google.calendarUrl, secret.token, timeZone);
+      if (secret.provider === 'naver') return { automations: [] };
+      const url = secret.provider === 'google' ? deps.connect.google?.calendarUrl : deps.connect.microsoft?.graphUrl;
+      if (!url) throw new ConnectionClosed('error');
+      const watch = (secret.provider === 'google' ? googleCalendarWatch : outlookCalendarWatch)(url, secret.call, timeZone);
 
       const changed = automations.filter((a) => triggerOfCalendar(a).when === 'changed');
       const before = automations.filter((a) => triggerOfCalendar(a).when === 'before');
@@ -208,8 +216,8 @@ export const calendarWatcher: ConnectionWatcher = {
         next.checkedAt = now.toISOString();
         all = got.all;
         updated = got.events;
-        const mine = await addedByPickle(deps, connection.userId, got.events.map((e) => e.id));
-        events = got.events.filter((e) => !mine.has(e.id));
+        const mine = await addedByPickle(deps, connection.userId, got.events.flatMap((e) => [e.id, ...(e.origin ? [e.origin] : [])]));
+        events = got.events.filter((e) => !mine.has(e.id) && !mine.has(e.origin ?? ''));
       }
       const furthest = Math.max(0, ...before.map((a) => (triggerOfCalendar(a) as { minutes: number }).minutes));
       const coming = before.length > 0 ? await watch.list(now, new Date(now.getTime() + furthest * MINUTE + DAY)) : [];

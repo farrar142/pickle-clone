@@ -14,9 +14,9 @@ class ContrastTest {
     }
 
     @Test
-    fun 모습의_색은_두_테마의_바탕과_3_이상이다() {
+    fun 모습의_색은_바탕이나_눈동자와_3_이상이다() {
         val low = LookPalette.flatMap { (name, color) ->
-            listOf("light" to LightColors.background, "dark" to DarkColors.background)
+            listOf("light" to if (name in PastelLookColors) LookDark else LightColors.background, "dark" to DarkColors.background)
                 .filter { ratio(color, it.second) < 3f }.map { "$name/${it.first}" }
         }
         assertEquals(emptyList(), low)

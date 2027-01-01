@@ -2,13 +2,25 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { cards, messages, pcCommands, pcs, permissionRequests, tasks } from '@pickle/db';
-import { createPermissionCardTx, createTaskCard, WsPcDirectory, PC_REQUEST_CHANNEL } from '@pickle/events';
-import { INLINE_RESULT_LIMIT, MAX_PCS, pairCodeHash, type PcCall, type PcListResponse, type PairLookupResponse } from '@pickle/pc-protocol';
+import { createPermissionCardTx, createTaskCard, WsPcDirectory, PC_REQUEST_CHANNEL, suspendAccount, releaseAccount } from '@pickle/events';
+import { approvalMessage, inputHash, INLINE_RESULT_LIMIT, MAX_PCS, pairCodeHash, signByPhone, type PcCall, type PcListResponse, type PairLookupResponse } from '@pickle/pc-protocol';
 import { FakePc, FakePhone } from '@pickle/pc-protocol/testing';
 import { answerPermission } from '../src/permission.js';
 import { bearer, createHarness, newSession, type Harness, type Session } from './helpers.js';
 
 const call = (over: Partial<PcCall> = {}): PcCall => ({ id: randomUUID(), taskId: randomUUID(), seq: 1, tool: 'pc_list', input: { path: '피클' }, level: 'ask_when_needed', tainted: false, ...over });
+
+describe('시험 앱', () => {
+  it('PC 를 청하지 않으면 PC 요청 채널을 듣지 않는다: 같은 Redis 를 쓰는 다른 시험의 PC 에 답하지 않는다', async () => {
+    const before = await createHarness({ pcEnabled: false });
+    const listeners = async () => Number((await before.redis.pubsub('NUMSUB', PC_REQUEST_CHANNEL))[1]);
+    const count = await listeners();
+    const plain = await createHarness();
+    expect(await listeners()).toBe(count);
+    await plain.close();
+    await before.close();
+  });
+});
 
 describe('PC_ENABLED=0 인 api', () => {
   let h: Harness;
@@ -31,7 +43,7 @@ describe('PC 등록과 접속', () => {
   let directory: WsPcDirectory;
 
   beforeAll(async () => {
-    h = await createHarness({}, { pcTimings: { graceMs: 1500, heartbeatMs: 5000 } });
+    h = await createHarness({ pcEnabled: true }, { pcTimings: { graceMs: 1500, heartbeatMs: 5000 } });
     base = await h.app.listen({ port: 0, host: '127.0.0.1' });
     directory = new WsPcDirectory(h.t.db, h.redis);
   });
@@ -65,10 +77,10 @@ describe('PC 등록과 접속', () => {
   const send = (userId: string, pcId: string, c: PcCall) => directory.send(userId, pcId, c, { timeoutMs: 4000 });
 
   /** worker 가 만드는 모양의 명령 승인 대기. */
-  async function waitingApproval(u: Awaited<ReturnType<typeof user>>, pcId: string, outside?: number) {
+  async function waitingApproval(u: Awaited<ReturnType<typeof user>>, pcId: string, outside?: number, input: PcCall['input'] = { command: 'dir' }) {
     const [task] = await h.t.db.insert(tasks).values({ userId: u.userId, title: '파일 정리', status: 'awaiting_permission', pcTask: true, pcId }).returning({ id: tasks.id });
     await createTaskCard(h.t.db, h.redis, { userId: u.userId, taskId: task!.id, state: { title: '파일 정리', status: 'awaiting_permission', currentLabel: null, startedAt: null, finishedAt: null, steps: [] } });
-    const call = { taskId: task!.id, seq: 1, tool: 'pc_run' as const, input: { command: 'dir' } };
+    const call = { taskId: task!.id, seq: 1, tool: 'pc_run' as const, input };
     const ask = { nonce: 'fake-nonce', expiresAt: h.clock.now + 60_000, folder: 'C:\\Users\\fake\\피클', reasons: [], ...(outside === undefined ? {} : { outside }) };
     const options = [{ id: 'deny', label: '거절', declines: true }];
     const [req] = await h.t.db
@@ -78,6 +90,19 @@ describe('PC 등록과 접속', () => {
     await h.t.db.transaction((tx) => createPermissionCardTx(tx, { userId: u.userId, taskId: task!.id, requestId: req!.id, state: { requestId: req!.id, emoji: '💻', title: '거실 PC 에서 실행할까요?', rows: [], options, status: 'open', answerText: null, answeredBy: null } }));
     return { taskId: task!.id, requestId: req!.id, signature: u.phone.approve(pcId, call, ask).signature, nonce: ask.nonce, ask };
   }
+
+  it('계정을 정지하면 PC 연결을 닫고 다시 붙지 못하며, 등록은 남는다', async () => {
+    const u = await user();
+    const { pc, pcId } = await register(u);
+    const link = await pc.connect();
+    await suspendAccount(h.t.db, h.redis, u.userId, '시험');
+    expect(await link.closed).toMatchObject({ revoked: false });
+    await expect(pc.connect()).rejects.toThrow();
+    await releaseAccount(h.t.db, u.userId);
+    await pc.connect();
+    expect((await h.t.db.select().from(pcs).where(eq(pcs.id, pcId)))[0]!.revokedAt).toBeNull();
+    await pc.disconnect();
+  });
 
   it('명령은 등록한 폰의 서명으로만 승인된다', async () => {
     // 등록 시작의 분당 제한을 다음 시험들과 나눠 쓰지 않는다.
@@ -114,6 +139,21 @@ describe('PC 등록과 접속', () => {
     const [card] = await h.t.db.select().from(cards).where(eq(cards.requestId, w.requestId));
     expect(card!.state).toMatchObject({ status: 'answered', declined: true });
     expect(await bubblesOf(w.requestId)).toEqual([]);
+  });
+
+  it('비밀 값을 넣는 명령은 그것을 담은 서명만 받는다', async () => {
+    h.clock.now += 61_000;
+    const u = await user();
+    const { pcId } = await register(u);
+    const input = { command: 'deploy', secrets: [{ name: '배포 토큰', env: 'DEPLOY_TOKEN' }] };
+    for (const [secrets, status] of [[false, 403], [true, 204]] as const) {
+      const w = await waitingApproval(u, pcId, undefined, input);
+      // 옛 앱은 같은 입력에 「비밀 값」 표시 없이 서명한다.
+      const { nonce, expiresAt, folder } = w.ask;
+      const old = signByPhone(u.phone.privateKey, approvalMessage({ pcId, taskId: w.taskId, seq: 1, tool: 'pc_run', inputHash: inputHash(input), folder, nonce, expiresAt }));
+      const signature = secrets ? u.phone.approve(pcId, { taskId: w.taskId, seq: 1, tool: 'pc_run', input }, w.ask).signature : old;
+      expect((await inject(u.s, 'POST', `/v1/pc/approvals/${w.requestId}`, { nonce: w.nonce, signature })).statusCode).toBe(status);
+    }
   });
 
   it('바깥 글을 푸는 서명과 옛 앱의 서명을 모두 받고, 번호를 바꾼 서명은 받지 않는다', async () => {

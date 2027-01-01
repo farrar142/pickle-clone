@@ -1,5 +1,7 @@
 package app.pickleclone.ui.basics
 
+import app.pickleclone.ui.MoreButtons
+import app.pickleclone.ui.Fold
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,6 +46,7 @@ import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.ChatSearch
 import app.pickleclone.protocol.SearchDay
 import app.pickleclone.protocol.SearchHit
+import app.pickleclone.protocol.SearchWalk
 import app.pickleclone.ui.localOf
 import app.pickleclone.ui.monthDayTime
 import app.pickleclone.ui.resources.Res
@@ -58,7 +61,6 @@ import app.pickleclone.ui.resources.search_other
 import app.pickleclone.ui.resources.search_peer
 import app.pickleclone.ui.resources.search_phone
 import app.pickleclone.ui.resources.search_run
-import app.pickleclone.ui.resources.search_short
 import app.pickleclone.ui.resources.search_title
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -67,8 +69,6 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
-
-private const val WORD_MIN = 2
 
 internal fun currentMonth(): String = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date.toString().take(7)
 
@@ -84,31 +84,31 @@ internal fun SearchScreen(
     pickle: String,
     initialQuery: String,
     onBack: () -> Unit,
+    /** 날짜에서 고른 날의 채팅으로 간다. */
     onChat: (seq: Long) -> Unit,
-    onPeer: ((errandId: String) -> Unit)?,
-    onPhone: ((phoneCallId: String) -> Unit)?,
+    /** 결과 줄을 눌렀다. */
+    onHit: (SearchWalk) -> Unit,
+    /** false 면 그 줄은 눌리지 않는다. */
+    peerOpens: Boolean,
+    phoneOpens: Boolean,
 ) {
     var query by rememberSaveable(initialQuery) { mutableStateOf(initialQuery) }
     // 마지막으로 찾은 낱말. 화면을 다시 만들면 이것으로 다시 찾는다.
     var word by rememberSaveable(initialQuery) { mutableStateOf(initialQuery) }
     var dates by rememberSaveable { mutableStateOf(false) }
     var found by remember { mutableStateOf<Found?>(null) }
-    var short by remember { mutableStateOf(false) }
     var attempt by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
 
-    fun tooShort(q: String) = q.trim().split(Regex("\\s+")).any { it.length < WORD_MIN }
-
     fun submit() {
-        short = tooShort(query)
-        if (short) return
+        if (query.isBlank()) return
         dates = false
         word = query.trim()
         attempt++
     }
 
     LaunchedEffect(find, word, attempt) {
-        if (word.isBlank() || tooShort(word)) return@LaunchedEffect
+        if (word.isBlank()) return@LaunchedEffect
         found = Found(word)
         found = when (val r = find.search(word, null)) {
             is ApiResult.Ok -> Found(word, r.value.results, r.value.next, loading = false)
@@ -127,6 +127,8 @@ internal fun SearchScreen(
             found = if (r is ApiResult.Ok) now.copy(hits = now.hits + r.value.results, next = r.value.next) else now.copy(failed = true)
         }
     }
+
+    val fold = remember(found?.word) { Fold() }
 
     // 열자마자 입력할 수 있게 한다. 찾은 낱말이 있으면 결과를 가리지 않는다.
     val input = remember { FocusRequester() }
@@ -147,25 +149,24 @@ internal fun SearchScreen(
             IconButton({ submit() }) { Icon(painterResource(PickleIcons.Search), contentDescription = stringResource(Res.string.search_run)) }
         }
         PickleButton(stringResource(Res.string.search_dates), { dates = !dates }, Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal), kind = ButtonKind.Text)
-        if (short) Text(stringResource(Res.string.search_short), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal))
         val now = found
         when {
-            dates -> Dates(find, pickle, onChat, onPeer, onPhone)
+            dates -> Dates(find, pickle, onChat, onHit, peerOpens, phoneOpens)
             now == null -> Unit
             now.hits.isEmpty() && now.loading -> Progress(Modifier.align(Alignment.CenterHorizontally))
             now.hits.isEmpty() && now.failed -> LoadFailed(stringResource(Res.string.search_failed), { attempt++ })
             now.hits.isEmpty() -> EmptyView(stringResource(Res.string.search_empty))
             else -> LazyColumn(Modifier.fillMaxSize()) {
-                items(now.hits) { HitRow(it, pickle, onChat, onPeer, onPhone) }
+                items(fold.shown(now.hits)) { hit -> HitRow(hit, pickle, peerOpens, phoneOpens) { onHit(SearchWalk(now.word, now.hits, now.next, hit)) } }
                 if (now.failed) item { LoadFailed(stringResource(Res.string.search_failed), { found = now.copy(failed = false, loading = false); more() }) }
-                else if (now.next != null) item { PickleButton(stringResource(Res.string.search_more), { more() }, kind = ButtonKind.Text, enabled = !now.loading) }
+                else item { MoreButtons(fold, now.hits.size, now.next != null, stringResource(Res.string.search_more), { more() }, enabled = !now.loading) }
             }
         }
     }
 }
 
 @Composable
-private fun HitRow(hit: SearchHit, pickle: String, onChat: (Long) -> Unit, onPeer: ((String) -> Unit)?, onPhone: ((String) -> Unit)?) {
+private fun HitRow(hit: SearchHit, pickle: String, peerOpens: Boolean, phoneOpens: Boolean, onOpen: () -> Unit) {
     val who = when (hit.kind) {
         "peer" -> stringResource(Res.string.search_peer, hit.contactName.orEmpty())
         "phone" -> stringResource(Res.string.search_phone, hit.name.orEmpty())
@@ -177,11 +178,13 @@ private fun HitRow(hit: SearchHit, pickle: String, onChat: (Long) -> Unit, onPee
         "peer", "other" -> stringResource(Res.string.search_other)
         else -> null
     }
-    val open: (() -> Unit)? = when (hit.kind) {
-        "chat" -> hit.seq?.let { seq -> { onChat(seq) } }
-        "peer" -> hit.errandId?.let { id -> onPeer?.let { { it(id) } } }
-        "phone" -> hit.phoneCallId?.let { id -> onPhone?.let { { it(id) } } }
-        else -> null
+    val open = onOpen.takeIf {
+        when (hit.kind) {
+            "chat" -> hit.seq != null
+            "peer" -> hit.errandId != null && peerOpens
+            "phone" -> hit.phoneCallId != null && phoneOpens
+            else -> false
+        }
     }
     ListRow(hit.snippet.replace(MARKS, ""), detail = listOfNotNull(who, sender, localOf(hit.at)?.monthDayTime()).joinToString(" · "), onClick = open)
 }
@@ -192,7 +195,7 @@ private val MARKS = Regex("""\*\*|__|`|(?m)^#{1,6}\s+""")
 /** 대화가 있는 날만 누를 수 있다. 고르면 그날의 피클 대화·전화와 채팅으로 가는 단추. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Dates(find: ChatSearch, pickle: String, onChat: (Long) -> Unit, onPeer: ((String) -> Unit)?, onPhone: ((String) -> Unit)?) {
+private fun Dates(find: ChatSearch, pickle: String, onChat: (Long) -> Unit, onHit: (SearchWalk) -> Unit, peerOpens: Boolean, phoneOpens: Boolean) {
     var days by remember { mutableStateOf(emptySet<String>()) }
     var failed by remember { mutableStateOf(false) }
     var attempt by remember { mutableStateOf(0) }
@@ -222,7 +225,8 @@ private fun Dates(find: ChatSearch, pickle: String, onChat: (Long) -> Unit, onPe
         if (failed) item { LoadFailed(stringResource(Res.string.search_failed), { attempt++ }) }
         day?.let { chosen ->
             chosen.seq?.let { seq -> item { PickleButton(stringResource(Res.string.search_day_chat), { onChat(seq) }, Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)) } }
-            items(chosen.peer + chosen.phone) { HitRow(it, pickle, onChat, onPeer, onPhone) }
+            val hits = chosen.peer + chosen.phone
+            items(hits) { hit -> HitRow(hit, pickle, peerOpens, phoneOpens) { onHit(SearchWalk("", hits, null, hit)) } }
         }
     }
 }

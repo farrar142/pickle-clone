@@ -3,6 +3,7 @@ package app.pickleclone.protocol
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
 /** 열려는 연결. [connectionId] 는 「다시 연결」, [actionId] 는 채팅의 연결 카드에서 온 것. */
@@ -10,8 +11,13 @@ data class ConnectRequest(val provider: String = GOOGLE, val connectionId: Strin
     companion object {
         const val GOOGLE = "google"
         const val NAVER = "naver"
+        const val MICROSOFT = "microsoft"
     }
 }
+
+/** [key] 는 이 휴대폰만 가진 비공개 키. */
+@Serializable
+data class PendingNaverSetup(val userId: String, val taskId: String, val key: String, val actionId: String? = null)
 
 enum class ConnectProblem { Denied, Expired, Failed, Network, NoScope, InUse, WrongAccount, AccessOff, NaverLogin }
 
@@ -68,6 +74,20 @@ class ConnectFlow(
     /** 결과 이벤트를 기다리는 공급자. 동의 화면을 닫고 만 흐름의 실패는 알리지 않는다. */
     @Volatile private var awaiting: String? = null
 
+    /** 설정 맡기기의 비밀번호를 기다리는 중이면 그 작업. */
+    fun pendingSetup(): PendingNaverSetup? {
+        val saved = store.naverSetup() ?: return null
+        val pending = runCatching { WireJson.decodeFromString<PendingNaverSetup>(saved) }.getOrNull()
+        return pending?.takeIf { it.userId == sessions.current()?.userId }
+    }
+
+    fun keepSetup(taskId: String, key: String, actionId: String?) {
+        val userId = sessions.current()?.userId ?: return
+        store.setNaverSetup(WireJson.encodeToString(PendingNaverSetup.serializer(), PendingNaverSetup(userId, taskId, key, actionId)))
+    }
+
+    fun dropSetup() = store.setNaverSetup(null)
+
     fun leaveNaver() {
         _naver.value = null
     }
@@ -91,10 +111,20 @@ class ConnectFlow(
         awaiting = null
         account = null
         _mcpFailed.value = false
+        _financeFailed.value = false
         store.setConnectVerifier(null)
     }
 
     /** 이 서버에서 원문을 읽는 모델. 모르면 null. */
+    /** 네이버 비밀번호를 보안 서버가 드는 서버인가. 알 수 없으면 null. */
+    suspend fun naverNode(): Boolean? = (sessions.authorized { api.connections(it) } as? ApiResult.Ok)?.value?.naverNode
+
+    /** 설정 맡기기를 쓸 수 없거나 알 수 없으면 null. */
+    suspend fun naverSetup(): NaverSetupState? = (sessions.authorized { api.connections(it) } as? ApiResult.Ok)?.value?.naverSetup
+
+    /** 서버가 연결을 받는 서비스. 알 수 없으면 비어 있다. */
+    suspend fun available(): List<String> = (sessions.authorized { api.connections(it) } as? ApiResult.Ok)?.value?.available.orEmpty()
+
     suspend fun reader(): String? = (sessions.authorized { api.connections(it) } as? ApiResult.Ok)?.value?.reader
 
     /** 「동의하고 연결」. 동의 주소를 받아 온다. */
@@ -102,10 +132,38 @@ class ConnectFlow(
         account = request.account
         val verifier = newVerifier()
         store.setConnectVerifier(verifier)
-        return when (val r = sessions.authorized { api.startGoogleConnect(it, AppVerifier.challenge(verifier), request.connectionId, request.actionId) }) {
+        return when (val r = sessions.authorized { api.startConnect(it, request.provider, AppVerifier.challenge(verifier), request.connectionId, request.actionId) }) {
             is ApiResult.Ok -> ConnectStart.Open(r.value)
             is ApiResult.Failure -> ConnectStart.Failed(r.error?.code.orEmpty())
             is ApiResult.NetworkError -> ConnectStart.Failed(null)
+        }
+    }
+
+    private val _financeFailed = MutableStateFlow(false)
+
+    /** 금융 계좌의 연결 화면에서 돌아온 것을 마치지 못했다. */
+    val financeFailed: StateFlow<Boolean> = _financeFailed
+
+    /** 금융 업체의 연결 화면 주소를 받아 온다. */
+    suspend fun startFinance(): ConnectStart {
+        _financeFailed.value = false
+        val verifier = newVerifier()
+        store.setConnectVerifier(verifier)
+        return when (val r = sessions.authorized { api.startFinance(it, AppVerifier.challenge(verifier)) }) {
+            is ApiResult.Ok -> ConnectStart.Open(r.value)
+            is ApiResult.Failure -> ConnectStart.Failed(r.error?.code.orEmpty())
+            is ApiResult.NetworkError -> ConnectStart.Failed(null)
+        }
+    }
+
+    private suspend fun completeFinance(ticket: String, verifier: String) {
+        when (sessions.authorized { api.completeFinance(it, ticket, verifier) }) {
+            is ApiResult.Ok -> Unit
+            is ApiResult.Failure -> _financeFailed.value = true
+            is ApiResult.NetworkError -> {
+                store.setConnectVerifier(verifier)
+                _financeFailed.value = true
+            }
         }
     }
 
@@ -159,6 +217,15 @@ class ConnectFlow(
             completeMcp(ticket, verifier)
             return true
         }
+        // 금융 계좌의 표와 오류는 `fin` 앞머리로 온다.
+        if (error?.startsWith("finance_") == true) {
+            _financeFailed.value = true
+            return true
+        }
+        if (error == null && ticket?.startsWith("fin.") == true) {
+            completeFinance(ticket, verifier)
+            return true
+        }
         if (error != null || ticket.isNullOrEmpty()) {
             _problem.value = when (error) {
                 "access_denied" -> ConnectProblem.Denied
@@ -167,8 +234,10 @@ class ConnectFlow(
             }
             return true
         }
-        awaiting = ConnectRequest.GOOGLE
-        when (val r = sessions.authorized { api.completeGoogleConnect(it, ticket, verifier) }) {
+        // Microsoft 의 표는 `ms.` 앞머리로 온다.
+        val provider = if (ticket.startsWith("ms.")) ConnectRequest.MICROSOFT else ConnectRequest.GOOGLE
+        awaiting = provider
+        when (val r = sessions.authorized { api.completeConnect(it, provider, ticket, verifier) }) {
             is ApiResult.Ok -> Unit
             is ApiResult.Failure -> {
                 awaiting = null
@@ -188,12 +257,12 @@ class ConnectFlow(
      * 네이버 연결. 로그인 확인은 서버가 뒤에서 하고 결과는 이벤트로 온다.
      * [record] 는 애플리케이션 비밀번호의 암호화 기록, [bind] 는 그 서명. 보냈으면 null.
      */
-    suspend fun connectNaver(request: ConnectRequest, address: String, record: JsonObject, bind: String): ConnectStart.Failed? {
+    suspend fun connectNaver(request: ConnectRequest, address: String, record: JsonObject, bind: String, setupTaskId: String? = null): ConnectStart.Failed? {
         // 결과 이벤트가 응답보다 먼저 올 수 있다.
         awaiting = ConnectRequest.NAVER
         account = address
         _naver.value = NaverAttempt.Waiting
-        val failed = when (val r = sessions.authorized { api.connectNaver(it, address, record, bind, request.connectionId, request.actionId) }) {
+        val failed = when (val r = sessions.authorized { api.connectNaver(it, address, record, bind, request.connectionId, request.actionId, setupTaskId) }) {
             is ApiResult.Ok -> null
             is ApiResult.Failure -> ConnectStart.Failed(r.error?.code.orEmpty())
             is ApiResult.NetworkError -> ConnectStart.Failed(null)

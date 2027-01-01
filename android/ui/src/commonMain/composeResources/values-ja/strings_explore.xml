@@ -1,0 +1,10 @@
+<resources>
+    <string name="explore_tab_recommended">おすすめ</string>
+    <string name="explore_tab_shopping">買い物</string>
+    <string name="explore_tab_travel">旅行</string>
+    <string name="explore_tab_family">家族・知人</string>
+    <string name="explore_tab_schedule">予定・通知</string>
+    <string name="explore_go">開始</string>
+    <string name="explore_like">いいね</string>
+    <string name="explore_category_empty">カードはまだありません</string>
+</resources>

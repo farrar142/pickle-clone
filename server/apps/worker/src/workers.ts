@@ -6,16 +6,18 @@ import { cards, peerErrands, permissionRequests, tasks, type Db } from '@pickle/
 import type { ObjectStore } from '@pickle/storage';
 import type { LoginStateStore, SecretVault } from '@pickle/vault';
 import type { ResumeQueue } from '@pickle/core/task/interrupt.js';
-import { isGone, matchPhonebook, NO_PEER_TASKS, PC_ONLINE_CHANNEL, subscriberConnection, patchCard, preemptChannel, type PeerDeps, type PcOnline, type Speaker, type TaskCardState } from '@pickle/events';
-import { errorKind, LlmNotConfiguredError, withModelPurpose, type ModelRouter } from '@pickle/agent';
+import { isSuspended, ensureUsage, isGone, matchPhonebook, NO_PEER_TASKS, PC_ONLINE_CHANNEL, subscriberConnection, patchCard, preemptChannel, type PeerDeps, type PcOnline, type Speaker, type TaskCardState } from '@pickle/events';
+import { errorKind, LlmNotConfiguredError, withModelPurpose, withoutUsage, type ModelRouter } from '@pickle/agent';
 import { createPeerQueues, DEFAULT_PREFIX, QUEUE_CHAT, QUEUE_COMPUTER, QUEUE_PC, QUEUE_PEER, QUEUE_NOTICE, QUEUE_PEER_NOTIFY, QUEUE_SETUP, QUEUE_CONNECT, QUEUE_READ, QUEUE_PHONE, QUEUE_PHONEBOOK, QUEUE_SCHEDULE, QUEUE_SYNC, QUEUE_AUTOMATIONS, type AutomationJob, type ConnectJob, type ReadJob, type PhoneJob, type PhonebookMatchJob, type ScheduleJob, type SyncJob, type ChatJob, type ComputerJob, type PeerJob, type NoticeJob, type PeerNotifyJob, type SetupJob } from '@pickle/queues';
 import { runPhoneJob } from '@pickle/core/phone/feature.js';
 import { unavailableComputer, type ComputerProvider } from './computer/computer.js';
 import type { PushSender } from '@pickle/core/notify/push.js';
-import { runNoticeJob } from './notify/notice.js';
+import { runNoticeJob, sweepBirthdays } from './notify/notice.js';
+import type { PaymentWallet } from '@pickle/core/purchase/wallet.js';
 import { resumeTask, runTask, type NoSlot } from './run/task.js';
 import { isResumable, isYielded, type PermissionLimits } from '@pickle/core/task/permission.js';
 import { handleChatJob, type ChatDeps } from '@pickle/core/chat/chat.js';
+import { billUsage } from '@pickle/core/base/usage.js';
 import { runSetup, type SetupDeps } from './setup.js';
 import { scheduleSeat, SLOT_QUEUED_LABEL, slotKeeper, type SlotWaiting } from './run/slots.js';
 import { followRun, missIfLate, scheduledTaskIds } from '@pickle/core/schedule/taskRun.js';
@@ -27,6 +29,7 @@ import { ReadDeferred } from './run/loop/base.js';
 import { wakePcWaits, sweepPcCommands, type PcDeps } from './pc/pc.js';
 import { runPeerTurn, sweepPeer } from './peer/engine.js';
 import { syncPeerCards, type PeerNotifyDeps } from './peer/cards.js';
+import { reportErrand } from './peer/report.js';
 import { runConnectJob, runAutomationJob, runScheduleJob, sweepFeatures, type Features } from '@pickle/core/base/feature.js';
 import { noopWorkspace, type WorkspaceProvisioner } from './computer/workspace.js';
 import { computerUserLock, taskRunLock, userRunSlots } from './run/userLocks.js';
@@ -61,6 +64,8 @@ export interface WorkersOptions {
   maxSteps?: number;
   permission?: Partial<PermissionLimits>;
   /** 비밀 보관(작업에서 비밀 도구를 쓴다). 대화 차례의 것은 `createTurnRunner` 의 `vault` 다. */
+  /** 외부 간편결제(`WALLET_PROVIDER`). */
+  wallet?: PaymentWallet;
   vault?: SecretVault;
   vaultRetryMs?: number;
   /** 저장한 로그인 상태. 없으면 되살리지 않는다. */
@@ -106,6 +111,8 @@ export interface Workers {
   sweepPeer(): Promise<void>;
   /** 켜진 PC 의 기다림을 잇고, 하루가 지난 것은 만료하고, 오래된 명령 기록을 지운다. */
   sweepPc(): Promise<void>;
+  /** 친구 생일 알림. */
+  sweepBirthdays(): Promise<void>;
   /** 여섯째 조각 기능의 30초 정리. */
   sweepFeatures(): Promise<void>;
   /** 새 작업을 더 받지 않고, 돌고 있는 것이 끝나면 닫는다(SIGTERM). */
@@ -136,10 +143,14 @@ export function startWorkers(o: WorkersOptions): Workers {
     async (...args: A): Promise<void> => {
       active++;
       try {
-        // 지우는 중이거나 지운 사용자의 job 은 시작하지 않는다(명세 16 §7).
-        const userId = (args[0] as { data?: { userId?: string } }).data?.userId;
-        if (userId && (await isGone(o.db, userId))) return;
-        await process(...args);
+        // 지우는 중이거나 지웠거나 정지한 사용자의 job 은 시작하지 않는다(명세 16 §7, 21 §16.22).
+        const { data, queueName } = args[0] as { data?: { userId?: string }; queueName?: string };
+        const userId = data?.userId;
+        // 정지한 사용자의 작업 job 은 돌려서 다음 단계에서 닫는다. 버리면 도는 중으로 남는다.
+        // 세팅은 돌린다: 버리면 풀어도 worker 를 다시 켤 때까지 멈춰 있다. 지켜보기의 확인은 새로 시작하는 일이라 버린다.
+        if (userId && (await isGone(o.db, userId)) && !((queueName === QUEUE_SETUP || ((queueName === QUEUE_COMPUTER || queueName === QUEUE_PC) && (data as ComputerJob).kind !== 'watch')) && (await isSuspended(o.db, userId)))) return;
+        // job 의 모델 호출은 그 사용자의 사용량에서 깎는다. 깎지 않는 것은 부르는 자리가 `withoutUsage` 로 적는다(명세 21 §3).
+        await (userId ? billUsage({ db: o.db, redis: o.redis, ...(o.now ? { now: o.now } : {}) }, userId, () => process(...args)) : process(...args));
       } finally {
         active--;
       }
@@ -215,7 +226,7 @@ export function startWorkers(o: WorkersOptions): Workers {
   events.on('error', (err) => console.error('[worker]', err));
   // SIGTERM(close) 에서 허락을 기다리는 job 을 깨워 내린다.
   const stopping = new AbortController();
-  const taskDeps = { stop: stopping.signal, db: o.db, redis: o.redis, router, computer: o.computer ?? unavailableComputer, ...(o.store ? { store: o.store } : {}), ...(o.extractor ? { extractor: o.extractor } : {}), stallMs: o.stallMs, loginStateSaveMs: o.loginStateSaveMs, maxSteps: o.maxSteps, permission: { ...o.permission, slots }, onHeld: keeper.check, ...(o.push ? { push: o.push } : {}), ...(o.vault ? { vault: o.vault, vaultRetryMs: o.vaultRetryMs } : {}), ...(o.loginStates ? { loginStates: o.loginStates } : {}), ...(o.resumeQueue ? { resumeQueue: o.resumeQueue } : {}), ...(o.live ? { live: o.live } : {}), ...(o.features ? { features: o.features } : {}), ...(o.pc ? { pc: o.pc } : {}), ...(o.pcQueue ? { pcQueue: o.pcQueue } : {}) };
+  const taskDeps = { stop: stopping.signal, db: o.db, redis: o.redis, router, computer: o.computer ?? unavailableComputer, ...(o.store ? { store: o.store } : {}), ...(o.extractor ? { extractor: o.extractor } : {}), stallMs: o.stallMs, loginStateSaveMs: o.loginStateSaveMs, maxSteps: o.maxSteps, permission: { ...o.permission, slots }, onHeld: keeper.check, ...(o.push ? { push: o.push } : {}), ...(o.vault ? { vault: o.vault, vaultRetryMs: o.vaultRetryMs } : {}), ...(o.wallet ? { wallet: o.wallet } : {}), ...(o.loginStates ? { loginStates: o.loginStates } : {}), ...(o.resumeQueue ? { resumeQueue: o.resumeQueue } : {}), ...(o.live ? { live: o.live } : {}), ...(o.features ? { features: o.features } : {}), ...(o.pc ? { pc: o.pc } : {}), ...(o.pcQueue ? { pcQueue: o.pcQueue } : {}) };
   // 같은 사용자의 둘째 작업이 250ms 마다 되돌아오지 않게 미룰수록 간격을 두 배씩 늘린다(상한 5초).
   const busyCount = new Map<string, number>();
   /** 같은 사용자의 새 일이나 답을 받은 다른 재개가 줄에 있다: 비킨 작업은 그 뒤에 잇는다. */
@@ -378,10 +389,19 @@ export function startWorkers(o: WorkersOptions): Workers {
     ? new Worker<PeerJob>(
         QUEUE_PEER,
         counted(async (job: Job<PeerJob>, token?: string) => {
-          const [e] = await o.db.select({ turn: peerErrands.turnUserId }).from(peerErrands).where(eq(peerErrands.id, job.data.errandId));
+          if (job.data.report) {
+            const reader = o.features ? { router: o.features.deps.router, personalDataProviders: o.features.deps.connect.personalDataProviders } : {};
+            await withModelPurpose('read', () => reportErrand({ db: o.db, redis: o.redis, now, ...reader }, job.data.errandId));
+            return;
+          }
+          const [e] = await o.db.select({ turn: peerErrands.turnUserId, requester: peerErrands.requesterId }).from(peerErrands).where(eq(peerErrands.id, job.data.errandId));
           if (!e || (await isGone(o.db, e.turn))) return;
+          // 소진이면 내 쪽 말하기가 멈춘다. 용건은 기존 만료를 따른다(명세 21 §3).
+          if (e.turn === e.requester && !(await ensureUsage(o.db, o.redis, e.turn, now()))) return;
           try {
-            await peerLock.run(e.turn, () => withModelPurpose('peer', () => runPeerTurn(peerDeps, speaker, job.data.errandId, e.turn)));
+            const talk = () => withModelPurpose('peer', () => runPeerTurn(peerDeps, speaker, job.data.errandId, e.turn));
+            // 내가 시작한 용건의 내 쪽 말하기만 깎는다. 남이 시작한 용건에 답하는 것은 아니다.
+            await peerLock.run(e.turn, () => (e.turn === e.requester ? billUsage(peerDeps, e.turn, talk) : withoutUsage('peer_incoming', talk)));
           } catch (err) {
             if (!(err instanceof LockBusy)) throw err;
             await job.moveToDelayed(Date.now() + busyRetryMs, token);
@@ -392,7 +412,11 @@ export function startWorkers(o: WorkersOptions): Workers {
       )
     : null;
   // 카드는 차례대로 맞춘다.
-  const peerNotify = new Worker<PeerNotifyJob>(QUEUE_PEER_NOTIFY, counted(async (job: Job<PeerNotifyJob>) => syncPeerCards(notifyDeps, job.data)), {
+  const peerNotify = new Worker<PeerNotifyJob>(QUEUE_PEER_NOTIFY, counted(async (job: Job<PeerNotifyJob>) => {
+    await syncPeerCards(notifyDeps, job.data);
+    // 끝난 용건의 답은 읽는 모델이 만든다: 카드를 맞추는 줄을 막지 않게 `peer` 큐에서 한다.
+    if (job.data.kind === 'closed') await peerQueues.peer.add('report', { errandId: job.data.errandId, report: true }, { jobId: `peer-report-${job.data.errandId}` });
+  }), {
     connection: o.redis.duplicate(),
     prefix,
     concurrency: 1,
@@ -480,6 +504,7 @@ export function startWorkers(o: WorkersOptions): Workers {
       await wake();
       await sweepPcCommands(o.db, now());
     },
+    sweepBirthdays: () => sweepBirthdays({ db: o.db, redis: o.redis, ...(o.push ? { push: o.push } : {}) }, new Date(now())),
     sweepFeatures: async () => void (features && (await sweepFeatures(features))),
     active: () => active,
     close: async () => {

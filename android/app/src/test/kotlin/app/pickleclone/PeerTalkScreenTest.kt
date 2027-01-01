@@ -1,5 +1,10 @@
 package app.pickleclone
 
+import app.pickleclone.ui.peer.PeerErrandScreen
+import androidx.compose.runtime.CompositionLocalProvider
+import app.pickleclone.protocol.Contact
+import app.pickleclone.ui.peer.ContactsUi
+import app.pickleclone.ui.peer.LocalContacts
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.assertCountEquals
@@ -60,7 +65,9 @@ internal class FakePeerTalk : PeerTalk {
 
     private fun record(call: String) = answer.also { calls += call }
 
-    override suspend fun errand(id: String) = ApiResult.Ok(errand)
+    var errandFails = false
+
+    override suspend fun errand(id: String): ApiResult<PeerErrand> = if (errandFails) ApiResult.Failure(500, null) else ApiResult.Ok(errand)
 
     /** 답하는 동안 서버에서 바뀌는 모습. */
     var changeOnAnswer: PeerErrand? = null
@@ -92,12 +99,13 @@ class PeerTalkScreenTest {
     private fun fixture(name: String) = File(System.getProperty("pickle.fixtures")!!, "bundles/$name").readText()
 
     /** fixtures 의 그 상태를 채팅에 띄운다. */
-    private fun showCard(bundle: String, case: Int) {
+    private fun showCard(bundle: String, case: Int, contacts: ContactsUi? = null) {
         val state = Json.parseToJsonElement(fixture("$bundle.cases.json")).jsonObject["cases"]!!.jsonArray[case].jsonObject["state"]!!
         val ref = "$bundle@1"
         val item = ChatItem("m:m1", "m1", null, "pickle", "card", Json.parseToJsonElement("""{"cardId":"c1","bundleRef":"$ref"}""").jsonObject, 1)
         rule.setContent {
             PickleTheme {
+                CompositionLocalProvider(LocalContacts provides contacts) {
                 PeerTalkHost(talk) { peer ->
                     ChatHomeScreen(
                         pickleName = "피클",
@@ -107,6 +115,7 @@ class PeerTalkScreenTest {
                         onSignOut = {},
                         cards = CardsUi(mapOf(ref to parseBundle(fixture("$bundle.bundle.json"))!!), holdMillis = 0, peer = peer),
                     )
+                }
                 }
             }
         }
@@ -221,6 +230,26 @@ class PeerTalkScreenTest {
         assertEquals(listOf("cancelProposal p1"), talk.calls)
         rule.onNodeWithContentDescription("뒤로").performClick()
         rule.onNodeWithText("토요일 저녁 돼?").assertDoesNotExist()
+    }
+
+    @Test
+    fun 용건_화면의_이름을_누르면_연락처면_프로필과_차단으로_간다() {
+        talk.errand = PeerErrand("e1", state = "active", contactName = "민수", contactId = "c1")
+        showCard("peer-result", 0, ContactsUi(FakeContacts(listOf(Contact("c1", "민수", "close"))), "https://pickle.example.test"))
+        click("자세히")
+        click("민수님 피클")
+        rule.onNodeWithText("차단").performScrollTo().assertExists()
+    }
+
+    @Test
+    fun 연락처에_없는_상대의_이름을_누르면_확인하고_차단한다() {
+        talk.errand = PeerErrand("e1", state = "active", contactName = "민수")
+        showCard("peer-result", 0)
+        click("자세히")
+        click("민수님 피클")
+        assertTrue(talk.calls.isEmpty())
+        click("차단")
+        assertEquals(listOf("block e1"), talk.calls)
     }
 
     @Test
@@ -402,5 +431,16 @@ class PeerTalkScreenTest {
         assertEquals("민수님 일로 확인이 필요해요", shown.notification.extras.getString(android.app.Notification.EXTRA_TITLE))
         PushNotifier(context).cancelSeen(setOf("c1"))
         assertTrue(manager.activeNotifications.isEmpty())
+    }
+
+    @Test
+    fun 대화를_열지_못하면_그_자리에서_대화하기로_다시_연다() {
+        talk.errandFails = true
+        rule.setContent { PickleTheme { PeerErrandScreen(talk, "e1") {} } }
+        rule.onNodeWithText("대화를 열지 못했어요").assertExists()
+        talk.errandFails = false
+        rule.onNodeWithText("대화하기").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("대화를 열지 못했어요").assertDoesNotExist()
     }
 }

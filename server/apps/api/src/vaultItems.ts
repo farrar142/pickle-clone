@@ -22,10 +22,10 @@ const RECORD_ID = /^[A-Za-z0-9_-]{8,128}$/;
 /** 저장 값 12,000바이트를 봉한 `ct` 의 b64 보다 넉넉히. */
 const MAX_CT = 24_000;
 
-export function parseRecord(raw: unknown, owner: VaultOwner, kind: VaultRecord['kind']): VaultRecord {
+export function parseRecord(raw: unknown, owner: VaultOwner, kind: VaultRecord['kind'], holder: VaultRecord['provider'] = 'vault'): VaultRecord {
   if (!isObject(raw) || !onlyKeys(raw, RECORD_KEYS)) throw badRequest();
   const { v, id, user_id, key_id, custody, nonce, ct, provider } = raw;
-  if (v !== 1 || custody !== 'enclave' || provider !== 'vault' || raw.kind !== kind) throw badRequest();
+  if (v !== 1 || custody !== 'enclave' || provider !== holder || raw.kind !== kind) throw badRequest();
   if (typeof id !== 'string' || !RECORD_ID.test(id) || user_id !== owner.userId) throw badRequest();
   if (key_id !== owner.keyId) throw new ApiError(409, 'key_mismatch', '암호화 키가 달라요.');
   if (typeof nonce !== 'string' || nonce.length > 64 || !B64.test(nonce)) throw badRequest();
@@ -39,12 +39,15 @@ interface ItemCommon {
 export type LoginItem = ItemCommon & { kind: 'login'; site: string; username: string; totpRecord: VaultRecord | null; bind: string };
 export type SecretItem = ItemCommon & { kind: 'secret'; label: string; sites: string[]; allowPlain: boolean; bind: string };
 export type CardItem = ItemCommon & { kind: 'card'; card: CardPublic };
-export type Item = LoginItem | SecretItem | CardItem;
+/** 개인 정보(주소·전화): 피클이 일에 필요할 때 읽는다. 사이트를 정하지 않는다. */
+export type InfoItem = ItemCommon & { kind: 'info'; label: string; bind: string };
+export type Item = LoginItem | SecretItem | CardItem | InfoItem;
 
 const KEYS = {
   login: ['kind', 'record', 'totpRecord', 'bind', 'site', 'username', 'allowPlain'],
   secret: ['kind', 'record', 'bind', 'label', 'sites', 'allowPlain'],
   card: ['kind', 'record', 'card'],
+  info: ['kind', 'record', 'bind', 'label'],
 } as const;
 
 const isText = (v: unknown, max: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= max;
@@ -56,26 +59,35 @@ function checkBind(bind: unknown, owner: VaultOwner, recordIds: string[], sites:
   return bind;
 }
 
+/** 나라마다 꼴이 달라 글자·숫자·공백·붙임표만 본다. */
+const CARD_ZIP = /^[A-Za-z0-9][A-Za-z0-9 -]{0,15}$/;
+
 function parseCard(raw: unknown): CardPublic {
-  if (!isObject(raw) || !onlyKeys(raw, ['last4', 'exp', 'holder'])) throw badRequest();
-  const { last4, exp, holder } = raw;
+  if (!isObject(raw) || !onlyKeys(raw, ['last4', 'exp', 'holder', 'zip'])) throw badRequest();
+  const { last4, exp, holder, zip } = raw;
   if (typeof last4 !== 'string' || !/^\d{4}$/.test(last4)) throw badRequest();
   if (typeof exp !== 'string' || !/^(0[1-9]|1[0-2])\/(\d{2}|\d{4})$/.test(exp)) throw badRequest();
   if (!isText(holder, 100)) throw badRequest();
-  return { last4, exp, holder };
+  if (zip !== undefined && (typeof zip !== 'string' || !CARD_ZIP.test(zip))) throw badRequest();
+  return { last4, exp, holder, ...(zip ? { zip } : {}) };
 }
 
 export function parseItem(body: unknown, owner: VaultOwner): Item {
   if (!isObject(body)) throw badRequest();
   const { kind } = body;
-  if (kind !== 'login' && kind !== 'secret' && kind !== 'card') throw badRequest();
+  if (kind !== 'login' && kind !== 'secret' && kind !== 'card' && kind !== 'info') throw badRequest();
   if (!onlyKeys(body, KEYS[kind])) throw badRequest();
   if (kind === 'card') return { kind, record: parseRecord(body.record, owner, 'vault_card'), card: parseCard(body.card) };
   const record = parseRecord(body.record, owner, 'vault_secret');
+  if (kind === 'info') {
+    if (!isText(body.label, 80)) throw badRequest();
+    return { kind, label: body.label, record, bind: checkBind(body.bind, owner, [record.id], [], false) };
+  }
   if (kind === 'secret') {
     const { label, sites, allowPlain = false } = body;
     if (!isText(label, 80) || typeof allowPlain !== 'boolean') throw badRequest();
-    if (!Array.isArray(sites) || sites.length === 0 || sites.length > VAULT_LIMITS.secretSites) throw badRequest();
+    // 빈 목록은 「특정 사이트에서만 사용」을 끈 것이다. 앱은 기록을 `"any"` 로 봉한다.
+    if (!Array.isArray(sites) || sites.length > VAULT_LIMITS.secretSites) throw badRequest();
     if (!sites.every((s): s is string => typeof s === 'string' && isStorableSite(s)) || new Set(sites).size !== sites.length) throw badRequest();
     return { kind, label, sites, allowPlain, record, bind: checkBind(body.bind, owner, [record.id], sites, allowPlain) };
   }
@@ -94,7 +106,8 @@ const columns = (owner: VaultOwner, item: Item, at: Date) => ({
   updatedAt: at,
   ...(item.kind === 'login' ? { site: item.site, username: item.username, totpRecord: item.totpRecord, bind: item.bind } : {}),
   ...(item.kind === 'secret' ? { label: item.label, sites: item.sites, allowPlain: item.allowPlain, bind: item.bind } : {}),
-  ...(item.kind === 'card' ? { cardLast4: item.card.last4, cardExp: item.card.exp, cardHolder: item.card.holder } : {}),
+  ...(item.kind === 'info' ? { label: item.label, sites: [], bind: item.bind } : {}),
+  ...(item.kind === 'card' ? { cardLast4: item.card.last4, cardExp: item.card.exp, cardHolder: item.card.holder, cardZip: item.card.zip ?? null } : {}),
 });
 
 /** 기록을 바꾼다. 기록이 달라지면 확인한 곳은 새 카드의 것이 아니므로 지운다. 트랜잭션 안에서 부른다. */
@@ -118,6 +131,8 @@ export async function saveItem(tx: DbExecutor, owner: VaultOwner, item: Item, at
       .returning({ id: vaultItems.id });
     return row!.id;
   }
+  // 재전송은 앞의 것이 끝나기 전에도 온다. 같은 기록의 저장은 차례로 한다.
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`pickle:vault-item:${owner.userId}:${item.record.id}`}))`);
   const [same] = await tx
     .select({ id: vaultItems.id })
     .from(vaultItems)

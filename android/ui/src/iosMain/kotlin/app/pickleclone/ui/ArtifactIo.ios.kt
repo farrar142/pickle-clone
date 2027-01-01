@@ -1,5 +1,13 @@
 package app.pickleclone.ui
 
+import platform.Photos.PHAccessLevelAddOnly
+import platform.Photos.PHAuthorizationStatusDenied
+import platform.Photos.PHAuthorizationStatusRestricted
+import platform.UIKit.UIApplication
+import platform.UIKit.UIApplicationOpenSettingsURLString
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -107,6 +115,13 @@ actual fun rememberArchiveActions(archive: ArchiveEngine): ArchiveActions {
     val scope = rememberCoroutineScope()
     val openLink = rememberOpenLink()
     val exporter = remember { Exporter(scope) }
+    var denied by remember { mutableStateOf(false) }
+    if (denied) {
+        SaveDeniedDialog(
+            onOpenSettings = { NSURL.URLWithString(UIApplicationOpenSettingsURLString)?.let { UIApplication.sharedApplication.openURL(it, emptyMap<Any?, Any>(), null) } },
+            onDismiss = { denied = false },
+        )
+    }
     return remember(archive, openLink) {
         suspend fun download(a: Artifact): NSURL? = shareFile(a.name)?.takeIf { archive.downloadTo(a.id, it) }?.let { NSURL.fileURLWithPath(it) }
         ArchiveActions(
@@ -119,10 +134,14 @@ actual fun rememberArchiveActions(archive: ArchiveEngine): ArchiveActions {
                     val file = download(a)
                     if (file != null && (a.mime.startsWith("image/") || a.mime.startsWith("video/"))) {
                         addToPhotos(file, video = a.mime.startsWith("video/")) { ok ->
-                            scope.launch { showNotice(getString(if (ok) Res.string.artifact_saved else Res.string.artifact_save_failed)) }
+                            scope.launch {
+                                val status = PHPhotoLibrary.authorizationStatusForAccessLevel(PHAccessLevelAddOnly)
+                                if (!ok && (status == PHAuthorizationStatusDenied || status == PHAuthorizationStatusRestricted)) denied = true
+                                else showNotice(getString(savedNotice(a, ok)))
+                            }
                         }
                     } else if (file == null || !exporter.export(file)) {
-                        showNotice(getString(Res.string.artifact_save_failed))
+                        showNotice(getString(savedNotice(a, false)))
                     }
                 }
             },

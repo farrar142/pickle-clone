@@ -31,4 +31,8 @@ flowchart TD
   automation --> schedule --> connect --> pc --> computer --> purchase --> task --> base --> notify
   task --> media --> base
   task --> mcp --> base
+  task --> profile --> base
+  task --> partners --> base
+  task --> travel --> media
+  travel --> base
 ```

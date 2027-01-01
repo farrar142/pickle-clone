@@ -13,6 +13,8 @@ import io.ktor.http.URLBuilder
 import io.ktor.http.Url
 import io.ktor.http.appendPathSegments
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -28,6 +30,14 @@ data class VaultKeyView(val keyId: String, val signPk: String = "", val logPk: S
 /** 지금 키를 옮겨 받은 마지막 기기. */
 @Serializable
 data class KeyTakenBy(val model: String, val at: String)
+
+/** `GET /v1/wallet`. 외부 간편결제의 이름과 연결 상태. 카드 정보는 없다. */
+@Serializable
+data class WalletView(val name: String, val connected: Boolean)
+
+/** `POST /v1/wallet/connect`. [url] 이 있으면 거기서 마친다. */
+@Serializable
+data class WalletConnect(val url: String? = null)
 
 @Serializable
 data class TransferCreated(val requestId: String)
@@ -49,7 +59,7 @@ data class TransferUpload(val keyId: String, val enc: String, val ct: String) {
 private data class TransferModel(val model: String)
 
 @Serializable
-data class CardPublic(val last4: String, val exp: String, val holder: String)
+data class CardPublic(val last4: String, val exp: String, val holder: String, val zip: String? = null)
 
 @Serializable
 data class VaultItemView(
@@ -95,7 +105,11 @@ data class SaveItemRequest(
 data class SavedItem(val id: String)
 
 @Serializable
-private data class OneTimeBody(val oneTimeId: String)
+private data class OneTimeBody(
+    val oneTimeId: String,
+    /** 채팅에 적은 번호다. 아니면 싣지 않는다(옛 서버는 모르는 칸을 거절한다). */
+    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER) val chat: Boolean = false,
+)
 
 @Serializable
 private data class CardSiteBody(val bind: String)
@@ -138,6 +152,11 @@ class VaultApi(baseUrl: String, private val http: HttpClient = pickleHttpClient(
     private val base = Url(baseUrl)
 
     suspend fun overview(token: String): ApiResult<VaultOverview> = get(token, "v1/vault", serializer())
+
+    suspend fun wallet(token: String): ApiResult<WalletView> = get(token, "v1/wallet", serializer())
+
+    suspend fun connectWallet(token: String): ApiResult<WalletConnect> =
+        post(token, "v1/wallet/connect", "{}", serializer())
 
     suspend fun features(token: String): ApiResult<Features> = get(token, "v1/features", serializer())
 
@@ -194,8 +213,8 @@ class VaultApi(baseUrl: String, private val http: HttpClient = pickleHttpClient(
     suspend fun completeAccess(token: String, requestId: String): ApiResult<Boolean> = completeWith(token, requestId, "{}")
 
     /** 맡긴 값. 값은 [command] 의 `deposit` 으로 이미 노드에 있다. */
-    suspend fun completeOneTime(token: String, requestId: String, oneTimeId: String): ApiResult<Boolean> =
-        completeWith(token, requestId, encode(OneTimeBody(oneTimeId)))
+    suspend fun completeOneTime(token: String, requestId: String, oneTimeId: String, chat: Boolean = false): ApiResult<Boolean> =
+        completeWith(token, requestId, encode(OneTimeBody(oneTimeId, chat)))
 
     /** 카드 넣는 곳 확인. */
     suspend fun completeCardSite(token: String, requestId: String, bind: String): ApiResult<Boolean> =

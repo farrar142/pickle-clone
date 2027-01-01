@@ -56,6 +56,7 @@ internal fun SecurityPage(lock: AppLock) {
         )
         if (noDeviceLock) ErrorBox(stringResource(Res.string.security_no_device_lock), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm))
         SwitchRow(stringResource(Res.string.security_hide_screen), checked = lock.hideScreen, onCheckedChange = lock::chooseHideScreen, info = if (canBlockCapture) null else ({ HideScreenScope() }))
+        LocalTwoStep.current?.let { TwoStepSection(it) }
     }
     wanted?.let { on ->
         unlock.Prompt(stringResource(Res.string.security_app_lock_prompt)) { ok ->

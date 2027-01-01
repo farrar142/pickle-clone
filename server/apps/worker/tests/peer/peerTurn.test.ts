@@ -1,12 +1,13 @@
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { cards, contacts, facts, messages, peerErrands, peerMessages, peerProposals, permissionRules, tasks, users } from '@pickle/db';
+import { blocks, cards, contacts, facts, messages, neverItems, peerErrands, peerMessages, peerProposals, permissionRules, tasks, users } from '@pickle/db';
 import { cancelErrand, postMessage, putPeerCardTx, putPeerResultCardTx, type PeerDeps } from '@pickle/events';
 import { createTurnRunner, historyOf } from '@pickle/core/chat/turn.js';
 import { syncPeerCards } from '../../src/peer/cards.js';
-import { PEER_CARD_REF, PEER_RESULT_CARD_REF } from '@pickle/protocol';
+import { loadConnectSettings, PEER_CARD_REF, PEER_RESULT_CARD_REF } from '@pickle/protocol';
 import { runTask } from '../../src/run/task.js';
 import { confirmedAppointments } from '@pickle/core/base/appointments.js';
+import { noopPush } from '@pickle/core/notify/push.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 import { FakeComputer, scriptedRouter, textReply, toolReply, type Prompt } from '../computerHelpers.js';
 
@@ -193,6 +194,55 @@ describe('talk_to_contact', () => {
   });
 });
 
+describe('read_errand', () => {
+  const said = '상대가 보낸 바깥 말';
+  /** 읽는 모델이 있는 서버. */
+  const reading = () => ({
+    peer: deps,
+    now: () => NOW,
+    features: { list: [], deps: { db: e.t.db, redis: e.redis, now: () => NOW, router: scripted.router, connect: { ...loadConnectSettings({}), personalDataProviders: ['anthropic' as const] }, queues: e.queues, push: noopPush } },
+  });
+  async function finished() {
+    const p = await pair();
+    const [errand] = await e.t.db.insert(peerErrands).values({ requesterId: p.a, responderId: p.b, quote: '토요일 저녁 되는지', state: 'closed', closedReason: 'done', closedAt: NOW, turnUserId: p.a }).returning({ id: peerErrands.id });
+    await e.t.db.insert(peerMessages).values({ errandId: errand!.id, n: 1, senderId: p.b, kind: 'model', text: said });
+    return { ...p, errandId: errand!.id };
+  }
+
+  it('읽는 모델의 답만 바깥 말풍선으로 가고, 일하는 모델은 상대의 말도 옮긴 말도 보지 않는다', async () => {
+    const { a, errandId } = await finished();
+    handler = (p) => (p.tools.length === 0 ? textReply('옮긴 답') : once('read_errand', { errandId, quote: '뭐래' })(p));
+    await say(a, '민수가 뭐래', reading());
+    const main = scripted.seen.filter((p) => p.tools.length > 0);
+    expect(main[0]!.system).toContain(`[id ${errandId}] 「민수」`);
+    expect(main.map((p) => p.json).join()).not.toContain(said);
+    expect(main.map((p) => p.json).join()).not.toContain('옮긴 답');
+    const rows = await e.t.db.select().from(messages).where(and(eq(messages.userId, a), eq(messages.role, 'pickle'))).orderBy(asc(messages.seq));
+    expect(rows.map((r) => r.body)).toContainEqual(expect.objectContaining({ text: '옮긴 답', errandId, external: true }));
+  });
+
+  it('삭제한 상대의 용건은 읽는 모델도 부르지 않는다', async () => {
+    const { a, b, errandId } = await finished();
+    await add(a, (await pair()).a, '영희');
+    await e.t.db.delete(contacts).where(and(eq(contacts.userId, a), eq(contacts.peerUserId, b)));
+    handler = once('read_errand', { errandId, quote: '뭐래' });
+    await say(a, '민수가 뭐래', reading());
+    expect(scripted.seen.every((p) => p.tools.length > 0)).toBe(true);
+    expect(scripted.seen.map((p) => p.json).join()).not.toContain(said);
+  });
+
+  it('이어 부탁은 그 사람과 끝난 용건 id 만 받는다', async () => {
+    const { a, contactId, errandId } = await finished();
+    const other = await finished();
+    handler = once('talk_to_contact', { contactId, quote: '그때로 하자고', followsErrandId: other.errandId });
+    await say(a, '민수한테 그때로 하자고 전해');
+    expect(await errandsOf(a)).toHaveLength(1);
+    handler = once('talk_to_contact', { contactId, quote: '그때로 하자고', followsErrandId: errandId });
+    await say(a, '민수한테 그때로 하자고 전해');
+    expect((await errandsOf(a)).map((r) => r.followsErrandId)).toContain(errandId);
+  });
+});
+
 describe('offer_invite', () => {
   it('연락처가 없어도 답에 초대 버튼 표시를 붙인다. 용건 서비스가 없으면 도구를 주지 않는다', async () => {
     const a = await newUser();
@@ -221,7 +271,9 @@ describe('cancel_errand', () => {
     expect((await bubbles(a)).at(-1)).toBe('그만뒀어요.');
     handler = () => textReply('네');
     await say(a, '고마워');
-    expect(scripted.seen.at(-1)!.system).not.toContain(errand!.id);
+    // 진행 중 목록에서는 빠지고, 지난 7일에 끝난 것으로만 남는다.
+    expect(scripted.seen.at(-1)!.system).not.toContain('그만두라는 말은');
+    expect(scripted.seen.at(-1)!.system).toContain(`[id ${errand!.id}] 「민수」 · 부탁한 말 「저녁 되는지」 · 그만둠`);
   });
 });
 
@@ -309,5 +361,39 @@ describe('확정한 약속', () => {
     handler = () => textReply('끝');
     await runTask({ db: e.t.db, redis: e.redis, router: scripted.router, computer: new FakeComputer(), now: () => NOW }, task!.id);
     expect(scripted.seen[0]!.system).toContain('취소됨: 2026년 12월 26일 (토) 19:00 · 상대 「민수」');
+  });
+});
+
+describe('보내기 전에 빼고 알리기(명세 21 §16.15)', () => {
+  it('그 사람에게 말하지 않는 것은 빼고 전하며 알린다', async () => {
+    const { a, b, contactId } = await pair();
+    await e.t.db.insert(neverItems).values({ userId: a, contactId, text: '이직 준비' });
+    const light = scriptedRouter((p, n) => handler(p, n), () => JSON.stringify({ kept: '토요일 저녁 되는지', removed: true }));
+    handler = once('talk_to_contact', { contactId, quote: '토요일 저녁 되는지, 이직 준비 얘기도' }, '전할게요.');
+    const { message } = await postMessage(e.t.db, e.redis, { userId: a, role: 'user', kind: 'text', body: { text: '민수한테 토요일 저녁 되는지, 이직 준비 얘기도 물어봐' }, clientId: `u${++n}` });
+    await createTurnRunner(light.router, { peer: deps, now: () => NOW })({ db: e.t.db, redis: e.redis }, a, message.id);
+    const [errand] = await errandsOf(a);
+    expect(errand).toMatchObject({ responderId: b, quote: '토요일 저녁 되는지' });
+    expect(light.seen.at(-1)!.json).toContain('말하지 않는 것은 빼고 전하기 시작했다');
+  });
+
+  it('나를 차단한 상대에게는 지금 보낼 수 없다고 알린다', async () => {
+    const { a, b, contactId } = await pair();
+    await e.t.db.insert(blocks).values({ userId: b, peerUserId: a });
+    handler = once('talk_to_contact', { contactId, quote: '토요일 저녁 되는지' }, '못 보냈어요.');
+    await say(a, '민수한테 토요일 저녁 되는지 물어봐');
+    expect(await errandsOf(a)).toEqual([]);
+    expect(await bubbles(a)).toContain('민수님에게는 지금 보낼 수 없어요.');
+  });
+});
+
+describe('대화로 말한 공개 범위(명세 21 §16.15)', () => {
+  it('설정을 바꾸지 않고 「공유 설정: 이름」 카드를 띄운다', async () => {
+    const { a, contactId } = await pair();
+    handler = once('open_screen', { target: 'contact', contactId, about: 'sharing' }, '카드에서 바꿔 주세요.');
+    await say(a, '민수한테는 여행 얘기까지 해도 돼');
+    const states = (await e.t.db.select({ state: cards.state }).from(cards).where(eq(cards.userId, a))).map((c) => c.state);
+    expect(states).toEqual([expect.objectContaining({ text: '공유 설정: 민수', contactId })]);
+    expect((await e.t.db.select({ level: contacts.level, note: contacts.note }).from(contacts).where(eq(contacts.id, contactId)))[0]).toEqual({ level: 'stranger', note: '' });
   });
 });

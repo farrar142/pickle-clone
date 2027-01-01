@@ -2,7 +2,8 @@ import { loadAttachmentLimits, type AttachmentLimits } from './attachments/limit
 import { loadMailConfig, type MailConfig } from './mail/config.js';
 import { loadSmsConfig, type SmsConfig } from '@pickle/events';
 import { PLACEHOLDER_BASE_URL } from './placeholderUrl.js';
-import { LOGIN_METHODS, parseFeedbackEmail, TAKEOVER_DEFAULTS, type LoginMethod } from '@pickle/protocol';
+import { LOGIN_METHODS, parseFeedbackEmail, TAKEOVER_DEFAULTS, type LoginMethod, waitlistKeepDays } from '@pickle/protocol';
+import { INTEGRITY_PROVIDERS, type IntegrityProvider } from './login/integrity.js';
 import { loadOidcProviders, type OidcProvider } from './oidcConfig.js';
 import { pcEnabledOf } from '@pickle/core/base/config.js';
 
@@ -19,6 +20,12 @@ export interface Config {
   refreshTokenTtlSeconds: number;
   /** 직전 갱신 토큰을 한 번 더 받아 주는 시간(동시 갱신 대비). */
   refreshGraceSeconds: number;
+  /** 계정 하나가 함께 로그인할 수 있는 기기 수. 넘으면 가장 오래 쓰지 않은 기기를 로그아웃한다. */
+  maxDevices: number;
+  /** 앱이 본인 확인을 다시 묻는 주기(일). */
+  unlockCheckDays: number;
+  /** 이만큼 쓰지 않은 계정은 번호 로그인에서 한 번 더 확인한다. */
+  phoneLoginDormantDays: number;
   /** 사용자당 1분에 보낼 수 있는 `message.send` 수. */
   chatRatePerMinute: number;
   /** 사용자당 1분에 보낼 수 있는 `permission.answer` 수. */
@@ -42,21 +49,39 @@ export interface Config {
   iosDevAppScheme: string | null;
   /** `/join` 페이지의 APK 받는 곳. */
   appDownloadUrl: string;
+  /** 이 판보다 낮은 앱은 업데이트를 요구한다. null 이면 꺼짐(기본). */
+  minAppVersion: { android: string | null; ios: string | null };
+  /** iOS 앱을 업데이트하는 곳. null 이면 업데이트 단추가 없다. */
+  iosAppDownloadUrl: string | null;
   redisUrl: string;
   /** 브라우저 직접 조작(넷째 조각). `null` 이면 꺼진다. */
   live: LiveConfig | null;
   /** 켠 로그인 방식(명세 09 §3). */
   loginMethods: LoginMethod[];
+  /** 로그인 때 기기·설치 확인(명세 21 §16.27). 안 켰으면 null. */
+  integrity?: IntegrityProvider | null;
   /** 자체 로그인(명세 09 §5). `password` 를 끄면 `null`. */
   password: { inviteRequired: boolean; mail: MailConfig } | null;
+  /** 가입을 받는 나라. 비었으면 가리지 않는다. */
+  signupCountries: string[];
+  waitlistKeepDays: number;
+  /** 패스키(명세 21 §16.25). `PASSKEY_ORIGINS` 가 비면 null 이고 패스키 길이 없다. */
+  passkey: { rpId: string; origins: string[] } | null;
   /** 내 PC(명세 08 §17)와 화면 조작(명세 10). `PC_ENABLED=0` 이면 false(PC API 는 404). */
   pcEnabled: boolean;
   /** 이보다 낮은 PC 프로그램은 받지 않는다. 비면 다 받는다. */
   pcMinAgentVersion: string;
   /** 앱의 「의견 보내기」가 메일을 보낼 주소(명세 16 §10). 비면 그 줄이 없다. */
   feedbackEmail?: string | null;
+  /** 열람·정정·삭제 요청을 받는 메일과 개인정보 처리방침 웹 주소(명세 21 §16.23). 없으면 앱이 그 줄을 숨긴다. */
+  privacyEmail?: string | null;
+  privacyPolicyUrl?: string | null;
+  /** 내용을 열람할 수 있는 직원(명세 21 §16.24). 없으면 열람 길이 열리지 않는다. */
+  staff?: ReadonlyMap<string, string>;
   /** 계정 삭제를 켰다(명세 16 §7). 되돌릴 수 없어 기본은 끈다. */
   accountDeletion?: boolean;
+  /** 앱 장터의 평가 창을 띄워도 되는 서버인가(기본 꺼짐). */
+  storeReview?: boolean;
   /** 첨부 한도(명세 15 §3.2). */
   attachments: AttachmentLimits;
 }
@@ -100,6 +125,13 @@ const fingerprint = (raw: string): string => {
 const list = (raw: string | undefined): string[] => (raw ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 
 export { PLACEHOLDER_BASE_URL };
+
+function loadIntegrity(env: NodeJS.ProcessEnv): IntegrityProvider | null {
+  const named = env.INTEGRITY_CHECK?.trim();
+  if (!named) return null;
+  if (!(INTEGRITY_PROVIDERS as readonly string[]).includes(named)) throw new Error(`INTEGRITY_CHECK 는 ${INTEGRITY_PROVIDERS.join(',')} 가운데서 고른다`);
+  return named as IntegrityProvider;
+}
 
 /** `oidc` 가 없는 서버는 App Link 를 쓰지 않을 수 있다. */
 const DEFAULT_ANDROID_PACKAGE = 'app.pickleclone.android';
@@ -152,22 +184,59 @@ export function loadFeedbackEmail(env: NodeJS.ProcessEnv): string | null {
   return email;
 }
 
+function loadPrivacy(env: NodeJS.ProcessEnv): { privacyEmail: string | null; privacyPolicyUrl: string | null } {
+  const email = env.PRIVACY_EMAIL?.trim();
+  const url = env.PRIVACY_POLICY_URL?.trim();
+  const privacyEmail = email ? parseFeedbackEmail(email) : null;
+  const privacyPolicyUrl = url && URL.canParse(url) && new URL(url).protocol === 'https:' ? url : null;
+  if (email && !privacyEmail) console.warn('[api] PRIVACY_EMAIL 이 메일 주소가 아니라 쓰지 않는다');
+  if (url && !privacyPolicyUrl) console.warn('[api] PRIVACY_POLICY_URL 이 https 주소가 아니라 쓰지 않는다');
+  return { privacyEmail, privacyPolicyUrl };
+}
+
+/** `STAFF_ACCESS_KEYS=이름:키의 SHA-256(16진 64자),…`. 꼴이 틀리면 뜨지 않는다. */
+function loadStaff(env: NodeJS.ProcessEnv): Map<string, string> | undefined {
+  const raw = env.STAFF_ACCESS_KEYS?.trim();
+  if (!raw) return undefined;
+  const staff = new Map<string, string>();
+  for (const part of raw.split(',')) {
+    const m = /^\s*([A-Za-z0-9._-]{1,40}):([0-9a-f]{64})\s*$/.exec(part);
+    if (!m || staff.has(m[1]!)) throw new Error('환경 변수 STAFF_ACCESS_KEYS 는 「이름:SHA-256」을 쉼표로 적는다(이름은 겹치지 않게)');
+    staff.set(m[1]!, m[2]!);
+  }
+  return staff;
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const extra = list(env.ASSETLINKS_EXTRA_SHA256).map(fingerprint);
-  const loginMethods = loadLoginMethods(env);
+  const sms = loadSmsConfig(env);
+  let loginMethods = loadLoginMethods(env);
+  // 문자 업체가 없는 서버는 전화번호 로그인을 보이지 않는다(명세 21 §16.27).
+  if (loginMethods.includes('phone') && (!sms || !env.PHONEBOOK_KEY?.trim())) {
+    console.warn('[api] 전화번호 로그인을 끈다 — SMS_PROVIDER 와 PHONEBOOK_KEY 가 필요하다');
+    loginMethods = loginMethods.filter((m) => m !== 'phone');
+    if (loginMethods.length === 0) loginMethods = ['oidc'];
+  }
   const hasOidc = loginMethods.includes('oidc');
   const publicBaseUrl = (hasOidc ? required(env, 'PUBLIC_BASE_URL') : env.PUBLIC_BASE_URL || PLACEHOLDER_BASE_URL).replace(/\/+$/, '');
   return {
     loginMethods,
+    passkey: list(env.PASSKEY_ORIGINS).length > 0 ? { rpId: env.PASSKEY_RP_ID?.trim() || new URL(required(env, 'PUBLIC_BASE_URL')).hostname, origins: list(env.PASSKEY_ORIGINS) } : null,
+    waitlistKeepDays: waitlistKeepDays(env),
+    signupCountries: (env.SIGNUP_COUNTRIES ?? '').split(',').map((v) => v.trim().toUpperCase()).filter((v) => /^[A-Z]{2}$/.test(v)),
     password: loginMethods.includes('password') ? { inviteRequired: env.PASSWORD_SIGNUP_INVITE !== 'off', mail: loadMailConfig(env) } : null,
     publicBaseUrl,
     oidc: hasOidc ? loadOidcProviders(env, publicBaseUrl) : [],
     sessionJwtSecret: required(env, 'SESSION_JWT_SECRET'),
     phonebookKey: env.PHONEBOOK_KEY?.trim() || null,
-    sms: loadSmsConfig(env),
+    sms,
+    integrity: loadIntegrity(env),
     accessTokenTtlSeconds: int(env, 'ACCESS_TOKEN_TTL_SECONDS', 900),
     refreshTokenTtlSeconds: int(env, 'REFRESH_TOKEN_TTL_SECONDS', 2592000),
     refreshGraceSeconds: int(env, 'REFRESH_GRACE_SECONDS', 10),
+    maxDevices: int(env, 'MAX_DEVICES', 10),
+    unlockCheckDays: int(env, 'UNLOCK_CHECK_DAYS', 30),
+    phoneLoginDormantDays: int(env, 'PHONE_LOGIN_DORMANT_DAYS', 90),
     chatRatePerMinute: int(env, 'CHAT_RATE_PER_MINUTE', 20),
     permissionAnswerRatePerMinute: int(env, 'PERMISSION_ANSWER_RATE_PER_MINUTE', 30),
     judgeHoldMs: int(env, 'JUDGE_HOLD_MS', 60_000),
@@ -184,12 +253,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     iosAppId: loadIosAppId(env),
     iosDevAppScheme: loadIosDevAppScheme(env),
     appDownloadUrl: env.APP_DOWNLOAD_URL || 'https://github.com/farrar142/pickle-clone/releases/latest',
+    minAppVersion: { android: env.MIN_APP_VERSION_ANDROID || null, ios: env.MIN_APP_VERSION_IOS || null },
+    iosAppDownloadUrl: env.IOS_APP_DOWNLOAD_URL || null,
     redisUrl: required(env, 'REDIS_URL'),
     live: loadLive(env),
     pcEnabled: pcEnabledOf(env),
     pcMinAgentVersion: env.PC_MIN_AGENT_VERSION?.trim() ?? '',
     feedbackEmail: loadFeedbackEmail(env),
+    ...loadPrivacy(env),
+    staff: loadStaff(env),
     accountDeletion: env.ACCOUNT_DELETION_ENABLED === '1',
+    storeReview: env.STORE_REVIEW_PROMPT === '1',
     attachments: loadAttachmentLimits(env),
   };
 }

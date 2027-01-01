@@ -242,6 +242,8 @@ fun RenderNode(node: ResolvedNode, onAction: (BundleAction) -> Unit, modifier: M
             when (exprLanguage) {
                 "en" -> "Please update the app"
                 "ja" -> "アプリを更新してください"
+                "zh-Hant" -> "請更新 App"
+                "tr" -> "Lütfen uygulamayı güncelle"
                 else -> "앱을 업데이트해 주세요"
             }, modifier, style = MaterialTheme.typography.bodyMedium)
         "Icon" -> if (frame == null) Text(node.str("emoji"), modifier, style = MaterialTheme.typography.titleLarge)

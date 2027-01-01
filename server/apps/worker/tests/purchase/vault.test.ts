@@ -7,9 +7,9 @@ import { everApproved } from '@pickle/events';
 import { purchaseApproval } from '@pickle/core/purchase/purchase.js';
 import { requestCount } from '@pickle/core/task/permission.js';
 import { FakeVaultComputer } from '@pickle/computer/testing';
-import { cards, messages, permissionRequests, taskSteps, tasks, users, vaultItems, vaultKeys } from '@pickle/db';
+import { cards, messages, permissionRequests, taskSteps, tasks, users, vaultCardSites, vaultItems, vaultKeys, vaultOneTime } from '@pickle/db';
 import { permissionChannel, postMessage, type TaskCardState } from '@pickle/events';
-import { itemBindBytes, VAULT_LIMITS } from '@pickle/vault';
+import { cardSiteBindBytes, itemBindBytes, itemSiteBindBytes, VAULT_LIMITS } from '@pickle/vault';
 import { deviceKeys, fakeRecord, FakeSecretVault, signed } from '@pickle/vault/testing';
 import { runCardCalls } from '@pickle/core/chat/chatAnswer.js';
 import { promptState } from '@pickle/core/chat/promptState.js';
@@ -17,7 +17,9 @@ import { noopPush, permissionDataOf, type PermissionPush } from '@pickle/core/no
 import { resumeTask, runTask } from '../../src/run/task.js';
 import { createTurnRunner, historyOf } from '@pickle/core/chat/turn.js';
 import { startWorkers } from '../../src/workers.js';
-import { BAD_SIGNATURE_TEXT, NOT_LISTED_TEXT, OLD_KEY_TEXT } from '../../src/purchase/vaultFill.js';
+import { BAD_SIGNATURE_TEXT, NOT_LISTED_TEXT, OLD_KEY_TEXT, discardOneTime, vaultFill } from '../../src/purchase/vaultFill.js';
+import { vaultSecrets } from '@pickle/core/purchase/vaultInput.js';
+import { loginsFor } from '../../src/watch/computerReader.js';
 import { FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply, type Prompt } from '../computerHelpers.js';
 import { collectEvents, createEnv, newSettingUser, type Env } from '../helpers.js';
 
@@ -432,6 +434,156 @@ describe('vault_fill', () => {
   });
 });
 
+describe('vault_read: 개인 정보(21 §16.14)', () => {
+  const addInfo = async (userId: string) => {
+    const record = fakeRecord({ id: `fake-info-${randomBytes(4).toString('hex')}`, userId, keyId: keys.keyId });
+    const bind = signed(keys, '', itemBindBytes({ userId, recordIds: [record.id], sites: [], allowPlain: false })).sig;
+    const [item] = await e.t.db.insert(vaultItems).values({ userId, keyId: keys.keyId, kind: 'info', label: '집 주소', sites: [], record, bind }).returning({ id: vaultItems.id });
+    vault.put(userId, record.id, 'value', '가짜시 가짜로 1');
+    return item!.id;
+  };
+  const tryRead = async (userId: string, item: string) => {
+    handler = (p) => (p.json.includes('"r1"') ? textReply('마쳤어요') : toolReply([{ id: 'r1', name: 'vault_read', input: { item } }]));
+    const { taskId } = await seedTask(e, userId, [SEARCH]);
+    vault.calls.length = 0;
+    await runTask(deps(), taskId);
+    return { first: scripted.seen.at(-2)!.json, prompt: scripted.seen.at(-1)!.json };
+  };
+
+  it('목록에는 이름만 싣고, 부르면 값을 읽어 준다. 남의 것과 접근이 꺼진 것은 읽지 않는다', async () => {
+    const { userId } = await userWithItem();
+    const itemId = await addInfo(userId);
+    const read = await tryRead(userId, itemId);
+    expect(read.first).toContain('개인 정보 「집 주소」');
+    expect(read.first).not.toContain('가짜로 1');
+    expect(read.prompt).toContain('가짜시 가짜로 1');
+
+    const other = await addInfo((await userWithItem()).userId);
+    expect((await tryRead(userId, other)).prompt).not.toContain('가짜로 1');
+
+    vault.off.add(userId);
+    const off = await tryRead(userId, itemId);
+    vault.off.delete(userId);
+    expect(off.prompt).toContain('request_access 를 부른다');
+
+    const pcTask = await seedTask(e, userId, [SEARCH]);
+    await e.t.db.update(tasks).set({ pcTask: true }).where(eq(tasks.id, pcTask.taskId));
+    vault.calls.length = 0;
+    await runTask(deps(), pcTask.taskId);
+    expect(vault.calls.filter((c) => c.method === 'release')).toEqual([]);
+  });
+});
+
+describe('같은 서비스의 나라별 사이트(21 §9)', () => {
+  const at = (host: string, topHost = host) => {
+    const screen = new FakeVaultComputer();
+    screen.page = { origin: `https://${host}`, host, topHost, chain: [] };
+    return screen;
+  };
+  const login = async (site = 'amazon.com') => {
+    const { userId, itemId } = await userWithItem();
+    const record = fakeRecord({ id: `fake-record-${randomBytes(4).toString('hex')}`, userId, keyId: keys.keyId });
+    const bind = signed(keys, '', itemBindBytes({ userId, recordIds: [record.id], sites: [site], allowPlain: false })).sig;
+    await e.t.db.update(vaultItems).set({ site, record, bind }).where(eq(vaultItems.id, itemId));
+    vault.put(userId, record.id, 'value', PASSWORD);
+    return { userId, itemId, recordId: record.id };
+  };
+  const fillOn = async (o: { userId: string; itemId: string }, screen: FakeVaultComputer) => {
+    const { taskId } = await seedTask(e, o.userId, [SEARCH]);
+    vault.calls.length = 0;
+    return vaultFill({ db: e.t.db, vault, computer: screen, userId: o.userId, taskId, title: '장보기' }, { item: o.itemId, field: 'password', refs: ['e2'] });
+  };
+  const releases = () => vault.calls.filter((c) => c.method === 'release');
+
+  it('표의 다른 사이트에는 확인 없이 넣고, 노드에는 값이 들어가는 origin 을 말한다', async () => {
+    const item = await login();
+    const screen = at('www.amazon.co.jp');
+    expect(await loginsFor(e.t.db, item.userId, 'www.amazon.co.jp')).toHaveLength(1);
+    expect(await fillOn(item, screen)).toMatchObject({ ok: true });
+    expect(releases()).toMatchObject([{ args: { origin: 'https://www.amazon.co.jp', context: '「장보기」 작업에서 www.amazon.co.jp에 저장한 값을 넣음' } }]);
+    expect(screen.filled).toHaveLength(1);
+  });
+
+  it('저장한 사이트와 하위 주소는 확인 없이 넣는다', async () => {
+    const item = await login();
+    expect(await fillOn(item, at('www.amazon.com'))).toMatchObject({ ok: true });
+    expect(releases()).toMatchObject([{ args: { origin: 'https://www.amazon.com' } }]);
+  });
+
+  it.each([
+    ['amazon.com', 'amazon-login.com'],
+    ['amazon.com', 'amazon.co'],
+    ['amazon.com', 'amazon.de.evil.test'],
+    ['yahoo.com', 'yahoo.co.jp'],
+  ])('표에 없는 비슷한 이름에는 넣지 않는다: %s → %s', async (saved, host) => {
+    const item = await login(saved);
+    const screen = at(host);
+    expect(await fillOn(item, screen)).toMatchObject({ ok: false });
+    expect(releases()).toHaveLength(0);
+    expect(screen.filled).toHaveLength(0);
+  });
+});
+
+describe('사이트를 정하지 않은 값(21 §9)', () => {
+  const screenAt = (host: string) => {
+    const screen = new FakeVaultComputer();
+    screen.page = { origin: `https://${host}`, host, topHost: host, chain: [] };
+    return screen;
+  };
+  const fillOn = async (userId: string, item: string, screen: FakeVaultComputer) => {
+    const { taskId } = await seedTask(e, userId, [SEARCH]);
+    vault.calls.length = 0;
+    return vaultFill({ db: e.t.db, vault, computer: screen, userId, taskId, title: '장보기' }, { item, field: 'value', refs: ['e2'] });
+  };
+  const releases = () => vault.calls.filter((c) => c.method === 'release');
+  const secret = async () => {
+    const { userId } = await userWithItem();
+    const record = fakeRecord({ id: `fake-record-${randomBytes(4).toString('hex')}`, userId, keyId: keys.keyId });
+    const bind = signed(keys, '', itemBindBytes({ userId, recordIds: [record.id], sites: [], allowPlain: false })).sig;
+    const [row] = await e.t.db.insert(vaultItems).values({ userId, kind: 'secret', keyId: keys.keyId, record, bind, label: '가짜 값', sites: [] }).returning();
+    vault.put(userId, record.id, 'value', PASSWORD);
+    return { userId, itemId: row!.id, recordId: record.id };
+  };
+
+  it('넣는 곳마다 처음 한 번 확인 카드를 띄우고, 서명이 없거나 다른 것의 서명이면 열지 않는다', async () => {
+    const item = await secret();
+    const screen = screenAt('pay.example');
+    const confirm = { form: 'item_site', site: 'pay.example', itemId: item.itemId, recordId: item.recordId, chain: ['pay.example'], label: '가짜 값' };
+    expect(await fillOn(item.userId, item.itemId, screen)).toEqual({ confirm });
+    const place = { userId: item.userId, recordId: item.recordId, chain: ['pay.example'] };
+    await e.t.db.insert(vaultCardSites).values({ itemId: item.itemId, chain: place.chain, bind: signed(keys, '', cardSiteBindBytes(place)).sig });
+    expect(await fillOn(item.userId, item.itemId, screen)).toEqual({ confirm });
+    expect(releases()).toHaveLength(0);
+    expect(screen.filled).toHaveLength(0);
+
+    await e.t.db.update(vaultCardSites).set({ bind: signed(keys, '', itemSiteBindBytes(place)).sig }).where(eq(vaultCardSites.itemId, item.itemId));
+    expect(await fillOn(item.userId, item.itemId, screen)).toMatchObject({ ok: true });
+    expect(releases()).toMatchObject([{ args: { origin: 'https://pay.example' } }]);
+    expect(await fillOn(item.userId, item.itemId, screenAt('other.example'))).toHaveProperty('confirm');
+  });
+
+  it('사이트 없이 맡긴 값은 다른 작업에서도 확인한 곳에 넣고 지운다. 하루가 지나면 거둔다', async () => {
+    const { userId } = await userWithItem();
+    const hold = async (id: string, expiresAt: Date) => {
+      await e.t.db.insert(vaultOneTime).values({ id, userId, keyId: keys.keyId, label: '가짜 한 번 값', expiresAt });
+      vault.put(userId, id, 'value', PASSWORD);
+    };
+    const id = `ONCE_${randomBytes(8).toString('hex')}`;
+    await hold(id, new Date(Date.now() + 60_000));
+    expect(await vaultSecrets(e.t.db, userId)).toContainEqual({ id, kind: 'once', label: '가짜 한 번 값' });
+    const screen = screenAt('pay.example');
+    expect(await fillOn(userId, id, screen)).toEqual({ confirm: { form: 'item_site', site: 'pay.example', itemId: id, recordId: id, chain: ['pay.example'], label: '가짜 한 번 값' } });
+    const bind = signed(keys, '', itemSiteBindBytes({ userId, recordId: id, chain: ['pay.example'] })).sig;
+    await e.t.db.update(vaultOneTime).set({ confirmed: [{ chain: ['pay.example'], bind }] }).where(eq(vaultOneTime.id, id));
+    expect(await fillOn(userId, id, screen)).toMatchObject({ ok: true });
+    expect(await e.t.db.select().from(vaultOneTime).where(eq(vaultOneTime.userId, userId))).toHaveLength(0);
+
+    await hold(`${id}-old`, new Date(Date.now() - 1));
+    await discardOneTime(e.t.db, vault);
+    expect(await e.t.db.select().from(vaultOneTime).where(eq(vaultOneTime.userId, userId))).toHaveLength(0);
+  });
+});
+
 describe('입력 대기와 채팅', () => {
   /** 입력 대기 중인 사용자가 채팅으로 말한다. */
   const waitingSays = async (text: string) => {
@@ -512,5 +664,16 @@ describe('입력 대기와 채팅', () => {
       expect(seen!.system.includes('로그인 카드를 띄워 달라면 그 사이트를 browser_open 으로 연다')).toBe(on);
       expect(seen!.json).not.toContain(PASSWORD);
     }
+  });
+
+  it('대화에서 request_secret 을 부르면 작업에 넘긴다', async () => {
+    const { userId } = await userWithItem();
+    await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+    const { router } = scriptedRouter(() => toolReply([{ id: 's1', name: 'request_secret', input: { label: '가짜 값', anywhere: true } }]));
+    const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: '가짜 값 맡길게' }, clientId: 'secret' });
+    const queued: unknown[] = [];
+    await createTurnRunner(router, { vault: true, computerQueue: { enqueue: async (j) => void queued.push(j) } })({ db: e.t.db, redis: e.redis }, userId, message.id);
+    expect(queued).toHaveLength(1);
+    expect(await e.t.db.select().from(tasks).where(eq(tasks.userId, userId))).toHaveLength(1);
   });
 });

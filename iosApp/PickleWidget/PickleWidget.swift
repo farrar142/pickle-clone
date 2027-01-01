@@ -8,6 +8,7 @@ import WidgetKit
 struct PickleWidgets: WidgetBundle {
     var body: some Widget {
         PickleHomeWidget()
+        PickleLiveActivity()
     }
 }
 
@@ -28,9 +29,19 @@ struct PickleEntry: TimelineEntry {
     var name = String(localized: "widget.pickle")
     var plain: String?
     var image: UIImage?
+    var sounds: [String: String] = [:]
+
+    var timerEnd: Date? {
+        guard (Int(sounds["timer"] ?? "") ?? 0) > 0, let millis = Double(sounds["timerEndsAt"] ?? "") else { return nil }
+        return Date(timeIntervalSince1970: millis / 1000)
+    }
 
     static func read() -> PickleEntry {
-        if let group = setting("PickleKeychainGroup") { return fromKeychain(group) }
+        if let group = setting("PickleKeychainGroup") {
+            var entry = fromKeychain(group)
+            if let values = keychain(group, "sounds"), values["install"] == installStamp { entry.sounds = values }
+            return entry
+        }
         var entry = PickleEntry()
         guard let group = setting("PickleAppGroup"),
               let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?.appendingPathComponent("widget")
@@ -40,27 +51,34 @@ struct PickleEntry: TimelineEntry {
             entry.apply(values)
         }
         entry.image = UIImage(contentsOfFile: folder.appendingPathComponent("look.png").path)
+        if let data = try? Data(contentsOf: folder.appendingPathComponent("sounds.json")),
+           let values = try? JSONDecoder().decode([String: String].self, from: data) {
+            entry.sounds = values
+        }
         return entry
     }
 
     private static func fromKeychain(_ group: String) -> PickleEntry {
         var entry = PickleEntry()
+        guard let values = keychain(group, "snapshot"), values["install"] == installStamp
+        else { return entry }
+        entry.apply(values)
+        entry.image = values["look"].flatMap { Data(base64Encoded: $0) }.flatMap(UIImage.init(data:))
+        return entry
+    }
+
+    private static func keychain(_ group: String, _ account: String) -> [String: String]? {
         let query: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: "app.pickleclone.widget",
-            kSecAttrAccount: "snapshot",
+            kSecAttrAccount: account,
             kSecAttrAccessGroup: group,
             kSecReturnData: true,
             kSecMatchLimit: kSecMatchLimitOne,
         ]
         var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data,
-              let values = try? JSONDecoder().decode([String: String].self, from: data),
-              values["install"] == installStamp
-        else { return entry }
-        entry.apply(values)
-        entry.image = values["look"].flatMap { Data(base64Encoded: $0) }.flatMap(UIImage.init(data:))
-        return entry
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
+        return try? JSONDecoder().decode([String: String].self, from: data)
     }
 
     /** 앱 번들이 든 폴더 이름. 지웠다 다시 깔면 바뀌어, 키체인에 남은 전 설치의 사본을 쓰지 않는다. */
@@ -88,7 +106,15 @@ struct PickleProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<PickleEntry>) -> Void) {
-        completion(Timeline(entries: [.read()], policy: .never))
+        var entries = [PickleEntry.read()]
+        // 타이머가 끝나는 때에 앱이 죽어 있어도 남은 시간을 거둔다.
+        if let end = entries[0].timerEnd, end > Date() {
+            var done = entries[0]
+            done.date = end
+            done.sounds["timer"] = "0"
+            entries.append(done)
+        }
+        completion(Timeline(entries: entries, policy: .never))
     }
 }
 
@@ -101,11 +127,12 @@ struct PickleWidgetView: View {
         Group {
             if family == .systemMedium {
                 HStack(spacing: 12) {
-                    picture
-                    VStack(spacing: 8) {
+                    VStack(spacing: 6) {
+                        picture
                         name
                         buttons
                     }
+                    sounds
                 }
             } else {
                 // 글자를 키워 자리가 모자라면 이름을 먼저 숨긴다.
@@ -151,6 +178,38 @@ struct PickleWidgetView: View {
                 .accessibilityLabel(Text(callDescription))
         }
         .buttonStyle(.bordered)
+        .tint(accent)
+    }
+
+    private var sounds: some View {
+        let music = entry.sounds["music"] == "1"
+        let ambient = entry.sounds["ambient"] ?? ""
+        let volume = entry.sounds["volume"] ?? "3"
+        let minutes = Int(entry.sounds["timer"] ?? "") ?? 0
+        let end = entry.timerEnd ?? .distantPast
+        let counting = end > entry.date
+        let sound: LocalizedStringKey = ambient == "rain" ? "widget.sound.rain" : ambient == "waves" ? "widget.sound.waves" : "widget.sound"
+        return VStack(spacing: 8) {
+            if counting {
+                Text(end, style: .timer).font(.footnote).monospacedDigit().multilineTextAlignment(.center)
+            }
+            HStack(spacing: 6) {
+                Button(intent: PickleSoundIntent("music")) { label(music ? "widget.music.on" : "widget.music") }
+                Button(intent: PickleSoundIntent("sound")) { label(sound) }
+            }
+            Button(intent: PickleSoundIntent("timer")) {
+                label(counting ? "widget.timer.minutes \(minutes)" : "widget.timer")
+            }
+            HStack(spacing: 6) {
+                Button(intent: PickleSoundIntent("volume_down")) { label("−") }
+                    .accessibilityLabel(Text("widget.volume.down"))
+                Text("widget.volume \(volume)").font(.footnote).lineLimit(1).minimumScaleFactor(0.7)
+                Button(intent: PickleSoundIntent("volume_up")) { label("+") }
+                    .accessibilityLabel(Text("widget.volume.up"))
+            }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.mini)
         .tint(accent)
     }
 
@@ -203,4 +262,15 @@ private let lookColors: [String: Int] = [
     "orange": 0xB8651A,
     "yellow": 0x96741A,
     "gray": 0x6E7370,
+    "brown": 0x8D6A5A,
+    "indigo": 0x5C6BC0,
+    "teal": 0x00857A,
+    "olive": 0x6B7F22,
+    "sky": 0x8ACDEA,
+    "mint": 0x93D9BC,
+    "beige": 0xD9C4A1,
+    "lavender": 0xC2B0E8,
+    "lightpink": 0xF2B3C8,
+    "lightblue": 0xAAC6F0,
+    "grass": 0x55902E,
 ]

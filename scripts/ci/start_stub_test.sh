@@ -69,16 +69,20 @@ has .env.stub GOOGLE_CLIENT_ID=dev-google-client
 has .env.stub GOOGLE_AUTH_URL=http://127.0.0.1:18494/o/oauth2/v2/auth
 has .env.stub NAVER_IMAP_HOST=dev-imap
 has .env.stub DEV_IMAP_ALLOW=1
+has .env.stub STUB_ALLOW=1
 has .env.stub SMS_PROVIDER=stub
 has .env.stub IMAGE_PROVIDER=stub
 has .env.stub MEDIA_READER_PROVIDER=stub
+has .env.stub FINANCE_PROVIDER=stub
+has .env.stub WALLET_PROVIDER=stub
+has .env.stub TICKET_STORE_PROVIDER=stub
 grep -q ' mcp=/app/server/apps/api/dev-mcp/servers.json,dev-mcp ::' "$dir/log" || fail "가짜 MCP 서버 목록이 compose 에 가지 않았다"
 has .env.stub PUBLIC_BASE_URL=http://localhost:18420
 for p in mail stub stub-google stub-naver stub-mcp egress turn-local; do profile "$p"; done
 no_profile https
 grep -q 'shop=198.51.100.17 live=http://localhost:18421 livekit=ws://localhost:7880 ' "$dir/log" || fail "localhost 주소나 가짜 가게 주소가 compose 에 가지 않았다"
 # 스텁 값과 localhost 주소는 .env 에 남기지 않는다(값을 넣으면 바로 실제가 되게).
-for k in MAIL_PRESET ANTHROPIC GOOGLE_CLIENT NAVER_IMAP SMS_PROVIDER IMAGE_PROVIDER MEDIA_READER_PROVIDER PUBLIC_BASE_URL LIVE_PUBLIC_URL LIVEKIT_PUBLIC_URL LIVE_TURN_URLS; do lacks .env "^$k"; done
+for k in MAIL_PRESET ANTHROPIC GOOGLE_CLIENT NAVER_IMAP SMS_PROVIDER IMAGE_PROVIDER MEDIA_READER_PROVIDER FINANCE_PROVIDER WALLET_PROVIDER TICKET_STORE_PROVIDER PUBLIC_BASE_URL LIVE_PUBLIC_URL LIVEKIT_PUBLIC_URL LIVE_TURN_URLS; do lacks .env "^$k"; done
 row 주소 localhost
 row 메일 스텁
 row 모델 스텁
@@ -88,6 +92,7 @@ row 문자 스텁
 row 그림 스텁
 row 읽기 스텁
 row MCP 스텁
+for k in 간편결제 티켓구매; do grep -q -- "^  $k *스텁  결제 없이 된다" "$dir/out" || fail "$k 이 결제 없이 된다고 알리지 않는다"; done
 row 전화 "연습 전화"
 grep -q '모델 *스텁  연습용 모델 · ' "$dir/out" || fail "쓰는 모델 이름이 없다"
 grep -q 'http://localhost:18420' "$dir/out" || fail "서버 주소가 localhost 가 아니다"
@@ -171,7 +176,7 @@ lacks .env '^AUTOMATIONS_ENABLED'
 lacks .env '^ACCOUNT_DELETION'
 lacks log 'LEDGER='
 [ ! -e "$dir/.env.stub" ] || fail "스텁 값 파일이 남았다"
-for k in NAVER_IMAP DEV_IMAP ANTHROPIC GOOGLE_CLIENT SMS_PROVIDER IMAGE_PROVIDER MEDIA_READER_PROVIDER; do lacks .env "^$k"; done
+for k in NAVER_IMAP DEV_IMAP ANTHROPIC GOOGLE_CLIENT SMS_PROVIDER IMAGE_PROVIDER MEDIA_READER_PROVIDER FINANCE_PROVIDER WALLET_PROVIDER TICKET_STORE_PROVIDER; do lacks .env "^$k"; done
 for p in mail stub stub-google stub-naver stub-mcp; do no_profile "$p"; done
 lacks log 'docker-compose.stub.yml'
 lacks log ' rm -sf'

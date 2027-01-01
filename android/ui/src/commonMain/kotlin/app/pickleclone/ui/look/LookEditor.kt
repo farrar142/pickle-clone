@@ -44,8 +44,18 @@ import app.pickleclone.protocol.LOOK_FIGURES
 import app.pickleclone.protocol.LOOK_MATERIALS
 import app.pickleclone.protocol.PickleLook
 import app.pickleclone.ui.resources.Res
-import app.pickleclone.ui.resources.look_change
 import app.pickleclone.ui.resources.look_color_blue
+import app.pickleclone.ui.resources.look_color_brown
+import app.pickleclone.ui.resources.look_color_indigo
+import app.pickleclone.ui.resources.look_color_teal
+import app.pickleclone.ui.resources.look_color_olive
+import app.pickleclone.ui.resources.look_color_sky
+import app.pickleclone.ui.resources.look_color_mint
+import app.pickleclone.ui.resources.look_color_beige
+import app.pickleclone.ui.resources.look_color_lavender
+import app.pickleclone.ui.resources.look_color_lightpink
+import app.pickleclone.ui.resources.look_color_lightblue
+import app.pickleclone.ui.resources.look_color_grass
 import app.pickleclone.ui.resources.look_color_gray
 import app.pickleclone.ui.resources.look_color_green
 import app.pickleclone.ui.resources.look_color_orange
@@ -65,6 +75,14 @@ import app.pickleclone.ui.resources.look_figure_round
 import app.pickleclone.ui.resources.look_figure_square
 import app.pickleclone.ui.resources.look_figure_star
 import app.pickleclone.ui.resources.look_material_dots
+import app.pickleclone.ui.resources.look_material_clay
+import app.pickleclone.ui.resources.look_material_metal
+import app.pickleclone.ui.resources.look_material_fuzz
+import app.pickleclone.ui.resources.look_material_wool
+import app.pickleclone.ui.resources.look_material_balloon
+import app.pickleclone.ui.resources.look_material_glow
+import app.pickleclone.ui.resources.look_material_ice
+import app.pickleclone.ui.resources.look_material_gem
 import app.pickleclone.ui.resources.look_material_jelly
 import app.pickleclone.ui.resources.look_material_knit
 import app.pickleclone.ui.resources.look_material_matte
@@ -93,6 +111,17 @@ private val COLOR_NAMES = mapOf(
     "orange" to Res.string.look_color_orange,
     "yellow" to Res.string.look_color_yellow,
     "gray" to Res.string.look_color_gray,
+    "brown" to Res.string.look_color_brown,
+    "indigo" to Res.string.look_color_indigo,
+    "teal" to Res.string.look_color_teal,
+    "olive" to Res.string.look_color_olive,
+    "sky" to Res.string.look_color_sky,
+    "mint" to Res.string.look_color_mint,
+    "beige" to Res.string.look_color_beige,
+    "lavender" to Res.string.look_color_lavender,
+    "lightpink" to Res.string.look_color_lightpink,
+    "lightblue" to Res.string.look_color_lightblue,
+    "grass" to Res.string.look_color_grass,
 )
 private val FIGURE_NAMES = mapOf(
     "round" to Res.string.look_figure_round,
@@ -109,15 +138,23 @@ private val MATERIAL_NAMES = mapOf(
     "jelly" to Res.string.look_material_jelly,
     "knit" to Res.string.look_material_knit,
     "dots" to Res.string.look_material_dots,
+    "clay" to Res.string.look_material_clay,
+    "metal" to Res.string.look_material_metal,
+    "fuzz" to Res.string.look_material_fuzz,
+    "wool" to Res.string.look_material_wool,
+    "balloon" to Res.string.look_material_balloon,
+    "glow" to Res.string.look_material_glow,
+    "ice" to Res.string.look_material_ice,
+    "gem" to Res.string.look_material_gem,
 )
 
 private enum class Kind { Default, Plain, Shape }
 
 private enum class Part { Color, Shape, Material }
 
-/** 저장하지 않고 뒤로 가면 고른 것을 버린다. */
+/** 저장하지 않고 뒤로 가면 고른 것을 버린다. [tabs] 는 제목 줄 아래에 놓는다. */
 @Composable
-fun LookEditor(editor: LookEditorUi, country: String?, onBack: () -> Unit) {
+fun LookEditor(editor: LookEditorUi, country: String?, title: String, onBack: () -> Unit, tabs: @Composable () -> Unit = {}) {
     val saved = LocalPickleLook.current
     val figuresFirst = country == "US" || country == "JP"
     val own = if (figuresFirst) LOOK_FIGURES else LOOK_CONSONANTS
@@ -137,7 +174,7 @@ fun LookEditor(editor: LookEditorUi, country: String?, onBack: () -> Unit) {
         Kind.Shape -> PickleLook("shape", color, shape, material)
     }
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader(stringResource(Res.string.look_change), onBack = onBack, actions = {
+        ScreenHeader(title, onBack = onBack, actions = {
             PickleButton(stringResource(Res.string.look_save), {
                 saving = true
                 failed = false
@@ -147,6 +184,7 @@ fun LookEditor(editor: LookEditorUi, country: String?, onBack: () -> Unit) {
                 }
             }, kind = ButtonKind.Text, enabled = !saving)
         })
+        tabs()
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(PickleTheme.spacing.screenHorizontal),
             verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),

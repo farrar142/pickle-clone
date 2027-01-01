@@ -15,6 +15,24 @@ data class PasswordRequest(
     val recoveryCode: String? = null,
     val signupToken: String? = null,
     val currentPassword: String? = null,
+    /** 이 앱은 2단계 화면을 갖고 있다. */
+    val mfa: Boolean? = null,
+)
+
+/** `POST /v1/auth/phone/codes`. */
+@Serializable
+data class PhoneLoginCodeRequest(val number: String, val country: String, val device: Device)
+
+/** `POST /v1/auth/phone/login`(명세 21 §16.27). 답은 [PasswordResponse] 꼴이다. */
+@Serializable
+data class PhoneLoginRequest(
+    val codeId: String,
+    val code: String,
+    val number: String,
+    val country: String,
+    val device: Device,
+    val inviteToken: String? = null,
+    val mfa: Boolean? = null,
 )
 
 /** 자체 로그인의 답. 길마다 채워지는 칸이 다르다. */
@@ -34,6 +52,8 @@ data class PasswordResponse(
     val recoveryCodes: List<String> = emptyList(),
     /** 재설정 답: 보관함 키를 다른 기기에 옮긴 적이 있다. */
     val keyTaken: Boolean = false,
+    /** `status` 가 `mfa_required` 면 2단계가 남았다. */
+    val mfa: MfaChallenge? = null,
 ) {
     fun session(): RedeemResponse? = if (accessToken != null && refreshToken != null && user != null) RedeemResponse(accessToken, refreshToken, expiresIn, user) else null
 }

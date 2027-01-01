@@ -161,17 +161,19 @@ class LiveViewEngineTest {
     }
 
     @Test
-    fun 붙었다가_끊기면_바로_한_번_그_뒤_2_4_8초_간격으로_열고_그만둔다() = runTest {
+    fun 붙었다가_끊기면_끊긴_때를_두고_바로_한_번_그_뒤_2_4_8초_간격으로_계속_연다() = runTest {
         val engine = live(FakeApi(ready))
+        pass(5_000)
         engine.pageLost(1)
         runCurrent()
-        for (wait in listOf(2_000L, 4_000L, 8_000L)) {
+        for (wait in listOf(2_000L, 4_000L, 8_000L, 8_000L, 8_000L)) {
             engine.pageLost(engine.state.value.page!!.generation)
             assertEquals(LivePhase.Connecting, engine.state.value.phase)
             pass(wait)
         }
-        engine.pageLost(engine.state.value.page!!.generation)
-        assertEquals(LivePhase.Failed, engine.state.value.phase)
+        assertEquals(5_000L, engine.state.value.stalledSinceMs)
+        engine.pageState(engine.state.value.page!!.generation, "ready")
+        assertNull(engine.state.value.stalledSinceMs)
     }
 
     @Test

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cards, permissionRequests, tasks, users } from '@pickle/db';
 import { createTakeoverTx, createTaskCard, permissionChannel, readTakeover } from '@pickle/events';
 import { FAKE_LIVE_CONNECTION, fakeTakeoverWorker } from '@pickle/events/testing';
-import { LIVE_ACTIVITY_PATH, LIVE_KILL_CHANNEL, LIVE_SESSIONS_PATH, liveConnKey, type LiveConnValue, type LiveSessionResponse, type LiveViewResponse } from '@pickle/protocol';
+import { LIVE_ACTIVITY_PATH, LIVE_ASK_FULL, LIVE_KILL_CHANNEL, LIVE_SESSIONS_PATH, liveConnKey, liveLeaseKey, takeoverChannel, TAKEOVER_PREPARE, TAKEOVER_VIEWING, liveAskKey, type LiveConnValue, type LiveSessionResponse, type LiveViewResponse } from '@pickle/protocol';
 import { FakeMediaRelay } from '@pickle/protocol/testing';
 import { loadConfig, type LiveConfig } from '../src/config.js';
 import { CoturnRelay } from '../src/liveRelay.js';
@@ -78,6 +78,70 @@ async function listen(channel: string) {
 }
 
 describe('live-view', () => {
+  it('일하는 동안 보기는 내 작업의 컴퓨터가 열려 있을 때만 되고, 조작을 버리는 세션을 준다', async () => {
+    const s = await newSession(h);
+    const [task] = await h.t.db.insert(tasks).values({ userId: s.user.id, title: '예약', status: 'running' }).returning({ id: tasks.id });
+    const id = task!.id;
+    const url = `/v1/tasks/${id}/live-view`;
+    const taskView = async () => (await call(s, 'GET', url)).json() as LiveViewResponse;
+    expect((await taskView()).status).toBe('not_pending');
+
+    const detail = async () => (await call(s, 'GET', `/v1/tasks/${id}`)).json() as { browserView: boolean };
+    expect(await detail()).toMatchObject({ browserView: false });
+    await h.redis.set(liveLeaseKey(id), '1', 'EX', 60);
+    expect(await detail()).toMatchObject({ browserView: true });
+    const woken = await listen(takeoverChannel(id));
+    expect((await call(s, 'POST', `${url}/prepare`)).statusCode).toBe(202);
+    await woken.has(TAKEOVER_PREPARE);
+    expect((await taskView()).status).toBe('preparing');
+    await h.redis.set(liveConnKey(id), JSON.stringify(FAKE_LIVE_CONNECTION), 'EX', 60);
+    const first = (await exchange(tokenOf(await taskView()))).json() as LiveSessionResponse;
+    const second = (await exchange(tokenOf(await taskView()))).json() as LiveSessionResponse;
+    expect(first).toMatchObject({ requestId: id, viewOnly: true, capped: true });
+    expect(second.session).toBeGreaterThan(first.session);
+
+    const other = await newSession(h);
+    for (const target of [id, randomUUID(), 'nope']) {
+      expect((await call(other, 'GET', `/v1/tasks/${target}/live-view`)).statusCode).toBe(404);
+      expect((await call(other, 'POST', `/v1/tasks/${target}/live-view/prepare`)).statusCode).toBe(404);
+    }
+  });
+
+  it('일하는 동안 직접 조작은 내 작업의 컴퓨터가 열려 있을 때 뜻을 남기고, 열린 요청을 알려 준다', async () => {
+    const s = await newSession(h);
+    const [task] = await h.t.db.insert(tasks).values({ userId: s.user.id, title: '예약', status: 'running' }).returning({ id: tasks.id });
+    const id = task!.id;
+    const url = `/v1/tasks/${id}/takeover`;
+    expect((await call(s, 'POST', url)).json()).toEqual({ asked: false, requestId: null });
+    await h.redis.set(liveLeaseKey(id), '1', 'EX', 60);
+    expect((await call(s, 'POST', url)).json()).toEqual({ asked: true, requestId: null });
+    expect(await h.redis.exists(liveAskKey(id))).toBe(1);
+    await h.redis.set(liveAskKey(id), LIVE_ASK_FULL, 'KEEPTTL');
+    expect((await call(s, 'GET', url)).json()).toEqual({ asked: true, requestId: null, full: true });
+    await h.t.db.update(tasks).set({ status: 'succeeded' }).where(eq(tasks.id, id));
+    expect((await call(s, 'GET', url)).json()).toEqual({ asked: false, requestId: null });
+
+    const t = await takeover();
+    const [row] = await h.t.db.select().from(permissionRequests).where(eq(permissionRequests.id, t.requestId));
+    await h.t.db.update(tasks).set({ status: 'awaiting_permission' }).where(eq(tasks.id, row!.taskId!));
+    expect((await call(t.s, 'GET', `/v1/tasks/${row!.taskId}/takeover`)).json()).toMatchObject({ requestId: t.requestId });
+
+    const other = await newSession(h);
+    expect((await call(other, 'GET', url)).statusCode).toBe(404);
+    expect((await call(other, 'POST', url)).statusCode).toBe(404);
+  });
+
+  it('보기 세션이 열리면 worker 에게 알린다', async () => {
+    const s = await newSession(h);
+    const [task] = await h.t.db.insert(tasks).values({ userId: s.user.id, title: '예약', status: 'running' }).returning({ id: tasks.id });
+    const id = task!.id;
+    await h.redis.set(liveLeaseKey(id), '1', 'EX', 60);
+    await h.redis.set(liveConnKey(id), JSON.stringify(FAKE_LIVE_CONNECTION), 'EX', 60);
+    const woken = await listen(takeoverChannel(id));
+    await exchange(tokenOf((await call(s, 'GET', `/v1/tasks/${id}/live-view`)).json() as LiveViewResponse));
+    await woken.has(TAKEOVER_VIEWING);
+  });
+
   it('prepare 가 worker 를 깨우고, 연결이 준비되면 일회용 url 을 준다', async () => {
     const t = await takeover({ conn: null });
     expect((await view(t.s, t.requestId)).status).toBe('preparing');
@@ -238,6 +302,13 @@ describe('done·dismiss', () => {
 });
 
 describe('로그인이 끊길 때', () => {
+  it('정지된 계정은 먼저 받은 토큰을 바꾸지 못한다', async () => {
+    const t = await takeover();
+    const token = tokenOf(await view(t.s, t.requestId));
+    await h.t.db.update(users).set({ suspendedAt: new Date() }).where(eq(users.id, t.s.user.id));
+    expect((await exchange(token)).statusCode).toBe(410);
+  });
+
   it('로그아웃하면 live 를 끊고, 먼저 받은 토큰은 거절한다', async () => {
     const t = await takeover();
     const token = tokenOf(await view(t.s, t.requestId));

@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { artifacts, tasks } from '@pickle/db';
+import { recordArtifact, STUB_FLAG_MARK } from '@pickle/events';
 import { artifactKey } from '@pickle/storage';
+import { renderPage } from '../src/render.js';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 
 let h: Harness;
@@ -106,5 +108,38 @@ describe('render·download', () => {
     const row = await addArtifact(s.user.id, 'gone.md', 'x', new Date());
     h.store.objects.delete(row.objectKey);
     expect((await h.app.inject({ method: 'GET', url: `/v1/artifacts/${row.id}/render`, headers: bearer(s) })).statusCode).toBe(404);
+  });
+});
+
+describe('웹 페이지와 파일 검사', () => {
+  it('웹 페이지는 모양을 살리고 실행되는 것과 바깥 요청은 남기지 않는다', () => {
+    const html = renderPage('<html><head><title>제목</title><style>h1{color:red}</style><script>alert(1)</script></head><body><h1 onclick="x()">안녕</h1><img src="https://a.test/p.png"><iframe src="https://a.test"></iframe><form action="https://a.test"><input></form></body></html>');
+    expect(html).toContain('<style>h1{color:red}</style>');
+    expect(html).toContain('<h1>안녕</h1>');
+    expect(html).toContain("default-src 'none'");
+    for (const gone of ['script', 'alert', 'onclick', 'https://a.test', '<iframe', '<form', '제목']) expect(html, gone).not.toContain(gone);
+  });
+
+  it('검사기가 없으면 표시가 없고, 켜면 결과를 남기며 위험한 파일은 내주지 않는다', async () => {
+    const s = await newSession(h);
+    const record = async (name: string, text: string) => {
+      const data = new TextEncoder().encode(text);
+      const objectKey = artifactKey(s.user.id, 'scan', name);
+      await h.store.put(objectKey, data, 'text/markdown');
+      return recordArtifact(h.t.db, h.redis, { userId: s.user.id, taskId: null, name, mime: 'text/markdown', size: data.byteLength, objectKey, data });
+    };
+    expect((await record('a.md', STUB_FLAG_MARK)).scan).toBeUndefined();
+    vi.stubEnv('FILE_SCANNER_PROVIDER', 'stub');
+    try {
+      expect((await record('b.md', '괜찮은 글')).scan).toBe('clean');
+      const bad = await record('c.md', STUB_FLAG_MARK);
+      expect(bad.scan).toBe('flagged');
+      for (const tail of ['download', 'render']) {
+        const r = await h.app.inject({ method: 'GET', url: `/v1/artifacts/${bad.id}/${tail}`, headers: bearer(s) });
+        expect(r.statusCode, tail).toBe(403);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

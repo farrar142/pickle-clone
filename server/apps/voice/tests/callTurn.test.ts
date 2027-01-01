@@ -1,8 +1,9 @@
+import { chargeUsage, usageSettings } from '@pickle/events';
 /** 통화 차례: 잠금·허용 도구·확정 뒤 실행(명세 07 §6). */
 import { eq } from 'drizzle-orm';
 import { simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CHANGE_MISSED_TEXT, type ModelRouter } from '@pickle/agent';
 import { calls, permissionRequests, phoneCalls, pickles, tasks, users } from '@pickle/db';
 import { postMessage } from '@pickle/events';
@@ -10,8 +11,10 @@ import { runTask } from '../../worker/src/run/task.js';
 import { UserLock } from '@pickle/core/base/userLock.js';
 import { loadCallSettings } from '@pickle/protocol';
 import { CALL_CARD_TEXT, phoneFeature } from '@pickle/core/phone/phoneFeature.js';
+import { createTravelFeature } from '@pickle/core/travel/feature.js';
+import { stubWeather } from '@pickle/core/travel/services.js';
 import { CALL_ALLOWED_TOOLS } from '../src/tools.js';
-import { BUSY_TEXT, BYE_TEXT, createCallTurn, GIVE_UP_TEXT, REFUSED_TEXT, STARTED_TEXT, STOPPED_TEXT, type CallTurnDeps, type CallTurnInput } from '../src/turn.js';
+import { BUSY_TEXT, BYE_TEXT, createCallTurn, GIVE_UP_TEXT, REFUSED_TEXT, STARTED_TEXT, STOPPED_TEXT, USAGE_BYE_TEXT, type CallTurnDeps, type CallTurnInput } from '../src/turn.js';
 import { deferred, FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply } from '../../worker/tests/computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../../worker/tests/helpers.js';
 
@@ -35,7 +38,7 @@ function streaming(handler: (s: Seen) => unknown) {
       const prompt = o.prompt as Array<{ content: unknown }>;
       const s: Seen = { system: String(prompt[0]!.content), json: JSON.stringify(prompt), tools: (o.tools ?? []).map((t) => t.name) };
       seen.push(s);
-      const r = handler(s) as { content: Array<Record<string, unknown>>; finishReason: unknown; usage: unknown };
+      const r = (await handler(s)) as { content: Array<Record<string, unknown>>; finishReason: unknown; usage: unknown };
       const parts = r.content.flatMap((c) => (c.type === 'text' ? [{ type: 'text-start', id: '0' }, { type: 'text-delta', id: '0', delta: c.text }, { type: 'text-end', id: '0' }] : [c]));
       return { stream: simulateReadableStream({ chunks: [...parts, { type: 'finish', finishReason: r.finishReason, usage: r.usage }] as never[], initialDelayInMs: null, chunkDelayInMs: null }) };
     },
@@ -96,6 +99,31 @@ describe('허용 도구', () => {
     expect({ said, kept }).toEqual({ said: `알겠어요.\n${CALL_CARD_TEXT}`, kept: [CALL_CARD_TEXT] });
     const [phone] = await e.t.db.select().from(phoneCalls).where(eq(phoneCalls.userId, u.userId));
     expect(phone).toMatchObject({ status: 'awaiting_approval', fromCallId: u.callId });
+  });
+
+  it('통화에서 날씨를 물으면 도구의 결과를 읽고 이어서 말한다', async () => {
+    const u = await caller();
+    const m = streaming((s) =>
+      s.json.includes('출처: 시험용')
+        ? textReply('지금 부산은 맑고 21도예요.')
+        : { content: [{ type: 'tool-call', toolCallId: 'w', toolName: 'get_weather', input: JSON.stringify({ place: '부산' }) }], finishReason: { unified: 'tool-calls', raw: 'x' }, usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } } },
+    );
+    const features = { list: [createTravelFeature({ weather: stubWeather(), route: null, map: null })], deps: { db: e.t.db, redis: e.redis, now: () => new Date(), router: m.router, queues: e.queues, push: {} as never, connect: undefined as never } };
+    expect(await collect(turnWith(m.router, { features })(input(u, '부산 날씨 알려 줘', u.bubble('부산 날씨 알려 줘'))))).toBe('지금 부산은 맑고 21도예요.');
+    expect(await tasksOf(u.userId)).toEqual([]);
+  });
+
+  it('통화에서 날씨와 컴퓨터 도구를 함께 부르면 날씨 결과도 작업에 넘긴다', async () => {
+    const u = await caller();
+    const use = (toolCallId: string, toolName: string, input: object) => ({ type: 'tool-call', toolCallId, toolName, input: JSON.stringify(input) });
+    const m = streaming(() => ({ content: [use('w', 'get_weather', { place: '부산' }), use('b', 'browser_open', { url: 'https://example.com' })], finishReason: { unified: 'tool-calls', raw: 'x' }, usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } } }));
+    const features = { list: [createTravelFeature({ weather: stubWeather(), route: null, map: null })], deps: { db: e.t.db, redis: e.redis, now: () => new Date(), router: m.router, queues: e.queues, push: {} as never, connect: undefined as never } };
+    expect(await collect(turnWith(m.router, { features })(input(u, '부산 날씨 보고 기차표 알아봐 줘', u.bubble('부산 날씨 보고 기차표 알아봐 줘'))))).toBe(STARTED_TEXT);
+    const [task] = await tasksOf(u.userId);
+    const computer = new FakeComputer();
+    const worker = scriptedRouter(() => textReply('알아봤어요.'));
+    await runTask({ db: e.t.db, redis: e.redis, router: worker.router, computer }, task!.id);
+    expect(JSON.stringify(worker.seen[0])).toContain('출처: 시험용');
   });
 
   it('도구 없이 카드를 올렸다는 말은 읽지 않고 한 번 다시 시키며, 그래도면 못 올렸다고 말한다', async () => {
@@ -232,5 +260,32 @@ describe('통화에서 시작한 작업', () => {
     expect(scripted.seen[0]!.system).not.toContain('(ask_when_needed)');
     const [row] = await e.t.db.select().from(permissionRequests).where(eq(permissionRequests.taskId, taskId));
     expect(row!.autonomy).toBe('ask_irreversible');
+  });
+});
+
+describe('사용량 소진', () => {
+  const limit = async (userId: string) => chargeUsage(e.t.db, e.redis, userId, usageSettings().dailyUnits);
+
+  it('지금 답은 마치고 말한 뒤 끊는다. 이미 다 썼으면 모델을 부르지 않는다', async () => {
+    const u = await caller();
+    // 답하는 사이에 다 쓴다.
+    const m = streaming(async () => {
+      await limit(u.userId);
+      return textReply('네, 말씀하세요.');
+    });
+    let hung = 0;
+    const over = { hangUp: () => (hung += 1) };
+    expect(await collect(turnWith(m.router)(input(u, '여보세요', u.bubble('여보세요'), over)))).toBe(`네, 말씀하세요.\n${USAGE_BYE_TEXT}`);
+    expect(await collect(turnWith(m.router)(input(u, '또', u.bubble('또'), over)))).toBe(USAGE_BYE_TEXT);
+    expect([hung, m.seen.length]).toEqual([2, 1]);
+  });
+
+  it('주간 한도로 멈추면 그 한도와 다시 쓸 수 있는 때를 말한다', async () => {
+    vi.stubEnv('USAGE_WEEKLY_UNITS', '100');
+    const u = await caller();
+    await chargeUsage(e.t.db, e.redis, u.userId, 100);
+    const said = await collect(turnWith(streaming(async () => textReply('네.')).router)(input(u, '여보세요', u.bubble('여보세요'))));
+    expect(said).toMatch(/^이번 주 한도를 다 썼어요\. .+ 뒤에 다시 쓸 수 있어요\.\n이만 끊을게요\.$/);
+    vi.unstubAllEnvs();
   });
 });

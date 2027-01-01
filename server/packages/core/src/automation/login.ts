@@ -2,7 +2,8 @@
 import { DEFAULT_PROVIDER } from '@pickle/agent';
 import { registrableDomain } from '@pickle/computer';
 import { automations, permissionRequests, tasks, type Db } from '@pickle/db';
-import { declinesOption, ScheduleError, triggerOf, updateAutomation } from '@pickle/events';
+import { declinesOption, isSuspended, postMessage, ScheduleError, triggerOf, updateAutomation, usageNow, usageStanding } from '@pickle/events';
+import { usageExhaustedText } from '@pickle/protocol';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import type { FeatureDeps } from '../base/feature.js';
@@ -16,6 +17,14 @@ export const loginTaskText = (url: string): string => `${url} 에 로그인해 �
 const stopped = and(eq(automations.state, 'paused'), inArray(automations.pausedReason, ['login', 'code']), isNull(automations.deletedAt));
 
 export async function startLogin(deps: FeatureDeps, o: { userId: string; automationId: string }): Promise<void> {
+  // 소진이면 새 작업을 만들지 않고 언제 다시 되는지 알린다(명세 21 §3).
+  const now = deps.now();
+  if (await isSuspended(deps.db, o.userId)) return;
+  if ((await usageStanding(deps.db, o.userId, now)) !== 'ok') {
+    const { resetAt, period } = await usageNow(deps.db, o.userId, now);
+    await postMessage(deps.db, deps.redis, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: usageExhaustedText(resetAt, now, period) }, clientId: `usage-login:${o.automationId}:${resetAt.getTime()}` });
+    return;
+  }
   const made = await deps.db.transaction(async (tx) => {
     const [a] = await tx.select().from(automations).where(and(eq(automations.id, o.automationId), eq(automations.userId, o.userId), stopped)).for('update');
     if (!a) return null;

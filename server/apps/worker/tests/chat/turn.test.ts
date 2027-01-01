@@ -74,6 +74,8 @@ describe('대화 차례', () => {
     expect((bubble.payload as { message: { body: { text: string } } }).message.body.text).toBe('네, 지은님! 무엇을 도와드릴까요?');
     await c.until(() => c.got.filter((g) => g.type === 'status.changed').length >= 3);
     expect(c.got.filter((g) => g.type === 'status.changed').map((g) => (g.payload as { text: string | null }).text)).toEqual(['생각 중...', '입력 중…', null]);
+    // 집으면 전달, 그 말을 넣어 답을 만들기 시작하면 읽음이다.
+    expect(c.got.filter((g) => g.type === 'message.receipt').map((g) => g.payload)).toEqual([{ messageIds: [msg.id], state: 'delivered' }, { messageIds: [msg.id], state: 'read' }]);
 
     // 모델이 받은 입력: 시스템 프롬프트 + 이력(맨 앞 피클 자기소개는 자리표시 사용자 말 뒤에 남김) + 방금 한 말
     const p = prompts.at(-1)!;
@@ -134,7 +136,7 @@ describe('대화 차례', () => {
       console.error = err;
     }
     const [r] = (await e.t.db.select().from(messages).where(eq(messages.userId, userId))).filter((x) => x.role === 'pickle');
-    expect(r!.body).toEqual({ text: TURN_FAILED_TEXT, system: true });
+    expect(r!.body).toEqual({ text: TURN_FAILED_TEXT, system: true, interrupted: true });
   });
 
   it('자격이 없으면 앱에 보일 안내 말풍선을 낸다', async () => {

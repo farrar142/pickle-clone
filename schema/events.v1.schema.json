@@ -117,6 +117,18 @@
         },
         {
           "properties": {
+            "type": { "const": "message.receipt" },
+            "payload": {
+              "type": "object",
+              "required": ["messageIds", "state"],
+              "additionalProperties": false,
+              "properties": { "messageIds": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/uuid" } }, "state": { "enum": ["delivered", "read"] } }
+            }
+          },
+          "not": { "required": ["id"] }
+        },
+        {
+          "properties": {
             "type": { "const": "push" },
             "payload": {
               "type": "object",
@@ -267,6 +279,25 @@
         {
           "required": ["id"],
           "properties": {
+            "type": { "const": "usage.changed" },
+            "payload": {
+              "type": "object",
+              "required": ["enabled", "percent", "resetAt", "exhausted", "tickets", "auto"],
+              "additionalProperties": false,
+              "properties": {
+                "enabled": { "type": "boolean" },
+                "percent": { "type": "integer", "minimum": 0, "maximum": 100 },
+                "resetAt": { "type": "string" },
+                "exhausted": { "type": "boolean" },
+                "tickets": { "type": "integer", "minimum": 0 },
+                "auto": { "type": "boolean" }
+              }
+            }
+          }
+        },
+        {
+          "required": ["id"],
+          "properties": {
             "type": { "const": "contacts.changed" },
             "payload": { "type": "object", "additionalProperties": false }
           }
@@ -287,7 +318,7 @@
           "required": ["id"],
           "properties": {
             "type": { "const": "connection.updated" },
-            "payload": { "type": "object", "required": ["connectionId"], "additionalProperties": false, "properties": { "connectionId": { "type": "string" } } }
+            "payload": { "type": "object", "required": ["connectionId"], "additionalProperties": false, "properties": { "connectionId": { "type": "string" }, "linked": { "type": "string" }, "naverSetup": { "type": "string" } } }
           }
         },
         {

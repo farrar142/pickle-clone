@@ -58,6 +58,7 @@ import app.pickleclone.protocol.setPhoneDiscoverable
 import app.pickleclone.protocol.verifiedPhone
 import app.pickleclone.protocol.verifyPhoneCode
 import app.pickleclone.ui.BackHandler
+import app.pickleclone.ui.CountryField
 import app.pickleclone.ui.FullScreen
 import app.pickleclone.ui.LocalAccountLogin
 import app.pickleclone.ui.SubPage
@@ -66,6 +67,10 @@ import app.pickleclone.ui.proactive.LocalProactive
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.account_sign_in_again
 import app.pickleclone.ui.resources.cancel
+import app.pickleclone.ui.resources.phone_identity_is_login
+import app.pickleclone.ui.resources.phone_identity_other_login
+import app.pickleclone.ui.resources.phone_identity_device_new
+import app.pickleclone.ui.resources.country_unsupported
 import app.pickleclone.ui.resources.phone_identity_change
 import app.pickleclone.ui.resources.phone_identity_code
 import app.pickleclone.ui.resources.phone_identity_code_expired
@@ -180,11 +185,15 @@ private fun refusal(result: ApiResult<*>): Refusal {
         "code_expired" -> Refusal(Res.string.phone_identity_code_expired)
         "number_in_use" -> Refusal(Res.string.phone_identity_number_in_use)
         "sms_unavailable" -> Refusal(Res.string.phone_identity_sms_unavailable)
+        "country_unsupported" -> Refusal(Res.string.country_unsupported)
+        "number_device_new" -> Refusal(Res.string.phone_identity_device_new)
+        "number_other_login" -> Refusal(Res.string.phone_identity_other_login)
+        "number_is_login" -> Refusal(Res.string.phone_identity_is_login)
         else -> Refusal(Res.string.phone_request_failed)
     }
 }
 
-private fun shownNumber(number: String) = if (number.length == 11) "${number.take(3)}-${number.substring(3, 7)}-${number.drop(7)}" else number
+private fun shownNumber(number: String) = if (number.length == 11 && number.startsWith('0')) "${number.take(3)}-${number.substring(3, 7)}-${number.drop(7)}" else number
 
 private fun clock(seconds: Long) = "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
 
@@ -219,8 +228,10 @@ internal fun PhoneIdentityPage(server: ProactiveServer, onVerified: () -> Unit =
     // 코드 화면에서 「번호 고치기」를 눌렀다. 보낸 것과 같으면 다시 보내지 않는다.
     var editing by rememberSaveable { mutableStateOf(false) }
     var sentNumber by rememberSaveable { mutableStateOf("") }
+    var sentCountry by rememberSaveable { mutableStateOf("") }
     var sentDiscoverable by rememberSaveable { mutableStateOf(true) }
     var discoverable by rememberSaveable { mutableStateOf(phone.discoverable) }
+    var country by rememberSaveable { mutableStateOf(phone.countries.firstOrNull() ?: "82") }
     var codeId by rememberSaveable { mutableStateOf<String?>(null) }
     var code by rememberSaveable { mutableStateOf("") }
     // 기기가 켜진 뒤의 시각([elapsedMillis]).
@@ -262,15 +273,16 @@ internal fun PhoneIdentityPage(server: ProactiveServer, onVerified: () -> Unit =
         }
     }
     fun send() {
-        if (editing && codeId != null && number == sentNumber && discoverable == sentDiscoverable && left(expiresAt) > 0) {
+        if (editing && codeId != null && number == sentNumber && country == sentCountry && discoverable == sentDiscoverable && left(expiresAt) > 0) {
             editing = false
             refused = null
             return
         }
         sends++
-        call({ server.api.requestPhoneCode(it, number, discoverable) }) { sent ->
+        call({ server.api.requestPhoneCode(it, number, discoverable, country) }) { sent ->
             codeId = sent.codeId
             sentNumber = number
+            sentCountry = country
             sentDiscoverable = discoverable
             editing = false
             code = ""
@@ -334,6 +346,7 @@ internal fun PhoneIdentityPage(server: ProactiveServer, onVerified: () -> Unit =
                 )
             }
             saved == null || changing -> {
+                CountryField(phone.countries, country, { country = it; refused = null }, inset)
                 PickleField(
                     number,
                     { number = it.take(20); refused = null },
@@ -343,7 +356,7 @@ internal fun PhoneIdentityPage(server: ProactiveServer, onVerified: () -> Unit =
                 )
                 // 번호를 바꿀 때는 지금 값이 그대로라 스위치가 없다.
                 if (saved == null) SwitchRow(stringResource(Res.string.phone_identity_discoverable), discoverable, { discoverable = it }, detail = notice) else note(notice)
-                PickleButton(stringResource(Res.string.phone_identity_send), { send() }, inset, enabled = !busy && number.isNotBlank())
+                PickleButton(stringResource(Res.string.phone_identity_send), { send() }, inset, enabled = !busy && number.isNotBlank() && country in phone.countries)
             }
             else -> {
                 Text(shownNumber(saved), inset, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
@@ -384,7 +397,7 @@ internal fun PhoneIdentityPage(server: ProactiveServer, onVerified: () -> Unit =
             onConfirm = {
                 removing = false
                 call({ server.api.deleteVerifiedPhone(it) }) {
-                    loaded = VerifiedPhone(delivery = phone.delivery)
+                    loaded = VerifiedPhone(delivery = phone.delivery, countries = phone.countries)
                     discoverable = true
                 }
             },

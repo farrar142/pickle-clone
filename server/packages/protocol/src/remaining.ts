@@ -6,6 +6,22 @@ export interface ReplyQuote {
   seq?: number;
   text: string;
   deleted?: boolean;
+  /** 답장이 가리키는 말을 한 쪽. 지운 말에는 없다. */
+  role?: 'user' | 'pickle';
+}
+
+/** `PUT /v1/messages/{id}/reactions`: 이모지 반응 하나를 달거나(`on`) 뗀다. 말의 `body.reactions` 에 남는다. */
+export interface ReactionRequest {
+  emoji: string;
+  on: boolean;
+}
+
+/** 한 말에 달 수 있는 반응 가짓수. */
+export const REACTIONS_MAX = 12;
+
+/** 이모지 한 글자(국기·살색·이어 붙인 것 포함)인가. */
+export function isEmoji(value: string): boolean {
+  return value.length <= 32 && [...new Intl.Segmenter().segment(value)].length === 1 && /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u.test(value);
 }
 
 /** `GET /v1/features`: 이 서버에 있는 것. */
@@ -21,6 +37,8 @@ export interface FeaturesResponse {
   vaultForgotId: boolean;
   /** 내 MCP 서버 직접 추가(명세 19 §4). */
   mcpUserServers: boolean;
+  /** 목록에 없는 서비스의 연결을 부탁받는다. */
+  connectRequests: boolean;
 }
 
 /** 연결에서 기억한 것을 상대에게 말할지(`PATCH /v1/connections/{id}`). */
@@ -36,6 +54,8 @@ export interface McpServerView {
   name: string;
   auth: 'oauth' | 'token' | 'device' | 'none';
   status: 'none' | 'connected' | 'reconnect';
+  /** 연결한 서버만: 피클끼리 대화에서 말해도 되는지. */
+  peerShare?: PeerShare;
   /** 아래는 내가 더한 서버(명세 19 §4). */
   user?: boolean;
   host?: string;

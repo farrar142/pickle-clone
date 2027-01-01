@@ -307,7 +307,7 @@ describe.skipIf(!url)('SIP e2e(가짜 상대)', () => {
   it('거절·없는 번호·업체 오류를 나눈다', async () => {
     const dial = async (number: string) => (await call(number)).dial();
     expect(await Promise.all([NUMBER.busy, NUMBER.decline, NUMBER.unknown, NUMBER.unavailable].map(dial))).toEqual([
-      { kind: 'declined' },
+      { kind: 'declined', busy: true },
       { kind: 'declined' },
       { kind: 'failed', reason: 'unknown_number' },
       { kind: 'failed', reason: 'capacity' },

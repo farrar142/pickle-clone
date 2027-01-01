@@ -55,6 +55,8 @@
 
 따로 받는 이미지(PostgreSQL, Redis, MinIO, Caddy, LiveKit, coturn)는 각 프로젝트의 라이선스를 따른다. 이 저장소가 굽는 두 이미지의 바탕은 [onkernel/kernel-images](https://github.com/onkernel/kernel-images)(Apache 2.0, 안에 neko·Chromium·리눅스 패키지가 각자의 라이선스로 들어 있다)와 [pickle-com/credential-enclave](https://github.com/pickle-com/credential-enclave)(Apache 2.0)다.
 
+vault-node 이미지는 credential-enclave 의 `protocol/src/lib.rs`·`protocol/src/vault.rs`·`enclave/src/vault/release.rs` 를 고치고 `protocol/src/same-service.json` 을 더해 지은 것이다(`deploy/vault-node/same-service.patch`).
+
 `livekit-sip` 이미지(`deploy/livekit-sip`)는 [livekit/sip](https://github.com/livekit/sip) v1.30.0(Apache 2.0, Copyright LiveKit, Inc.)에 [livekit/sip#995](https://github.com/livekit/sip/pull/995) 의 변경(`pkg/sip/outbound.go`·`outbound_test.go`)을 얹어 지은 것이다. 원본의 `LICENSE.txt`·`NOTICE` 와 고친 파일 목록(`CHANGES`)은 이미지의 `/usr/share/doc/livekit-sip/` 에 있다.
 
 풀이기 이미지(`server/Dockerfile` 의 `extractor` 단계)에는 Debian 꾸러미 [poppler](https://poppler.freedesktop.org)(GPL-2.0 또는 GPL-3.0, poppler-data 는 파일마다 다르다), [ImageMagick](https://imagemagick.org/script/license.php)(ImageMagick License), [libheif](https://github.com/strukturag/libheif)(LGPL-3.0)와 그 의존 꾸러미가 들어 있다. 라이선스 전문은 이미지의 `/usr/share/doc/<꾸러미>/copyright` 에 있다. 별도 프로그램으로 실행만 하고 이 저장소 코드에 링크하지 않는다.

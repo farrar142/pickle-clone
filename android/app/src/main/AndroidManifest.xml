@@ -20,6 +20,15 @@
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
 
+    <!-- 휴대폰 데이터와 알람(명세 21 §16.31). 종류를 켤 때만 묻는다. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+
     <!-- 시간대를 알리는 일감이 다시 켠 뒤에도 남는다. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
@@ -28,13 +37,21 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- 통화를 시스템 통화로 올려 헤드셋·차량 단추를 받는다. -->
+    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
+    <!-- 위젯의 배경음악·타이머(명세 21 §16.32). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- 지금 위치(명세 21 §16.29). 위치를 켤 때만 묻는다. 안드로이드 11 이하의 블루투스 검색에도 쓴다. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <!-- LiveKit SDK 가 넣는 영상·화면 공유 권한은 쓰지 않는다. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" tools:node="remove" />
 
     <!-- 보관함 키 옮기기(명세 13). 옮길 때만 묻는다. -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
@@ -87,6 +104,30 @@
                     android:scheme="${serverScheme}"
                     android:host="${serverHost}"
                     android:pathPrefix="/join/" />
+                <!-- 프로필 링크(명세 21 §16.7). -->
+                <data
+                    android:scheme="${serverScheme}"
+                    android:host="${serverHost}"
+                    android:pathPrefix="/u/" />
+            </intent-filter>
+            <!-- `pickle://` 로 통화·채팅·계정·초안을 연다(명세 21 §16.30). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="pickle" />
+            </intent-filter>
+            <!-- 다른 앱에서 공유한 글·사진·파일. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <!-- 기본 디지털 어시스턴트로 고를 수 있다. 길게 누르면 피클을 부른다. -->
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
         <!-- 런처 진입점. 이름은 코드 패키지와 따로 고정한다: 이름이 바뀌면 업데이트 때 홈 화면 아이콘이 사라진다. -->
@@ -131,6 +172,10 @@
                 android:resource="@xml/widget_large_info" />
         </receiver>
         <service
+            android:name=".widget.SoundService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+        <service
             android:name=".call.CallService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
@@ -166,6 +211,9 @@
         </service>
         <!-- 작업 진행 알림을 밀어서 지운 것을 적는다. -->
         <receiver
+            android:name=".push.ReplyReceiver"
+            android:exported="false" />
+        <receiver
             android:name=".push.TaskProgressDismissReceiver"
             android:exported="false" />
         <!-- md 공유: 캐시의 shared/ 파일만 다른 앱에 읽기로 건넨다 -->
@@ -178,5 +226,12 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+        <!-- 백그라운드 위치의 지오펜스. 휴대폰을 다시 켜면 다시 친다. -->
+        <receiver android:name=".LocationReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

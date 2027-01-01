@@ -2,7 +2,10 @@ import type { PickleLook } from './look.js';
 import type { LinkedPhonebookDto, PhonebookAskDto } from './phoneIdentity.js';
 import type { PeerResultKind } from './peerBundles.js';
 // 피클끼리 대화(명세 05)의 공용 타입과 값 검사. 서버의 모든 덩어리가 이것만 본다.
+import { luhn } from './luhn.js';
 import { ALIAS_CHARS } from './names.js';
+
+export { luhn };
 
 /** 연락처 단계. 뒤로 갈수록 가깝다. */
 export const CONTACT_LEVELS = ['stranger', 'acquaintance', 'close', 'all'] as const;
@@ -11,11 +14,10 @@ export const levelAtLeast = (level: ContactLevel, min: ContactLevel): boolean =>
 
 export const FACT_CATEGORIES = ['general', 'hobby', 'schedule', 'place', 'health', 'money', 'relationship', 'belief', 'other'] as const;
 export type FactCategory = (typeof FACT_CATEGORIES)[number];
-/** 분류마다 처음 정하는 「누구까지」(명세 §6). */
-export const categoryMinLevel = (c: FactCategory): ContactLevel =>
-  c === 'general' || c === 'hobby' ? 'acquaintance' : c === 'schedule' || c === 'place' ? 'close' : 'all';
+/** 분류마다 처음 정하는 「누구까지」(명세 21 §16.15): 취향은 알고 지내는 사이, 근황은 친한 사이, 일정 내용·위치와 민감한 것은 전부 공유. */
+export const categoryMinLevel = (c: FactCategory): ContactLevel => (c === 'hobby' ? 'acquaintance' : c === 'general' ? 'close' : 'all');
 /** 이 분류는 `all` 아래로 내릴 수 없다(DB check 와 같다). */
-export const isSensitiveCategory = (c: FactCategory): boolean => categoryMinLevel(c) === 'all';
+export const isSensitiveCategory = (c: FactCategory): boolean => c !== 'general' && c !== 'hobby' && c !== 'schedule' && c !== 'place';
 
 export const ERRAND_STATES = ['held', 'active', 'waiting_owner', 'closed'] as const;
 export type ErrandState = (typeof ERRAND_STATES)[number];
@@ -89,16 +91,6 @@ export function maskCardNumbers(text: string): string {
   return text.replace(/\d(?:[ -]?\d){12,18}/g, (m) => (luhn(m.replace(/[ -]/g, '')) ? '[가림]' : m));
 }
 
-function luhn(digits: string): boolean {
-  let sum = 0;
-  for (let i = 0; i < digits.length; i++) {
-    let d = Number(digits[digits.length - 1 - i]);
-    if (i % 2 === 1) d = d * 2 > 9 ? d * 2 - 9 : d * 2;
-    sum += d;
-  }
-  return sum % 10 === 0;
-}
-
 // --- API(명세 §11). 시각은 ISO 8601 이다. ---
 
 export interface ContactIdResponse {
@@ -122,6 +114,8 @@ export interface ContactDto {
   muted: boolean;
   /** 주소록의 번호로 자동 추가했다(명세 17). */
   fromPhonebook?: boolean;
+  /** 아직 친구가 아니다: `pending` 은 보낸 요청을 기다리는 중, `none` 은 상대의 연락처에 내가 없다. 친구면 없다. */
+  friend?: 'pending' | 'none';
   /** 이어진 주소록 항목. 있으면 화면의 이름은 `phonebook.name` 이다. */
   phonebook?: LinkedPhonebookDto | null;
 }
@@ -130,6 +124,28 @@ export interface ContactDto {
 export interface SharingDefaults {
   invite: ContactLevel;
   phonebook: ContactLevel;
+  /** 「추천에 나 보이기」. 미성년 계정과 생년월일이 없는 계정에는 없다(명세 21 §16.16). */
+  suggestMe?: boolean;
+  /** 「생일을 친구에게 보이기」. 생년월일이 없으면 없다. */
+  birthdayVisible?: boolean;
+  /** 생년월일을 넣으면 위 두 설정을 쓸 수 있다. */
+  needsBirthDate?: true;
+}
+
+/** 친구의 생일(명세 21 §16.16). 해는 없다. */
+export interface FriendBirthdayDto {
+  contactId: string;
+  name: string;
+  month: number;
+  day: number;
+}
+
+/** 추천 친구. `mutual` 은 함께 아는 친구의 수다. */
+export interface FriendSuggestionDto {
+  id: string;
+  name: string;
+  mutual: number;
+  look?: PickleLook;
 }
 
 export interface ContactsResponse {
@@ -185,7 +201,9 @@ export interface QuestionDto {
 
 export interface ErrandDetailDto extends ErrandSummaryDto {
   contactName: string;
-  messages: Array<{ mine: boolean; text: string; at: string }>;
+  /** 상대가 내 연락처에 있으면 그 연락처. */
+  contactId?: string;
+  messages: Array<{ n: number; mine: boolean; text: string; at: string }>;
   question: QuestionDto | null;
   proposals: ProposalDto[];
   /** 내가 끝내면 상대에게 알림이 가는가. 끝난 용건에는 없다. */
@@ -215,6 +233,17 @@ export interface FactsResponse {
   facts: FactDto[];
 }
 
+/** 받은 친구 요청(명세 21 §6). */
+export interface FriendRequestDto {
+  id: string;
+  name: string;
+  createdAt: string;
+  look?: PickleLook;
+}
+
+/** 「말하지 않는 것」의 기본 줄(명세 21 §5). `never_items.builtin` 인 줄은 저장한 글 대신 이 글을 화면 언어로 옮겨 낸다. */
+export const NEVER_DEFAULT = '카드 번호, 비밀번호, 인증번호처럼 알려지면 안 되는 값';
+
 export interface NeverItemDto {
   id: string;
   text: string;
@@ -232,4 +261,8 @@ export type PeerPushData = {
   /** 「{별명}님 일로 확인이 필요해요」 같은 알림 제목. */
   title: string;
   body?: string;
+  /** 상대 피클과의 대화가 시작됐다는 알림(명세 21 §16.21). 앱은 다른 분류로 띄운다. */
+  start?: '1';
+  /** 카드에서 답해야 하는 질문·확인. 앱은 이 알림에 답장을 달지 않는다. */
+  ask?: '1';
 };

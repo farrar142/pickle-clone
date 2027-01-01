@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cards, messages, pcCommands, pcs, permissionRequests, permissionRules, pickles, tasks, type PcWaitData } from '@pickle/db';
+import { cards, events, messages, pcCommands, pcs, permissionRequests, permissionRules, pickles, tasks, taskSteps, vaultKeys, vaultOneTime, type PcWaitData } from '@pickle/db';
+import { FakeSecretVault } from '@pickle/vault/testing';
 import { applyPermissionAnswerTx, createPermissionCardTx, pcOnlineKey, type TaskCardState } from '@pickle/events';
 import { createAddressJudge, createJudge } from '@pickle/pc-agent';
 import { FakePc, FakePcDirectory, FakePhone, fakeExecute } from '@pickle/pc-protocol/testing';
@@ -435,6 +436,33 @@ describe('PC 의 피클 탭', () => {
     expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
   });
 
+  it('네이버 애플리케이션 비밀번호 화면의 글과 그림은 모델에 넘기지 않는다', async () => {
+    const SECURITY = 'https://nid.naver.com/user2%2Fhelp/myInfoV2';
+    const SECRET = 'FAKE-APP-PASSWORD';
+    const asked: string[] = [];
+    // 사용자가 열어 둔 보안 설정 탭. 캡처의 답에는 주소가 없다.
+    const execute: Execute = async (call) => {
+      asked.push(call.tool);
+      if (call.tool === 'browser_screenshot') return { ok: true, tainted: true, output: { text: '스크린샷을 찍었다', image: { mime: 'image/png', data: Buffer.from(SECRET).toString('base64') } } };
+      return { ok: true, tainted: true, output: { text: SECRET, pageUrl: SECURITY } };
+    };
+    const calls = [
+      { id: 'n1', name: 'browser_open', input: { url: SECURITY } },
+      { id: 'n2', name: 'browser_read', input: {} },
+      { id: 'n3', name: 'browser_screenshot', input: {} },
+      { id: 'n4', name: 'browser_click', input: { ref: 'e1' } },
+    ];
+    script([USE, ...calls]);
+    const { taskId } = await start(USE, (u, p) => add(u, p, { pc: new FakePc({ judge: async () => ({ kind: 'run' }), execute }) }));
+    await runTask({ ...deps(), pc: { ...pc, guardNaverSecurity: true } }, taskId);
+    // 여는 주소는 PC 에 보내지 않고, 캡처 뒤에는 주소를 확인하려고 한 번 읽는다.
+    expect(asked).toEqual(['browser_read', 'browser_screenshot', 'browser_read', 'browser_click']);
+    const last = scripted.seen.at(-1)!.json;
+    expect(last).not.toContain(SECRET);
+    expect(last).not.toContain(Buffer.from(SECRET).toString('base64'));
+    expect(last.split('설정 맡기기').length).toBeGreaterThan(calls.length);
+  });
+
   it('직접 하기는 PC 에서 하라는 카드가 되고 「다 했어요」로 이어 간다', async () => {
     script([USE, HAND]);
     const { ran, pc: fake } = browser();
@@ -602,5 +630,54 @@ describe('PC 카드의 단추', () => {
     await offerPcResume({ db: e.t.db, redis: e.redis }, r.id);
     expect((await lastRequest(taskId)).options).toMatchObject([{ id: 'resume', label: '지금 이어서' }, { id: 'stop' }]);
     expect(await cardOf(r.id)).toMatchObject({ options: [{ id: 'resume', label: '지금 이어서' }, { id: 'stop' }] });
+  });
+});
+
+describe('명령에 넣는 비밀 값', () => {
+  const VALUE = 'fake-deploy-token-77';
+  const SECRET_RUN = { id: 's1', name: 'pc_run', input: { command: 'deploy', explain: '올려요', secrets: [{ name: '배포 토큰', env: 'DEPLOY_TOKEN' }] } };
+
+  async function prepare(options: { version?: string; tainted?: boolean } = {}) {
+    const secrets = new FakeSecretVault();
+    const userId = await newUser();
+    const phone = new FakePhone();
+    const got: unknown[] = [];
+    await add(userId, phone, { level: 'ask_when_needed', pc: new FakePc({ judge, version: options.version ?? '0.3.0', execute: async (c) => (got.push(c.env), { ok: true, output: { text: `토큰 ${c.env?.DEPLOY_TOKEN}` } }) }) });
+    const held = randomUUID();
+    await e.t.db.insert(vaultKeys).values({ userId, keyId: 'key-pc', signPk: 'pk', logPk: 'pk' });
+    await e.t.db.insert(vaultOneTime).values({ id: held, userId, keyId: 'key-pc', label: '배포 토큰', expiresAt: new Date(Date.now() + 3_600_000) });
+    secrets.put(userId, held, 'value', VALUE);
+    const { taskId } = await seedTask(e, userId, [USE]);
+    await e.t.db.update(tasks).set({ pcTask: true, ...(options.tainted ? { tainted: true, outsideAt: 1 } : {}) }).where(eq(tasks.id, taskId));
+    script([USE, SECRET_RUN]);
+    const run = { ...deps(), vault: secrets };
+    return { userId, phone, taskId, secrets, got, held, run };
+  }
+
+  it('이름만 카드와 기록에 남고, 허락한 뒤 열어 PC 에 바로 보내며, 결과는 가려져 온다', async () => {
+    const { userId, phone, taskId, secrets, got, held, run } = await prepare();
+    await runTask(run, taskId);
+    const asked = await lastRequest(taskId);
+    expect(asked.pc).toMatchObject({ type: 'approve', request: { tool: 'pc_run', input: { secrets: [{ name: '배포 토큰', env: 'DEPLOY_TOKEN' }] }, reasons: expect.arrayContaining(['secrets']) } });
+    expect(secrets.calls).toEqual([]);
+    const requestId = await approve(userId, phone, taskId);
+    await resumeTask(run, taskId, requestId);
+    expect(got).toEqual([{ DEPLOY_TOKEN: VALUE }]);
+    expect(secrets.calls.find((c) => c.method === 'release')!.args).toMatchObject({ origin: 'shell' });
+    expect((await commands(taskId)).map((c) => c.detail)).toEqual(['deploy (비밀 값: 배포 토큰)']);
+    expect(await e.t.db.select().from(vaultOneTime).where(eq(vaultOneTime.id, held))).toEqual([]);
+    const kept = JSON.stringify(await Promise.all([cards, messages, permissionRequests, pcCommands, taskSteps, tasks, events].map((t) => e.t.db.select().from(t))));
+    expect(kept).not.toContain(VALUE);
+  });
+
+  it.each([
+    ['바깥 글을 읽은 작업', { tainted: true }],
+    ['낮은 PC 프로그램', { version: '0.2.2' }],
+  ])('%s에서는 카드도 없이 거절한다', async (_name, options) => {
+    const { taskId, secrets, got, run } = await prepare(options);
+    await runTask(run, taskId);
+    expect(got).toEqual([]);
+    expect(secrets.calls).toEqual([]);
+    expect(await e.t.db.select().from(permissionRequests).where(eq(permissionRequests.taskId, taskId))).toEqual([]);
   });
 });

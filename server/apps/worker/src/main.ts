@@ -1,9 +1,14 @@
-import { createDb, databaseUrlFromEnv, isPcTask } from '@pickle/db';
+import './stubGuard.js';
+import { lt } from 'drizzle-orm';
+import { loadTravel } from '@pickle/core/travel/services.js';
+import { peerWhere } from '@pickle/core/travel/where.js';
+import { joinPeerApps, peerPhoneData } from '@pickle/core/peer/phoneData.js';
+import { createDb, databaseUrlFromEnv, isPcTask, staffAccessLogs } from '@pickle/db';
 import { checkLlmBaseUrl, checkLlmConfig, createModelRouter, loadLlmConfig, loadModelProviders } from '@pickle/agent';
-import { createPeerTasks, createRedis, WsPcDirectory, NO_PEER_TASKS, type PeerDeps, openStagingModels, smsSenderDaysLeft, sweepAttachments, sweepPhonebook, sweepPhoneRecords } from '@pickle/events';
+import { createPeerTasks, createRedis, WsPcDirectory, NO_PEER_TASKS, type PeerDeps, openStagingModels, smsSenderDaysLeft, sweepAttachments, sweepPhonebook, sweepPhoneRecords, sweepLocations } from '@pickle/events';
 import { createQueues } from '@pickle/queues';
 import { DEFAULT_PREFIX } from '@pickle/queues';
-import { loadCallSettings, loadConnectSettings, phoneIdentityOn } from '@pickle/protocol';
+import { loadCallSettings, loadConnectSettings, phoneIdentityOn, waitlistKeepDays } from '@pickle/protocol';
 import { LiveKitRooms } from '@pickle/voice';
 import { HttpLauncher, KernelFs, NekoLiveStream, stillThere, whileMine } from '@pickle/computer';
 import { MinioStore, minioConfigFromEnv } from '@pickle/storage';
@@ -13,10 +18,12 @@ import { httpFileExtractor } from '@pickle/core/base/httpFileExtractor.js';
 import type { Features } from '@pickle/core/base/feature.js';
 import { scheduledListFeature } from '@pickle/core/chat/scheduledList.js';
 import { automationFeature } from './automation/feature.js';
+import { lookUpFeature } from './chat/lookUp.js';
 import { FEATURES, TOOL_FEATURES } from './features.js';
 import { unavailableComputer } from './computer/computer.js';
 import { LauncherComputer, launcherWorkspace } from './computer/launcherComputer.js';
 import { createSpeaker } from '@pickle/core/peer/speaker.js';
+import { peerLookUp } from './connect/lookUp.js';
 import { sweepLoginStates } from './computer/loginState.js';
 import { createPush } from '@pickle/core/notify/push.js';
 import { PROGRESS_TICK_MS, reconcileTaskProgress } from '@pickle/core/notify/progress.js';
@@ -35,11 +42,18 @@ import { startWorkers } from './workers.js';
 import { withinAccess } from './purchase/vaultAccess.js';
 import { RevokeLocked, sweepDeletions, type DeletionDeps } from './account/deletion.js';
 import { deletionSettings, openLedger } from './account/settings.js';
-import { ConnectionClosed, openRefreshToken, revokeToken } from '@pickle/core/connect/google.js';
+import { ConnectionClosed, revokeGoogle } from '@pickle/core/connect/google.js';
 import { McpClosed, releaseRecord } from '@pickle/core/mcp/connection.js';
 import { guardedFetch } from '@pickle/core/mcp/fetch.js';
 import { findUserServer, isUserServerId, userServerConfig } from '@pickle/core/mcp/userServers.js';
 import { mcpSettings } from '@pickle/core/mcp/tools.js';
+import { financeProvider } from '@pickle/core/connect/finance/index.js';
+import { walletProvider } from '@pickle/core/purchase/wallet.js';
+import { peerFinance } from '@pickle/core/connect/finance/peer.js';
+import { revokeFinance } from '@pickle/core/connect/finance/token.js';
+import { listedServers } from '@pickle/core/mcp/listed.js';
+import { peerMcpApps } from '@pickle/core/mcp/peer.js';
+import { peerPhoneContacts } from '@pickle/core/peer/phoneContacts.js';
 import type { VaultRecord } from '@pickle/vault';
 
 const llmBase = checkLlmBaseUrl();
@@ -91,9 +105,12 @@ const peerTasks = launcher ? createPeerTasks({ computerQueue: queues.computerQue
 const peer: PeerDeps = { db: handle.db, redis, now: () => new Date(), transport: queues.peerTransport, tasks: peerTasks, changed: queues.peerChanged };
 const push = createPush(handle.db, process.env, redis);
 const pcDirectory = config.pcEnabled ? new WsPcDirectory(handle.db, redis) : undefined;
-const pc = pcDirectory ? { directory: pcDirectory } : undefined;
+const pc = pcDirectory ? { directory: pcDirectory, guardNaverSecurity: process.env.NAVER_SETUP_ENABLED === '1' } : undefined;
 // 여섯째 조각(연결·예약)과 일곱째 조각(통화)은 각각 설정이 켜진 배포에만 올린다.
 const connect = loadConnectSettings(process.env);
+// 금융 계좌는 업체를 고른 배포에만(명세 21 §16.36).
+const finance = financeProvider(process.env);
+const wallet = walletProvider(process.env, redis);
 const calls = loadCallSettings(process.env);
 if (calls.phoneInvalid.length > 0) console.warn(`[phone] 회선 값이 빠졌거나 틀려 전화를 끕니다: ${calls.phoneInvalid.join(', ')}`);
 // 자동화는 연결과 같은 배포에만 올린다. 끈 채로도 올려야 안 끝난 실행을 닫는다(명세 11 §14).
@@ -101,11 +118,13 @@ const automations = connect.enabled ? [automationFeature({ enabled: process.env.
 // 번호 연락처는 연결·통화와 따로 켠다(명세 15 §6).
 const phonebookKey = process.env.PHONEBOOK_KEY?.trim() || undefined;
 // 목록은 예약·자동화 뒤에 둔다: 같은 응답에서 만들고 지운 것이 담긴다.
-const featureList = [...(connect.enabled ? [...FEATURES, ...automations, scheduledListFeature] : []), ...(phonebookKey ? [phonebookFeature(phonebookKey)] : []), ...(calls.enabled ? callFeatures({ settings: calls, queues, computer: !!launcher, ...(phonebookKey ? { phonebookKey } : {}) }) : []), ...TOOL_FEATURES];
-const features: Features = { list: featureList, deps: { db: handle.db, redis, now: () => new Date(), router, push, connect, queues, phonebook: !!phonebookKey, ...(vault ? { vault } : {}), ...(store ? { store } : {}), ...(extractor ? { extractor } : {}) } };
+const travelPlace = loadTravel(process.env).place;
+const featureList = [...(connect.enabled ? [...FEATURES, ...automations, scheduledListFeature] : [lookUpFeature]), ...(phonebookKey ? [phonebookFeature(phonebookKey)] : []), ...(calls.enabled ? callFeatures({ settings: calls, queues, computer: !!launcher, ...(phonebookKey ? { phonebookKey } : {}) }) : []), ...TOOL_FEATURES];
+const features: Features = { list: featureList, deps: { db: handle.db, redis, now: () => new Date(), router, push, connect, queues, phonebook: !!phonebookKey, finance, ...(vault ? { vault } : {}), ...(store ? { store } : {}), ...(extractor ? { extractor } : {}) } };
 const workers = startWorkers({
   db: handle.db,
   redis,
+  ...(wallet ? { wallet } : {}),
   chatConcurrency: config.chatConcurrency,
   push,
   features,
@@ -113,7 +132,12 @@ const workers = startWorkers({
   computerConcurrency: config.computerSlots,
   slotlessConcurrency: config.slotlessTasks,
   router,
-  speaker: createSpeaker({ db: handle.db, redis, router }),
+  speaker: createSpeaker({
+    db: handle.db,
+    redis,
+    router,
+    ...(connect.enabled ? { connected: { providers: connect.personalDataProviders, read: (userId, args) => peerLookUp(features.deps, userId, args), ...(travelPlace ? { where: peerWhere(features.deps, travelPlace) } : {}), apps: joinPeerApps(peerMcpApps(features.deps, mcpSettings), peerPhoneData(features.deps), peerFinance(features.deps)), ...(phonebookKey ? { contacts: peerPhoneContacts(handle.db, phonebookKey) } : {}) } } : {}),
+  }),
   peerTasks,
   ...(phonebookKey && phoneIdentityOn(process.env) ? { phoneIdentityKey: phonebookKey } : {}),
   ...(store ? { store } : {}),
@@ -125,13 +149,16 @@ const workers = startWorkers({
   ...(pc ? { pc, pcQueue: queues.pcQueue } : {}),
   computer: launcher ? new LauncherComputer({ launcher, ...(store ? { outputsFor: (u) => storeOutputs(store, u) } : {}) }) : unavailableComputer,
   ...(launcher ? { workspace: launcherWorkspace(launcher) } : {}),
-  runTurn: createTurnRunner(router, { peer, vault: !!vault, ...(process.env.ACCOUNT_DELETION_ENABLED === '1' ? { accountDeletion: true } : {}), ...(store ? { files: { store, ...(extractor ? { extractor } : {}) } } : {}), features, ...(launcher ? { computerQueue: queues.computerQueue } : {}), ...(pc ? { pc: true } : {}) }),
+  runTurn: createTurnRunner(router, { peer, noticeQueue: queues.notice, vault: !!vault, ...(process.env.ACCOUNT_DELETION_ENABLED === '1' ? { accountDeletion: true } : {}), ...(store ? { files: { store, ...(extractor ? { extractor } : {}) } } : {}), features, ...(launcher ? { computerQueue: queues.computerQueue } : {}), ...(pc ? { pc: true } : {}) }),
 });
 
 // 용건의 만료·24시간 알림·빠진 차례(명세 05 §5).
 const progressSender = setInterval(() => void reconcileTaskProgress({ db: handle.db, redis, push }).catch((e) => console.error('[worker] 진행 알림 실패', e)), PROGRESS_TICK_MS);
 const peerSweeper = setInterval(() => void workers.sweepPeer().catch((e) => console.error('[worker] 용건 정리 실패', e)), 60_000);
 peerSweeper.unref();
+
+const birthdaySweeper = setInterval(() => void workers.sweepBirthdays().catch((e) => console.error('[worker] 생일 알림 실패', (e as Error).name)), 10 * 60_000);
+birthdaySweeper.unref();
 
 // 시험 시계(DEV_CLOCK_ALLOW)를 켠 곳은 당긴 예약을 바로 집게 간격을 줄일 수 있다.
 const sweepMs = (process.env.DEV_CLOCK_ALLOW === '1' && Number(process.env.FEATURE_SWEEP_MS)) || 30_000;
@@ -171,6 +198,8 @@ const requeuer = setInterval(() => {
   void workers.sweepPc().catch((e) => console.error('[worker] PC 정리 실패', e));
   if (loginStates) void sweepLoginStates({ db: handle.db, store: loginStates }).catch((e) => console.error('[worker] 만료된 로그인 상태 지우기 실패', (e as Error).name));
   if (vault) void discardOneTime(handle.db, vault).catch((e) => console.error('[worker] 맡긴 값 거두기 실패', (e as Error).name));
+  // 직원 열람 기록은 1년 둔다(명세 21 §16.24).
+  void handle.db.delete(staffAccessLogs).where(lt(staffAccessLogs.createdAt, new Date(Date.now() - 365 * 24 * 60 * 60_000))).catch((e) => console.error('[worker] 열람 기록 정리 실패', (e as Error).name));
   if (store) void sweepAttachments({ db: handle.db, redis, store }, new Date()).catch((e) => console.error('[worker] 첨부 정리 실패', (e as Error).name));
 }, 60_000);
 requeuer.unref();
@@ -181,10 +210,10 @@ staleCloser.unref();
 // 계정 삭제의 뒤처리(명세 16 §7). 스위치를 꺼도 이미 접수한 것은 끝낸다.
 const revoke = vault && connect.google
   ? async (row: Parameters<NonNullable<DeletionDeps['revoke']>>[0]) => {
-      const token = await openRefreshToken({ vault }, row, '계정 삭제').catch((e: unknown) => {
+      const revoked = await revokeGoogle({ vault, connect }, row, '계정 삭제').catch((e: unknown) => {
         throw e instanceof ConnectionClosed && e.reason === 'locked' ? new RevokeLocked() : e;
       });
-      if (!(await revokeToken(connect.google!, token))) throw new Error('revoke');
+      if (!revoked) throw new Error('revoke');
     }
   : undefined;
 const mcpFetch = guardedFetch(mcpSettings);
@@ -192,14 +221,21 @@ const mcpUserFetch = guardedFetch(mcpSettings.user);
 const revokeMcp = vault
   ? async (row: Parameters<NonNullable<DeletionDeps['revokeMcp']>>[0]) => {
       const added = isUserServerId(row.serverId) ? await findUserServer(handle.db, row.userId, row.serverId) : null;
-      const server = added ? userServerConfig(added) : mcpSettings.servers.find((s) => s.id === row.serverId);
-      await releaseRecord(vault, { userId: row.userId, record: row.keyRecord as VaultRecord, server, fetch: added ? mcpUserFetch : mcpFetch, revoke: true, context: '계정 삭제' }).catch((e: unknown) => {
+      const server = added ? userServerConfig(added) : (await listedServers(handle.db, mcpSettings, [row.serverId])).find((s) => s.id === row.serverId);
+      await releaseRecord(vault, { userId: row.userId, record: row.keyRecord as VaultRecord, server, fetch: added ? mcpUserFetch : mcpFetch, revoke: true, context: '계정 삭제', env: mcpSettings.env }).catch((e: unknown) => {
         throw e instanceof McpClosed && e.reason === 'locked' ? new RevokeLocked() : e;
       });
     }
   : undefined;
+const revokeFinanceAccount = vault && finance
+  ? async (row: Parameters<NonNullable<DeletionDeps['revokeFinance']>>[0]) => {
+      await revokeFinance({ vault, finance }, row, '계정 삭제').catch((e: unknown) => {
+        throw e instanceof ConnectionClosed && e.reason === 'locked' ? new RevokeLocked() : e;
+      });
+    }
+  : undefined;
 const noLedger: DeletionDeps['ledger'] = { get: async () => null, put: async () => Promise.reject(new Error('ledger_missing')) };
-const deletion: DeletionDeps = { db: handle.db, redis, now: () => new Date(), prefix: DEFAULT_PREFIX, peer, ledger: ledger ?? noLedger, ...(calls.livekit ? { rooms: new LiveKitRooms(calls.livekit) } : {}), ...(store ? { store } : {}), ...(launcher ? { launcher } : {}), ...(loginStates ? { loginStates } : {}), ...(revoke ? { revoke } : {}), ...(revokeMcp ? { revokeMcp } : {}) };
+const deletion: DeletionDeps = { db: handle.db, redis, now: () => new Date(), prefix: DEFAULT_PREFIX, peer, ledger: ledger ?? noLedger, ...(calls.livekit ? { rooms: new LiveKitRooms(calls.livekit) } : {}), ...(store ? { store } : {}), ...(launcher ? { launcher } : {}), ...(loginStates ? { loginStates } : {}), ...(revoke ? { revoke } : {}), ...(revokeMcp ? { revokeMcp } : {}), ...(revokeFinanceAccount ? { revokeFinance: revokeFinanceAccount } : {}) };
 let deleting = false;
 const deletionSweeper = setInterval(() => {
   if (deleting) return;
@@ -209,8 +245,10 @@ const deletionSweeper = setInterval(() => {
     .finally(() => (deleting = false));
 }, 10_000);
 deletionSweeper.unref();
-const sweepPhone = () => void sweepPhoneRecords(handle.db, new Date()).catch((e) => console.error('[worker] 문자 발송 기록 정리 실패', (e as Error).name));
+const sweepPhone = () => void sweepPhoneRecords(handle.db, new Date(), waitlistKeepDays(process.env)).catch((e) => console.error('[worker] 문자 발송 기록 정리 실패', (e as Error).name));
 const phoneSweeper = setInterval(sweepPhone, 3600_000);
+const locationSweeper = setInterval(() => void sweepLocations(handle.db, new Date()).catch((e) => console.error('[worker] 지난 위치 지우기 실패', (e as Error).name)), 10 * 60_000);
+locationSweeper.unref();
 phoneSweeper.unref();
 sweepPhone();
 // 이미 저장한 주소록 채우기, 상한에 밀린 번호, 놓친 맞추기(명세 17 §5·§8).

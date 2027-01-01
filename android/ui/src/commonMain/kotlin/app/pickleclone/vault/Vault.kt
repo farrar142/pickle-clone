@@ -1,8 +1,10 @@
 package app.pickleclone.vault
 
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -11,6 +13,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import app.pickleclone.crypto.randomBytes
+import app.pickleclone.crypto.sha256
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.SessionManager
 import kotlin.concurrent.Volatile
@@ -21,25 +24,33 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.toLocalDateTime
 
-class VaultStatus(val key: KeyState, val overview: VaultOverview)
+private const val NAVER_MAIL_PROVIDER = "naver_mail"
+
+/** [otherAccount] 는 이 기기에 다른 계정의 키만 있는 것이다. */
+class VaultStatus(val key: KeyState, val overview: VaultOverview, val otherAccount: Boolean = false)
 
 /**
  * 접근 기록 화면이 보는 것. [setting] 이 null 이거나 꺼져 있으면 「접근이 꺼져 있어요」.
- * [incomplete] 는 목록을 끝까지 읽지 못한 것, [entries] 는 최신부터.
+ * [incomplete] 는 노드의 목록을 읽다가 실패한 것, [entries] 는 최신부터. [missing]·[unverified] 는 [AccessEntries] 의 것.
  */
 class AccessReport(
     val setting: Setting?,
     val usage: AccessUsage,
     val entries: List<AccessEntry>,
-    val unverified: Boolean,
+    val missing: Int,
+    val unverified: Int,
     val incomplete: Boolean,
     val items: List<VaultItemView>,
 )
 
-/** 앱이 받는 노드는 빌드 설정이 정한다. 서버 응답으로 바뀌지 않는다. */
-fun nodeVerifier(platform: String): NodeVerifier = when (platform) {
-    "local" -> LocalNodeVerifier()
-    else -> error("모르는 노드 플랫폼: $platform")
+/**
+ * 앱이 받는 노드는 빌드 설정이 정한다. 서버 응답으로 바뀌지 않는다.
+ * [trust] 가 비어 있으면 `local` 개발 노드, 있으면 그 값([NodeTrust.parse] 의 JSON, base64url)으로 확인한 봉인 실행 환경 노드만 받는다.
+ */
+fun nodeVerifier(trust: String): NodeVerifier {
+    if (trust.isBlank()) return LocalNodeVerifier()
+    val json = requireNotNull(B64u.decode(trust.trim())) { "노드 확인 설정이 base64url 이 아니다" }
+    return NitroNodeVerifier(NodeTrust.parse(json.decodeToString()))
 }
 
 /**
@@ -138,17 +149,35 @@ class Vault(
         _revision.value += 1
     }
 
+    /** 키가 같은 계정의 기기들로 동기화되는가. 찾는 데 몇 분 걸릴 수 있다고 알린다. */
+    val keysSynced: Boolean get() = keys.synced
+
+    val publicSources: Pair<String, String>? get() = verifier.publicSources
+
     suspend fun status(): VaultResult<VaultStatus> {
         val userId = userId() ?: return VaultResult.Failed(VaultError.Failed)
         val overview = when (val r = sessions.authorized { api.overview(it) }) {
             is ApiResult.Ok -> r.value
             else -> return VaultResult.Failed(errorOf(r))
         }
-        val serverKey = overview.key ?: return VaultResult.Ok(VaultStatus(KeyState.NoServerKey, overview))
+        val serverKey = overview.key ?: return withContext(io) { VaultResult.Ok(VaultStatus(KeyState.NoServerKey, overview, keys.holdsOnlyOthers(userId))) }
         return withContext(io) {
             try {
-                val mine = loadKeys(userId)?.use { it.keyId }
-                VaultResult.Ok(VaultStatus(if (mine == serverKey.keyId) KeyState.Ready else KeyState.Mismatch, overview))
+                var mine = loadKeys(userId)?.use { it.keyId }
+                // 같은 계정의 다른 기기에서 바꾼 키가 동기화돼 왔으면 그것을 쓴다.
+                if (mine != serverKey.keyId) {
+                    keys.syncedCopy(userId)?.let { copy ->
+                        val copied = AccountKeys.derive(copy).use { it.keyId }
+                        if (copied == serverKey.keyId) {
+                            keys.save(userId, copy)
+                            mine = copied
+                        }
+                        copy.fill(0)
+                    }
+                }
+                if (mine == serverKey.keyId) keys.confirm(userId)
+                val state = if (mine == serverKey.keyId) KeyState.Ready else KeyState.Mismatch
+                VaultResult.Ok(VaultStatus(state, overview, state != KeyState.Ready && keys.holdsOnlyOthers(userId)))
             } catch (_: Exception) {
                 VaultResult.Failed(VaultError.Device)
             }
@@ -180,6 +209,7 @@ class Vault(
         } ?: return VaultError.Device
         val registered = sessions.authorized { api.registerKey(it, request) }
         if (registered !is ApiResult.Ok) return errorOf(registered)
+        withContext(io) { keys.confirm(userId) }
         _revision.value += 1
         // 켜지 못해도 키는 만들어졌다. 다음에 앱을 열 때 설정 기록이 없으면 다시 켠다.
         keepAccess()
@@ -231,7 +261,7 @@ class Vault(
             when (val current = currentSetting(keys, node)) {
                 is VaultResult.Failed -> current.error
                 is VaultResult.Ok -> when {
-                    current.value == null -> change(keys, userId, node, null) { Command.Set(it, DEFAULT_DAYS) }
+                    current.value == null -> change(keys, userId, node, null, ::firstSet).takeUnless { it == VaultError.AccessOff }
                     else -> send(keys, userId, node, Command.Renew).let { if (it is VaultResult.Failed) it.error else null }
                 }
             }
@@ -242,13 +272,19 @@ class Vault(
      * 연결한 서비스의 비밀번호를 `CONN_` 기록과 `bind` 로 만든다(명세 06 §7).
      * 금고 항목으로 저장하지 않아 모델의 비밀 목록에 없다.
      */
-    suspend fun sealConnection(password: String, site: String): VaultResult<SealedConnection> {
+    suspend fun sealConnection(password: String, site: String, nodeAccount: String? = null): VaultResult<SealedConnection> {
         if (!VaultValues.isStoredValue(password)) return VaultResult.Failed(VaultError.Invalid)
         var sealed: SealedConnection? = null
         val error = withReadyKeys { keys, userId, _ ->
-            val plaintext = VaultValues.secretPlaintext(password, randomName("CONN_"), Sites.Places(listOf(site)))
+            // [nodeAccount] 가 있으면 보안 서버만 여는 메일 비밀번호 기록이다.
+            val plaintext = if (nodeAccount == null) {
+                VaultValues.secretPlaintext(password, randomName("CONN_"), Sites.Places(listOf(site)))
+            } else {
+                buildJsonObject { put("username", nodeAccount); put("password", password) }.toString().encodeToByteArray()
+            }
             val record = try {
-                Records.seal(keys, userId, RecordKind.VAULT_SECRET, plaintext)
+                if (nodeAccount == null) Records.seal(keys, userId, RecordKind.VAULT_SECRET, plaintext)
+                else Records.seal(keys, userId, RecordKind.APP_PASSWORD, plaintext, NAVER_MAIL_PROVIDER)
             } finally {
                 plaintext.fill(0)
             }
@@ -295,13 +331,16 @@ class Vault(
 
     private fun daysToTurnOn(seen: Setting?, lastOnDays: Int?): Int = seen?.takeIf { it.on }?.days ?: lastOnDays ?: DEFAULT_DAYS
 
+    /** 처음 켜기. 그 사이에 설정이 생겼으면 보내지 않는다. */
+    private fun firstSet(seen: Setting?): Command? = if (seen == null) Command.Set(null, DEFAULT_DAYS) else null
+
     /** 「설정」의 접근 유지 기간. 꺼져 있으면 [turnOn] 이 먼저다. */
-    suspend fun setDays(days: Int): VaultError? = changeSetting { Command.Set(it, days) }
+    suspend fun setDays(days: Int): VaultError? = changeSetting { seen -> seen?.takeIf { it.on }?.let { Command.Set(it, days) } }
 
     /** 「카드·연결 접근 끄기」. 저장한 항목은 남는다. */
     suspend fun turnOff(): VaultError? = changeSetting { Command.Off() }
 
-    private suspend fun changeSetting(command: (Setting?) -> Command): VaultError? = withReadyKeys { keys, userId, overview ->
+    private suspend fun changeSetting(command: (Setting?) -> Command?): VaultError? = withReadyKeys { keys, userId, overview ->
         commands.withLock {
             val node = node(overview) ?: return@withLock VaultError.Failed
             when (val current = currentSetting(keys, node)) {
@@ -368,6 +407,7 @@ class Vault(
                 setting,
                 log.usage(names, bodies, nowMs, coversWeek),
                 (entries.entries + log.settingChanges(settings.names)).sortedByDescending { it.timeMs },
+                entries.missing,
                 entries.unverified,
                 !complete,
                 overview.items,
@@ -375,6 +415,34 @@ class Vault(
             null
         }
         return report?.let { VaultResult.Ok(it) } ?: VaultResult.Failed(error ?: VaultError.Failed)
+    }
+
+    /**
+     * 백그라운드에서 깨어났을 때: 켜 둔 접근만 유지 기간을 다시 시작한다. 새로 켜거나 화면을 띄우지 않는다.
+     */
+    suspend fun onBackground() {
+        if (userId() == null || pendingStore.pending != null || now() - keptAt < BACKGROUND_GAP_MS) return
+        withReadyKeys { keys, userId, overview ->
+            commands.withLock {
+                val node = node(overview) ?: return@withLock VaultError.Failed
+                when (val current = currentSetting(keys, node)) {
+                    is VaultResult.Failed -> current.error
+                    is VaultResult.Ok -> if (current.value?.on != true) null
+                    else send(keys, userId, node, Command.Renew).let { if (it is VaultResult.Failed) it.error else null.also { keptAt = now() } }
+                }
+            }
+        }
+    }
+
+    private var keptAt = 0L
+
+    private val _logSettingsOpen = MutableStateFlow(false)
+
+    /** 접근 기록의 「설정」 시트. 여는 버튼은 화면 머리에 있다. */
+    val logSettingsOpen: StateFlow<Boolean> = _logSettingsOpen
+
+    fun showLogSettings(open: Boolean) {
+        _logSettingsOpen.value = open
     }
 
     /** 접근 카드의 「접근 켜기」. */
@@ -442,7 +510,7 @@ class Vault(
 
     fun isExpired(expiry: String): Boolean = cardExpired(expiry, thisMonth())
 
-    /** 「결제 수단」 카드([requestId])와 「카드 추가」. 번호·CVC 만 암호문에 넣고 끝 네 자리·유효기간·명의자는 서버가 평문으로 갖는다. */
+    /** 「결제 수단」 카드([requestId])와 「카드 추가」. 번호·CVC 만 암호문에 넣고 끝 네 자리·유효기간·명의자·우편번호는 서버가 평문으로 갖는다. */
     suspend fun saveCard(requestId: String?, card: CardInput): VaultError? {
         val number = card.number.filterNot { it == ' ' || it == '-' }
         val expiry = cardExpiry(card.expiry)
@@ -456,7 +524,7 @@ class Vault(
             } finally {
                 plaintext.fill(0)
             }
-            save(requestId, SaveItemRequest(kind = "card", record = record, card = CardPublic(number.takeLast(4), expiry, holder)))
+            save(requestId, SaveItemRequest(kind = "card", record = record, card = CardPublic(number.takeLast(4), expiry, holder, card.zip.trim().ifEmpty { null })))
         }
     }
 
@@ -473,12 +541,25 @@ class Vault(
             }.getOrDefault(false)
         }
 
-    /** 비밀 정보 카드의 「저장」([requestId])과 「비밀 정보 추가」. */
+    /** 비밀 정보 카드의 「저장」([requestId])과 「비밀 정보 추가」. [sites] 가 비면 「특정 사이트에서만 사용」을 끈 것이다. */
     suspend fun saveSecret(requestId: String?, label: String, value: String, sites: List<String>, allowPlain: Boolean): VaultError? {
         val name = label.trim()
         if (name.isEmpty() || name.length > 80 || !VaultValues.isStoredValue(value) || !validSites(sites)) return VaultError.Invalid
         return withReadyKeys { keys, userId, _ ->
-            save(requestId, secretItem(keys, userId, name, randomName("SECRET_"), value, sites, allowPlain))
+            val make = { secretItem(keys, userId, name, randomName("SECRET_"), value, sites, allowPlain) }
+            if (requestId != null) save(requestId, make()) else add(listOf(userId, "secret", name, value, allowPlain.toString()) + sites, make)
+        }
+    }
+
+    /** 「개인 정보 추가」: 주소·전화처럼 피클이 일에 필요할 때 읽는 값. 사이트를 정하지 않는다. */
+    suspend fun saveInfo(label: String, value: String): VaultError? {
+        val name = label.trim()
+        if (name.isEmpty() || name.length > 80 || !VaultValues.isStoredValue(value)) return VaultError.Invalid
+        return withReadyKeys { keys, userId, _ ->
+            add(listOf(userId, "info", name, value)) {
+                val item = secretItem(keys, userId, name, randomName("SECRET_"), value, emptyList(), false)
+                SaveItemRequest(kind = "info", record = item.record, bind = item.bind, label = name)
+            }
         }
     }
 
@@ -515,11 +596,11 @@ class Vault(
 
     /**
      * 인증번호의 「확인」과 「맡기기」(명세 §5): 접근을 늘린 뒤 노드 메모리에 맡기고(`deposit`) id 만 api 에 답한다.
-     * 접근이 꺼져 있으면 아무것도 맡기지 않고 [VaultError.AccessOff].
+     * 접근이 꺼져 있으면 아무것도 맡기지 않고 [VaultError.AccessOff]. [site] 가 `null` 이면 사이트를 정하지 않는다.
      */
-    suspend fun handOver(requestId: String, site: String, value: String): VaultError? {
-        val stored = storedSite(site)
-        if (!VaultValues.isOneTimeValue(value) || !VaultValues.isHost(stored)) return VaultError.Invalid
+    suspend fun handOver(requestId: String, site: String?, value: String, typedInChat: Boolean = false): VaultError? {
+        val stored = site?.let(::storedSite)
+        if (!VaultValues.isOneTimeValue(value) || stored != null && !VaultValues.isHost(stored)) return VaultError.Invalid
         return withReadyKeys { keys, userId, overview ->
             val id = B64u.encode(randomBytes(16))
             val deposited = commands.withLock {
@@ -529,7 +610,7 @@ class Vault(
                     is VaultResult.Failed -> return@withLock r.error
                 }
                 if (current == null) {
-                    change(keys, userId, node, null) { Command.Set(it, DEFAULT_DAYS) }?.let { return@withLock it }
+                    change(keys, userId, node, null, ::firstSet)?.let { return@withLock it }
                 } else {
                     if (!current.on) return@withLock VaultError.AccessOff
                     when (val r = send(keys, userId, node, Command.Renew)) {
@@ -537,13 +618,13 @@ class Vault(
                         is VaultResult.Ok -> if (!r.value.ok) return@withLock VaultError.AccessOff
                     }
                 }
-                val deposit = Command.Deposit(id, randomName("ONCE_"), Sites.Places(listOf(stored)), value)
+                val deposit = Command.Deposit(id, randomName("ONCE_"), stored?.let { Sites.Places(listOf(it)) } ?: Sites.Everywhere, value)
                 when (val r = send(keys, userId, node, deposit)) {
                     is VaultResult.Failed -> r.error
                     is VaultResult.Ok -> if (r.value.ok) null else VaultError.Failed
                 }
             }
-            deposited ?: answer { api.completeOneTime(it, requestId, id) }
+            deposited ?: answer { api.completeOneTime(it, requestId, id, typedInChat) }
         }
     }
 
@@ -556,10 +637,25 @@ class Vault(
         }
     }
 
+    /** 사이트를 정하지 않은 비밀 값을 처음 넣는 곳의 「이곳에 넣기」(21 §9). */
+    suspend fun confirmItemSite(requestId: String, recordId: String, chain: List<String>): VaultError? {
+        if (chain.isEmpty() || !chain.all(VaultValues::isHost)) return VaultError.Failed
+        return withReadyKeys { keys, userId, _ ->
+            val bind = Bind.itemSite(keys, userId, recordId, chain)
+            answer { api.completeCardSite(it, requestId, bind) }
+        }
+    }
+
     suspend fun deleteItem(id: String): VaultError? = call { api.deleteItem(it, id) }.also { if (it == null) _revision.value += 1 }
 
     /** 닫기(`closed`)와 「모르겠어요」(`forgot`). [what] 은 모르는 것이 아이디일 때 `username`. */
     suspend fun dismiss(requestId: String, reason: String = "closed", what: String? = null): VaultError? = answer { api.dismiss(it, requestId, reason, what) }
+
+    /** 외부 간편결제. 서버에 구현이 없거나 못 물으면 null 이고 화면에 줄이 없다. */
+    suspend fun wallet(): WalletView? = (sessions.authorized { api.wallet(it) } as? ApiResult.Ok)?.value
+
+    /** 연결을 시작한다. 실패하면 null. */
+    suspend fun connectWallet(): WalletConnect? = (sessions.authorized { api.connectWallet(it) } as? ApiResult.Ok)?.value
 
     /** 서버가 「아이디를 모르겠어요」를 받는가. 못 물으면 아니다. */
     suspend fun canForgetUsername(): Boolean = (sessions.authorized { api.features(it) } as? ApiResult.Ok)?.value?.vaultForgotId == true
@@ -570,11 +666,21 @@ class Vault(
         return error
     }
 
+    /** 저장했다는 답을 받지 못한 「더하기」. 열쇠는 내용의 해시다. */
+    private val unanswered = mutableMapOf<String, SaveItemRequest>()
+
+    /** 같은 내용을 다시 누르면 같은 기록을 보내 하나만 남는다. */
+    private suspend fun add(content: List<String>, make: () -> SaveItemRequest): VaultError? {
+        val key = B64u.encode(sha256(content.joinToString("\u0000").encodeToByteArray()))
+        val item = unanswered.getOrPut(key, make)
+        return save(null, item).also { if (it == null) unanswered.remove(key) }
+    }
+
     private fun validSites(sites: List<String>) =
-        sites.size in 1..8 && sites.distinct().size == sites.size && sites.all { VaultValues.isHost(it) }
+        sites.size <= 8 && sites.distinct().size == sites.size && sites.all { VaultValues.isHost(it) }
 
     private fun secretItem(keys: AccountKeys, userId: String, label: String, name: String, value: String, sites: List<String>, allowPlain: Boolean): SaveItemRequest {
-        val plaintext = VaultValues.secretPlaintext(value, name, Sites.Places(sites))
+        val plaintext = VaultValues.secretPlaintext(value, name, if (sites.isEmpty()) Sites.Everywhere else Sites.Places(sites))
         val record = try {
             Records.seal(keys, userId, RecordKind.VAULT_SECRET, plaintext)
         } finally {
@@ -663,11 +769,15 @@ class Vault(
         return VaultResult.Failed(VaultError.Failed)
     }
 
-    /** `set`·`off`. `setting_changed` 면 다시 읽고 한 번 더 한다. */
-    private suspend fun change(keys: AccountKeys, userId: String, node: VerifiedNode, seen: Setting?, command: (Setting?) -> Command): VaultError? {
+    /**
+     * `set`·`off`. `setting_changed` 면 다시 읽고 한 번 더 한다. [command] 가 null 이면 보내지 않고,
+     * 지금 설정이 켜져 있지 않으면 [VaultError.AccessOff] 다.
+     */
+    private suspend fun change(keys: AccountKeys, userId: String, node: VerifiedNode, seen: Setting?, command: (Setting?) -> Command?): VaultError? {
         var current = seen
         repeat(2) { attempt ->
-            val reply = when (val r = send(keys, userId, node, command(current))) {
+            val next = command(current) ?: return if (current?.on == true) null else VaultError.AccessOff
+            val reply = when (val r = send(keys, userId, node, next)) {
                 is VaultResult.Ok -> r.value
                 is VaultResult.Failed -> return r.error
             }
@@ -735,6 +845,7 @@ class Vault(
     private companion object {
         const val DEFAULT_DAYS = 30
         const val MAX_LIST_PAGES = 100
+        const val BACKGROUND_GAP_MS = 3_600_000L
         const val MAX_EVENT_PAGES = 20
         const val EVENT_PAGE = 100
         const val WEEK_MS = 7 * 86_400_000L

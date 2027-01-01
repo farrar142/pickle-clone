@@ -6,9 +6,9 @@ export interface WorkerConfig {
   chatConcurrency: number;
   /** launcher 주소. 없으면 컴퓨터가 없는 배포(대화만, 컴퓨터 도구는 모델에 보이지 않는다). */
   launcherUrl: string | null;
-  permission: { holdSeconds: number; maxWaiting: number; maxAsksPerTask: number; maxHolding: number };
+  permission: { holdSeconds: number; maxWaiting: number; maxAsksPerTask: number; maxHolding: number; maxTakeovers: number };
   /** 브라우저 직접 조작(`LIVE_PUBLIC_URL` 이 있고 launcher 가 있는 배포). 없으면 `null`. */
-  live: { holdSeconds: number; driveSeconds: number; maxPerTask: number } | null;
+  live: { holdSeconds: number; driveSeconds: number } | null;
   /** 컴퓨터 칸 수. launcher 와 같은 `COMPUTER_MAX_CONCURRENT` 를 읽는다. */
   computerSlots: number;
   /** 컴퓨터 칸 없이 도는 작업 몫(`TASK_MAX_WITHOUT_COMPUTER`). */
@@ -42,7 +42,6 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
       ? {
           holdSeconds: positive(env, LIVE_ENV.holdSeconds, TAKEOVER_DEFAULTS.holdSeconds),
           driveSeconds: positive(env, LIVE_ENV.driveSeconds, TAKEOVER_DEFAULTS.driveSeconds),
-          maxPerTask: positive(env, LIVE_ENV.maxPerTask, TAKEOVER_DEFAULTS.maxPerTask),
         }
       : null,
     computerSlots: positive(env, 'COMPUTER_MAX_CONCURRENT', 2),
@@ -53,6 +52,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
       maxWaiting: positive(env, 'PERMISSION_MAX_WAITING', 5),
       maxAsksPerTask: positive(env, 'PERMISSION_MAX_ASKS_PER_TASK', 5),
       maxHolding: positive(env, 'PERMISSION_MAX_HOLDING', 1),
+      maxTakeovers: positive(env, 'TAKEOVER_MAX_CONCURRENT', 2),
     },
   };
 }

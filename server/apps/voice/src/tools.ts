@@ -3,10 +3,11 @@ import { FIND_PHONEBOOK, SHOW_PHONE_NUMBER } from '@pickle/agent';
 import { and, eq, inArray } from 'drizzle-orm';
 import { tool, type ToolSet } from 'ai';
 import type { Redis } from 'ioredis';
-import { OPEN_SCREEN, ASK_PERMISSION, COMPUTER_TOOL_NAMES, obj, REQUEST_ACCESS, REQUEST_CARD } from '@pickle/agent';
+import { OPEN_SCREEN, ASK_PERMISSION, COMPUTER_TOOL_NAMES, obj, REQUEST_ACCESS, REQUEST_CARD, REQUEST_SECRET } from '@pickle/agent';
 import { phoneCalls, tasks, type Db } from '@pickle/db';
 import { publishEvent } from '@pickle/events';
 import { interruptTask, type ResumeQueue } from '@pickle/core/task/interrupt.js';
+import { TRAVEL_TOOLS } from '@pickle/core/travel/feature.js';
 import { ACTIVE_STATUSES } from '@pickle/core/task/taskState.js';
 
 export const PHONE_CALL_TOOL = 'phone_call';
@@ -14,10 +15,13 @@ export const STOP_CALL_TASK = 'stop_call_task';
 export const HANG_UP = 'hang_up';
 
 /** 컴퓨터 작업을 시작하는 도구. 부르면 차례에서 돌리지 않고 작업에 넘긴다. */
-export const CALL_TASK_TOOLS: readonly string[] = [...COMPUTER_TOOL_NAMES, ASK_PERMISSION, REQUEST_ACCESS, REQUEST_CARD];
+export const CALL_TASK_TOOLS: readonly string[] = [...COMPUTER_TOOL_NAMES, ASK_PERMISSION, REQUEST_ACCESS, REQUEST_CARD, REQUEST_SECRET];
 
 /** 통화에 있는 도구의 전부. 새로 생기는 도구는 여기에 더하기 전에는 통화에 없다. */
-export const CALL_ALLOWED_TOOLS: readonly string[] = [...CALL_TASK_TOOLS, PHONE_CALL_TOOL, STOP_CALL_TASK, HANG_UP, OPEN_SCREEN, FIND_PHONEBOOK, SHOW_PHONE_NUMBER];
+export const CALL_ALLOWED_TOOLS: readonly string[] = [...CALL_TASK_TOOLS, PHONE_CALL_TOOL, STOP_CALL_TASK, HANG_UP, OPEN_SCREEN, FIND_PHONEBOOK, SHOW_PHONE_NUMBER, ...TRAVEL_TOOLS];
+
+/** 결과를 모델이 읽고 이어서 말하는 도구. */
+export const CALL_READ_TOOLS: readonly string[] = [FIND_PHONEBOOK, ...TRAVEL_TOOLS];
 
 export const allowedInCall = (tools: ToolSet): ToolSet => Object.fromEntries(Object.entries(tools).filter(([name]) => CALL_ALLOWED_TOOLS.includes(name)));
 

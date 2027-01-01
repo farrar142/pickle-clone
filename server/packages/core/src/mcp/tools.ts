@@ -1,5 +1,5 @@
 import { jsonSchema, tool, type ToolSet } from 'ai';
-import { lt, eq, sql, and } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import type { AgentCall } from '@pickle/agent';
 import { mcpConnections, mcpDeviceFlows, mcpFlows, mcpUserServers, vaultKeys } from '@pickle/db';
 import type { ConnectJob } from '@pickle/queues';
@@ -13,8 +13,10 @@ import { expireCard, expireDisconnected } from './cards.js';
 import type { McpTool } from './client.js';
 import { releaseRecord } from './connection.js';
 import { guardedFetch } from './fetch.js';
-import { loadMcpSettings, type McpServerConfig, type McpSettings } from './servers.js';
-import { runDevicePoll } from './devicePoll.js';
+import { listedServers } from './listed.js';
+import { loadMcpSettings, warnMissingMcpEnv, type McpServerConfig, type McpSettings } from './servers.js';
+import { enqueueDevicePoll, runDevicePoll } from './devicePoll.js';
+import { probeConnected } from './probe.js';
 import { findUserServer, hasAddress, isUserServerId, spokenAddress, userServerConfig, userServerName, userServerRows, type AddressRefusal } from './userServers.js';
 
 export const ADD_MCP_SERVER = 'add_mcp_server';
@@ -33,13 +35,14 @@ const REFUSALS: Record<AddressRefusal, string> = {
 };
 
 /** 앱에 이미 있는 연결의 이름. 사용자가 더한 서버가 같은 이름이면 호스트를 붙인다. */
-const BUILT_IN = ['구글', 'Google', '네이버', '네이버 메일', 'Naver'];
+const BUILT_IN = ['구글', 'Google', '네이버', '네이버 메일', 'Naver', 'Microsoft', 'Outlook'];
 
 /** 연결한 MCP 서버의 도구(명세 18 §9, 19 §4). 도구가 없으면 모델에 보이지 않는다. */
 export function createMcpFeature(settings: McpSettings): WorkerFeature {
   const fetch = guardedFetch(settings);
   const userFetch = guardedFetch(settings.user);
   const fetchFor = (server: McpServerConfig | undefined) => (server?.user ? userFetch : fetch);
+  const guardOf = (server: McpServerConfig) => (server.user ? settings.user : settings);
   /** 이번 차례에 서버마다 돌려준 글. 차례의 표시 객체에 매단다(모델 호출마다 도구를 새로 올린다). */
   const turns = new WeakMap<object, Map<string, string[]>>();
 
@@ -50,7 +53,7 @@ export function createMcpFeature(settings: McpSettings): WorkerFeature {
     if ('refused' in found) return { ok: false, text: REFUSALS[found.refused] };
     const rows = await userServerRows(deps.db, ctx.userId);
     const same = rows.find((r) => r.url === found.url.href);
-    const taken = [...settings.servers.map((s) => s.name), ...BUILT_IN];
+    const taken = [...(await listedServers(deps.db, settings)).map((s) => s.name), ...BUILT_IN];
     const picked = same?.name ?? userServerName(ctx.userText, typeof name === 'string' ? name : undefined, found.url.host, taken);
     const connected = !!same && (await isHealthy(deps, ctx.userId, same.id));
     const made = await offerMcpCard(deps, { userId: ctx.userId, url: found.url.href, name: picked, host: found.url.host, connected });
@@ -66,13 +69,21 @@ export function createMcpFeature(settings: McpSettings): WorkerFeature {
         if (job.revoke) await expireDisconnected(deps, job.userId, job.serverId);
         if (!deps.vault) return;
         // 지운 서버는 job 에 실린 주소로 철회한다.
-        let server: McpServerConfig | undefined = settings.servers.find((s) => s.id === job.serverId);
+        let server: McpServerConfig | undefined = (await listedServers(deps.db, settings)).find((s) => s.id === job.serverId);
         if (isUserServerId(job.serverId)) {
           const row = job.server ?? (await findUserServer(deps.db, job.userId, job.serverId));
           server = row ? userServerConfig({ id: job.serverId, name: row.name, url: row.url, auth: null }) : undefined;
         }
-        await releaseRecord(deps.vault, { userId: job.userId, record: job.record as VaultRecord, server, fetch: fetchFor(server), revoke: job.revoke, context: `${server?.name ?? job.serverId} 연결 끊기` })
+        await releaseRecord(deps.vault, { userId: job.userId, record: job.record as VaultRecord, server, fetch: fetchFor(server), revoke: job.revoke, context: `${server?.name ?? job.serverId} 연결 끊기`, env: settings.env })
           .catch((e: Error) => console.warn('[worker] MCP 철회 실패', { server: job.serverId, error: e.name }));
+      },
+      async mcp_probe(deps, job: Extract<ConnectJob, { kind: 'mcp_probe' }>) {
+        let server: McpServerConfig | undefined = (await listedServers(deps.db, settings)).find((s) => s.id === job.serverId);
+        if (isUserServerId(job.serverId)) {
+          const row = await findUserServer(deps.db, job.userId, job.serverId);
+          server = row ? userServerConfig(row) : undefined;
+        }
+        if (server) await probeConnected(deps, { userId: job.userId, server, fetch: fetchFor(server), guard: guardOf(server), env: settings.env });
       },
       async mcp_device_poll(deps, job: Extract<ConnectJob, { kind: 'mcp_device_poll' }>) {
         await runDevicePoll(deps, settings, userFetch, job);
@@ -81,6 +92,12 @@ export function createMcpFeature(settings: McpSettings): WorkerFeature {
     async sweep(deps) {
       await deps.db.delete(mcpFlows).where(lt(mcpFlows.expiresAt, deps.now()));
       await deps.db.delete(mcpDeviceFlows).where(lt(mcpDeviceFlows.expiresAt, deps.now()));
+      // 다음 묻기를 줄에 세우지 못한 승인은 여기서 잇는다. 이미 서 있으면 같은 작업 id 라 더해지지 않는다.
+      for (const f of await deps.db.select().from(mcpDeviceFlows)) await enqueueDevicePoll(deps.queues.connect, { userId: f.userId, flowId: f.id, round: f.round }, f.intervalSeconds);
+      // 도구를 아직 읽지 않은 연결을 다시 읽는다. 이미 서 있으면 같은 작업 id 라 더해지지 않는다.
+      for (const c of await deps.db.select().from(mcpConnections).where(and(isNull(mcpConnections.tools), isNotNull(mcpConnections.keyRecord), eq(mcpConnections.status, 'connected')))) {
+        await deps.queues.connect.add('mcp_probe', { kind: 'mcp_probe', userId: c.userId, serverId: c.serverId }, { jobId: `mcp-probe-${(c.keyRecord as VaultRecord).id}` });
+      }
       // 연결하지 못하고 버려진 서버 행(흐름이 만료됐다).
       await deps.db.delete(mcpUserServers).where(and(
         lt(mcpUserServers.createdAt, new Date(deps.now().getTime() - 60 * 60_000)),
@@ -101,7 +118,7 @@ export function createMcpFeature(settings: McpSettings): WorkerFeature {
       const handsOff = (call: AgentCall) => call.name !== ADD_MCP_SERVER && needs(find(call.name), call.input);
       return {
         tools: { ...toolSet(entries), ...(loaded.offers ? { [ADD_MCP_SERVER]: addTool } : {}) },
-        guides: [...loaded.guides, ...directGuides(entries)],
+        guides: [...loaded.guides, ...directGuides(entries)], plain: entries.length === 0,
         handsOff,
         run: (calls) =>
           Promise.all(
@@ -110,7 +127,7 @@ export function createMcpFeature(settings: McpSettings): WorkerFeature {
               if (handsOff(call)) return { call, ok: false, text: '허락이 필요한 호출이라 여기서는 실행하지 않았다. 했다고 말하지 않는다.' };
               const entry = find(call.name);
               const { server, tool, read } = entry;
-              const out = await callMcp({ ...deps, fetch: fetchFor(server) }, { userId: ctx.userId, server, tool: tool.name, args: call.input, read, ...(server.user ? { hash: hashOf(server, tool) } : {}) });
+              const out = await callMcp({ ...deps, fetch: fetchFor(server), guard: guardOf(server), env: settings.env }, { userId: ctx.userId, server, tool: tool.name, args: call.input, read, ...(server.user ? { hash: hashOf(server, tool) } : {}) });
               if (out.ok) results.set(server.id, [...(results.get(server.id) ?? []), out.text]);
               return { call, ok: out.ok, text: out.text };
             }),
@@ -128,7 +145,7 @@ export function createMcpFeature(settings: McpSettings): WorkerFeature {
       const needs = async (entry: McpEntry, args: unknown) => needsCard(entry, args, (await taskMarks(deps.db, ctx.taskId)).tainted, results.get(entry.server.id));
       return {
         tools: toolSet(entries),
-        guides: [...loaded.guides, ...directGuides(entries)],
+        guides: [...loaded.guides, ...directGuides(entries)], plain: entries.length === 0,
         ownsTime: entries.map((e) => e.name),
         async confirm(call) {
           const entry = find(call.name);
@@ -144,7 +161,7 @@ export function createMcpFeature(settings: McpSettings): WorkerFeature {
           // 승인받은 카드와 다른 도구로는 부르지 않는다.
           if (approved && (approved.serverId !== server.id || approved.tool !== tool.name)) return { ok: false, label: `${label} 실행하지 않았어요`, text: '허락받은 도구가 아니라 부르지 않았다.' };
           const hash = approved?.hash ?? (server.user ? hashOf(server, tool) : undefined);
-          const out = await callMcp({ ...deps, fetch: fetchFor(server) }, { userId: ctx.userId, server, tool: tool.name, args: call.input, read, ...(hash ? { hash } : {}) });
+          const out = await callMcp({ ...deps, fetch: fetchFor(server), guard: guardOf(server), env: settings.env }, { userId: ctx.userId, server, tool: tool.name, args: call.input, read, ...(hash ? { hash } : {}) });
           if (approved && out.changed) await expireCard(deps, ctx.userId, approved.requestId);
           if (out.ok) results.set(server.id, [...(results.get(server.id) ?? []), out.text]);
           await markTask(deps.db, ctx.taskId, { ...(await readNow(deps.db)), pcRead: true });
@@ -171,16 +188,17 @@ async function load(settings: McpSettings, deps: FeatureDeps, userId: string, mi
   // 작업이 없는 서버에는 허락 카드를 띄울 곳이 없어 사용자가 더하는 서버를 끈다.
   const adds = mine && settings.user.enabled && !!deps.queues.computerQueue;
   const added = adds ? await userServerRows(deps.db, userId) : [];
-  if (settings.servers.length === 0 && !adds) return null;
+  const operator = await listedServers(deps.db, settings);
+  if (operator.length === 0 && !adds) return null;
   const rows = await deps.db.select().from(mcpConnections).where(eq(mcpConnections.userId, userId)).orderBy(mcpConnections.createdAt);
   const mineServers = added.filter((r) => rows.some((c) => c.serverId === r.id));
-  const listed = [...settings.servers.map((server) => ({ server, allowed: undefined })), ...mineServers.map((r) => ({ server: userServerConfig(r), allowed: r.allowed }))];
+  const listed = [...operator.map((server) => ({ server, allowed: undefined })), ...mineServers.map((r) => ({ server: userServerConfig(r), allowed: r.allowed }))];
   const order = (id: string) => rows.findIndex((r) => r.serverId === id);
   // 도구 한도는 운영자 서버가 먼저고 그다음 연결한 순서다.
   listed.sort((a, b) => Number(!!a.server.user) - Number(!!b.server.user) || (a.server.user ? order(a.server.id) - order(b.server.id) : 0));
   const connected = listed.flatMap(({ server, allowed }) => {
     const row = rows.find((r) => r.serverId === server.id && r.status === 'connected');
-    return row ? [{ server, tools: row.tools as McpTool[], ...(allowed ? { allowed } : {}) }] : [];
+    return row ? [{ server, tools: (row.tools ?? []) as McpTool[], ...(allowed ? { allowed } : {}) }] : [];
   });
   const state = (id: string) => {
     const status = rows.find((r) => r.serverId === id)?.status;
@@ -221,4 +239,5 @@ function mcpCard({ server, tool }: McpEntry, args: unknown): ToolConfirm {
 
 /** 목록 파일이 틀렸으면 여기서 던져 worker 가 뜨지 않는다. */
 export const mcpSettings = loadMcpSettings(process.env);
+warnMissingMcpEnv(mcpSettings);
 export const mcpFeature: WorkerFeature = createMcpFeature(mcpSettings);

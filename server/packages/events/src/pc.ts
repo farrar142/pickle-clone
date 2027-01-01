@@ -25,6 +25,8 @@ export type PcRequest =
   | { kind: 'release'; userId: string; pcId: string; taskId: string }
   /** 그 PC 의 연결을 닫는다(계정 삭제). */
   | { kind: 'revoke'; userId: string; pcId: string }
+  /** 등록은 두고 지금 연결만 닫는다(계정 정지). */
+  | { kind: 'disconnect'; userId: string; pcId: string }
   /** 기다리던 쪽이 그만 기다린다. PC 에는 알리지 않는다. */
   | { kind: 'forget'; callId: string };
 

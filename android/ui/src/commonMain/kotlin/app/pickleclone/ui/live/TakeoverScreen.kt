@@ -63,6 +63,7 @@ import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.PickleIcons
 import app.pickleclone.designsystem.PickleMenu
 import app.pickleclone.designsystem.PickleMenuItem
+import app.pickleclone.designsystem.PickleSheet
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.Text
 import app.pickleclone.live.LiveCall
@@ -86,6 +87,25 @@ import app.pickleclone.ui.resources.takeover_connecting
 import app.pickleclone.ui.resources.takeover_dismiss
 import app.pickleclone.ui.resources.takeover_done
 import app.pickleclone.ui.resources.takeover_failed
+import app.pickleclone.ui.resources.takeover_help
+import app.pickleclone.ui.resources.takeover_help_tap
+import app.pickleclone.ui.resources.takeover_help_tap_value
+import app.pickleclone.ui.resources.takeover_help_two_tap
+import app.pickleclone.ui.resources.takeover_help_two_tap_value
+import app.pickleclone.ui.resources.takeover_help_swipe
+import app.pickleclone.ui.resources.takeover_help_swipe_value
+import app.pickleclone.ui.resources.takeover_help_pinch
+import app.pickleclone.ui.resources.takeover_help_pinch_value
+import app.pickleclone.ui.resources.takeover_help_pan
+import app.pickleclone.ui.resources.takeover_help_pan_value
+import app.pickleclone.ui.resources.takeover_help_hold
+import app.pickleclone.ui.resources.takeover_help_hold_value
+import app.pickleclone.ui.resources.takeover_help_trackpad_value
+import app.pickleclone.ui.resources.takeover_paste_iphone
+import app.pickleclone.ui.resources.takeover_stalled
+import app.pickleclone.ui.resources.takeover_take
+import app.pickleclone.ui.resources.takeover_waiting
+import app.pickleclone.ui.resources.takeover_full
 import app.pickleclone.ui.resources.takeover_keyboard
 import app.pickleclone.ui.resources.takeover_more
 import app.pickleclone.ui.resources.takeover_not_pending
@@ -97,6 +117,7 @@ import app.pickleclone.ui.resources.takeover_time_capped
 import app.pickleclone.ui.resources.takeover_time_left
 import app.pickleclone.ui.resources.takeover_trackpad
 import app.pickleclone.ui.resources.takeover_unknown_host
+import app.pickleclone.ui.resources.takeover_view_none
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -132,6 +153,7 @@ fun TakeoverHost(takeovers: Takeovers, now: () -> Long = { elapsedMillis() }) {
             now,
             onBack = takeovers::hide,
             onAnswer = { done -> takeovers.answer(current.requestId, done) },
+            onTake = takeovers::take,
         )
     }
 }
@@ -145,6 +167,7 @@ internal fun TakeoverScreen(
     now: () -> Long,
     onBack: () -> Unit,
     onAnswer: (done: Boolean) -> Unit,
+    onTake: () -> Unit,
 ) {
     SecureScreen()
     ClearFocusOnShow()
@@ -171,7 +194,35 @@ internal fun TakeoverScreen(
             .navigationBarsPadding()
             .imePadding(),
     ) {
-        Header(open, state, answer, now, onBack, onAnswer)
+        // 가로 화면은 머리와 아래 막대를 한 줄로 합쳐 원격 화면에 높이를 준다. 창 크기는 자판에 줄지 않는다.
+        val window = LocalWindowInfo.current.containerSize
+        val wide = window.width > window.height
+        var help by remember { mutableStateOf(false) }
+        if (help) Help { help = false }
+        val bar: @Composable (Modifier) -> Unit = { cell ->
+            BarButton(Res.string.takeover_keyboard, keyboardOpen, cell) {
+                if (keyboardOpen) holder.hideKeyboard() else holder.showKeyboard()
+            }
+            BarButton(Res.string.takeover_trackpad, mode == PointerMode.Trackpad, cell) {
+                mode = if (mode == PointerMode.Trackpad) PointerMode.Direct else PointerMode.Trackpad
+            }
+            BarButton(Res.string.takeover_center, false, cell) { holder.call(LiveCall.center()) }
+            // 클립보드는 누른 때에만 읽는다.
+            BarButton(if (holder.iphone) Res.string.takeover_paste_iphone else Res.string.takeover_paste, false, cell) {
+                val text = holder.clipboardText()
+                pasting?.cancel()
+                pasting = scope.launch {
+                    pasteChunks(text).forEachIndexed { i, chunk ->
+                        if (i > 0) delay(1_000)
+                        holder.call(LiveCall.paste(chunk))
+                    }
+                }
+            }
+            BarButton(Res.string.takeover_help, false, cell) { help = true }
+        }
+        Header(open, state, answer, now, onBack, onAnswer, onTake) {
+            if (wide && live && !open.viewOnly) bar(Modifier.padding(horizontal = PickleTheme.spacing.xs))
+        }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         if (answer?.failed == true) SendFailed(answer.done, Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)) { onAnswer(answer.done) }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -182,33 +233,40 @@ internal fun TakeoverScreen(
                 }
                 GestureSurface(mode, holder::call)
             }
-            PhaseMessage(state.phase, open.engine::retry, onBack)
+            PhaseMessage(state.phase, open.viewOnly, open.asked, open.full, state.stalledSinceMs, now, open.engine::retry, onBack)
         }
-        if (live) {
+        // 끝난 화면에서는 가운데 안내가 같은 말을 한다.
+        if (open.asked && state.phase != LivePhase.NotPending && state.phase != LivePhase.BrowserGone) {
+            Text(
+                stringResource(waitingText(open.full)),
+                Modifier.fillMaxWidth().padding(PickleTheme.spacing.sm),
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+            )
+        }
+        if (live && !wide && !open.viewOnly) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(Modifier.fillMaxWidth()) {
-                BarButton(Res.string.takeover_keyboard, keyboardOpen, Modifier.weight(1f)) {
-                    if (keyboardOpen) {
-                        holder.hideKeyboard()
-                    } else {
-                        holder.showKeyboard()
-                    }
-                }
-                BarButton(Res.string.takeover_trackpad, mode == PointerMode.Trackpad, Modifier.weight(1f)) {
-                    mode = if (mode == PointerMode.Trackpad) PointerMode.Direct else PointerMode.Trackpad
-                }
-                BarButton(Res.string.takeover_center, false, Modifier.weight(1f)) { holder.call(LiveCall.center()) }
-                // 클립보드는 누른 때에만 읽는다.
-                BarButton(Res.string.takeover_paste, false, Modifier.weight(1f)) {
-                    val text = holder.clipboardText()
-                    pasting?.cancel()
-                    pasting = scope.launch {
-                        pasteChunks(text).forEachIndexed { i, chunk ->
-                            if (i > 0) delay(1_000)
-                            holder.call(LiveCall.paste(chunk))
-                        }
-                    }
-                }
+            Row(Modifier.fillMaxWidth()) { bar(Modifier.weight(1f)) }
+        }
+    }
+}
+
+/** 조작 방법. */
+@Composable
+private fun Help(onDismiss: () -> Unit) {
+    PickleSheet(stringResource(Res.string.takeover_help), onDismiss) {
+        listOf(
+            Res.string.takeover_help_tap to Res.string.takeover_help_tap_value,
+            Res.string.takeover_help_two_tap to Res.string.takeover_help_two_tap_value,
+            Res.string.takeover_help_swipe to Res.string.takeover_help_swipe_value,
+            Res.string.takeover_help_pinch to Res.string.takeover_help_pinch_value,
+            Res.string.takeover_help_pan to Res.string.takeover_help_pan_value,
+            Res.string.takeover_help_hold to Res.string.takeover_help_hold_value,
+            Res.string.takeover_trackpad to Res.string.takeover_help_trackpad_value,
+        ).forEach { (gesture, result) ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm)) {
+                Text(stringResource(gesture), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(result), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -216,7 +274,7 @@ internal fun TakeoverScreen(
 
 /** 「다 했어요」와 남은 시간은 화면이 열려 있을 때만, 「그만두기」 메뉴는 끝난 화면에 없다. */
 @Composable
-private fun Header(open: OpenTakeover, state: LiveViewState, answer: TakeoverAnswer?, now: () -> Long, onBack: () -> Unit, onAnswer: (Boolean) -> Unit) {
+private fun Header(open: OpenTakeover, state: LiveViewState, answer: TakeoverAnswer?, now: () -> Long, onBack: () -> Unit, onAnswer: (Boolean) -> Unit, onTake: () -> Unit, tools: @Composable () -> Unit) {
     val answerable = answer == null || answer.failed
     val live = state.phase == LivePhase.Live
     val over = state.phase == LivePhase.NotPending || state.phase == LivePhase.BrowserGone || state.phase == LivePhase.Replaced
@@ -229,7 +287,7 @@ private fun Header(open: OpenTakeover, state: LiveViewState, answer: TakeoverAns
         }
         Column(Modifier.weight(1f).padding(end = PickleTheme.spacing.sm)) {
             HostName((state.host ?: open.cardHost).ifEmpty { stringResource(Res.string.takeover_unknown_host) })
-            state.countdown?.takeIf { live }?.let { countdown ->
+            state.countdown?.takeIf { live && !open.viewOnly }?.let { countdown ->
                 var tick by remember { mutableLongStateOf(now()) }
                 LaunchedEffect(countdown) {
                     while (true) {
@@ -242,9 +300,24 @@ private fun Header(open: OpenTakeover, state: LiveViewState, answer: TakeoverAns
                 TimeLeft(((countdown.endsAtMs - latest) / 1000).coerceAtLeast(0), countdown.capped)
             }
         }
+        tools()
+        if (open.viewOnly) {
+            if (!over) PickleButton(stringResource(Res.string.takeover_take), onTake, enabled = !open.asked)
+            return@Row
+        }
         if (live) PickleButton(stringResource(Res.string.takeover_done), { onAnswer(true) }, enabled = answerable)
         if (!over) {
             var menu by remember { mutableStateOf(false) }
+            var confirming by remember { mutableStateOf(false) }
+            if (confirming) {
+                DismissConfirm(
+                    onConfirm = {
+                        confirming = false
+                        onAnswer(false)
+                    },
+                    onDismiss = { confirming = false },
+                )
+            }
             Box {
                 IconButton(onClick = { menu = true }) {
                     Icon(painterResource(PickleIcons.MoreVert), contentDescription = stringResource(Res.string.takeover_more), modifier = Modifier.size(PickleTheme.sizes.icon))
@@ -254,7 +327,7 @@ private fun Header(open: OpenTakeover, state: LiveViewState, answer: TakeoverAns
                         stringResource(Res.string.takeover_dismiss),
                         {
                             menu = false
-                            onAnswer(false)
+                            confirming = true
                         },
                         enabled = answerable,
                         danger = true,
@@ -310,15 +383,21 @@ private fun TimeLeft(seconds: Long, capped: Boolean) {
     )
 }
 
+private fun waitingText(full: Boolean) = if (full) Res.string.takeover_full else Res.string.takeover_waiting
+
 /** 화면이 없는 동안의 상태. 끝난 화면에는 「닫기」, 열지 못했으면 「다시 시도」. */
 @Composable
-private fun PhaseMessage(phase: LivePhase, onRetry: () -> Unit, onClose: () -> Unit) {
+private fun PhaseMessage(phase: LivePhase, viewOnly: Boolean, asked: Boolean, full: Boolean, stalledSinceMs: Long?, now: () -> Long, onRetry: () -> Unit, onClose: () -> Unit) {
     val message = when (phase) {
         LivePhase.Opening -> Res.string.takeover_opening
         LivePhase.Connecting -> Res.string.takeover_connecting
         LivePhase.Live -> return
-        LivePhase.NotPending -> Res.string.takeover_not_pending
-        LivePhase.BrowserGone -> Res.string.takeover_browser_gone
+        LivePhase.NotPending -> when {
+            asked -> waitingText(full)
+            viewOnly -> Res.string.takeover_view_none
+            else -> Res.string.takeover_not_pending
+        }
+        LivePhase.BrowserGone -> if (asked) waitingText(full) else Res.string.takeover_browser_gone
         LivePhase.Replaced -> Res.string.takeover_replaced
         LivePhase.Failed -> Res.string.takeover_failed
     }
@@ -328,8 +407,18 @@ private fun PhaseMessage(phase: LivePhase, onRetry: () -> Unit, onClose: () -> U
         phase == LivePhase.Failed -> Res.string.takeover_retry
         else -> Res.string.takeover_close
     }
+    val stalled = stalledSinceMs?.takeIf { waiting }?.let { since ->
+        var tick by remember { mutableLongStateOf(now()) }
+        LaunchedEffect(since) {
+            while (true) {
+                tick = now()
+                delay(1_000)
+            }
+        }
+        stringResource(Res.string.takeover_stalled, ((tick - since) / 1000).coerceAtLeast(0).toInt())
+    }
     CenteredState(
-        stringResource(message),
+        stalled ?: stringResource(message),
         // 아래의 페이지를 덮는다.
         Modifier.background(MaterialTheme.colorScheme.background),
         waiting = waiting,

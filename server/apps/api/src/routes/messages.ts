@@ -1,17 +1,18 @@
 import { and, asc, desc, eq, gt, inArray, isNotNull, lt, lte, type SQL } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { artifacts, messages, users, notRewound } from '@pickle/db';
-import { getCardSnapshot, getCardSnapshots, getOpenCards, replyQuotes, toWireMessage } from '@pickle/events';
-import { AROUND_EACH, bundleEtag, findBundle, localeOf, localizeBundle, type MessageWindowResponse } from '@pickle/protocol';
+import { appendEvent, artifacts, messages, users, notRewound } from '@pickle/db';
+import { getCardSnapshot, getCardSnapshots, getOpenCards, publishEnvelope, replyQuotes, touchCalendarDevice, toWireMessage, type Envelope } from '@pickle/events';
+import { AROUND_EACH, bundleEtag, findBundle, isEmoji, localeOf, localizeBundle, REACTIONS_MAX, type MessageWindowResponse, type ReactionRequest } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
+import { MAX_TEXT, sendUserMessage } from '../userMessage.js';
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
 
 export function registerMessageRoutes(app: FastifyInstance, ctx: AppContext): void {
-  const { db, now } = ctx;
+  const { db, redis, now } = ctx;
 
   const attached = (m: typeof messages.$inferSelect) => (m.body as { attachments?: Array<{ artifactId: string }> }).attachments ?? [];
   /** 피클이 만든 파일 카드(`kind: file`)가 가리키는 파일. */
@@ -90,6 +91,47 @@ export function registerMessageRoutes(app: FastifyInstance, ctx: AppContext): vo
     const { wire, snaps } = await toWire(userId, rows);
     const openCards = snaps.filter((c) => (c.state as { status?: unknown } | null)?.status === 'open').map(({ cardId, bundleRef, state, eventSeq }) => ({ cardId, bundleRef, state, eventSeq }));
     return { messages: wire, hasOlder, hasNewer, openCards, ...tail() } satisfies MessageWindowResponse;
+  });
+
+  /** 알림에서 보낸 답장(명세 21 §16.21). 앱이 떠 있지 않아도 되게 `message.send` 를 HTTP 로 받는다. */
+  app.post('/v1/messages', { preHandler: requireAuth(ctx) }, async (req, reply) => {
+    const b = (req.body ?? {}) as { text?: unknown; clientId?: unknown };
+    const text = typeof b.text === 'string' ? b.text.trim() : '';
+    if (!text || text.length > MAX_TEXT || typeof b.clientId !== 'string' || !UUID.test(b.clientId)) return sendError(reply, new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.'));
+    const sent = await sendUserMessage(ctx, req.auth!.userId, { text }, b.clientId);
+    if (!sent.ok) return sendError(reply, new ApiError(sent.code === 'rate_limited' ? 429 : 409, sent.code, '보내지 못했어요.'));
+    await touchCalendarDevice(ctx.db, req.auth!.sessionId, new Date(ctx.now()));
+    await sent.enqueue();
+    return { messageId: sent.messageId };
+  });
+
+  app.put('/v1/messages/:id/reactions', { preHandler: requireAuth(ctx) }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const { emoji, on } = (req.body ?? {}) as Partial<ReactionRequest>;
+    if (typeof emoji !== 'string' || !isEmoji(emoji) || typeof on !== 'boolean') return sendError(reply, new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.'));
+    const userId = req.auth!.userId;
+    const mine = and(eq(messages.id, id), eq(messages.userId, userId), eq(messages.kind, 'text'));
+    const gone = () => sendError(reply, new ApiError(404, 'not_found', '지워진 대화예요.'));
+    const [row] = UUID.test(id) ? await db.select().from(messages).where(and(notRewound, mine)) : [];
+    if (!row) return gone();
+    const base = (await toWire(userId, [row])).wire[0]!;
+    const done = await db.transaction(async (tx) => {
+      const [at] = await tx.select({ body: messages.body }).from(messages).where(and(notRewound, mine)).for('update');
+      if (!at) return null;
+      const body = at.body as Record<string, unknown>;
+      const had = (body.reactions ?? []) as string[];
+      if (had.includes(emoji) === on) return { message: { ...base, body: { ...base.body, reactions: had } }, env: null };
+      if (on && had.length >= REACTIONS_MAX) return 'full' as const;
+      const reactions = on ? [...had, emoji] : had.filter((e) => e !== emoji);
+      await tx.update(messages).set({ body: { ...body, reactions } }).where(eq(messages.id, id));
+      const message = { ...base, body: { ...base.body, reactions } };
+      const ev = await appendEvent(tx, userId, 'message.updated', { message });
+      return { message, env: { id: ev.seq, type: ev.type, ts: ev.createdAt.toISOString(), payload: ev.payload } as Envelope };
+    });
+    if (done === null) return gone();
+    if (done === 'full') return sendError(reply, new ApiError(409, 'too_many', '반응을 더 달 수 없어요.'));
+    if (done.env) await publishEnvelope(redis, userId, done.env);
+    return done.message;
   });
 
   // 앱이 채팅을 화면에 띄웠다. 밤사이 모은 알림은 이 때 전의 것을 보내지 않는다(명세 11 §11).

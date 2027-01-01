@@ -31,6 +31,7 @@ import app.pickleclone.ui.DeviceUnlock
 import app.pickleclone.ui.LocalDeviceUnlock
 import app.pickleclone.ui.PermissionUi
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
@@ -61,13 +62,18 @@ class VaultScreenshotTest {
     @After
     fun down() = server.shutdown()
 
+    private val prompts = mutableListOf<String>()
+
     @Composable
     private fun Home(form: String, extra: String = "", site: String = "shop.example") {
         val state = """{"requestId":"req-1","form":"$form","site":"$site","label":"통관 번호","once":false,"status":"open","doneText":""$extra}"""
         val unlock = object : DeviceUnlock {
             @Composable
             override fun Prompt(title: String, onResult: (Boolean) -> Unit) {
-                LaunchedEffect(Unit) { onResult(true) }
+                LaunchedEffect(Unit) {
+                    prompts += title
+                    onResult(true)
+                }
             }
         }
         CompositionLocalProvider(LocalDeviceUnlock provides unlock) {
@@ -168,7 +174,7 @@ class VaultScreenshotTest {
 
     private fun page(row: String) {
         rule.setContent { Home("future") }
-        open("나의 피클")
+        rule.tab("나의 피클")
         open(row)
     }
 
@@ -195,6 +201,21 @@ class VaultScreenshotTest {
     }
 
     @Test
+    fun 개인_정보는_보기마다_기기_잠금을_푼다() {
+        secret()
+        runBlocking { assertNull(vault.saveInfo("집 주소", "가짜시 가짜로 1")) }
+        node.items = "[${item("info", """"label":"집 주소","sites":[]""")}]"
+        page("개인 정보")
+        open("집 주소")
+        await("개인 정보 삭제")
+        save("vault-info-detail")
+        val entered = prompts.size
+        open("보기")
+        await("가짜시 가짜로 1")
+        assertEquals(listOf("보기"), prompts.drop(entered))
+    }
+
+    @Test
     fun 카드_상세() {
         secret()
         node.items = "[${item("card", """"card":{"last4":"3456","exp":"12/99","holder":"KIM HANEUL"}""")}]"
@@ -214,7 +235,7 @@ class VaultScreenshotTest {
         await("접근 기록")
         save("vault-apps")
         open("접근 기록")
-        await("저장할 때 암호화해요")
+        await("지금 암호화로 보호하고 있어요")
         save("vault-log")
     }
 
@@ -232,7 +253,7 @@ class VaultScreenshotTest {
         }
         page("연결된 앱 및 서비스")
         open("접근 기록")
-        await("저장할 때 암호화해요")
+        await("지금 암호화로 보호하고 있어요")
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("카드를 넣었어요"))
         rule.onNodeWithText("카드를 넣었어요").performClick()
         await("넣은 주소")

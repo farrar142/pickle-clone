@@ -3,9 +3,10 @@ import type { Bundle } from './bundle.js';
 import { PHONE_NUMBERS_CARD_BUNDLE } from './phonebookCard.js';
 import { SCREEN_CARD_BUNDLE } from './screens.js';
 import { MCP_ADD_CARD_BUNDLE } from './mcpCard.js';
+import { PROFILE_INTRO_CARD_BUNDLE } from './profile.js';
 import { PHONE_CALL_CARD_BUNDLE, PHONE_CALL_CARD_V2_BUNDLE, PHONE_CALL_CARD_V3_BUNDLE, PHONE_QUESTION_CARD_BUNDLE, PHONE_QUESTION_CARD_V2_BUNDLE } from './callBundles.js';
 import { PEER_CARD_BUNDLE, PEER_RESULT_BUNDLE, PEER_CARD_V2_BUNDLE, PEER_RESULT_V2_BUNDLE } from './peerBundles.js';
-import { BRIEFING_CARD_BUNDLE, CALENDAR_ADD_CARD_BUNDLE, CONNECT_CARD_BUNDLE, CONNECT_CARD_V2_BUNDLE, CALENDAR_ADD_CARD_V2_BUNDLE, BRIEFING_CARD_V2_BUNDLE, OFFER_CARD_BUNDLE } from './proactiveBundles.js';
+import { BRIEFING_CARD_BUNDLE, CALENDAR_ADD_CARD_BUNDLE, CONNECT_CARD_BUNDLE, CONNECT_CARD_V2_BUNDLE, CALENDAR_ADD_CARD_V2_BUNDLE, CALENDAR_ADD_CARD_V3_BUNDLE, BRIEFING_CARD_V2_BUNDLE, OFFER_CARD_BUNDLE, MAIL_CHANGE_CARD_BUNDLE, MAIL_SEND_CARD_BUNDLE } from './proactiveBundles.js';
 
 /** 서버가 내려주는 UI 번들 원본(`GET /v1/bundles/{이름@버전}`). 앱 해석기 시험과 같은 원본이다(schema/fixtures/bundles). */
 export const TASK_CARD_BUNDLE: Bundle = {
@@ -719,6 +720,9 @@ export const SERVER_BUNDLES: Readonly<Record<string, Bundle>> = {
   'connect-card@2': CONNECT_CARD_V2_BUNDLE,
   'calendar-add-card@1': CALENDAR_ADD_CARD_BUNDLE,
   'calendar-add-card@2': CALENDAR_ADD_CARD_V2_BUNDLE,
+  'calendar-add-card@3': CALENDAR_ADD_CARD_V3_BUNDLE,
+  'mail-change-card@1': MAIL_CHANGE_CARD_BUNDLE,
+  'mail-send-card@1': MAIL_SEND_CARD_BUNDLE,
   'briefing-card@1': BRIEFING_CARD_BUNDLE,
   'briefing-card@2': BRIEFING_CARD_V2_BUNDLE,
   'offer-card@1': OFFER_CARD_BUNDLE,
@@ -730,6 +734,7 @@ export const SERVER_BUNDLES: Readonly<Record<string, Bundle>> = {
   'screen-card@1': SCREEN_CARD_BUNDLE,
   'phone-numbers-card@1': PHONE_NUMBERS_CARD_BUNDLE,
   'mcp-add-card@1': MCP_ADD_CARD_BUNDLE,
+  'profile-intro-card@1': PROFILE_INTRO_CARD_BUNDLE,
 };
 
 /** 작업 카드가 가리키는 번들 참조. */

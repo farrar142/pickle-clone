@@ -2,9 +2,15 @@ package app.pickleclone.ui.peer
 
 import app.pickleclone.ui.monthDay
 import app.pickleclone.ui.localOf
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -12,6 +18,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,13 +33,20 @@ import app.pickleclone.designsystem.ErrorBox
 import app.pickleclone.designsystem.ListRow
 import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.PickleTheme
-import app.pickleclone.designsystem.SectionTitle
 import app.pickleclone.designsystem.Text
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.CreatedInviteLink
 import app.pickleclone.protocol.InviteLinks
 import app.pickleclone.ui.resources.Res
-import app.pickleclone.ui.resources.contact_copy
+import app.pickleclone.ui.resources.invite_card_title
+import app.pickleclone.ui.resources.invite_copied
+import app.pickleclone.ui.resources.invite_copy_link
+import app.pickleclone.ui.resources.invite_message
+import app.pickleclone.ui.resources.invite_kakao
+import app.pickleclone.ui.resources.invite_line
+import app.pickleclone.ui.resources.invite_messenger
+import app.pickleclone.ui.resources.invite_sms
+import app.pickleclone.ui.resources.invite_threads
 import app.pickleclone.ui.resources.error_save_failed
 import app.pickleclone.ui.resources.invite_link_create
 import app.pickleclone.ui.resources.invite_link_failed
@@ -40,16 +55,16 @@ import app.pickleclone.ui.resources.invite_link_new
 import app.pickleclone.ui.resources.invite_link_none
 import app.pickleclone.ui.resources.invite_link_remaining
 import app.pickleclone.ui.resources.invite_link_revoke
-import app.pickleclone.ui.resources.invite_link_share_again
-import app.pickleclone.ui.resources.invite_link_too_new
 import app.pickleclone.ui.resources.invite_link_until
 import app.pickleclone.ui.resources.list_failed
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
 
 /**
- * 「초대 링크 만들기」: 만들자마자 공유한다. 코드는 이때만 내려온다(명세 05 §12).
+ * 「초대 링크 만들기」: 만들면 초대 카드와 보낼 곳(메신저·문자·링크)을 보인다. 코드는 이때만 내려온다(명세 05 §12).
  * 방금 만든 링크는 이 화면에 있는 동안만 들고 있다(기기에 저장하지 않는다).
  */
 @Composable
@@ -66,11 +81,7 @@ fun InviteLinkButton(
     var failed by remember { mutableStateOf<String?>(null) }
     val fallback = stringResource(Res.string.invite_link_failed)
     var created by remember { mutableStateOf<CreatedInviteLink?>(null) }
-    val blocked = when (links.value?.blockedReason) {
-        "invite_too_new" -> Res.string.invite_link_too_new
-        "invite_limit" -> Res.string.invite_link_limit
-        else -> null
-    }
+    val blocked = Res.string.invite_link_limit.takeIf { links.value?.blockedReason == "invite_limit" }
     Column(modifier) {
         val create = stringResource(Res.string.invite_link_create)
         val enabled = !busy && blocked == null && links.state !is Load.Loading
@@ -81,11 +92,10 @@ fun InviteLinkButton(
                 when (val r = ui.service.createInviteLink()) {
                     is ApiResult.Ok -> {
                         created = r.value
-                        out.share(r.value.url)
                         links.reload()
                     }
-                    // 한도·30일 제한은 서버의 문구를 그대로 보인다.
-                    is ApiResult.Failure -> failed = r.error?.message?.takeIf { r.status == 403 || r.status == 409 } ?: fallback
+                    // 한도는 서버의 문구를 그대로 보인다.
+                    is ApiResult.Failure -> failed = r.error?.message?.takeIf { r.status == 409 } ?: fallback
                     is ApiResult.NetworkError -> failed = fallback
                 }
                 busy = false
@@ -102,11 +112,78 @@ fun InviteLinkButton(
         failed?.let { ErrorBox(it, side) }
         // 취소한 링크는 다시 내놓지 않는다.
         created?.takeIf { c -> links.value?.items.orEmpty().none { it.id == c.id && it.status != "active" } }?.let { link ->
-            if (!asLink) SectionTitle(stringResource(Res.string.invite_link_new))
-            Row(side.fillMaxWidth().padding(top = PickleTheme.spacing.sm), horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
-                PickleButton(stringResource(Res.string.invite_link_share_again), { out.share(link.url) }, Modifier.weight(1f), ButtonKind.Outline)
-                PickleButton(stringResource(Res.string.contact_copy), { out.copy(link.url) }, Modifier.weight(1f), ButtonKind.Outline)
+            // 초대 링크 화면에서는 구분선 없이 단추 바로 아래에 이름을 붙인다.
+            if (!asLink) Text(stringResource(Res.string.invite_link_new), side.fillMaxWidth(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
+            InviteShare(out, link.url, side)
+        }
+    }
+}
+
+private const val COPIED_MILLIS = 2_000L
+
+/** 초대 카드와 그것을 보내는 단추. 카드는 보이는 그대로 그림이 된다. */
+@Composable
+private fun InviteShare(out: ShareOut, url: String, modifier: Modifier) {
+    val scope = rememberCoroutineScope()
+    val layer = rememberGraphicsLayer()
+    val message = stringResource(Res.string.invite_message, url)
+    val title = stringResource(Res.string.invite_card_title)
+    // 그림을 못 만들면 null 을 넘겨 말만 보낸다.
+    fun withCard(send: (ImageBitmap?) -> Unit) {
+        scope.launch {
+            val card = try {
+                layer.toImageBitmap()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
             }
+            send(card)
+        }
+    }
+    Column(modifier.fillMaxWidth().padding(top = PickleTheme.spacing.sm), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier
+                .drawWithContent {
+                    layer.record { this@drawWithContent.drawContent() }
+                    drawLayer(layer)
+                }
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .padding(PickleTheme.spacing.xl),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
+        ) {
+            Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            QrImage(url, title)
+        }
+        FlowRow(
+            Modifier.padding(top = PickleTheme.spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
+        ) {
+            for (app in out.apps) {
+                val name = when (app) {
+                    InviteApp.KakaoTalk -> Res.string.invite_kakao
+                    InviteApp.Line -> Res.string.invite_line
+                    InviteApp.Threads -> Res.string.invite_threads
+                }
+                PickleButton(stringResource(name), { withCard { out.send(app, it, message) } }, kind = ButtonKind.Outline)
+            }
+            PickleButton(stringResource(Res.string.invite_messenger), { withCard { out.invite(it, message) } }, kind = ButtonKind.Outline)
+            PickleButton(stringResource(Res.string.invite_sms), { out.sms(message) }, kind = ButtonKind.Outline)
+            // 누른 것이 보이게 잠깐 이름을 바꾼다.
+            var copied by remember { mutableIntStateOf(0) }
+            var shown by remember { mutableStateOf(false) }
+            LaunchedEffect(copied) {
+                if (copied == 0) return@LaunchedEffect
+                shown = true
+                delay(COPIED_MILLIS)
+                shown = false
+            }
+            PickleButton(stringResource(if (shown) Res.string.invite_copied else Res.string.invite_copy_link), {
+                out.copy(url)
+                copied++
+            }, kind = ButtonKind.Outline)
         }
     }
 }

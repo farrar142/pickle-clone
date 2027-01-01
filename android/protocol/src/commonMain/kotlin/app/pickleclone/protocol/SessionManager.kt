@@ -17,6 +17,11 @@ interface SessionStore {
 
     fun clear()
 
+    /** 남이 끝낸 세션의 코드. 사용자가 안내를 보기 전에 앱이 죽어도 남는다. [clear] 가 지우지 않는다. */
+    fun signedOutBy(): String? = null
+
+    fun setSignedOutBy(code: String?) {}
+
     /** 계정이 지워졌다(명세 16 §7): 기기 id 말고는 저장한 것을 모두 지운다. */
     fun wipe() = clear()
 
@@ -32,6 +37,11 @@ interface SessionStore {
     fun connectVerifier(): String? = null
 
     fun setConnectVerifier(verifier: String?) {}
+
+    /** 네이버 설정 맡기기에서 앱 비밀번호를 받을 때까지 두는 것(명세 21 §10). 로그아웃에 지운다. */
+    fun naverSetup(): String? = null
+
+    fun setNaverSetup(value: String?) {}
 
     /** 로그인 전에 누른 초대 링크의 코드. 가입을 마칠 때까지 갖고 있는다. */
     fun pendingInvite(): String? = null
@@ -60,6 +70,11 @@ interface SessionStore {
 
     fun setPendingContact(contactId: String?) {}
 
+    /** 대기 신청한 이 기기가 신청을 거둘 때 쓰는 값. null 이면 신청하지 않았다. */
+    fun waitlistToken(): String? = null
+
+    fun setWaitlistToken(token: String?) {}
+
     fun archiveCache(): String? = null
 
     fun setArchiveCache(json: String?) {}
@@ -69,6 +84,16 @@ interface SessionStore {
 
     fun setChatCache(json: String?) {}
 
+    /** 쓰던 글(명세 21 §16.2). 로그아웃에 지운다. */
+    fun chatDraft(): String? = null
+
+    fun setChatDraft(text: String?) {}
+
+    /** 마지막으로 본 말의 번호. 읽지 않은 말의 구분선에 쓴다. */
+    fun chatReadSeq(): String? = null
+
+    fun setChatReadSeq(seq: String?) {}
+
     /** 받아 둔 번들 원본(JSON). 카드는 번들이 있어야 그려지므로, 오프라인으로 처음 열어도 카드를 그리려고 둔다(#119). 계정과 무관해 로그아웃에도 남긴다. */
     fun bundleCache(): String? = null
 
@@ -76,9 +101,24 @@ interface SessionStore {
 }
 
 class InMemorySessionStore(private val deviceId: String = "00000000-0000-4000-8000-000000000001") : SessionStore {
+    private var signedOutBy: String? = null
+
+    override fun signedOutBy(): String? = signedOutBy
+
+    override fun setSignedOutBy(code: String?) {
+        signedOutBy = code
+    }
+
     private var session: StoredSession? = null
     private var pending: String? = null
     private var connect: String? = null
+    private var naver: String? = null
+
+    override fun naverSetup() = naver
+
+    override fun setNaverSetup(value: String?) {
+        naver = value
+    }
 
     override fun connectVerifier() = connect
 
@@ -107,10 +147,13 @@ class InMemorySessionStore(private val deviceId: String = "00000000-0000-4000-80
     override fun clear() {
         if (session != null) before = true
         session = null
+        naver = null
         ready = null
         archive = null
         chat = null
         look = null
+        draft = null
+        read = null
     }
 
     private var chat: String? = null
@@ -126,6 +169,21 @@ class InMemorySessionStore(private val deviceId: String = "00000000-0000-4000-80
 
     override fun setChatCache(json: String?) {
         chat = json
+    }
+
+    private var draft: String? = null
+    private var read: String? = null
+
+    override fun chatDraft() = draft
+
+    override fun setChatDraft(text: String?) {
+        draft = text
+    }
+
+    override fun chatReadSeq() = read
+
+    override fun setChatReadSeq(seq: String?) {
+        read = seq
     }
 
     private var look: String? = null
@@ -165,6 +223,14 @@ class InMemorySessionStore(private val deviceId: String = "00000000-0000-4000-80
         pending = verifier
     }
 
+    private var waitlist: String? = null
+
+    override fun waitlistToken() = waitlist
+
+    override fun setWaitlistToken(token: String?) {
+        waitlist = token
+    }
+
     private var invite: String? = null
 
     override fun pendingInvite(): String? = invite
@@ -201,8 +267,20 @@ sealed interface RefreshOutcome {
     data object Unavailable : RefreshOutcome
 }
 
+/** 남이 끝낸 세션의 갱신에 서버가 붙이는 코드. */
+enum class SignOutReason(val code: String) {
+    OtherDevice("signed_out_remote"),
+    TooManyDevices("signed_out_limit"),
+    Protection("signed_out_protection"),
+}
+
+private fun signOutReason(code: String?) = SignOutReason.entries.firstOrNull { it.code == code }
+
 const val ACCOUNT_DELETED = "account_deleted"
 const val ACCOUNT_DELETING = "account_deleting"
+
+/** 정지된 계정의 요청에 서버가 붙이는 403 코드. */
+const val ACCOUNT_SUSPENDED = "account_suspended"
 
 /**
  * 세션 보관과 토큰 갱신. 갱신은 단일 비행(single-flight)이다: 여러 호출이 동시에 만료를 만나도
@@ -222,6 +300,18 @@ class SessionManager(
 
     /** 이 기기의 계정이 지워졌다. 다시 로그인하면 내려간다. */
     val accountDeleted: StateFlow<Boolean> = _accountDeleted
+
+    private val _signedOutBy = MutableStateFlow(signOutReason(store.signedOutBy()))
+
+    /** 본인이 하지 않은 로그아웃의 까닭(명세 21 §16.26). 한 번 알리면 [dismissSignOutReason] 으로 내린다. */
+    val signedOutBy: StateFlow<SignOutReason?> = _signedOutBy
+
+    fun dismissSignOutReason() = noteSignedOutBy(null)
+
+    private fun noteSignedOutBy(code: String?) {
+        store.setSignedOutBy(code)
+        _signedOutBy.value = signOutReason(code)
+    }
 
     private val cleared = mutableListOf<() -> Unit>()
 
@@ -255,6 +345,7 @@ class SessionManager(
     /** 세션을 저장하지 못하면 `false` — 로그인하지 못한 것으로 다룬다. */
     fun signIn(response: RedeemResponse): Boolean {
         _accountDeleted.value = false
+        noteSignedOutBy(null)
         // 같은 계정의 토큰 교체가 아니면 앞에 남은 것을 비우고 들어온다.
         val previous = store.load()
         if (previous == null) leave() else if (previous.userId != response.user.id) end()
@@ -284,7 +375,12 @@ class SessionManager(
                 }
                 is ApiResult.Failure ->
                     if (r.status == 401) {
-                        if (r.error?.code == ACCOUNT_DELETED) markDeleted(cur.userId) else end()
+                        if (r.error?.code == ACCOUNT_DELETED) {
+                            markDeleted(cur.userId)
+                        } else {
+                            end()
+                            noteSignedOutBy(r.error?.code)
+                        }
                         RefreshOutcome.SignedOut
                     } else {
                         RefreshOutcome.Unavailable

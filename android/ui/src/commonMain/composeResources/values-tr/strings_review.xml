@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="kind_photo">Fotoğraf</string>
+    <string name="kind_video">Video</string>
+    <string name="kind_audio">Ses</string>
+    <string name="kind_pdf">PDF belgesi</string>
+    <string name="kind_word">Word belgesi</string>
+    <string name="kind_sheet">Hesap tablosu</string>
+    <string name="kind_slides">Sunum</string>
+    <string name="kind_hwp">HWP belgesi</string>
+    <string name="kind_zip">Arşiv dosyası</string>
+    <string name="kind_text">Metin belgesi</string>
+    <string name="kind_file">Dosya</string>
+    <string name="phonebook_more">%1$s +%2$d</string>
+</resources>

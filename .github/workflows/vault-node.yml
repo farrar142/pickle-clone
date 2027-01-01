@@ -1,6 +1,6 @@
 name: vault-node
 
-# 업스트림 고정 커밋의 vault-node 이미지를 올리고, 저장소에 고정한 다이제스트로 MinIO 왕복과 운영 compose 의 vault-gate 를 확인한다.
+# 업스트림 고정 커밋에 이 저장소의 변경(deploy/vault-node/prepare.sh)을 넣은 vault-node 이미지를 올리고, 저장소에 고정한 다이제스트로 MinIO 왕복과 운영 compose 의 vault-gate 를 확인한다.
 on:
   push:
     paths:
@@ -17,6 +17,7 @@ concurrency:
 
 env:
   IMAGE: ghcr.io/${{ github.repository }}-vault-node
+  TEST_IMAGE: ghcr.io/${{ github.repository }}
 
 jobs:
   plan:
@@ -29,7 +30,8 @@ jobs:
       packages: read
     outputs:
       commit: ${{ steps.found.outputs.commit }}
-      found: ${{ steps.found.outputs.found }}
+      tag: ${{ steps.found.outputs.tag }}
+      missing: ${{ steps.found.outputs.missing }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -42,19 +44,23 @@ jobs:
       - id: found
         run: |
           commit=$(cat deploy/vault-node/upstream-commit)
-          if docker buildx imagetools inspect "$IMAGE:$commit" >/dev/null 2>&1; then found=true; else found=false; fi
+          tag=$(deploy/vault-node/tag.sh)
+          # plain 은 운영·기본 이미지, testca 는 시험·스테이징 전용 이미지다(이름·태그를 따로 둔다).
+          missing=()
+          docker buildx imagetools inspect "$IMAGE:$tag" >/dev/null 2>&1 || missing+=('"plain"')
+          docker buildx imagetools inspect "$TEST_IMAGE:$(deploy/vault-node/tag.sh --test-ca)" >/dev/null 2>&1 || missing+=('"testca"')
           echo "commit=$commit" >>"$GITHUB_OUTPUT"
-          echo "found=$found" | tee -a "$GITHUB_OUTPUT"
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+          echo "missing=[$(IFS=,; echo "${missing[*]-}")]" | tee -a "$GITHUB_OUTPUT"
 
   build:
     needs: plan
-    if: needs.plan.outputs.found != 'true'
+    if: needs.plan.outputs.missing != '[]'
     strategy:
       matrix:
-        include:
-          - { arch: amd64, runner: ubuntu-latest }
-          - { arch: arm64, runner: ubuntu-24.04-arm }
-    runs-on: ${{ matrix.runner }}
+        variant: ${{ fromJSON(needs.plan.outputs.missing) }}
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'amd64' && 'ubuntu-latest' || 'ubuntu-24.04-arm' }}
     timeout-minutes: 15
     permissions:
       contents: read
@@ -62,9 +68,16 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
           repository: pickle-com/credential-enclave
           ref: ${{ needs.plan.outputs.commit }}
+          path: upstream
           persist-credentials: false
+      - run: deploy/vault-node/prepare.sh upstream
+      - if: matrix.variant == 'testca'
+        run: git -C upstream apply ../deploy/vault-node/test-ca.patch
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
@@ -74,12 +87,12 @@ jobs:
       - id: build
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
-          context: .
-          file: build/local.Dockerfile
+          context: upstream
+          file: upstream/build/local.Dockerfile
           platforms: linux/${{ matrix.arch }}
           build-args: CREDENTIAL_ENCLAVE_RELEASE=${{ needs.plan.outputs.commit }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
-          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          outputs: type=image,name=${{ matrix.variant == 'testca' && env.TEST_IMAGE || env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
       - env:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: |
@@ -87,21 +100,28 @@ jobs:
           touch "digest/${DIGEST#sha256:}"
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
-          name: digest-${{ matrix.arch }}
+          name: digest-${{ matrix.variant }}-${{ matrix.arch }}
           path: digest
           retention-days: 1
 
   image:
     needs: [plan, build]
-    if: needs.plan.outputs.found != 'true'
+    if: needs.plan.outputs.missing != '[]'
+    strategy:
+      matrix:
+        variant: ${{ fromJSON(needs.plan.outputs.missing) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      contents: read
       packages: write
     steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
         with:
-          pattern: digest-*
+          pattern: digest-${{ matrix.variant }}-*
           path: digests
           merge-multiple: true
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
@@ -111,13 +131,16 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - env:
-          COMMIT: ${{ needs.plan.outputs.commit }}
+          VARIANT: ${{ matrix.variant }}
+          TAG: ${{ needs.plan.outputs.tag }}
         run: |
+          image=$IMAGE
+          if [ "$VARIANT" = testca ]; then image=$TEST_IMAGE TAG=$(deploy/vault-node/tag.sh --test-ca); fi
           algo=sha256
           sources=()
-          for file in digests/*; do sources+=("$IMAGE@${algo}:${file#digests/}"); done
+          for file in digests/*; do sources+=("$image@${algo}:${file#digests/}"); done
           [ "${#sources[@]}" -eq 2 ]
-          docker buildx imagetools create -t "$IMAGE:$COMMIT" "${sources[@]}"
+          docker buildx imagetools create -t "$image:$TAG" "${sources[@]}"
 
   round-trip:
     needs: [plan, image]
@@ -143,12 +166,14 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: 고정한 다이제스트가 올린 이미지와 같다
         env:
-          COMMIT: ${{ needs.plan.outputs.commit }}
+          TAG: ${{ needs.plan.outputs.tag }}
         run: |
-          built=$(docker buildx imagetools inspect "$IMAGE:$COMMIT" --format '{{.Manifest.Digest}}')
+          built=$(docker buildx imagetools inspect "$IMAGE:$TAG" --format '{{.Manifest.Digest}}')
           echo "$IMAGE@$built"
           [ "$(cat deploy/vault-node/image)" = "$IMAGE@$built" ]
       - run: pnpm install --frozen-lockfile
       - run: deploy/vault-node/test.sh
+      # 큰 첨부를 vault-gate 와 노드(시험 CA 이미지)를 거쳐 보낸다.
+      - run: VAULT_LARGE=1 deploy/vault-node/test.sh
       - run: docker build -f server/Dockerfile -t pickle-vault-test .
       - run: APP_IMAGE=pickle-vault-test deploy/vault-node/gate_test.sh

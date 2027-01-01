@@ -1,5 +1,6 @@
 package app.pickleclone
 
+import androidx.compose.ui.test.hasContentDescription
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
@@ -108,7 +109,7 @@ class PhoneContactsScreenTest {
 
     private fun contactsTab() {
         show { ChatHomeScreen("콩이", ChatState(), {}, { _, _ -> }, {}) }
-        tap("연락처")
+        rule.tab("연락처")
         await("철수")
     }
 
@@ -214,7 +215,7 @@ class PhoneContactsScreenTest {
         scrollTap("주소록에서 온 사람")
         rule.onAllNodes(hasText("친한 사이")).onLast().performClick()
         rule.waitUntil(5_000) { rule.waitForIdle(); contacts.phonebookLevel == "close" }
-        scrollTap("옮기기")
+        rule.onAllNodes(hasText("추가하기")).onLast().performScrollTo().performClick()
         // 고르기의 첫 줄.
         rule.onAllNodes(hasText("주소록에서 온 사람")).onFirst().performScrollTo().performClick()
         rule.onAllNodes(isToggleable().and(hasText("엄마"))).onFirst().assertIsOn()
@@ -238,12 +239,12 @@ class PhoneContactsScreenTest {
         verified("01000000000")
         contacts.asks = listOf(PhonebookAsk("k1", "아빠", "other_account"))
         show { ChatHomeScreen("콩이", ChatState(), {}, { _, _ -> }, {}) }
-        tap("Contacts")
+        rule.tab("Contacts")
         await("another account")
         rule.onNodeWithText("Link").assertIsDisplayed()
         rule.onNodeWithText("No").assertIsDisplayed()
         shot("contacts-large")
-        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("엄마"))
+        rule.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText("엄마"))
         shot("contacts-large-row")
         tap("엄마")
         await("01000000000")
@@ -253,20 +254,20 @@ class PhoneContactsScreenTest {
 
     @Test
     @Config(qualifiers = "+en-w320dp-h640dp", fontScale = 2f)
-    fun `영어 큰 글씨에서 번호 목록이 있는 연락처 화면이 잘리지 않는다`() = numberList("Contacts", "Phone numbers")
+    fun `영어 큰 글씨에서 번호 목록이 있는 연락처 화면이 잘리지 않는다`() = numberList("Contacts")
 
     @Test
     @Config(qualifiers = "+ja-rJP-w320dp-h640dp", fontScale = 2f)
-    fun `일본어 큰 글씨에서 번호 목록이 있는 연락처 화면이 잘리지 않는다`() = numberList("連絡先", "電話番号")
+    fun `일본어 큰 글씨에서 번호 목록이 있는 연락처 화면이 잘리지 않는다`() = numberList("連絡先")
 
-    private fun numberList(tab: String, section: String) {
+    private fun numberList(tab: String) {
         verified("01000000000")
         contacts.list = listOf(Contact("c2", "철수", "close"))
         show { ChatHomeScreen("콩이", ChatState(), {}, { _, _ -> }, {}) }
-        tap(tab)
+        rule.tab(tab)
         await("철수")
-        for (text in listOf(section, "01000000000")) {
-            rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text, substring = true))
+        for (text in listOf("01000000000")) {
+            rule.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText(text, substring = true))
             val node = rule.onNodeWithText(text, substring = true, useUnmergedTree = true).assertIsDisplayed()
             val root = rule.onRoot().getUnclippedBoundsInRoot()
             assertTrue(text, node.getUnclippedBoundsInRoot().right <= root.right)
@@ -309,7 +310,8 @@ class PhoneContactsScreenTest {
             rule.waitUntil(5_000) { rule.waitForIdle(); rule.onAllNodes(hasScrollToNodeAction()).fetchSemanticsNodes().isNotEmpty() }
             showCard(target)
             tap("$target 열기")
-            rule.waitUntil(5_000) { rule.waitForIdle(); rule.onAllNodes(hasText("$target 열기")).fetchSemanticsNodes().isEmpty() }
+            // 연락처는 채팅 위를 덮고 나머지는 채팅을 바꾼다. 어느 쪽이든 뒤로 단추가 생기거나 카드가 없어진다.
+            rule.waitUntil(5_000) { rule.waitForIdle(); rule.onAllNodes(hasText("$target 열기")).fetchSemanticsNodes().isEmpty() || rule.onAllNodes(hasContentDescription("뒤로")).fetchSemanticsNodes().isNotEmpty() }
             rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
             rule.waitForIdle()
             rule.onNodeWithText("$target 열기").assertIsDisplayed()

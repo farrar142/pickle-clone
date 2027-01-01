@@ -59,6 +59,8 @@ const failedReason = (code: string): string => {
       return '단계가 너무 많아져서 여기서 멈췄어요. 범위를 좁혀서 다시 부탁해 주세요.';
     case 'time_limit':
       return '예약한 작업이 15분을 넘겨 여기서 멈췄어요.';
+    case 'usage_over':
+      return '오늘 한도를 넘어 멈췄어요';
     case 'computer_unavailable':
       return '지금은 피클의 컴퓨터를 켤 수 없어요. 잠시 뒤에 다시 부탁해 주세요.';
     case 'storage_failed':
@@ -174,7 +176,7 @@ export function permissionRecordText(st: Pick<PermissionCardState, 'title' | 'st
   return `[기록] 허락 「${st.title}」 — ${st.status === 'answered' ? `${answerPhrase({ answeredBy: st.answeredBy, answer: st.answerText ?? '', optionLabel })}${when}` : '답을 기다리는 중'}`;
 }
 
-const INPUT_NAMES: Record<VaultForm, string> = { login: '로그인', code: '인증번호', card: '결제 수단', secret: '비밀 정보', access: '접근', card_site: '「처음 넣는 곳이에요」 확인' };
+const INPUT_NAMES: Record<VaultForm, string> = { login: '로그인', code: '인증번호', card: '결제 수단', secret: '비밀 정보', access: '접근', card_site: '「처음 넣는 곳이에요」 확인', item_site: '「처음 넣는 곳이에요」 확인' };
 const INPUT_STATUS: Record<VaultCardState['status'], string> = { open: '입력을 기다리는 중', done: '저장함', closed: '닫음', expired: '시간 지남' };
 
 /** 대화 이력에 넣는 입력 카드 한 줄(셋째 조각 명세 §8). 값·아이디는 싣지 않는다. */
@@ -289,3 +291,6 @@ export const cardRefusedText = (titles: string[]): string =>
 
 /** 차례가 실패했는데 열린 카드나 도는 작업이 있을 때 덧붙인다. */
 export const TARGETS_KEPT_TEXT = '카드와 하던 작업은 그대로예요.';
+
+export const profileIntroRecordText = (st: { bio: string; status: string }): string =>
+  `[프로필 소개 초안 카드: ${st.status === 'done' ? '프로필에 저장함' : st.status === 'dismissed' ? '닫힘' : '고르기 전'}] ${JSON.stringify(st.bio)}`;

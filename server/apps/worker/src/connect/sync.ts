@@ -1,10 +1,11 @@
 // 첫 읽기·따라잡기(sync 큐)와 확인한 기억(명세 06 §4·§5·§6·§9). 메일·일정은 도구 없는 읽는 모델만 보고,
 // job 하나가 묶음 하나다. 남은 id·다시 시도 때는 `sync_jobs.pending_ids` 에 둔다. 로그에는 id·수·오류 종류만 남긴다.
+import { withoutUsage } from '@pickle/agent';
 import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, or } from 'drizzle-orm';
-import { connections, memories, syncJobs, users } from '@pickle/db';
+import { connections, memories, syncJobs } from '@pickle/db';
 import { inLocale, jsonReply, material, nowLine, ReaderError, runReader } from '@pickle/agent';
 import { postMessage, userLocale } from '@pickle/events';
-import { DEFAULT_TIME_ZONE, instantOf, readScopes, unreadScopes, wallTime, shownWhole, type ReadScopes } from '@pickle/protocol';
+import { DEFAULT_TIME_ZONE, instantOf, isOAuthProvider, readScopes, unreadScopes, wallTime, shownWhole, type ReadScopes } from '@pickle/protocol';
 import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { emit } from '@pickle/core/connect/events.js';
 import { GoogleApiError } from './gmail.js';
@@ -16,21 +17,19 @@ import { maskOutside, outsideLine, isSensitiveMail } from '@pickle/core/connect/
 import { dropOneSided, expireMemories, isAutomatedSender, mergeMemories, MEMORY_TEXT_MAX, parseCandidates, type Candidate } from './memory.js';
 import { NO_MARKS, type Marks } from '@pickle/core/base/marks.js';
 import { openCalendarSource, openMailSource } from './sources.js';
+import { timeZoneOf } from '@pickle/core/base/timeZone.js';
 
 export const MAIL_BATCH = 10;
 export const EVENT_BATCH = 100;
-export const FIRST_CALLS = 80;
-export const CATCHUP_CALLS = 12;
 const DAY = 24 * 60 * 60_000;
 const MINUTE = 60_000;
 const WINDOW = 90 * DAY;
-const INBOX_LIMIT = 400;
-const SENT_LIMIT = 100;
-const EVENT_LIMIT = 500;
-const CATCHUP_MAILS = 100;
 const SENT_BODY = 500;
 const SHOWN_MEMORIES = 40;
 const PROMPT_MEMORIES = 50;
+/** 메일에서 나온 기억의 출처. */
+const MAIL_MEMORY = { google: 'gmail', microsoft: 'outlook', naver: 'naver' } as const;
+
 /** 모델·서비스 오류의 다시 시도 간격. */
 const RETRY_AFTER = [5 * MINUTE, 30 * MINUTE, 120 * MINUTE];
 const STOPPED_FOR = 7 * DAY;
@@ -66,11 +65,6 @@ export interface SyncState {
 type Job = typeof syncJobs.$inferSelect;
 type Connection = typeof connections.$inferSelect;
 
-async function timeZoneOf(deps: FeatureDeps, userId: string): Promise<string> {
-  const [u] = await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId)).limit(1);
-  return u?.timezone ?? DEFAULT_TIME_ZONE;
-}
-
 /** 다음 새벽 따라잡기 때. */
 export function nextCatchUp(now: Date, timeZone: string): Date {
   const local = wallTime(now, timeZone);
@@ -92,9 +86,9 @@ const jobIdOf = (job: Pick<Job, 'id' | 'done' | 'failures'>) => (job.done === 0 
 const enqueue = (deps: FeatureDeps, userId: string, syncJobId: string, jobId: string) => deps.queues.sync.add('sync', { userId, syncJobId }, { jobId });
 
 async function eventsOf(deps: FeatureDeps, userId: string, connectionId: string): Promise<CalendarEvent[]> {
-  const source = await openCalendarSource(deps, { userId, connectionId, context: '일정 읽기' });
+  const source = await openCalendarSource(deps, { userId, connectionId, context: '일정 읽기' }, true);
   const now = deps.now().getTime();
-  return source.list({ from: new Date(now - WINDOW), to: new Date(now + WINDOW), limit: EVENT_LIMIT, timeZone: await timeZoneOf(deps, userId) });
+  return source.list({ from: new Date(now - WINDOW), to: new Date(now + WINDOW), limit: deps.connect.read.events, timeZone: await timeZoneOf(deps, userId) });
 }
 
 const withMail = async <T>(deps: FeatureDeps, userId: string, connectionId: string, use: (source: MailSource) => Promise<T>): Promise<T> => {
@@ -111,12 +105,12 @@ async function makePlan(deps: FeatureDeps, job: Job, conn: Connection): Promise<
   // 첫 읽기는 아직 안 읽은 몫만, 따라잡기는 읽은 몫만 본다.
   const unread = unreadScopes(conn);
   const mail = conn.mailOn && unread.mail === (job.kind === 'first');
-  const calendar = conn.calendarOn && conn.provider === 'google' && unread.calendar === (job.kind === 'first');
+  const calendar = conn.calendarOn && isOAuthProvider(conn.provider) && unread.calendar === (job.kind === 'first');
   const plan: Plan = { mail: [], events: [], cursor: kept, calls: 0, ...(job.kind === 'first' ? { scopes: { mail, calendar } } : {}) };
   if (mail) {
     await withMail(deps, conn.userId, conn.id, async (source) => {
       if (job.kind === 'catchup') {
-        const got = await source.changes(kept, CATCHUP_MAILS);
+        const got = await source.changes(kept, deps.connect.read.catchup);
         plan.mail = got.ids;
         plan.cursor = got.cursor;
         return;
@@ -124,8 +118,8 @@ async function makePlan(deps: FeatureDeps, job: Job, conn: Connection): Promise<
       // 읽는 사이에 온 것을 놓치지 않게 위치를 먼저 잡는다.
       plan.cursor = (await source.changes(null, 0)).cursor;
       const since = new Date(deps.now().getTime() - WINDOW);
-      const inbox = await source.list({ box: 'inbox', since, excludeBulk: true, limit: INBOX_LIMIT });
-      const sent = await source.list({ box: 'sent', since, limit: SENT_LIMIT });
+      const inbox = await source.list({ box: 'inbox', since, excludeBulk: true, limit: deps.connect.read.inbox });
+      const sent = await source.list({ box: 'sent', since, limit: deps.connect.read.sent });
       plan.mail = [...new Set([...inbox, ...sent])];
     });
   }
@@ -202,7 +196,7 @@ export interface Batch {
   size: number;
   plan: Plan;
   candidates: Candidate[];
-  source: 'gmail' | 'naver' | 'calendar';
+  source: 'gmail' | 'outlook' | 'naver' | 'calendar';
   shown: string[];
   now: Date;
 }
@@ -261,7 +255,7 @@ async function finish(deps: FeatureDeps, userId: string, job: Job, from: Job['st
   if (!done) return;
   await emit(deps, userId, 'connection.updated', { connectionId: done.id });
   if (job.kind !== 'first') return;
-  const sources = [...(scopes.mail ? [done.provider === 'naver' ? 'naver' : 'gmail'] : []), ...(scopes.calendar ? ['calendar'] : [])];
+  const sources = [...(scopes.mail ? [MAIL_MEMORY[done.provider]] : []), ...(scopes.calendar ? ['calendar'] : [])];
   if (sources.length === 0) return queueUnread(deps, userId, done.id);
   const found = await deps.db.$count(memories, and(eq(memories.userId, userId), eq(memories.connectionId, done.id), inArray(memories.source, sources), isNull(memories.deletedAt)));
   const what = scopes.mail ? (scopes.calendar ? '메일과 일정을' : '메일을') : '일정을';
@@ -310,7 +304,7 @@ export async function runSync(deps: FeatureDeps, { userId, syncJobId }: { userId
     // 끈 쪽은 읽지 않고, 읽은 것으로 적지도 않는다.
     if (!conn.mailOn) plan = { ...plan, mail: [], ...(plan.scopes ? { scopes: { ...plan.scopes, mail: false } } : {}) };
     if (!conn.calendarOn) plan = { ...plan, events: [], ...(plan.scopes ? { scopes: { ...plan.scopes, calendar: false } } : {}) };
-    const cap = job.kind === 'first' ? FIRST_CALLS : CATCHUP_CALLS;
+    const cap = job.kind === 'first' ? deps.connect.read.firstCalls : deps.connect.read.catchupCalls;
     if (plan.calls < cap) {
       if (plan.mail.length > 0) batch = { kind: 'mail', ids: plan.mail.slice(0, MAIL_BATCH) };
       else if (plan.events.length > 0) batch = { kind: 'events', ids: plan.events.slice(0, EVENT_BATCH) };
@@ -341,7 +335,7 @@ export async function runSync(deps: FeatureDeps, { userId, syncJobId }: { userId
         kind: batch.kind,
         size: batch.ids.length,
         plan: rest,
-        source: batch.kind === 'events' ? 'calendar' : conn.provider === 'naver' ? 'naver' : 'gmail',
+        source: batch.kind === 'events' ? 'calendar' : MAIL_MEMORY[conn.provider],
         now: deps.now(),
       });
       if (!saved) return;
@@ -436,7 +430,8 @@ const tools = async (deps: FeatureDeps, userId: string) => {
 
 export const syncFeature: WorkerFeature = {
   name: 'connect-sync',
-  syncJob: runSync,
+  // 연결의 첫 읽기·따라잡기는 사용량에서 깎지 않는다(명세 21 §3).
+  syncJob: (deps, job) => withoutUsage('connect_read', () => runSync(deps, job)),
   sweep,
   async chatTools(deps, ctx) {
     const got = await tools(deps, ctx.userId);

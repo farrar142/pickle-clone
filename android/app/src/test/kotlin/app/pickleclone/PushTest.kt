@@ -165,6 +165,15 @@ class PushNotifyTest {
     }
 
     @Test
+    fun 친구_알림은_누르면_연락처로_간다() {
+        val title = "민수 님이 친구가 되고 싶어 해요"
+        assertTrue(PushNotifier(context, isForeground = { false }).handle(mapOf("type" to "friend_request", "title" to title)))
+        val shown = nm.allNotifications.single()
+        assertEquals(PushNotifier.FRIEND_CHANNEL_ID, shown.channelId)
+        assertEquals(PushNotifier.ACTION_OPEN_CONTACTS, shadowOf(shown.contentIntent).savedIntent.action)
+    }
+
+    @Test
     fun 권한이_없거나_모르는_메시지는_조용히_건너뛴다() {
         assertEquals(false, PushNotifier(context).handle(mapOf("type" to "other")))
         assertEquals(false, PushNotifier(context).handle(DONE - "cardId"))
@@ -206,7 +215,7 @@ class PushNotifyTest {
     fun 알림_채널은_작업_끝_기본과_허락_피클_대화_높음이다() {
         PushNotifier(context).handle(ASK)
         val channels = context.getSystemService(NotificationManager::class.java).notificationChannels.associate { it.id to it.importance }
-        assertEquals(mapOf("task_done" to NotificationManager.IMPORTANCE_DEFAULT, "permission" to NotificationManager.IMPORTANCE_HIGH, "peer_talk" to NotificationManager.IMPORTANCE_HIGH, "task_progress" to NotificationManager.IMPORTANCE_LOW), channels)
+        assertEquals(mapOf("task_done" to NotificationManager.IMPORTANCE_DEFAULT, "permission" to NotificationManager.IMPORTANCE_HIGH, "peer_talk" to NotificationManager.IMPORTANCE_HIGH, "peer_start" to NotificationManager.IMPORTANCE_DEFAULT, "general" to NotificationManager.IMPORTANCE_DEFAULT, "task_progress" to NotificationManager.IMPORTANCE_LOW), channels)
     }
 
     @Test
@@ -218,7 +227,7 @@ class PushNotifyTest {
 
     @Test
     fun 하지_못한_일은_제목이_하지_못했어요이고_본문에서_되풀이하지_않는다() {
-        for (data in listOf(DONE + ("summary" to "하지 못했어요 · 가게가 닫혀 있었어요."), DONE + ("status" to "failed") + ("summary" to "가게가 닫혀 있었어요."), DONE + ("summary" to "Couldn’t do it · 가게가 닫혀 있었어요."), DONE + ("summary" to "できませんでした · 가게가 닫혀 있었어요."))) {
+        for (data in listOf(DONE + ("summary" to "하지 못했어요 · 가게가 닫혀 있었어요."), DONE + ("status" to "failed") + ("summary" to "가게가 닫혀 있었어요."), DONE + ("summary" to "Couldn’t do it · 가게가 닫혀 있었어요."), DONE + ("summary" to "できませんでした · 가게가 닫혀 있었어요."), DONE + ("summary" to "無法完成 · 가게가 닫혀 있었어요."), DONE + ("summary" to "Yapılamadı · 가게가 닫혀 있었어요."))) {
             context.getSystemService(NotificationManager::class.java).cancelAll()
             PushNotifier(context).handle(data)
             val n = nm.allNotifications.single()

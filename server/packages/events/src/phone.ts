@@ -1,16 +1,16 @@
 // 연습 전화 가운데 api 와 worker 가 함께 쓰는 것: 하루 횟수와 허락 카드 닫기(명세 07 §5·§8).
 import { and, asc, count, eq, gt, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { inboundRefused } from './inboundRefused.js';
+import { phoneCountedSince } from './usage.js';
 import { closePhoneCardBubbles } from './phoneCardBubble.js';
-import { cards, pendingActions, phoneCalls, phoneQuestions, userPhone, users, type DbExecutor } from '@pickle/db';
+import { cards, pendingActions, phoneCalls, phoneQuestions, userPhone, type DbExecutor } from '@pickle/db';
 import {
   isBookingKind,
   PHONE_SHARE_OFF_HINT,
   CALL_LIMITS,
-  DEFAULT_TIME_ZONE,
   formatPhoneNumber,
-  instantOf,
   isPhoneNight,
+  phoneDayStart,
   PHONE_APPROVE_LABELS,
   PHONE_CALL_CARD_REF,
   PHONE_REAL_CALL_CARD_REF,
@@ -19,7 +19,6 @@ import {
   phoneWhen,
   REAL_PHONE_CARD_TITLE,
   realPhoneRows,
-  wallTime,
   type PatchOp,
   type PhoneCallCardState,
   type PhoneQuestionCardState,
@@ -29,7 +28,8 @@ import {
   asksForSecret,
   isSecretFact,
   maskNumberLike,
-} from '@pickle/protocol';
+  phoneSecretRows,
+  type PhoneSecret, type ScheduleRule } from '@pickle/protocol';
 import type { Envelope } from './bus.js';
 import { insertCard, patchCardTx } from './cards.js';
 
@@ -37,29 +37,24 @@ export const PHONE_TITLE = '연습 전화';
 const PHONE_CARD_TITLE = `${PHONE_TITLE}를 걸까요?`;
 export const PHONE_LIMIT_TEXT = '오늘 걸 수 있는 횟수를 다 썼어요';
 
-const HOUR = 60 * 60_000;
-const DAY = 24 * HOUR;
-/** 하루 횟수는 사용자 시간대의 새벽 4시에 새로 센다. */
-const DAY_STARTS = 4 * HOUR;
+export { phoneDayStart };
 
-export function phoneDayStart(now: Date, timeZone: string): Date {
-  const wall = wallTime(now, timeZone).getTime() - DAY_STARTS;
-  return instantOf(new Date(Math.floor(wall / DAY) * DAY + DAY_STARTS), timeZone);
-}
+const HOUR = 60 * 60_000;
 
 /** 거는 중이 된 연습 전화를 센다. 지운 것도 센다. 실제 전화의 통수는 `checkRealPhone` 이 따로 센다. */
 export async function phoneLimitReached(db: DbExecutor, userId: string, now: Date): Promise<boolean> {
-  const [user] = await db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId)).limit(1);
   const [row] = await db
     .select({ n: count() })
     .from(phoneCalls)
-    .where(and(eq(phoneCalls.userId, userId), eq(phoneCalls.practice, true), gte(phoneCalls.calledAt, phoneDayStart(now, user?.timezone ?? DEFAULT_TIME_ZONE))));
+    .where(and(eq(phoneCalls.userId, userId), eq(phoneCalls.practice, true), gte(phoneCalls.calledAt, await phoneCountedSince(db, userId, phoneDayStart(now)))));
   return row!.n >= CALL_LIMITS.phonePerDay;
 }
 
 /** `phone_call` 카드 행의 payload. */
 export interface PhoneCallPayload {
   phoneCallId: string;
+  /** 승인하면 걸지 않고 이 때로 예약을 만든다(본인에게 거는 정해 둔 전화). */
+  repeat?: ScheduleRule;
 }
 
 /**
@@ -129,6 +124,7 @@ export interface PhoneCardValues {
   purpose: string;
   terms: PhoneTerms;
   disclose: string[];
+  secrets?: ReadonlyArray<Pick<PhoneSecret, 'label'>>;
 }
 
 export function phoneCardRows(v: PhoneCardValues): PhoneCallCardState['rows'] {
@@ -139,16 +135,17 @@ export function phoneCardRows(v: PhoneCardValues): PhoneCallCardState['rows'] {
     { label: '용건', value: v.purpose },
     { label: '확정해도 되는 조건', value: terms || '없음' },
     { label: '알려 줄 것', value: v.disclose.join(' · ') || '없음' },
+    ...phoneSecretRows(v.secrets),
   ];
 }
 
 /** 허락을 기다리는 전화의 `phone-call-card@2`. 트랜잭션 안에서 부르고 발행은 커밋 뒤. */
-export async function insertPhoneCallCard(tx: DbExecutor, o: { userId: string; phoneCallId: string; values: PhoneCardValues; now: Date; body?: string; phonebook?: { entryId: string; number: string; source: string } }): Promise<Envelope[]> {
+export async function insertPhoneCallCard(tx: DbExecutor, o: { userId: string; phoneCallId: string; values?: PhoneCardValues; rows?: PhoneCallCardState['rows']; approveLabel?: string; repeat?: ScheduleRule; now: Date; body?: string; phonebook?: { entryId: string; number: string; source: string }; phonebookId?: string }): Promise<Envelope[]> {
   const [action] = await tx
     .insert(pendingActions)
-    .values({ userId: o.userId, kind: 'phone_call', payload: { phoneCallId: o.phoneCallId, ...(o.phonebook ? { phonebookId: o.phonebook.entryId } : {}) }, expiresAt: new Date(o.now.getTime() + PHONE_CARD_TTL_MS) })
+    .values({ userId: o.userId, kind: 'phone_call', payload: { phoneCallId: o.phoneCallId, ...(o.phonebook || o.phonebookId ? { phonebookId: o.phonebook?.entryId ?? o.phonebookId } : {}), ...(o.repeat ? { repeat: o.repeat } : {}) }, expiresAt: new Date(o.now.getTime() + PHONE_CARD_TTL_MS) })
     .returning({ id: pendingActions.id });
-  const state: PhoneCallCardState = { actionId: action!.id, version: 0, phoneCallId: o.phoneCallId, title: PHONE_CARD_TITLE, body: o.body ?? PHONE_CARD_BODY, rows: [...phoneCardRows(o.values), ...(o.phonebook ? [{ label: '번호', value: formatPhoneNumber(o.phonebook.number) }, { label: '출처', value: o.phonebook.source }] : [])], approveLabel: PHONE_APPROVE_LABEL, status: 'open', statusText: null };
+  const state: PhoneCallCardState = { actionId: action!.id, version: 0, phoneCallId: o.phoneCallId, title: PHONE_CARD_TITLE, body: o.body ?? PHONE_CARD_BODY, rows: o.rows ?? [...phoneCardRows(o.values!), ...(o.phonebook ? [{ label: '번호', value: formatPhoneNumber(o.phonebook.number) }, { label: '출처', value: o.phonebook.source }] : [])], approveLabel: o.approveLabel ?? PHONE_APPROVE_LABEL, status: 'open', statusText: null };
   return (await insertCard(tx, { userId: o.userId, actionId: action!.id, bundleRef: PHONE_CALL_CARD_REF, state })).envs;
 }
 
@@ -181,7 +178,7 @@ export async function insertRealPhoneCallCard(tx: DbExecutor, o: { userId: strin
     number: formatPhoneNumber(call.number),
     sourceTitle: web ? (call.sourceTitle ?? call.sourceUrl) : call.numberSource === 'phonebook' ? call.sourceTitle : null,
     sourceUrl: web ? call.sourceUrl : null,
-    rows: realPhoneRows({ kind: call.kind, purpose: call.purpose, terms: call.terms, existing: call.existing, disclose: call.disclose, leaveNumber: call.leaveNumber }),
+    rows: realPhoneRows({ kind: call.kind, purpose: call.purpose, terms: call.terms, existing: call.existing, disclose: call.disclose, leaveNumber: call.leaveNumber, secrets: call.secrets }),
     warning: [refused ? '전에 걸려 온 전화에서 다시 걸지 말라고 했어요.' : null, o.warning].filter(Boolean).join(' ') || null,
     when,
     approveLabel: PHONE_APPROVE_LABELS[when],
@@ -328,6 +325,24 @@ export const phoneAnsweringKey = (phoneCallId: string): string => `pickle:phone:
 const CLOCK = /(?:(?:오전|오후|아침|점심|저녁|밤|낮)\s*)?(?:\d{1,2}\s*시(?!간)(?:\s*(?:\d{1,2}\s*분|반))?|\d{1,2}:\d{2})(?:\s*(?:에|쯤))?/g;
 const withoutClock = (purpose: string): string => purpose.replace(CLOCK, ' ').replace(/\s+/g, ' ').trim() || purpose;
 
+type PhoneRow = typeof phoneCalls.$inferSelect;
+
+/** 같은 상대의 전화를 다시 만들 때 앞의 전화에서 이어받는 칼럼. 칼럼이 늘면 여기서 정해야 타입 검사가 지난다. */
+const CARRIED = {
+  userId: true, practice: true, contactId: true, phonebookEntryId: true, kind: true, label: true, purpose: true, existing: true, terms: true,
+  disclose: true, secrets: true, shareNumber: true, leaveNumber: true, number: true, numberSource: true, sourceUrl: true, sourceTitle: true, numberHash: true,
+  id: false, callId: false, fromCallId: false, scheduledAt: false, nightOk: false, sharedNumberHash: false, dialedAt: false, connectedSeconds: false,
+  status: false, outcome: false, result: false, title: false, archivedAt: false, deletedAt: false, createdAt: false, queuedAt: false, calledAt: false,
+  answeredAt: false, endedAt: false,
+} as const satisfies Record<keyof PhoneRow, boolean>;
+type CarriedColumn = { [K in keyof PhoneRow]: (typeof CARRIED)[K] extends true ? K : never }[keyof PhoneRow];
+
+/** [from] 에서 이어받는 값. 누른 비밀 항목은 다시 누르게 식별자와 이름만 남긴다. */
+export function carriedPhone(from: PhoneRow): Pick<PhoneRow, CarriedColumn> {
+  const kept = Object.fromEntries((Object.keys(CARRIED) as Array<keyof PhoneRow>).filter((k) => CARRIED[k]).map((k) => [k, from[k]])) as Pick<PhoneRow, CarriedColumn>;
+  return { ...kept, secrets: from.secrets.map(({ id, label }) => ({ id, label })) };
+}
+
 /**
  * 실제 전화의 답을 반영한 새 확인 카드를 올린다. 걸지 않는다(명세 14 §8.5). [proposed] 는 답이 동의한 조건이고,
  * 없으면 답의 글을 번호를 가려 알려 줄 것에 붙인다. 걸 수 있는 번호인지는 부르는 쪽이 본다.
@@ -344,26 +359,20 @@ export async function insertPhoneRedial(
   const answer = o.answer ?? '';
   const added = [...maskNumberLike(answer)].slice(0, DISCLOSE_ITEM_MAX).join('');
   const carried = !!answer && !o.proposed && !asksForSecret(answer) && !isSecretFact(answer);
+  const changed = !!o.proposed && JSON.stringify(o.proposed) !== JSON.stringify(base.terms);
+  // 바뀐 조건에는 앞의 시각이 든 옮긴 용건을 잇지 않는다. 통화에서는 용건을 그때 옮긴다.
+  const renewed = { ...(o.proposed ?? base.terms) } as PhoneTerms;
+  delete renewed.spoken;
   const [again] = await tx
     .insert(phoneCalls)
     .values({
+      ...carriedPhone(phone),
       userId: o.userId,
-      contactId: phone.contactId,
-      practice: false,
-      kind: phone.kind,
-      label: phone.label,
       // 답으로 시각이 바뀌면 용건에 적힌 앞의 시각은 뺀다.
-      purpose: o.proposed && JSON.stringify(o.proposed) !== JSON.stringify(base.terms) ? withoutClock(phone.purpose) : phone.purpose,
-      existing: phone.existing,
-      terms: o.proposed ?? base.terms,
+      purpose: changed ? withoutClock(phone.purpose) : phone.purpose,
+      terms: changed ? renewed : base.terms,
       disclose: carried ? [...disclose, added].slice(-DISCLOSE_MAX) : disclose,
-      shareNumber: phone.shareNumber,
-      leaveNumber: phone.leaveNumber,
-      number: phone.number,
-      numberSource: phone.numberSource,
-      sourceUrl: phone.sourceUrl,
-      sourceTitle: phone.sourceTitle,
-      numberHash: phone.numberHash,
+      secrets: base.secrets.map(({ id, label }) => ({ id, label })),
       status: 'awaiting_approval',
       createdAt: o.at,
     })

@@ -4,11 +4,11 @@ import { and, desc, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cards, connectFlows, connections, events, facts, memories, memorySources, messages, pendingActions, schedules, syncJobs, vaultKeys } from '@pickle/db';
 import { createAutomation, listAutomations, postMessage, updateAutomation } from '@pickle/events';
-import { GOOGLE_CALENDAR_SCOPE, loadConnectSettings, type AutomationTrigger } from '@pickle/protocol';
+import { loadConnectSettings, type AutomationTrigger } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
 import { startDevGoogle } from '../../../api/src/dev/devGoogle/index.js';
 import { automationChatTools } from '@pickle/core/automation/tools.js';
-import { ConnectionClosed, openGoogleAccess } from '@pickle/core/connect/google.js';
+import { ConnectionClosed, openOAuth } from '@pickle/core/connect/google.js';
 import { linkFeature } from '@pickle/core/automation/link.js';
 import { mergeMemories } from '../../src/connect/memory.js';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
@@ -82,14 +82,14 @@ describe('연결 마무리', () => {
     expect(vault.calls.find((c) => c.method === 'store')!.args).toMatchObject({ name: expect.stringMatching(/^CONN_[A-Z0-9]{8}$/), sites: ['googleapis.com'] });
     expect(await e.t.db.select().from(connectFlows).where(eq(connectFlows.state, state))).toEqual([]);
     expect(await e.t.db.select().from(syncJobs).where(eq(syncJobs.connectionId, row!.id))).toMatchObject([{ kind: 'first', status: 'queued' }]);
-    expect(await openGoogleAccess(deps, { userId, connectionId: row!.id, context: '시험' })).toMatch(/^access-/);
+    expect(await openOAuth(deps, { userId, connectionId: row!.id, context: '시험' })).toBeTypeOf('function');
   });
 
-  it('허용한 것만 켠다. 둘 다 없으면 연결하지 않고 회수한다', async () => {
+  it('요청한 권한을 모두 허용하지 않으면 연결하지 않고 회수한다', async () => {
     const userId = await newUser();
     await complete(userId, await consent(userId, 'b@example.com', { grant: ['calendar'] }));
-    expect((await rows(userId))[0]).toMatchObject({ mailOn: false, calendarOn: true, granted: { mail: false, calendar: true } });
-    expect(GOOGLE_CALENDAR_SCOPE).toContain('calendar.events.owned');
+    expect(await rows(userId)).toEqual([]);
+    expect(await failedReason(userId)).toEqual({ provider: 'google', reason: 'no_scope' });
 
     const other = await newUser();
     const before = await hits();
@@ -128,7 +128,7 @@ describe('다시 연결 필요', () => {
   it('invalid_grant 면 연결 정보를 지우고 카드와 알림을 한 번 낸다. 다시 연결하면 카드가 닫힌다', async () => {
     const { userId, id } = await connected('f@example.com');
     await fetch(`${google.url}/__dev/invalid_grant`, { method: 'POST' });
-    const open = () => openGoogleAccess(deps, { userId, connectionId: id, context: '시험' });
+    const open = () => openOAuth(deps, { userId, connectionId: id, context: '시험' });
     notices.length = 0;
     await expect(open()).rejects.toMatchObject({ reason: 'reconnect' });
     await expect(open()).rejects.toBeInstanceOf(ConnectionClosed);
@@ -150,7 +150,7 @@ describe('다시 연결 필요', () => {
   it('접근이 꺼져 있으면 상태를 바꾸지 않는다', async () => {
     const { userId, id } = await connected('h@example.com');
     vault.off.add(userId);
-    await expect(openGoogleAccess(deps, { userId, connectionId: id, context: '시험' })).rejects.toMatchObject({ reason: 'locked' });
+    await expect(openOAuth(deps, { userId, connectionId: id, context: '시험' })).rejects.toMatchObject({ reason: 'locked' });
     expect((await rows(userId))[0]!.status).toBe('connected');
   });
 });
@@ -317,12 +317,12 @@ describe('자동화와 연결', () => {
     expect([...(await list(late)), ...(await list(closed))]).toEqual([]);
   });
 
-  it('필요한 읽기에 동의하지 않았으면 만들지 않고 말한다', async () => {
+  it('필요한 읽기에 동의하지 않았으면 연결되지 않아 자동화도 만들지 않는다', async () => {
     const userId = await newUser();
     await mailAsk(userId);
     await complete(userId, await consent(userId, 'auto4@example.com', { grant: ['calendar'] }));
     expect(await list(userId)).toEqual([]);
-    expect((await bodies(userId)).at(-1)).toBe('메일 읽기를 허용하지 않아 자동화는 만들지 않았어요: 새 메일이 오면 알려 줘');
+    expect((await bodies(userId)).at(-1)).toBe('요청한 권한을 모두 허용하지 않아 연결하지 않았어요.');
   });
 
   it('끊는 순간 필요한 자동화가 멈추고, 연결이 없으면 다시 켜지 않는다', async () => {

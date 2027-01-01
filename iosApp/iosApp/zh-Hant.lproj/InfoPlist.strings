@@ -1,0 +1,16 @@
+"NSCameraUsageDescription" = "用於拍攝聊天用照片，以及掃描連結電腦或新增聯絡人的 QR。";
+"NSPhotoLibraryAddUsageDescription" = "用於將你選擇的照片和影片儲存到「照片」App。";
+"NSFaceIDUsageDescription" = "解鎖 App 以及開啟付款方式和機密資訊時，用於確認是你本人。";
+"NSBluetoothAlwaysUsageDescription" = "轉移保險箱金鑰時，用於確認兩台裝置是否靠近。";
+"NSContactsUsageDescription" = "連結聯絡人後，會讀取姓名和電話號碼並儲存到 Pickle 伺服器。";
+"NSMicrophoneUsageDescription" = "打電話給 Pickle 或使用語音輸入時會使用麥克風。";
+"NSSpeechRecognitionUsageDescription" = "用於將你說的話轉成文字。";
+"NSCalendarsFullAccessUsageDescription" = "連結手機日曆後，會讀取行程，並建立或變更你確認過的行程。行程內容會經過伺服器和模型供應商。";
+"NSLocalNetworkUsageDescription" = "用於連接同一網路上的測試伺服器。";
+"NSRemindersFullAccessUsageDescription" = "允許後，任務需要時會讀取提醒事項。讀取的內容會經過伺服器和模型供應商。";
+"NSPhotoLibraryUsageDescription" = "允許後，任務需要時會讀取照片清單，並把選定的照片帶到聊天中。照片會經過伺服器和模型供應商。";
+"NSAppleMusicUsageDescription" = "允許後，任務需要時會讀取音樂資料庫和最近播放的歌曲。讀取的內容會經過伺服器和模型供應商。";
+"NSMotionUsageDescription" = "允許後，任務需要時會讀取步數。讀取的內容會經過伺服器和模型供應商。";
+"NSAlarmKitUsageDescription" = "用於設定和關閉你要求的鬧鐘，以及執行計時器。";
+"NSLocationWhenInUseUsageDescription" = "允許存取後，「附近」的問題和路線查詢會使用目前位置。位置會經過伺服器、模型供應商和地圖服務商。";
+"NSLocationAlwaysAndWhenInUseUsageDescription" = "允許存取後，即使關閉應用程式也會讀取位置，在你抵達或離開某地、或移動到遠處時主動和你說話。";

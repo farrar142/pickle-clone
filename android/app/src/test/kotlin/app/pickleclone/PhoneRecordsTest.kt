@@ -131,7 +131,7 @@ class PhoneRecordsTest {
             MutableSharedFlow(),
             { 0L },
         ),
-    ) { CallAvailability(enabled, null) }
+    ) { CallAvailability(enabled) }
 
     private fun inbox(callsOn: Boolean = true) = rule.setContent {
         PickleTheme {

@@ -5,7 +5,7 @@ import { obj } from './tools.js';
 export interface OpenPermission {
   requestId: string;
   title: string;
-  options: Array<{ id: string; label: string; declines?: boolean }>;
+  options: Array<{ id: string; label: string; declines?: boolean; wallet?: boolean }>;
   /** 카드의 「라벨 / 값」 줄. */
   rows?: Array<{ label: string; value: string }>;
   /** 허락이 아니라 로그인 방법을 고르는 카드. */
@@ -34,7 +34,7 @@ export function cardToolSet(): ToolSet {
     [APPROVE_CARD]: tool({
       description: '허락 카드에 적힌 내용 그대로 하라는 말일 때 그 카드를 승인한다.',
       inputSchema: obj(
-        { card: { type: 'string', description: '카드의 id' }, option_id: { type: 'string', description: '고른 선택지의 id(o1 등). 하는 쪽 선택지가 하나면 비워도 된다' }, quote, other_request: other },
+        { card: { type: 'string', description: '카드의 id' }, option_id: { type: 'string', description: '고른 선택지의 id(o1 등). 하는 쪽 선택지가 하나면 비워도 된다. 여럿이면 사용자의 말이 그 가운데 하나를 분명히 가리킬 때만 부른다' }, quote, other_request: other },
         ['card', 'quote'],
       ),
     }),

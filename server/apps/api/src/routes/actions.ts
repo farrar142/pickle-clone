@@ -1,13 +1,13 @@
 // 확인 카드의 승인·닫기 `/v1/actions/{id}/approve|dismiss`(명세 06 §11, #474).
 // 일정 넣기는 worker 의 `connect` 작업이 한다(api 는 비밀 보관에서 값을 열 수 없다).
 // 전화 카드의 승인은 전화를 줄 세우거나 아침으로 예약한다(명세 07 §8, 명세 14 §6.4).
-import { isPhoneNight, isPracticePhone, nextPhoneMorning, normalizePhoneNumber, PHONE_APPROVE_LABELS, realPhoneRefusalText, type PhoneApproveRequest } from '@pickle/protocol';
+import { isPhoneNight, isPracticePhone, WAKE_CALL_TITLE, type ScheduleRule, nextPhoneMorning, normalizePhoneNumber, PHONE_APPROVE_LABELS, realPhoneRefusalText, type PhoneApproveRequest } from '@pickle/protocol';
 import { and, eq, ne } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { calls, cards, pendingActions, phoneCalls, sessions, type DbExecutor, mcpDeviceFlows, mcpFlows } from '@pickle/db';
 import type { McpAddPayload } from '@pickle/core/mcp/addCard.js';
 import { dropUnconnected } from '@pickle/core/mcp/userServers.js';
-import { answerOffer, checkRealPhone, closePhoneAction, expireEarlierPhoneQuestions, patchCardTx, phoneLimitReached, phoneNumberHash, PHONE_LIMIT_TEXT, publishEnvelope, publishEvent, readMyPhoneNumber, type PhoneCallPayload } from '@pickle/events';
+import { answerOffer, checkRealPhone, closePhoneAction, createSchedule, ScheduleError, expireEarlierPhoneQuestions, patchCardTx, phoneLimitReached, phoneNumberHash, PHONE_LIMIT_TEXT, publishEnvelope, publishEvent, readMyPhoneNumber, type PhoneCallPayload } from '@pickle/events';
 import type { PatchOp, PendingActionState } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -19,13 +19,31 @@ const STATUS_TEXT = { approved: '넣는 중이에요', dismissed: '닫았어요'
 const PHONE_NOT_CALLED_TEXT = '걸지 않았어요';
 
 /** 일정 카드를 닫은 것은 넣지 않기를 고른 것이다. */
-const NOT_DONE_TEXT = { calendar_add: '일정에 넣지 않았어요', calendar_change: '바꾸지 않았어요', calendar_delete: '지우지 않았어요' };
+const NOT_DONE_TEXT = { calendar_add: '일정에 넣지 않았어요', calendar_change: '바꾸지 않았어요', calendar_delete: '지우지 않았어요', mail_change: '메일은 그대로 두었어요', mail_send: '보내지 않았어요' };
 
 /** 실제 전화 카드의 승인 본문. 빠지거나 틀리면 걸지 않는다 — 카드를 모르는 지난 앱이 누른 것일 수 있다. */
 function realApproval(body: unknown): Omit<PhoneApproveRequest, 'version'> {
   const b = (body ?? {}) as Partial<Record<keyof PhoneApproveRequest, unknown>>;
   if (b.cardVersion !== 3 || typeof b.shareNumber !== 'boolean' || (b.when !== 'now' && b.when !== 'morning' && b.when !== 'nightNow') || (b.myNumber !== undefined && typeof b.myNumber !== 'string')) throw new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.');
   return { cardVersion: 3, shareNumber: b.shareNumber, when: b.when, myNumber: b.myNumber };
+}
+
+/** 메일 목록 카드에서 뺀 줄. 카드에 없는 값이거나 모두 빼면 받지 않는다. */
+function excluded(body: unknown, payload: unknown): string[] | undefined {
+  const got = (body as { exclude?: unknown } | null)?.exclude;
+  if (got === undefined) return undefined;
+  const keys = new Set(((payload as { items?: Array<{ key: string }> }).items ?? []).map((i) => i.key));
+  if (!Array.isArray(got) || !got.every((k) => typeof k === 'string' && keys.has(k)) || (got.length > 0 && new Set(got).size >= keys.size)) throw new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.');
+  return [...new Set(got as string[])];
+}
+
+/** 메일 보내기 카드에서 고른 주소. 고를 것이 있으면 카드에 있는 것 하나여야 한다. */
+function picked(body: unknown, payload: unknown): string | undefined {
+  const options = (payload as { choice?: { options: string[] } | null }).choice?.options;
+  if (!options) return undefined;
+  const got = (body as { pick?: unknown } | null)?.pick;
+  if (typeof got !== 'string' || !options.includes(got)) throw new ApiError(400, 'invalid_request', '받는 사람을 골라 주세요.');
+  return got;
 }
 
 const notFound = () => new ApiError(404, 'not_found', '찾을 수 없어요.');
@@ -56,6 +74,18 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
     return [(await patchCardTx(tx, { userId, cardId: card.id, ops: [{ op: 'replace', path: '/warning', value: text }] })).env];
   }
 
+  /** 본인에게 거는 정해 둔 전화의 예약. 때가 되면 worker 가 카드 없이 건다. */
+  async function reserveWake(userId: string, phone: { label: string; purpose: string; practice: boolean }, rule: ScheduleRule, now: Date) {
+    const said = `${WAKE_CALL_TITLE} — ${phone.purpose}`;
+    const call = { said, practice: phone.practice, values: { label: phone.label, purpose: phone.purpose, terms: { wake: true }, disclose: [] } };
+    try {
+      await createSchedule(db, redis, { userId, kind: 'task', madeBy: 'user', title: WAKE_CALL_TITLE, instruction: said, rule, target: { call } }, now);
+    } catch (e) {
+      if (!(e instanceof ScheduleError)) throw e;
+      throw new ApiError(409, 'phone_refused', e.code === 'past' ? '지난 시각이라 예약하지 않았어요. 언제 걸지 다시 말해 주세요.' : '예약이 가득 차서 걸 때를 잡지 못했어요. 필요 없는 예약을 지우고 다시 부탁해 주세요.');
+    }
+  }
+
   /** `phone_call` 카드. 승인하면 줄 서거나(밤의 실제 전화는 아침 예약) 언제 거는지는 worker 가 정한다. */
   async function answerPhone(req: FastifyRequest, reply: FastifyReply, approve: boolean, id: string, version: number) {
     const userId = req.auth!.userId;
@@ -64,17 +94,26 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
       if (!a) throw notFound();
       if (a.version !== version || a.state !== 'open') throw closed();
       const now = new Date(ctx.now());
-      const { phoneCallId } = a.payload as PhoneCallPayload;
+      const { phoneCallId, repeat } = a.payload as PhoneCallPayload;
       const close = async (state: 'done' | 'failed' | 'dismissed' | 'expired', statusText: string) => ({ ...(await closePhoneAction(tx, { userId, action: a, state, statusText, now })), phoneCallId, state, set: null as 'queued' | 'scheduled' | null, stale: false, refused: null as string | null });
       if (a.expiresAt && a.expiresAt <= now) return close('expired', STATUS_TEXT.expired);
       if (!approve) return close('dismissed', PHONE_NOT_CALLED_TEXT);
       const [phone] = await tx
-        .select({ status: phoneCalls.status, practice: phoneCalls.practice, number: phoneCalls.number, numberSource: phoneCalls.numberSource, terms: phoneCalls.terms, existing: phoneCalls.existing })
+        .select({ status: phoneCalls.status, label: phoneCalls.label, purpose: phoneCalls.purpose, practice: phoneCalls.practice, number: phoneCalls.number, numberSource: phoneCalls.numberSource, terms: phoneCalls.terms, existing: phoneCalls.existing })
         .from(phoneCalls)
         .where(and(eq(phoneCalls.id, phoneCallId), eq(phoneCalls.userId, userId)))
         .for('update');
       // 통화를 끝내며 취소한 전화의 카드가 아직 열려 있을 수 있다.
       if (phone?.status !== 'awaiting_approval') return close('dismissed', STATUS_TEXT.dismissed);
+      if (repeat) {
+        if (phone.practice ? !isPracticePhone(ctx.calls.phoneLine) : ctx.calls.phoneLine !== 'sip') throw notFound();
+        // 예약이 안 만들어지면 카드는 열린 채다.
+        await reserveWake(userId, phone, repeat, now);
+        const done = await close('done', '예약했어요');
+        // 걸린 전화가 아니니 기록에 남기지 않는다.
+        await tx.delete(phoneCalls).where(eq(phoneCalls.id, phoneCallId));
+        return { ...done, cancelled: phoneCallId };
+      }
       let real: Omit<PhoneApproveRequest, 'version'> | null = null;
       let sharedNumberHash: string | null = null;
       if (phone.practice) {
@@ -156,8 +195,14 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
       const [a] = await tx.select().from(pendingActions).where(and(eq(pendingActions.id, id), eq(pendingActions.userId, userId))).for('update');
       if (!a) throw notFound();
       // 연결 카드는 승인이 없다(단추가 연결 흐름을 연다). 「나중에」만 받는다.
-      const calendar = a.kind === 'calendar_add' || a.kind === 'calendar_change' || a.kind === 'calendar_delete';
-      if (approve && !calendar) throw notFound();
+      const mail = a.kind === 'mail_change';
+      const send = a.kind === 'mail_send';
+      /** 단추로 실행하는 일정·메일 카드. */
+      const runs = mail || send || a.kind === 'calendar_add' || a.kind === 'calendar_change' || a.kind === 'calendar_delete';
+      if (approve && !runs) throw notFound();
+      // 보내지 않으면 뺀 줄이 없는 것이다. 실패한 카드를 다시 누를 때 앞의 뺀 줄이 남지 않는다.
+      const exclude = mail && approve ? (excluded(req.body, a.payload) ?? []) : undefined;
+      const pick = send && approve ? picked(req.body, a.payload) : undefined;
       // 휴대폰 캘린더에 쓰는 카드는 그 휴대폰에서만 누른다. 거두는 것은 어디서나 한다.
       const target = (a.payload as { device?: { deviceId?: string } }).device?.deviceId;
       if (approve && target) {
@@ -165,7 +210,7 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
         if (session?.deviceId !== target) throw new ApiError(409, 'other_device', '이 일정이 있는 휴대폰에서 눌러 주세요.');
       }
       // 넣지 못한 일정은 다시 넣거나 넣지 않기를 고른다.
-      const from: PendingActionState[] = approve || calendar ? ['open', 'failed'] : ['open'];
+      const from: PendingActionState[] = approve || runs ? ['open', 'failed'] : ['open'];
       if (a.version !== version || !from.includes(a.state)) throw closed();
       const now = ctx.now();
       // 정리가 아직 닫지 않은 만료 카드는 여기서 닫는다.
@@ -173,14 +218,19 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
       const next = a.version + 1;
       await tx
         .update(pendingActions)
-        .set({ state, version: next, ...(state === 'approved' ? { payload: { ...(a.payload as object), approvedAt: new Date(now).toISOString() } } : {}) })
+        .set({ state, version: next, ...(state === 'approved' ? { payload: { ...(a.payload as object), ...(exclude ? { exclude } : {}), ...(pick ? { pick } : {}), approvedAt: new Date(now).toISOString() } } : {}) })
         .where(eq(pendingActions.id, a.id));
       const [card] = await tx.select({ id: cards.id }).from(cards).where(eq(cards.actionId, a.id)).limit(1);
       const ops: PatchOp[] = [
         { op: 'replace', path: '/status', value: state },
-        { op: 'replace', path: '/statusText', value: state === 'dismissed' && calendar ? NOT_DONE_TEXT[a.kind as keyof typeof NOT_DONE_TEXT] : STATUS_TEXT[state] },
+        { op: 'replace', path: '/statusText', value: state === 'dismissed' && runs ? NOT_DONE_TEXT[a.kind as keyof typeof NOT_DONE_TEXT] : state === 'approved' && (a.payload as { undo?: boolean }).undo ? '되돌리는 중이에요' : state === 'approved' && mail ? '하는 중이에요' : state === 'approved' && send ? '보내는 중이에요' : STATUS_TEXT[state] },
         { op: 'replace', path: '/version', value: next },
       ];
+      // 고른 주소는 닫힌 카드의 받는 사람 칸에 남긴다.
+      if (pick) {
+        const p = a.payload as { choice: { field: 'to' | 'cc' | 'bcc' } } & Record<'to' | 'cc' | 'bcc', string[]>;
+        ops.push({ op: 'replace', path: `/${p.choice.field}`, value: [...p[p.choice.field], pick] }, { op: 'replace', path: '/choice', value: null });
+      }
       const env = card ? (await patchCardTx(tx, { userId, cardId: card.id, ops })).env : null;
       // 취소한 MCP 추가는 승인을 기다리던 흐름과 연결하지 못한 서버 행을 함께 지운다.
       const added = a.kind === 'mcp_add' ? (a.payload as McpAddPayload).serverId : undefined;
@@ -189,13 +239,14 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
         await tx.delete(mcpFlows).where(and(eq(mcpFlows.userId, userId), eq(mcpFlows.serverId, added)));
         await dropUnconnected(tx, userId, added);
       }
-      return { state, version: next, env };
+      return { state, version: next, env, mail, send };
     });
     if (done.env) await publishEnvelope(redis, userId, done.env);
     if (done.state === 'expired') throw closed();
     // 넣지 못해도 카드는 「승인」으로 남고 worker 의 정리가 다시 넣는다.
     if (done.state === 'approved') {
-      await ctx.connectQueue.add('calendar_add', { kind: 'calendar_add', userId, actionId: id }, { jobId: `calendar-add-${id}-${done.version}` }).catch((e) => req.log.error({ error: (e as Error).name }, '일정 넣기를 줄 세우지 못함'));
+      const [kind, name] = done.send ? (['mail_send', 'mail-send'] as const) : done.mail ? (['mail_change', 'mail-change'] as const) : (['calendar_add', 'calendar-add'] as const);
+      await ctx.connectQueue.add(kind, { kind, userId, actionId: id }, { jobId: `${name}-${id}-${done.version}` }).catch((e) => req.log.error({ error: (e as Error).name, kind }, '승인한 일을 줄 세우지 못함'));
     }
     return reply.status(204).send();
   }

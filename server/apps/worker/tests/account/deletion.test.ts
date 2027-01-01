@@ -1,10 +1,10 @@
 /** 계정 삭제 job(명세 16 §7). 시각은 `now` 로 당기고, 철회·launcher·저장소는 가짜다. */
 import { randomUUID } from 'node:crypto';
-import { eq, sql } from 'drizzle-orm';
+import { eq, sql, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { accountDeletions, calls, connections, contacts, invites, mcpConnections, messages, pcs, peerErrands, peerProposals, permissionRequests, tasks, users, vaultKeys } from '@pickle/db';
-import { NO_PEER_TASKS, openErrand, PC_REQUEST_CHANNEL, peerNameOf, sessionCutChannel, transferKey } from '@pickle/events';
-import { LIVE_KILL_CHANNEL } from '@pickle/protocol';
+import { accountDeletions, calls, connections, contacts, financeConnections, friendRequests, invites, mcpConnections, messages, pcs, peerErrands, peerProposals, permissionRequests, tasks, ticketPurchases, users, vaultKeys } from '@pickle/db';
+import { NO_PEER_TASKS, openErrand, contactNames, PC_REQUEST_CHANNEL, peerNameOf, sessionCutChannel, settlePurchase, transferKey } from '@pickle/events';
+import { DELETED_USER_NAME, LIVE_KILL_CHANNEL } from '@pickle/protocol';
 import { QUEUE_COMPUTER } from '@pickle/queues';
 import { MemoryStore } from '@pickle/storage';
 import { checkDeletion } from '../../src/account/checkDeletion.js';
@@ -38,6 +38,7 @@ const FIXED: Record<string, Record<string, unknown>> = {
   connections: { provider: 'google', key_record: {} },
   events: { seq: 1_000_000 },
   facts: { category: 'general', min_level: 'all' },
+  finance_connections: { accounts: [], key_record: {} },
   held_notices: { kind: 'event' },
   messages: { role: 'user', kind: 'text' },
   pc_commands: { outcome: 'ran' },
@@ -46,11 +47,17 @@ const FIXED: Record<string, Record<string, unknown>> = {
   peer_proposals: { kind: 'action', rows: [], status: 'open' },
   pending_actions: { kind: 'connect' },
   phonebook_links: { state: 'linked' },
+  phone_data_devices: { kind: 'location' },
+  user_locations: { lat: 37.5, lng: 127 },
+  phone_shares: { kind: 'calendar' },
   sms_sends: { outcome: 'sent' },
+  ticket_purchases: { kind: 'full' },
   permission_requests: { kind: 'permission' },
   phone_calls: { status: 'completed', number_source: 'user', kind: 'book' },
   reports: { kind: 'chat' },
   schedules: { kind: 'task', made_by: 'user' },
+  usage_periods: { period: 'week' },
+  usage_tickets: { reason: 'onboarding' },
   vault_items: { kind: 'login' },
 };
 
@@ -85,6 +92,11 @@ async function seedEveryTable(userId: string, otherId: string): Promise<void> {
     for (const c of tables.get(table)!) {
       const fixed = FIXED[table]?.[c.name];
       if (c.ref === 'users') values.set(c.name, c.name === owner ? userId : otherId);
+      // 두 칸을 함께 가리키는 키는 `ref` 로 읽히지 않는다. 위치를 켠 기기의 행을 따른다.
+      else if (table === 'user_locations' && c.name === 'device_id') {
+        await parent('phone_data_devices');
+        values.set(c.name, made.get('devices'));
+      }
       else if (fixed !== undefined) values.set(c.name, typeof fixed === 'object' ? JSON.stringify(fixed) : fixed);
       else if (c.required && c.ref) values.set(c.name, made.get(c.ref) ?? (await parent(c.ref)));
       else if (c.required) values.set(c.name, value(c));
@@ -102,6 +114,8 @@ async function seedEveryTable(userId: string, otherId: string): Promise<void> {
   }
 
   for (const c of userColumns) if (c.table !== 'users') await insert(c.table, c.name);
+  // 친구 요청은 두 사람에 한 줄이라, 받은 쪽 행은 다른 사람과 만든다.
+  await e.t.db.insert(friendRequests).values({ fromUserId: await newSettingUser(e, '지은'), toUserId: userId });
 
   for (const c of userColumns) {
     const [hit] = await q<{ n: string }>(sql`SELECT count(*) AS n FROM ${sql.identifier(c.table)} WHERE ${sql.identifier(c.name)} = ${userId}`);
@@ -151,10 +165,11 @@ const ledgerRow = async (userId: string) => (await e.t.db.select().from(accountD
 const ALLOWED = {
   // 비워지고 행은 남는다: 「쓰인 초대」, 묘비로 옮긴 뒤의 취소한 사람.
   // 발송 기록은 30일 상한을 세려고 계정만 비우고 남긴다.
-  fk: ['invites.inviter_user_id', 'invites.used_by', 'peer_proposals.cancelled_by', 'sms_sends.user_id'],
+  // 결제한 구매 기록은 회계·법적 의무로 계정만 비우고 남긴다.
+  fk: ['invites.inviter_user_id', 'invites.used_by', 'peer_proposals.cancelled_by', 'sms_sends.user_id', 'ticket_purchases.user_id'],
   // FK 가 없는 사용자 열: 삭제 장부. `username` 은 저장한 로그인의 아이디다(행이 cascade).
   // `user_code` 는 기기 로그인 흐름의 확인 글자다(행이 cascade).
-  column: ['account_deletions.user_id', 'mcp_device_flows.user_code', 'vault_items.username'],
+  column: ['account_deletions.user_id', 'mcp_device_flows.user_code', 'staff_access_logs.target_user_id', 'vault_items.username'],
   table: [
     'account_deletions', // 장부
     'auth_flows', // 짧게 산다
@@ -163,7 +178,12 @@ const ALLOWED = {
     'mcp_clients', // 서버별 동적 등록 값. 사용자의 것이 아니다
     'pc_pairings', // approval->>'userId' 로 지운다
     'phone_blocks', 'phone_usage', // 명세상 남긴다
+    'partner_applications', // 업체의 등록 신청. 사용자의 것이 아니다
     'sms_sends', // 30일 뒤 worker 가 지운다
+    'ticket_purchases', // 결제 기록. 계정만 비우고 남긴다
+    'ticket_refund_notices', // 계정을 알기 전에 온 환불의 결제 값. 사용자 열이 없다
+    'signup_waitlist', // 가입 전 번호의 대기 신청. 계정이 생기거나 거두면 지운다
+    'staff_access_logs', // 열람 책임 기록. 1년 뒤 worker 가 지운다
     'users',
   ],
 };
@@ -211,6 +231,25 @@ describe('계정 삭제 job', () => {
     expect(await runDeletion(deps, userId)).toBe('done');
   });
 
+  it('구매 기록은 계정 없이 남는다', async () => {
+    const { deps } = setup();
+    const userId = await newSettingUser(e);
+    const ref = `ref-${userId}`;
+    await e.t.db.insert(ticketPurchases).values([
+      { userId, kind: 'full', price: 1000, status: 'paid', store: 'play', storeRef: ref },
+      { userId, kind: 'half', price: 500 },
+    ]);
+    await request(deps, userId);
+    await runDeletion(deps, userId);
+    expect(await e.t.db.select({ status: ticketPurchases.status, userId: ticketPurchases.userId }).from(ticketPurchases).where(eq(ticketPurchases.storeRef, ref))).toEqual([{ status: 'paid', userId: null }]);
+    // 결제 확인이 늦게 오는 주문도 남는다.
+    expect(await e.t.db.select().from(ticketPurchases).where(isNull(ticketPurchases.userId))).toContainEqual(expect.objectContaining({ status: 'pending', kind: 'half' }));
+    expect(await e.t.db.select().from(ticketPurchases).where(eq(ticketPurchases.userId, userId))).toEqual([]);
+    // 환불 알림은 계정이 없어도 기록에 반영한다.
+    const [row] = await e.t.db.select({ id: ticketPurchases.id }).from(ticketPurchases).where(eq(ticketPurchases.storeRef, ref));
+    expect(await settlePurchase(e.t.db, e.redis, row!.id, 'refunded')).toBe('refunded');
+  });
+
   it('상대의 대화·약속·연락처는 남고 이름 자리는 묘비다', async () => {
     const { deps, clock } = setup();
     const userId = await newSettingUser(e);
@@ -224,7 +263,7 @@ describe('계정 삭제 job', () => {
     await e.t.db.update(peerErrands).set({ requesterTitle: '상대가 붙인 제목', responderTitle: '내가 붙인 제목' }).where(eq(peerErrands.id, asked.errandId));
     const [agreed] = await e.t.db.insert(peerProposals).values({ errandId: open.errandId, version: 1, kind: 'appointment', startsAt: new Date(clock.now), status: 'agreed', expiresAt: new Date(clock.now) }).returning();
     await request(deps, userId);
-    expect(await openErrand(deps.peer, { requesterId: friend, responderId: userId, quote: '또' })).toEqual({ ok: false, reason: 'not_contact' });
+    expect(await openErrand(deps.peer, { requesterId: friend, responderId: userId, quote: '또' })).toEqual({ ok: false, reason: 'unavailable' });
 
     expect(await runDeletion(deps, userId)).toBe('done');
     const [errand] = await e.t.db.select().from(peerErrands).where(eq(peerErrands.id, open.errandId));
@@ -238,6 +277,9 @@ describe('계정 삭제 job', () => {
     await e.t.db.insert(contacts).values({ userId: friend, peerUserId: tomb!.id, alias: '지은이' });
     expect((await e.t.db.select().from(peerProposals).where(eq(peerProposals.id, agreed!.id)))[0]!.status).toBe('agreed');
     expect((await e.t.db.select().from(contacts).where(eq(contacts.userId, friend)))[0]).toMatchObject({ alias: '지은이', peerUserId: tomb!.id });
+    // 내가 붙인 별명이 있어도 대화와 용건에서는 「탈퇴한 사용자」다.
+    expect(await peerNameOf(e.t.db, friend, tomb!.id)).toBe(DELETED_USER_NAME);
+    expect([...(await contactNames(e.t.db, friend)).values()].map((c) => c.label)).toEqual([DELETED_USER_NAME]);
     expect((await e.t.db.select().from(messages).where(eq(messages.userId, friend))).map((m) => (m.body as { text?: string }).text)).toContain(PEER_GONE_TEXT);
 
     // 남은 상대도 지우면 양쪽이 묘비인 용건과 묘비가 사라진다.
@@ -316,6 +358,20 @@ describe('계정 삭제 job', () => {
     expect(await e.t.db.select().from(mcpConnections).where(eq(mcpConnections.userId, userId))).toEqual([]);
   });
 
+  it('금융 계좌도 접근을 끊기 전에 업체에서 해제하고 지운다(명세 21 §16.36)', async () => {
+    const userId = await newSettingUser(e);
+    await e.t.db.insert(vaultKeys).values({ userId, keyId: 'k', signPk: 's', logPk: 'l' });
+    await e.t.db.insert(financeConnections).values({ userId, provider: 'stub', itemId: 'demo', institution: '데모 은행', keyRecord: {}, accounts: [] });
+    const seen: Array<[string, Date | null]> = [];
+    const { deps } = setup({
+      revokeFinance: async (row) => void seen.push([row.itemId, (await e.t.db.select().from(vaultKeys).where(eq(vaultKeys.userId, userId)))[0]!.accessUntil]),
+    });
+    await request(deps, userId);
+    expect(await runDeletion(deps, userId)).toBe('done');
+    expect(seen).toEqual([['demo', null]]);
+    expect(await e.t.db.select().from(financeConnections).where(eq(financeConnections.userId, userId))).toEqual([]);
+  });
+
   it('객체를 못 지우면 행을 남기고 간격을 늘려 다시 하고, 하루가 지나면 알린다', async () => {
     const { deps, clock, store } = setup();
     const userId = await newSettingUser(e);
@@ -331,8 +387,10 @@ describe('계정 삭제 job', () => {
     await sweepDeletions(deps);
     expect(tries()).toBe(2);
     clock.now += 24 * 60 * 60_000;
+    vi.mocked(console.error).mockClear();
     await sweepDeletions(deps);
-    expect(vi.mocked(console.error).mock.calls.at(-1)![0]).toContain('account_delete_stuck');
+    // 다른 연결의 늦은 ioredis 오류가 뒤에 찍힐 수 있어 마지막 줄만 보지 않는다.
+    expect(vi.mocked(console.error).mock.calls.map((c) => String(c[0])).join('\n')).toContain('account_delete_stuck');
     fail.mockRestore();
     clock.now += 60 * 60_000;
     await sweepDeletions(deps);

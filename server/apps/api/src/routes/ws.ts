@@ -3,12 +3,12 @@ import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { WebSocket } from 'ws';
 import { events, messages, sessions, users, notRewound } from '@pickle/db';
-import { answerOffer, changeAutonomyTx, clearPending, currentStatus, markPending, postMessage, publishEnvelope, touchCalendarDevice, waitNonePending, wasDeleted, type Envelope, type OfferChoice } from '@pickle/events';
+import { answerOffer, changeAutonomyTx, clearPending, currentStatus, isSuspended, markPending, postMessage, publishEnvelope, tellInviter, touchCalendarDevice, waitNonePending, wasDeleted, type Envelope, type OfferChoice } from '@pickle/events';
 import { ACCOUNT_DELETED, AUTONOMY_OPTIONS, isValidWireMessage, type AutonomyLevel, type ChoiceBody, dictatedSpans, localeOf, localizeDeep } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { answerPermission } from '../permission.js';
-import { sendUserMessage } from '../userMessage.js';
+import { MAX_TEXT, sendUserMessage } from '../userMessage.js';
 
 /** `offer-card` 단추의 `optionId`. */
 const OFFER_OPTIONS: Record<string, OfferChoice | undefined> = { daily: { kind: 'accept' }, time: { kind: 'later' }, decline: { kind: 'decline' } };
@@ -22,7 +22,6 @@ function attachmentIds(raw: unknown, max: number): string[] | null {
 }
 
 export const CLOSE_TOKEN_EXPIRED = 4401;
-const MAX_TEXT = 4000;
 /** 사용자가 정하는 clientId 는 UUID 만 받는다(서버가 만드는 `setup:`·`turn:`·`confirm:` 이름과 겹치지 않게). */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** setTimeout 의 상한(약 24.8일). 넘기면 즉시 실행된다. */
@@ -104,9 +103,9 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
       const offCut = await subscriber.subscribeSessionCut(req.auth!.sessionId, cut);
       if (closed) return void offCut();
       uncut = offCut;
-      // 인증과 구독 사이에 폐기됐으면 알림을 놓쳤다.
+      // 인증과 구독 사이에 폐기·정지됐으면 알림을 놓쳤다.
       const [alive] = await db.select({ id: sessions.id }).from(sessions).where(and(eq(sessions.id, req.auth!.sessionId), isNull(sessions.revokedAt))).limit(1);
-      if (!alive) return cut();
+      if (!alive || (await isSuspended(db, userId))) return cut();
       const off = await subscriber.subscribe(userId, (env) => {
         if (!live) early.push(env);
         else void enqueue(() => deliver(env));
@@ -213,10 +212,13 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
           .returning({ id: messages.id });
         if (!row) return null;
         // 화면·채팅에서 먼저 바꿨어도 나중에 누른 선택이 이긴다.
-        return { changed: await changeAutonomyTx(tx, userId, choiceId as AutonomyLevel) };
+        let inviter: string | undefined;
+        const changed = await changeAutonomyTx(tx, userId, choiceId as AutonomyLevel, (id) => (inviter = id));
+        return { changed, inviter };
       });
       if (won) {
         if (won.changed) await publishEnvelope(redis, userId, won.changed);
+        if (won.inviter) await tellInviter(db, redis, ctx.noticeQueue, won.inviter, userId);
         // 고른 것이 내 말풍선으로 남는다(관찰: 「제목: 설명」). 대화 차례는 만들지 않는다.
         const option = body.options.find((o) => o.id === choiceId)!;
         await postMessage(db, redis, { userId, role: 'user', kind: 'text', body: { text: `${option.title}: ${option.description}` }, clientId: `choice:${messageId}` });

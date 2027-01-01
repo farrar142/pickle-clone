@@ -17,7 +17,7 @@ import kotlinx.serialization.json.buildJsonObject
 data class PeerRow(val label: String, val value: String)
 
 @Serializable
-data class PeerMessage(val mine: Boolean, val text: String, val at: String = "")
+data class PeerMessage(val mine: Boolean, val text: String, val at: String = "", val n: Int? = null)
 
 @Serializable
 data class PeerQuestion(val id: String, val question: String, val expiresAt: String = "")
@@ -50,6 +50,8 @@ data class PeerErrand(
     /** `ok`·`no`·`answered`·`waiting`·`fail`. */
     val outcomeKind: String? = null,
     val contactName: String,
+    /** 상대가 내 연락처에 있으면 그 연락처. */
+    val contactId: String? = null,
     val messages: List<PeerMessage> = emptyList(),
     val question: PeerQuestion? = null,
     val proposals: List<PeerProposal> = emptyList(),

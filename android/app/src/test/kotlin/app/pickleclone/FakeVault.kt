@@ -50,6 +50,8 @@ class FakeKeyStore : MasterKeyStore {
     override fun delete(userId: String) {
         keys.remove(userId)
     }
+
+    override fun holdsOnlyOthers(userId: String): Boolean = !keys.containsKey(userId) && keys.isNotEmpty()
 }
 
 /** Block Store 의 가짜. [gate] 를 두면 열릴 때까지 읽기가 끝나지 않는다. */
@@ -130,6 +132,12 @@ class FakeVault(private val fake: FakeServer) {
     /** 다음 `set`·`off` 를 이만큼 `setting_changed` 로 거절한다. */
     @Volatile var changed = 0
 
+    /** [changed] 로 거절할 때 부른다(그 사이에 다른 기기가 한 일). */
+    @Volatile var onRefused: () -> Unit = {}
+
+    /** 켜 둔 동안 「더하기」 요청을 받고 답 없이 끊는다. */
+    @Volatile var dropAdd = false
+
     /** 다음 키 등록의 오류 코드. */
     @Volatile var keyError: String? = null
 
@@ -180,8 +188,22 @@ class FakeVault(private val fake: FakeServer) {
         return """{"body":"${B64u.encode(body.toByteArray())}","sig":"${B64u.encode(signer.generateSignature())}"}"""
     }
 
+    /** 외부 간편결제. null 이면 서버에 구현이 없다. */
+    var walletName: String? = null
+    private var walletConnected = false
+
+    private fun wallet(request: RecordedRequest): MockResponse {
+        val name = walletName ?: return json("""{"error":{"code":"wallet_unavailable"}}""", 404)
+        if (request.method == "POST") {
+            walletConnected = true
+            return json("""{"url":null}""")
+        }
+        return json("""{"name":"$name","connected":$walletConnected}""")
+    }
+
     private fun handle(request: RecordedRequest): MockResponse? {
         val path = request.path!!
+        if (path.startsWith("/v1/wallet")) return wallet(request)
         if (!path.startsWith("/v1/vault")) return null
         if (disabled) return json("""{"error":{"code":"vault_unavailable"}}""", 404)
         val method = request.method
@@ -206,6 +228,9 @@ class FakeVault(private val fake: FakeServer) {
             path.endsWith("/commands") -> command(parse(body).getValue("envelope").jsonObject)
             path == "/v1/vault/log/list" -> if (listBroken) json("{}", 500) else list(parse(body).getValue("request").jsonObject)
             path == "/v1/vault/log/records" -> records(parse(body).getValue("names").jsonArray.map { it.jsonPrimitive.content })
+            method == "POST" && path == "/v1/vault/items" && dropAdd -> {
+                MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
+            }
             method == "PUT" || (method == "POST" && path == "/v1/vault/items") -> json("""{"id":"item-1"}""")
             method == "DELETE" -> {
                 items = "[]"
@@ -229,6 +254,7 @@ class FakeVault(private val fake: FakeServer) {
         if ((type == "set" || type == "off") && changed > 0) {
             changed--
             code = "setting_changed"
+            onRefused()
         } else if (type == "set") {
             val seen = payload["seen"]
             val gen = if (seen == null || seen == JsonNull) payload.str("first_gen").toLong() else seen.jsonObject.str("gen").toLong() + 1

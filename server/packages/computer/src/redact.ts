@@ -1,3 +1,5 @@
+import { luhn } from '@pickle/protocol/luhn';
+
 // 밖으로 나가는 글에서 값을 가린다(명세 §6). 순수하다: 어느 칸에 지금 무엇이 있는지와 지금 사이트는 부르는 쪽이 준다.
 
 export const MASK = '••••';
@@ -73,16 +75,6 @@ function variants(value: string): string[] {
   const html = value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
   out.push(html.replaceAll("'", '&#39;'), html.replaceAll("'", '&#x27;'));
   return out;
-}
-
-function luhn(digits: string): boolean {
-  let sum = 0;
-  for (let i = 0; i < digits.length; i++) {
-    let d = digits.charCodeAt(digits.length - 1 - i) - 48;
-    if (i % 2 === 1) d = d > 4 ? d * 2 - 9 : d * 2;
-    sum += d;
-  }
-  return sum % 10 === 0;
 }
 
 /** Luhn 이 맞는 13~19자리(사이에 공백·`-`)는 끝 네 자리만 남긴다. 뒤에 다른 숫자 묶음이 붙어 있어도 찾는다. */

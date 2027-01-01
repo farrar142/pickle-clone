@@ -2,10 +2,10 @@
 import { and, asc, eq, gte, inArray, isNull, lte, max, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { exploreCards, tasks, taskSteps, users, type DbExecutor } from '@pickle/db';
-import { EXPLORE_WANT_KEY, exploreDailyKey, explorePendingKey, localDay, type ExploreGroup, type ExploreResponse, type ExploreStartResponse, type WireExploreCard } from '@pickle/protocol';
+import { EXPLORE_CATEGORIES, EXPLORE_WANT_KEY, exploreDailyKey, explorePendingKey, localDay, type ExploreCategory, type ExploreGroup, type ExploreResponse, type ExploreStartResponse, type WireExploreCard } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
-import { POPULAR_CARDS, POPULAR_MIN_CATEGORIES, popularCategories, startersFor, type FixedCard } from '../exploreCatalog.js';
+import { CATEGORY_CARDS, POPULAR_CARDS, POPULAR_MIN_CATEGORIES, popularCategories, startersFor, type FixedCard } from '../exploreCatalog.js';
 import { ApiError, sendError } from '../http.js';
 import { sendUserMessage } from '../userMessage.js';
 
@@ -47,21 +47,31 @@ export function registerExploreRoutes(app: FastifyInstance, ctx: AppContext): vo
   };
 
   /** 그날의 정해 둔 카드를 행으로 만든다(지우기·시작하기가 id 로 가리킨다). */
-  const ensureFixed = async (tx: DbExecutor, userId: string, day: string, group: ExploreGroup, cards: FixedCard[]) => {
+  const ensureFixed = async (tx: DbExecutor, userId: string, day: string, group: ExploreGroup | 'category', cards: FixedCard[], category?: ExploreCategory) => {
     const keys = cards.map((c) => c.key);
     const where = and(eq(exploreCards.userId, userId), eq(exploreCards.createdOn, day), inArray(exploreCards.textKey, keys));
     const have = new Set((await tx.select({ key: exploreCards.textKey }).from(exploreCards).where(where)).map((r) => r.key));
     const missing = cards.filter((c) => !have.has(c.key));
-    if (missing.length > 0) await tx.insert(exploreCards).values(missing.map(({ key, ...c }) => ({ ...c, userId, group, createdOn: day, textKey: key })));
+    if (missing.length > 0) await tx.insert(exploreCards).values(missing.map(({ key, ...c }) => ({ ...c, userId, group, category, createdOn: day, textKey: key })));
     const rows = await tx.select().from(exploreCards).where(where);
     return keys.flatMap((k) => rows.find((r) => r.textKey === k && !r.dismissedAt) ?? []);
   };
+
+  const wire = (r: typeof exploreCards.$inferSelect): WireExploreCard => ({
+    id: r.id,
+    group: r.group as ExploreGroup,
+    title: r.title,
+    body: r.body,
+    message: r.message,
+    ...(r.category ? { category: r.category as ExploreCategory } : {}),
+    ...(r.likedAt ? { liked: true } : {}),
+  });
 
   const list = async (userId: string, day: string): Promise<ExploreResponse> => {
     const popular = popularCategories(await firstOpens());
     const [group, fixed]: [ExploreGroup, FixedCard[]] =
       popular.length >= POPULAR_MIN_CATEGORIES ? ['popular', popular.map((c) => POPULAR_CARDS[c])] : ['starter', startersFor(userId, day)];
-    const rows = await db.transaction(async (tx) => {
+    const { rows, sorted } = await db.transaction(async (tx) => {
       // 함께 온 요청이 같은 카드를 두 번 만들지 않게.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`explore:${userId}`}))`);
       const first = await ensureFixed(tx, userId, day, group, fixed);
@@ -71,11 +81,14 @@ export function registerExploreRoutes(app: FastifyInstance, ctx: AppContext): vo
       const suggested = latest?.day
         ? await tx.select().from(exploreCards).where(and(suggestions, eq(exploreCards.createdOn, latest.day), isNull(exploreCards.dismissedAt))).orderBy(asc(exploreCards.title), asc(exploreCards.id))
         : [];
-      return [...first, ...suggested];
+      const sorted: (typeof exploreCards.$inferSelect)[] = [];
+      for (const category of EXPLORE_CATEGORIES) sorted.push(...(await ensureFixed(tx, userId, day, 'category', [...CATEGORY_CARDS[category]], category)));
+      return { rows: [...first, ...suggested], sorted };
     });
     const used = Number((await redis.get(refreshKey(userId, day))) ?? 0);
     return {
-      cards: rows.map((r): WireExploreCard => ({ id: r.id, group: r.group as ExploreGroup, title: r.title, body: r.body, message: r.message })),
+      cards: rows.map(wire),
+      categoryCards: sorted.map(wire),
       pending: (await redis.exists(explorePendingKey(userId))) === 1,
       refreshesLeft: Math.max(REFRESHES_PER_DAY - used, 0),
     };
@@ -87,7 +100,7 @@ export function registerExploreRoutes(app: FastifyInstance, ctx: AppContext): vo
   };
 
   app.get('/v1/explore', { preHandler: auth }, async (req): Promise<ExploreResponse> => {
-    if (!ctx.connect.enabled) return { cards: [], pending: false, refreshesLeft: 0 };
+    if (!ctx.connect.enabled) return { cards: [], categoryCards: [], pending: false, refreshesLeft: 0 };
     const userId = req.auth!.userId;
     const day = await dayOf(userId);
     // 「제안」은 하루 한 번: 그날 처음 볼 때 만든다.
@@ -117,13 +130,24 @@ export function registerExploreRoutes(app: FastifyInstance, ctx: AppContext): vo
     const [c] = UUID.test(id) ? await db.select().from(exploreCards).where(and(mine(id, userId), isNull(exploreCards.dismissedAt))) : [];
     if (!c || !c.message) return sendError(reply, notFound);
     // 「제안」의 글은 모델이 지었다: 표시가 있는 말은 `quote` 검사에서 사용자의 말로 치지 않는다.
-    const sent = await sendUserMessage(ctx, userId, { text: c.message, ...(c.group === 'suggestion' ? { fromExplore: true as const } : {}) }, clientId);
+    const sent = await sendUserMessage(ctx, userId, { text: c.message, ...(c.group === 'suggestion' ? { fromExplore: true as const } : {}) }, clientId, [], undefined, false);
     if (!sent.ok) {
       return sendError(reply, sent.code === 'rate_limited' ? new ApiError(429, sent.code, '잠시 뒤에 다시 해 주세요.') : new ApiError(409, sent.code, '피클 설정을 먼저 마쳐 주세요.'));
     }
     await sent.enqueue();
     return { messageId: sent.messageId } satisfies ExploreStartResponse;
   });
+
+  // 좋아요는 「제안」에만 한다. 다음 제안을 만들 때 참고한다.
+  const like = async (req: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply, likedAt: Date | null) => {
+    const { id } = req.params;
+    const found = UUID.test(id)
+      ? await db.update(exploreCards).set({ likedAt }).where(and(mine(id, req.auth!.userId), eq(exploreCards.group, 'suggestion'), isNull(exploreCards.dismissedAt))).returning({ id: exploreCards.id })
+      : [];
+    return found.length > 0 ? reply.status(204).send() : sendError(reply, notFound);
+  };
+  app.post<{ Params: { id: string } }>('/v1/explore/:id/like', { preHandler: [auth, enabled] }, (req, reply) => like(req, reply, new Date(now())));
+  app.delete<{ Params: { id: string } }>('/v1/explore/:id/like', { preHandler: [auth, enabled] }, (req, reply) => like(req, reply, null));
 
   app.delete<{ Params: { id: string } }>('/v1/explore/:id', { preHandler: [auth, enabled] }, async (req, reply) => {
     const { id } = req.params;

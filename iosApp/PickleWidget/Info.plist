@@ -9,6 +9,8 @@
 		<string>ko</string>
 		<string>en</string>
 		<string>ja</string>
+		<string>zh-Hant</string>
+		<string>tr</string>
 	</array>
 	<key>CFBundleDisplayName</key>
 	<string>PickleWidget</string>

@@ -9,6 +9,8 @@
 		<string>ko</string>
 		<string>en</string>
 		<string>ja</string>
+		<string>zh-Hant</string>
+		<string>tr</string>
 	</array>
 	<key>CFBundleDisplayName</key>
 #if DEVICE_TEST
@@ -21,7 +23,11 @@
 	<key>CFBundleIdentifier</key>
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>CFBundleName</key>
-	<string>$(PRODUCT_NAME)</string>
+#if DEVICE_TEST
+	<string>피클 시험</string>
+#else
+	<string>피클 클론</string>
+#endif
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -36,6 +42,10 @@
 	<string>고른 사진·영상을 사진 앱에 저장해요.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>앱 잠금을 풀 때와 결제 수단·비밀 정보를 열 때 본인인지 확인해요.</string>
+	<key>PicklePush</key>
+	<string>$(PICKLE_USE_PUSH)</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>PickleAppGroup</key>
 	<string>$(PICKLE_APP_GROUP)</string>
 	<key>PickleKeychainGroup</key>
@@ -44,18 +54,25 @@
 	<string>$(PICKLE_SERVER_URL)</string>
 	<key>PickleLiveURL</key>
 	<string>$(PICKLE_LIVE_URL)</string>
+	<key>PickleVaultNodeTrust</key>
+	<string>$(PICKLE_VAULT_NODE_TRUST)</string>
+	<key>PickleKeySync</key>
+	<string>$(PICKLE_KEY_SYNC)</string>
 	<key>PickleAppScheme</key>
 	<string>$(PICKLE_APP_SCHEME)</string>
-#if DEBUG
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
 			<key>CFBundleURLSchemes</key>
 			<array>
+				<string>pickle</string>
+#if DEBUG
 				<string>$(PICKLE_APP_SCHEME)</string>
+#endif
 			</array>
 		</dict>
 	</array>
+#if DEBUG
 	<key>NSAppTransportSecurity</key>
 	<dict>
 #if DEVICE_TEST
@@ -71,8 +88,22 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>같은 네트워크의 시험 서버에 연결하는 데 써요.</string>
 #endif
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>접근을 허용하면 앱을 닫아 둔 동안에도 위치를 읽어, 장소에 도착하거나 떠날 때와 멀리 이동했을 때 말을 걸어요.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>접근을 허용하면 「근처」 물음과 길 찾기에 지금 위치를 써요. 위치는 서버와 모델 제공자, 지도 업체를 지나요.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>보관함 키를 옮길 때 두 기기가 가까이 있는지 확인하는 데 써요.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>접근을 허용하면 맡긴 일에 필요할 때 미리 알림을 읽어요. 읽은 내용은 서버와 모델 제공자를 지나요.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>접근을 허용하면 맡긴 일에 필요할 때 사진 목록을 읽고 고른 사진을 채팅에 가져와요. 사진은 서버와 모델 제공자를 지나요.</string>
+	<key>NSAppleMusicUsageDescription</key>
+	<string>접근을 허용하면 맡긴 일에 필요할 때 음악 보관함과 최근 재생을 읽어요. 읽은 내용은 서버와 모델 제공자를 지나요.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>접근을 허용하면 맡긴 일에 필요할 때 걸음 수를 읽어요. 읽은 내용은 서버와 모델 제공자를 지나요.</string>
+	<key>NSAlarmKitUsageDescription</key>
+	<string>말한 알람을 맞추고 끄고 타이머를 재요.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>휴대폰 캘린더를 연결하면 일정을 읽고, 확인한 것을 만들고 바꿔요. 일정의 내용은 서버와 모델 제공자를 지나요.</string>
 	<key>NSContactsUsageDescription</key>
@@ -84,6 +115,12 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
+		<string>voip</string>
+		<string>fetch</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>app.pickleclone.keep-access</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>

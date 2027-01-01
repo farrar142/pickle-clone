@@ -1,5 +1,8 @@
 package app.pickleclone.ui.call
 
+import androidx.compose.foundation.lazy.rememberLazyListState
+import app.pickleclone.ui.foundLine
+import app.pickleclone.ui.LocalFoundLine
 import app.pickleclone.ui.resources.phone_records_title
 import app.pickleclone.ui.resources.phone_records_empty
 import app.pickleclone.ui.peer.LoadingOrFailed
@@ -114,6 +117,7 @@ import app.pickleclone.ui.resources.phone_status_declined
 import app.pickleclone.ui.resources.phone_status_failed
 import app.pickleclone.ui.resources.phone_status_no_answer
 import app.pickleclone.ui.resources.phone_status_queued
+import app.pickleclone.ui.resources.phone_status_ringing
 import app.pickleclone.ui.resources.phone_unarchive
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.filter
@@ -126,6 +130,9 @@ import org.jetbrains.compose.resources.StringResource
 
 private const val TITLE_MAX = 40
 private const val BLOCKED_NUMBER = "blocked_number"
+
+/** 추가 대화와 검색에서 연 전화: 진행 중이면 보기만 한다. */
+val LocalPhoneViewOnly = compositionLocalOf { false }
 
 /** 결과 말풍선의 「대화 보기」가 그 전화 기록을 연다. null 이면 단추가 없다. */
 val LocalOpenPhoneRecord = compositionLocalOf<((String) -> Unit)?> { null }
@@ -195,8 +202,22 @@ internal fun LazyListScope.phoneRows(list: PhoneList, showArchived: Boolean, onT
 @Composable
 internal fun PhoneRecordsPage(onBack: () -> Unit) {
     val phones = rememberPhoneList()
-    var openPhone by rememberSaveable { mutableStateOf<String?>(null) }
     var showArchived by rememberSaveable { mutableStateOf(false) }
+    OrPhoneRecord(phones) { open ->
+        PeerPage(stringResource(Res.string.phone_records_title), onBack) {
+            when {
+                phones == null || (phones.calls == null && !phones.failed) -> LoadingOrFailed(null, phones?.reload ?: {})
+                !phones.failed && phones.calls.isNullOrEmpty() -> EmptyView(stringResource(Res.string.phone_records_empty))
+                else -> LazyColumn(Modifier.fillMaxSize()) { phoneRows(phones, showArchived, { showArchived = !showArchived }, open) }
+            }
+        }
+    }
+}
+
+/** 전화 하나를 열면 그 기록을, 아니면 [list] 를 그린다. */
+@Composable
+internal fun OrPhoneRecord(phones: PhoneList?, list: @Composable (open: (String) -> Unit) -> Unit) {
+    var openPhone by rememberSaveable { mutableStateOf<String?>(null) }
     openPhone?.let { id ->
         // 이름·넣어두기는 서버가 이벤트를 안 보내므로 돌아올 때 다시 읽는다.
         val close = {
@@ -208,13 +229,7 @@ internal fun PhoneRecordsPage(onBack: () -> Unit) {
         PhoneRecordScreen(id, close)
         return
     }
-    PeerPage(stringResource(Res.string.phone_records_title), onBack) {
-        when {
-            phones == null || (phones.calls == null && !phones.failed) -> LoadingOrFailed(null, phones?.reload ?: {})
-            !phones.failed && phones.calls.isNullOrEmpty() -> EmptyView(stringResource(Res.string.phone_records_empty))
-            else -> LazyColumn(Modifier.fillMaxSize()) { phoneRows(phones, showArchived, { showArchived = !showArchived }) { openPhone = it } }
-        }
-    }
+    list { openPhone = it }
 }
 
 @Composable
@@ -256,7 +271,8 @@ private val REDIALABLE = ENDED + "cancelled"
 private fun statusText(status: String): StringResource? = when (status) {
     "scheduled" -> Res.string.phone_status_scheduled
     "queued" -> Res.string.phone_status_queued
-    "calling", "dialing" -> Res.string.phone_status_calling
+    "calling" -> Res.string.phone_status_calling
+    "dialing" -> Res.string.phone_status_ringing
     "active" -> Res.string.phone_status_active
     "waiting_owner" -> Res.string.phone_status_waiting_owner
     "completed" -> Res.string.phone_status_completed
@@ -340,27 +356,36 @@ fun PhoneRecordScreen(id: String, onBack: () -> Unit) {
             val side = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)
             FlowRow(side.fillMaxWidth().padding(vertical = PickleTheme.spacing.sm), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(stringResource(if (call.inbound) Res.string.phone_inbound_call else if (call.practice) Res.string.phone_practice_call else Res.string.phone_real_call), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                statusText(call.status)?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                // 거절은 통화 중이라 못 받은 것과 갈라 서버가 적은 말을 쓴다.
+                (call.resultLabel.takeIf { call.status == "declined" } ?: statusText(call.status)?.let { stringResource(it) })?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             val lines = detail?.lines.orEmpty()
+            val found = LocalFoundLine.current
+            val list = rememberLazyListState()
+            LaunchedEffect(found, lines.size) {
+                val at = lines.indexOfFirst { it.seq == found }
+                // 실제 전화는 맨 위가 번호·결과이고, 연습 전화는 아래부터 쌓는다.
+                if (at >= 0) list.scrollToItem(if (call.practice) lines.lastIndex - at else at + 1)
+            }
             if (!call.practice) {
                 // 번호·조건·결과가 위, 주고받은 말이 그 아래. 한 목록이라 작은 화면에서도 다 밀어 볼 수 있다.
-                LazyColumn(side.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
+                LazyColumn(side.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
                     item(key = "info") { RealCallInfo(call, detail?.rows.orEmpty()) }
-                    items(lines, key = { it.seq }) { LineBubble(it, call.label) }
+                    items(lines, key = { it.seq }) { LineBubble(it, call.label, it.seq == found) }
                 }
             } else if (lines.isEmpty()) {
                 EmptyView(stringResource(Res.string.phone_lines_empty), Modifier.weight(1f))
             } else {
                 // 새 말이 아래에 붙고 보이도록 아래부터 쌓는다.
-                LazyColumn(side.weight(1f).fillMaxWidth(), reverseLayout = true, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md, Alignment.Top)) {
-                    items(lines.asReversed(), key = { it.seq }) { LineBubble(it, call.label) }
+                LazyColumn(side.weight(1f).fillMaxWidth(), state = list, reverseLayout = true, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md, Alignment.Top)) {
+                    items(lines.asReversed(), key = { it.seq }) { LineBubble(it, call.label, it.seq == found) }
                 }
             }
             if (actionFailed) ErrorBox(stringResource(Res.string.phone_request_failed), side)
             val blocked = detail?.redialBlocked ?: refused?.takeIf { it.code == BLOCKED_NUMBER }?.message
             (blocked ?: refused?.message)?.let { ErrorBox(it, side) }
             if (redialed) Text(stringResource(Res.string.phone_redialed), side, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (live && LocalPhoneViewOnly.current) return@Column
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             // 대화 자리를 넓게 두려고 한 줄에 모은다(큰 글씨에서만 넘어간다).
             FlowRow(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.xs), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -443,9 +468,9 @@ private fun RealCallInfo(call: PhoneCall, rows: List<PhoneInfo>) {
 }
 
 @Composable
-private fun LineBubble(line: PhoneLine, label: String) {
+private fun LineBubble(line: PhoneLine, label: String, found: Boolean) {
     val mine = line.speaker == "pickle"
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
+    Column(Modifier.fillMaxWidth().foundLine(found), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
         Text(if (mine) stringResource(Res.string.peer_mine) else label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(
             line.text,

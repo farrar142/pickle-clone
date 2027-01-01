@@ -94,8 +94,20 @@ GEMINI_API_KEY=AIza-fake-0000
 3. 「Google Auth Platform」 → 「Branding」에서 앱 이름과 연락 메일을 적는다(「Get started」).
 4. 「Audience」: 「External」. 게시 상태가 「Testing」이면 「Test users」에 적은 계정만 연결되고, **연결이 7일 뒤 끊긴다**([문서](https://support.google.com/cloud/answer/15549945)). 게시(In production)하고 검증을 받지 않으면 경고 화면이 뜨고 새 사용자 수가 100명까지다.
 5. 「Data Access」에서 범위를 더한다: `openid`, `email`, `https://www.googleapis.com/auth/gmail.readonly`, `https://www.googleapis.com/auth/calendar.events.owned`. 메일 읽기 범위를 여럿에게 열려면 구글의 검증이 필요하다.
+    - 드라이브 연결을 켜려면(`.env` 의 `GOOGLE_DRIVE_ENABLED=1`) Google Drive API 를 켜고 `https://www.googleapis.com/auth/drive` 범위를 더한다. 여럿에게 열려면 이 범위도 구글의 검증이 필요하다.
 6. 「Clients」 → 「Create client」 → 「Web application」. 「Authorized redirect URIs」에 `<서버의 https 주소>/connect/google/callback` 을 넣는다. `http` 와 숫자 IP 주소는 `localhost` 만 된다([문서](https://support.google.com/cloud/answer/15549257)).
 7. 「Client secret」은 만들 때 한 번만 전부 보인다. `.env` 의 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` 에 넣는다.
+
+### Microsoft Entra(Outlook 메일·캘린더 연결)
+
+비밀번호 보관소와 `CONNECTIONS_ENABLED=1` 이 함께 필요하다.
+
+1. [Microsoft Entra 관리 센터](https://entra.microsoft.com/) → 「App registrations」 → 「New registration」.
+2. 「Supported account types」: 개인 Microsoft 계정까지 받으려면 「Accounts in any organizational directory and personal Microsoft accounts」.
+3. 「Redirect URI」: 플랫폼 「Web」, 값 `<서버의 https 주소>/connect/microsoft/callback`.
+4. 「API permissions」 → 「Add a permission」 → 「Microsoft Graph」 → 「Delegated permissions」: `openid`, `email`, `profile`, `offline_access`, `Mail.ReadWrite`, `Mail.Send`, `Calendars.ReadWrite`, `MailboxSettings.ReadWrite`. 조직 계정은 관리자의 동의가 필요할 수 있다.
+5. 「Certificates & secrets」 → 「New client secret」. 값은 만들 때 한 번만 보이고 기한이 있다.
+6. `.env` 에 `MICROSOFT_CLIENT_ID`(Overview 의 「Application (client) ID」), `MICROSOFT_CLIENT_SECRET` 을 넣는다. `MICROSOFT_AUTH_URL`·`MICROSOFT_TOKEN_URL`·`GRAPH_API_URL` 은 비우면 Microsoft 의 주소다.
 
 ### Firebase(푸시 알림)
 
@@ -105,6 +117,16 @@ FCM 은 무료(Spark) 요금제에서 결제 수단 없이 된다([요금](https
 2. 「Add app」 → Android. 패키지 이름을 넣고 「Register app」(나중에 바꿀 수 없다). `google-services.json` 을 받는다([문서](https://firebase.google.com/docs/android/setup)).
 3. 「Project settings」 → 「Service accounts」 → 「Generate new private key」([문서](https://firebase.google.com/docs/admin/setup)). 이 JSON 파일은 **비밀**이다. 서버는 그 내용을 `FCM_SERVICE_ACCOUNT_JSON` 으로 받는다.
 4. 앱 쪽 값(`google-services.json`)의 API 키는 [공개해도 되는 식별자](https://firebase.google.com/docs/projects/api-keys)다. 지금 앱은 이 파일을 빌드에 넣기 때문에 자기 Firebase 를 쓰려면 앱을 직접 빌드해야 한다.
+
+### 앱 안 결제(티켓)
+
+일회성 상품 두 개(한 장, 절반)만 판다. 구독은 없다. 상품 가격은 `TICKET_PRICE_FULL`·`TICKET_PRICE_HALF` 와 맞춘다.
+
+- Google Play: 콘솔에서 일회성 상품을 만들고, Android Publisher API 권한(주문 조회)이 있는 서비스 계정의 JSON 을 `PLAY_BILLING_SERVICE_ACCOUNT_JSON`, 패키지 이름을 `PLAY_BILLING_PACKAGE` 에 넣는다. 실시간 개발자 알림의 push 주소는 `<서버의 https 주소>/v1/usage/purchases/notify`.
+- 스토어 키 없이 구매 흐름을 보려면 `TICKET_STORE_PROVIDER=stub` 과 `STUB_ALLOW=1` 을 둔다(결제 없이 티켓을 준다. `start.sh` 가 빈 설정에 채운다). 운영에는 켜지 않는다.
+- 사람을 받는 서버에서는 `.env` 에 `TICKET_STORE_PROVIDER=off` 와 `WALLET_PROVIDER=off` 를 적고 `start.sh` 를 다시 실행해 티켓·간편결제 스텁을 끈다. 스텁은 결제 없이 되고, 실제 스토어 키를 넣어도 키가 없는 플랫폼의 구매는 스텁이 받는다.
+- App Store: 소모성 상품을 만들고, App Store Server API 키를 `APPSTORE_KEY_ID`·`APPSTORE_ISSUER_ID`·`APPSTORE_PRIVATE_KEY`, 번들 id 를 `APPSTORE_BUNDLE_ID` 에 넣는다. Server Notifications(V2) 주소는 위와 같다.
+- 상품 id 는 `ticket_full`·`ticket_half` 다. 다르게 만들었으면 `PLAY_BILLING_PRODUCT_FULL`·`_HALF`, `APPSTORE_PRODUCT_FULL`·`_HALF` 에 적는다. App Store 의 시험 계정 결제를 확인할 때만 `APPSTORE_SANDBOX=1`.
 
 ### 네이버 메일(애플리케이션 비밀번호)
 

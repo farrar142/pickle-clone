@@ -48,9 +48,13 @@ class IosSessionStore(
 
     override fun clear() {
         if (file.get(ACCESS) != null) file.edit(mapOf(SIGNED_IN to "1"))
-        writeCache { listOf(ARCHIVE, CHAT).associateWith { null } }
-        file.edit(listOf(ACCESS, REFRESH, USER, READY, LOOK).associateWith { null })
+        writeCache { listOf(ARCHIVE, CHAT, DRAFT, READ_SEQ).associateWith { null } }
+        file.edit(listOf(ACCESS, REFRESH, USER, READY, LOOK, NAVER_SETUP).associateWith { null })
     }
+
+    override fun signedOutBy(): String? = read(SIGNED_OUT_BY)
+
+    override fun setSignedOutBy(code: String?) = write(SIGNED_OUT_BY, code)
 
     override fun wipe() {
         val device = deviceId()
@@ -71,9 +75,17 @@ class IosSessionStore(
 
     override fun setConnectVerifier(verifier: String?) = write(CONNECT_VERIFIER, verifier)
 
+    override fun naverSetup(): String? = read(NAVER_SETUP)
+
+    override fun setNaverSetup(value: String?) = write(NAVER_SETUP, value)
+
     override fun pendingContact(): String? = read(CONTACT)
 
     override fun setPendingContact(contactId: String?) = write(CONTACT, contactId)
+
+    override fun waitlistToken(): String? = read(WAITLIST)
+
+    override fun setWaitlistToken(token: String?) = write(WAITLIST, token)
 
     override fun pendingInvite(): String? = read(INVITE)
 
@@ -95,6 +107,14 @@ class IosSessionStore(
 
     override fun setChatCache(json: String?) = writeCache(CHAT, json)
 
+    override fun chatDraft(): String? = readCache(DRAFT)
+
+    override fun setChatDraft(text: String?) = writeCache(DRAFT, text)
+
+    override fun chatReadSeq(): String? = readCache(READ_SEQ)
+
+    override fun setChatReadSeq(seq: String?) = writeCache(READ_SEQ, seq)
+
     override fun bundleCache(): String? = readCache(BUNDLES)
 
     override fun setBundleCache(json: String?) = writeCache(BUNDLES, json)
@@ -111,13 +131,18 @@ class IosSessionStore(
         const val TRUST = "trust:"
         const val VERIFIER = "verifier"
         const val CONNECT_VERIFIER = "connect_verifier"
+        const val NAVER_SETUP = "naver_setup"
         const val DEVICE = "device"
         const val READY = "ready_pickle"
+        const val SIGNED_OUT_BY = "signed_out_by"
         const val LOOK = "pickle_look"
         const val ARCHIVE = "archive_cache"
         const val CHAT = "chat_cache"
         const val BUNDLES = "bundle_cache"
+        const val DRAFT = "chat_draft"
+        const val READ_SEQ = "chat_read_seq"
         const val CONTACT = "pending_contact"
+        const val WAITLIST = "waitlist_token"
         const val INVITE = "pending_invite"
     }
 }

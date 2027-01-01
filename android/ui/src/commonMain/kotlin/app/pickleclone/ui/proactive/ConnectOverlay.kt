@@ -49,12 +49,14 @@ import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.StringResource
 
 private const val PHONEBOOK_PROVIDER = "phonebook"
+private const val PHONE_ACCESS_PREFIX = "phone:"
 
 /** 채팅 카드에서 연 「연결 전 안내」와, App Link·연결 결과의 실패 알림(#470). */
 @Composable
 fun ConnectOverlay(vault: Vault?) {
     if (vault != null) KeyRefusedNotice(vault)
     val server = LocalProactive.current.server ?: return
+    if (vault != null) NaverSetupReceiver(vault, server)
     val flow = server.connect
     LaunchedEffect(server) {
         server.events.collect {
@@ -70,8 +72,10 @@ fun ConnectOverlay(vault: Vault?) {
     // 휴대폰 캘린더와 주소록은 금고를 쓰지 않는다.
     val calendar = open?.provider == PHONE_CALENDAR_PROVIDER
     val phonebook = open?.provider == PHONEBOOK_PROVIDER
-    val phone = calendar || phonebook
-    if (phone) {
+    val access = open?.provider?.takeIf { it.startsWith(PHONE_ACCESS_PREFIX) }?.removePrefix(PHONE_ACCESS_PREFIX)
+    if (access != null) PhoneAccessRequest(access, flow::close)
+    val phone = calendar || phonebook || access != null
+    if (calendar || phonebook) {
         BackHandler(onBack = flow::close)
         OverlayScreen {
             Column(Modifier.fillMaxSize()) {

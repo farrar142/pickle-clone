@@ -15,6 +15,9 @@ import {
 import { publishEnvelope, type Envelope } from '../bus.js';
 import type { PeerChange, PeerDeps, PeerWork, SpeakerAction, TurnToken } from './ports.js';
 import { isGone } from '../accountDeletion.js';
+import { settleFriendRequest, withdrawFriendRequest } from '../friendRequests.js';
+import { grantFriendTickets } from '../tickets.js';
+import { publishUsage } from '../usage.js';
 import { allowedActions, ASKING_OWNER_TEXT, closeAfterReply, kstDayStart, openRefusal, PEER_LIMITS, type OpenRefusal } from './rules.js';
 
 type Errand = typeof peerErrands.$inferSelect;
@@ -94,7 +97,7 @@ async function voidOpen(tx: DbExecutor, errandId: string, status: 'void' | 'expi
 
 async function close(w: PeerWork, e: Errand, reason: ClosedReason): Promise<void> {
   await voidOpen(w.tx, e.id, reason === 'expired' ? 'expired' : 'void');
-  await update(w.tx, e.id, { state: 'closed', closedReason: reason, waitUntil: null, retryAt: null });
+  await update(w.tx, e.id, { state: 'closed', closedReason: reason, closedAt: w.now, waitUntil: null, retryAt: null });
   w.changed({ errandId: e.id, userIds: audience(e), kind: 'closed' });
 }
 
@@ -103,17 +106,19 @@ const speakable = (e: Errand): boolean => e.state === 'active' || (e.state === '
 
 export type OpenResult = { ok: true; errandId: string } | { ok: false; reason: OpenRefusal | 'not_contact' };
 
-export async function openErrand(deps: PeerDeps, o: { requesterId: string; responderId: string; quote: string }): Promise<OpenResult> {
+export async function openErrand(deps: PeerDeps, o: { requesterId: string; responderId: string; quote: string; followsErrandId?: string }): Promise<OpenResult> {
   return runPeer(deps, async (w): Promise<OpenResult> => {
     const { tx, now } = w;
     // 한도를 세는 동안 같은 사람의 다른 새 용건은 기다린다.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'peer-open:' + o.requesterId}))`);
     // 상대가 나를 추가·삭제하는 것과 겹쳐도 커밋된 연결을 읽는다.
     await lockPeerPair(tx, o.requesterId, o.responderId);
-    // 지우는 중이거나 탈퇴한 사람과는 새 용건을 열지 않는다(명세 16 §7).
-    if ((await isGone(tx, o.requesterId)) || (await isGone(tx, o.responderId))) return { ok: false, reason: 'not_contact' };
+    if (await isGone(tx, o.requesterId)) return { ok: false, reason: 'not_contact' };
     const [contact] = await tx.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.userId, o.requesterId), eq(contacts.peerUserId, o.responderId)));
     if (!contact) return { ok: false, reason: 'not_contact' };
+    // 상대가 나를 차단했거나 지우는 중·탈퇴했으면 보낼 수 없다. 어느 쪽인지는 알리지 않는다.
+    const [blocked] = await tx.select({ id: blocks.id }).from(blocks).where(and(eq(blocks.userId, o.responderId), eq(blocks.peerUserId, o.requesterId)));
+    if (blocked || (await isGone(tx, o.responderId))) return { ok: false, reason: 'unavailable' };
 
     const mine = eq(peerErrands.requesterId, o.requesterId);
     const withPeer = eq(peerErrands.responderId, o.responderId);
@@ -129,10 +134,9 @@ export async function openErrand(deps: PeerDeps, o: { requesterId: string; respo
     if (refusal) return { ok: false, reason: refusal };
 
     const connected = await isConnected(tx, o.requesterId, o.responderId);
-    const [blocked] = await tx.select({ id: blocks.id }).from(blocks).where(and(eq(blocks.userId, o.responderId), eq(blocks.peerUserId, o.requesterId)));
     const [e] = await tx
       .insert(peerErrands)
-      .values({ requesterId: o.requesterId, responderId: o.responderId, quote: o.quote, state: connected ? 'active' : 'held', turnUserId: o.requesterId, noRedeliver: !!blocked, createdAt: now })
+      .values({ requesterId: o.requesterId, responderId: o.responderId, quote: o.quote, state: connected ? 'active' : 'held', turnUserId: o.requesterId, createdAt: now, followsErrandId: o.followsErrandId ?? null })
       .returning();
     await enqueue(w, e!.id);
     w.changed({ errandId: e!.id, userIds: [o.requesterId], kind: 'opened' });
@@ -217,7 +221,8 @@ export async function commitTurn(deps: PeerDeps, turn: TurnToken, action: Speake
       else {
         // 연결을 기다리는 용건은 응답자의 모델을 부르지 않는다.
         if (e.state === 'active') await enqueue(w, e.id);
-        w.changed({ errandId: e.id, userIds: audience(e), kind: 'message' });
+        // `started` 는 상대에게 닿는 첫 말이다(상대에게 대화 시작을 알린다).
+        w.changed({ errandId: e.id, userIds: audience(e), kind: first && e.state === 'active' ? 'started' : 'message' });
       }
       return { result: 'ok' };
     }
@@ -353,6 +358,10 @@ const between = (a: string, b: string) =>
 /** 연락처를 더한 트랜잭션 안에서 부른다. 서로 연결됐으면 기다리던 용건을 잇는다. */
 export async function onConnected(w: PeerWork, a: string, b: string): Promise<void> {
   if (!(await isConnected(w.tx, a, b))) return;
+  await settleFriendRequest(w.tx, a, b);
+  const granted = await grantFriendTickets(w.tx, [a, b]);
+  // 자동 사용으로 막혀 있던 앱이 새 티켓을 바로 안다.
+  if (granted.length > 0) w.after(async () => void (await Promise.all(granted.map((id) => publishUsage(w.deps.db, w.deps.redis, id, w.deps.now())))));
   const held = await w.tx.select().from(peerErrands).where(and(between(a, b), eq(peerErrands.state, 'held'), eq(peerErrands.noRedeliver, false))).orderBy(asc(peerErrands.id)).for('update');
   for (const e of held) {
     await update(w.tx, e.id, { state: 'active' });
@@ -382,6 +391,7 @@ export async function onDisconnected(w: PeerWork, by: string, other: string, o: 
       w.changed({ errandId: e.id, userIds: noRedeliver ? [e.requesterId] : audience(e), kind: 'held' });
     }
   }
+  await withdrawFriendRequest(w.tx, by, other);
   // 차례를 쓰는 쪽(용건 → 사용자)과 같은 순서로 잠근다.
   await bumpShareVersion(w.tx, by);
   await w.deps.tasks.cancel(w, { userId: by, peerId: other });
@@ -390,10 +400,8 @@ export async function onDisconnected(w: PeerWork, by: string, other: string, o: 
 /** 기다림이 끝난 용건을 닫는다(worker 의 1분 정리). */
 export async function expireDue(deps: PeerDeps): Promise<number> {
   const now = deps.now();
-  const due = or(
-    and(eq(peerErrands.state, 'waiting_owner'), lte(peerErrands.waitUntil, now)),
-    and(eq(peerErrands.state, 'held'), lte(peerErrands.createdAt, new Date(now.getTime() - PEER_LIMITS.heldMs))),
-  );
+  // 상대가 나를 추가하기를 기다리는 용건(`held`)은 끝내지 않는다(명세 21 §4).
+  const due = and(eq(peerErrands.state, 'waiting_owner'), lte(peerErrands.waitUntil, now));
   const rows = await deps.db.select({ id: peerErrands.id }).from(peerErrands).where(due);
   let closed = 0;
   for (const { id } of rows) {

@@ -1,0 +1,19 @@
+<resources>
+    <string name="search_title">搜尋</string>
+    <string name="search_hint">要找的字</string>
+    <string name="search_run">尋找</string>
+    <string name="search_dates">日期</string>
+    <string name="search_empty">找不到對話</string>
+    <string name="search_failed">無法搜尋</string>
+    <string name="search_more">查看更多</string>
+    <string name="search_me">我</string>
+    <string name="search_other">對方</string>
+    <string name="search_peer">Pickle 對話 · %1$s</string>
+    <string name="search_phone">電話 · %1$s</string>
+    <string name="search_day_chat">查看這天的聊天</string>
+    <string name="search_window_latest">到最底</string>
+    <string name="search_window_new">到最底 · 新訊息</string>
+    <string name="search_window_retry">重新載入</string>
+    <string name="search_window_failed">無法載入</string>
+    <string name="search_window_gone">對話已刪除</string>
+</resources>

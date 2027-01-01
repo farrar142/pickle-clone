@@ -48,6 +48,8 @@ export interface TurnRequest {
   hangUp: () => void;
   /** 이 답의 말풍선에는 들려준 말 대신 이 글만 남긴다(연습 전화의 고정 문구). */
   keepOnly: (text: string) => void;
+  /** 이 답은 개선용 표본에 담아도 된다(명세 21 §16.23). */
+  clean?: () => void;
 }
 
 export interface ConversationIo {
@@ -62,7 +64,7 @@ export interface ConversationIo {
   phrase(text: string): Promise<Int16Array[]>;
   turn(input: TurnRequest): AsyncIterable<string>;
   saveUser(n: number, text: string): Promise<string>;
-  saveReply(n: number, text: string, cut: boolean): Promise<void>;
+  saveReply(n: number, text: string, cut: boolean, clean: boolean): Promise<void>;
   /** 통화를 끝내야 한다. `phrase` 는 끊기 전에 틀 말. */
   end(reason: CallEndReason, phrase?: string): void;
 }
@@ -107,6 +109,7 @@ class Queue {
 }
 
 interface Reply {
+  clean?: boolean;
   draft: Draft;
   n: number;
   turn: AbortController;
@@ -157,7 +160,7 @@ export class Conversation {
     this.segmenter = new Segmenter(io.detect, (e) => this.onSegment(e));
   }
 
-  /** 양쪽이 방에 들어왔다. */
+  /** 양쪽이 방에 들어왔고 사용량 한도가 꺼져 있다(켜져 있으면 [meterCall] 이 시간을 본다). */
   start(): void {
     this.timers.push(
       this.io.clock.after(TIMING.warnMs, () => void this.say(PHRASES.warn)),
@@ -192,9 +195,14 @@ export class Conversation {
 
   /** 사용자 말·답과 겹치지 않는 틈에 한 번 튼다. */
   notify(text: string): void {
+    this.whenIdle(() => void this.say(text));
+  }
+
+  /** 사용자 말·답이 없는 틈에 한 번 부른다. */
+  whenIdle(fn: () => void): void {
     if (this.stopped) return;
-    if (this.speaking || this.reply || this.draft?.pending) return void this.timers.push(this.io.clock.after(TIMING.noticeRetryMs, () => this.notify(text)));
-    void this.say(text);
+    if (this.speaking || this.reply || this.draft?.pending) return void this.timers.push(this.io.clock.after(TIMING.noticeRetryMs, () => this.whenIdle(fn)));
+    fn();
   }
 
   /** 답과 겹치지 않게 미리 만든 말을 튼다. */
@@ -426,7 +434,7 @@ export class Conversation {
       for (const s of list) reply.queue.push(s);
     };
     try {
-      for await (const chunk of this.io.turn({ text, signal: reply.turn.signal, confirmed, hangUp: () => void (reply.hangUp = true), keepOnly: (only) => void (reply.only = only) })) push(sentences.push(chunk));
+      for await (const chunk of this.io.turn({ text, signal: reply.turn.signal, confirmed, hangUp: () => void (reply.hangUp = true), keepOnly: (only) => void (reply.only = only), clean: () => void (reply.clean = true) })) push(sentences.push(chunk));
       push(sentences.flush());
     } catch (e) {
       if (reply.turn.signal.aborted) return;
@@ -461,7 +469,7 @@ export class Conversation {
     const cut = reply.discarded;
     const heard = reply.heard.filter(Boolean).join(' ');
     if (reply.sounded && heard) {
-      const saved = this.writes.then(() => this.io.saveReply(reply.n, reply.only ?? heard, cut));
+      const saved = this.writes.then(() => this.io.saveReply(reply.n, reply.only ?? heard, cut, reply.clean === true));
       this.writes = saved.catch((e) => console.error('[voice] 답 저장 실패', errorKind(e)));
     }
     if (this.reply === reply) {

@@ -38,7 +38,7 @@ graph TD
 | ui | 화면·`AppController` | 안드로이드 API 를 직접 쓰는 화면, live 주소 해석(OkHttp) | live 주소 해석(Foundation) |
 | app / iosApp | | 매니페스트·서비스·푸시 | 생명 주기·Swift 구현 |
 
-`iosApp` 은 저장소 루트의 Xcode 프로젝트다. `PickleShared` 프레임워크는 `ui` 가 만들고 `interpreter` 를 함께 내보낸다. 아이폰의 글자 속성은 시스템 ICU 로 읽는다. 안드로이드의 `PickleApp` 에 해당하는 조립은 `ui` 의 `iosMain`(`IosApp`)에 있고, Swift 셸은 빌드 설정의 `PICKLE_SERVER_URL`·`PICKLE_LIVE_URL`·`PICKLE_APP_SCHEME` 을 넘긴다. 바깥 http 주소는 실제 기기 시험 구성(`iosApp/DeviceTest.xcconfig`)만 연다. 루트 화면은 안드로이드와 같은 `PickleRoot` 이고 대화·카드·승인·통화·보관함·산출물 파일·연락처·PC·직접 조작까지 된다. 통화는 앱이 떠 있을 때만 받고, 통화 중에 뒤로 가거나 화면이 꺼지면 오디오 배경 모드가 잇는다. 직접 조작은 `PICKLE_LIVE_URL` 의 페이지를 `WKWebView` 로 열고 WebRTC 는 안드로이드처럼 그 페이지가 돌린다. 알림은 아직 조립하지 않는다. 앱은 `LocalNotYet` 에 그 기능을 넣어 그리로 들어가는 길을 감추거나 「아이폰에서는 아직 쓸 수 없어요」로 답한다. 원격 푸시가 없어 알림 권한은 묻지 않는다.
+`iosApp` 은 저장소 루트의 Xcode 프로젝트다. `PickleShared` 프레임워크는 `ui` 가 만들고 `interpreter` 를 함께 내보낸다. 아이폰의 글자 속성은 시스템 ICU 로 읽는다. 안드로이드의 `PickleApp` 에 해당하는 조립은 `ui` 의 `iosMain`(`IosApp`)에 있고, Swift 셸은 빌드 설정의 `PICKLE_SERVER_URL`·`PICKLE_LIVE_URL`·`PICKLE_APP_SCHEME` 을 넘긴다. 바깥 http 주소는 실제 기기 시험 구성(`iosApp/DeviceTest.xcconfig`)만 연다. 루트 화면은 안드로이드와 같은 `PickleRoot` 이고 대화·카드·승인·통화·보관함·산출물 파일·연락처·PC·직접 조작까지 된다. 통화는 앱이 떠 있을 때만 받고, 통화 중에 뒤로 가거나 화면이 꺼지면 오디오 배경 모드가 잇는다. 직접 조작은 `PICKLE_LIVE_URL` 의 페이지를 `WKWebView` 로 열고 WebRTC 는 안드로이드처럼 그 페이지가 돌린다. 알림은 처음 말을 보내거나 통화할 때 권한을 묻고, 앱이 켜져 있는 동안의 것은 앱이 띄운다. 원격 푸시와 잠금 화면 현황(Live Activity)은 `PICKLE_PUSH=1` 로 짓고 `GoogleService-Info.plist` 를 넣은 빌드에만 있다.
 
 `app` 은 안드로이드 앱 모듈로 남는다. applicationId, 서명, 컴포넌트 클래스가 여기 있다. `MainActivity` 와 컴포넌트 클래스는 `app` 에서 옮기지 않는다.
 
@@ -49,7 +49,7 @@ graph TD
 | SessionStore·OutboxStore·PcStore | SharedPreferences | Keychain·파일 | 열지 못한 로그인 값은 지우고 다시 로그인 |
 | SecretBox | Keystore AES-GCM | ChaCha20-Poly1305, 키는 Keychain | 기기 밖으로 복사되지 않는다 |
 | KeyWrapper (보관함 키 감싸기) | Keystore | Keychain 의 봉인 키로 감싸 앱 파일에 둔다(Secure Enclave 로 감싸기는 아직 없다) | 사용자 id 별로 둔다 |
-| BlockStore (기기를 바꿔도 남는 키) | Block Store | iCloud Keychain(계정이 생기면) | 서버 `key_id` 와 다르면 「키가 달라요」 |
+| BlockStore (기기를 바꿔도 남는 키) | Block Store | iCloud Keychain(`PICKLE_KEY_SYNC` 를 켠 빌드) | 서버 `key_id` 와 다르면 「키가 달라요」. iCloud 사본은 이 기기의 옛 키로 덮지 않고, 서버와 같은 사본이 오면 그것을 쓴다 |
 | VaultCrypto | BouncyCastle | OpenSSL 3 | [보관함 암호](#보관함-암호) |
 | PhoneKey (PC 명령 서명) | Keystore P-256 | Secure Enclave P-256 | 공개 키는 X.509 SPKI. Secure Enclave 의 X9.63 점은 SPKI 로 감싼다 |
 | DeviceUnlock | BiometricPrompt | LocalAuthentication | 화면 잠금이 없는 기기는 통과. [보관함 키 보내기](#보관함-키-옮기기)는 화면 잠금이 있어야 한다 |
@@ -61,7 +61,7 @@ graph TD
 | FileShare (저장·공유) | SAF·FileProvider | 공유 시트 | |
 | QrScanner | ML Kit | AVFoundation | |
 | ProximityLink ([가까이 있는지 확인](#가까이-있는지-확인)) | `BluetoothLeAdvertiser`·`BluetoothGattServer`, `BluetoothLeScanner`·`BluetoothGatt` | Core Bluetooth | 광고에는 서비스 UUID 하나만. 페어링을 요구하지 않는다. 앱이 앞에 있을 때만 |
-| Notifier·PushToken | FCM | APNs (FCM 경유, 계정이 생기면) | [푸시](#푸시) |
+| Notifier·PushToken | FCM | APNs (FCM 경유, 계정이 생기면) | [푸시](#푸시) → [21](21-match-original.md) §10: 코드를 먼저 만든다. |
 | SystemBars·TimeZoneWatcher | Window 속성, 브로드캐스트·JobService | UIKit, 앱이 앞으로 올 때 | |
 
 QR 만들기는 안드로이드가 zxing, 아이폰이 CoreImage 다.
@@ -71,7 +71,7 @@ QR 만들기는 안드로이드가 zxing, 아이폰이 CoreImage 다.
 | 것 | 정한 것 |
 |---|---|
 | 봉인 키 | 무작위 32바이트. Keychain generic password 하나 |
-| Keychain 접근 조건 | `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, iCloud Keychain 동기화 없음. 백업·기기 이전으로 옮겨지지 않는다 |
+| Keychain 접근 조건 | `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, 동기화 없음. 백업·기기 이전으로 옮겨지지 않는다. `PICKLE_KEY_SYNC` 를 켠 빌드의 보관함 키 사본만 `kSecAttrSynchronizable` 이다 |
 | Keychain 오류 | 「항목 없음」만 키가 없는 것으로 본다. 잠금 등 다른 오류는 던지고 저장 값을 지우지 않는다 |
 | 값 파일 | `Application Support/pickle/` 아래. 폴더에 `NSURLIsExcludedFromBackupKey` 를 건다 |
 | 앱을 지웠다 다시 깔 때 | Keychain 항목은 남으므로, 설치 표시 파일(`pickle/installed`)이 없으면 남은 키를 지우고 새로 만든다 |
@@ -435,7 +435,7 @@ androidx Compose 1.11 의 테스트 동작이 두 가지 바뀐다([조사](../r
 
 개발용 앱 스킴은 `IOS_DEV_APP_SCHEME` 에 `-dev` 로 끝나는 스킴 이름을 적어 켠다. 다른 값이면 서버가 시작하지 않는다. 스테이징 compose 의 기본값은 `pickleclone-dev` 이고 앱의 개발 빌드가 같은 값을 쓴다. 개발용 앱 스킴은 운영에서 켜지 않으며, 운영 `.env` 에 값이 있으면 배포가 멈춘다. 켜져 있으면 서버가 시작 로그에 경고한다. 켠 스테이징은 시험 계정만 쓴다.
 
-보관함 노드의 플랫폼 값은 폰이 아니라 노드의 실행 환경이다. 아이폰 앱도 `VAULT_NODE_PLATFORM=local` 을 쓰고 서버 보관함은 바뀌지 않는다.
+보관함 노드의 플랫폼 값은 폰이 아니라 노드의 실행 환경이다. 아이폰 앱도 같은 확인 값(`PICKLE_VAULT_NODE_TRUST`, [03 §14](03-vault.md#14-운영배포))을 쓰고, 비면 `local` 노드를 받는다.
 
 아이폰 릴리스 빌드는 https 서버만 쓴다. 확인용 스테이징은 https 도메인을 쓰고, 로컬 http 서버는 개발 빌드의 ATS 예외로만 연다. URL 스킴 등록과 ATS 예외는 Debug 구성의 Info.plist 에만 들어간다. 시뮬레이터에는 Secure Enclave 가 없을 수 있어 Debug 시뮬레이터 빌드는 소프트웨어 키(`SoftwarePhoneKey`)를 쓰고, 릴리스에 들어가지 않는지 테스트로 확인한다.
 

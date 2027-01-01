@@ -1,14 +1,16 @@
+import { BYE_TEXT } from '../src/turn.js';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createModelRouter, loadLlmConfig } from '@pickle/agent';
-import { calls, messages } from '@pickle/db';
+import { calls, messages, usageTickets, usageWindows, users } from '@pickle/db';
 import { closeCall } from '@pickle/events';
-import { CALL_LIMITS, loadCallSettings, type CallEndReason } from '@pickle/protocol';
+import { CALL_LIMITS, loadCallSettings, loadUsageSettings, type CallEndReason } from '@pickle/protocol';
 import { userIdentity, type RoomSession, type SpeechToText, type TextToSpeech } from '@pickle/voice';
 import { LoopbackTransport, StubSpeechToText, StubTextToSpeech } from '@pickle/voice/testing';
 import { PhraseCache, runCall, type AgentDeps } from '../src/agent.js';
 import { selectTextToSpeech } from '../src/tts.js';
 import { PHRASES } from '../src/conversation.js';
+import { USAGE_BYE_TEXT } from '../src/turn.js';
 import { collectEvents, createEnv, newSettingUser, type Env } from '../../worker/tests/helpers.js';
 import { loudness, ManualClock, quiet, tone } from './voiceHelpers.js';
 
@@ -66,6 +68,32 @@ async function speak(user: RoomSession, ...parts: Int16Array[]) {
 }
 
 describe('음성 에이전트', () => {
+  it.each([
+    ['en', 'en', 'en-US-AriaNeural'],
+    ['ja', 'ja', 'ja-JP-NanamiNeural'],
+    ['zh-Hant', 'zh', 'zh-TW-HsiaoChenNeural'],
+    ['tr', 'tr', 'tr-TR-EmelNeural'],
+  ] as const)('%s 사용자의 통화는 그 말로 듣고, 정해 둔 말까지 그 언어의 목소리로 말한다', async (locale, heard, voice) => {
+    const spoken: Array<[string, string | null]> = [];
+    const stt = new StubSpeechToText();
+    const stub = new StubTextToSpeech();
+    const tts: TextToSpeech = { voices: () => stub.voices(), synth: (text, v, signal) => (spoken.push([text, v]), stub.synth(text, v, signal)) };
+    // 서버가 정해 둔 답.
+    const c = await setup({ speech: () => ({ stt, tts }), turn: async function* () { yield BYE_TEXT; } });
+    await e.t.db.update(users).set({ locale }).where(eq(users.id, c.userId));
+    const user = await c.joinUser();
+    const done = c.run();
+    await c.changed('active');
+    stt.say('hello');
+    await speak(user, tone(800), quiet(700));
+    await c.bubbles(2);
+    await c.close('user');
+    await done;
+    expect(stt.opened).toEqual([heard]);
+    expect(new Set(spoken.map(([, v]) => v))).toEqual(new Set([voice]));
+    expect(spoken.map(([text]) => text).filter((text) => /[가-힣]/.test(text))).toEqual([]);
+  });
+
   it('방에 들어가 말을 듣고 고정 문구로 답하며 말풍선 둘을 남긴다', async () => {
     const c = await setup();
     const user = await c.joinUser();
@@ -216,5 +244,91 @@ describe('음성 에이전트', () => {
     await c.close('phone');
     await done;
     expect(await c.status()).toEqual({ status: 'ended', endReason: 'phone' });
+  });
+});
+
+describe('통화 시간과 사용량(명세 21 §3)', () => {
+  const limit = (dailyUnits: number, callMinuteUnits = 50_000) => ({ ...loadUsageSettings({}), dailyUnits, callMinuteUnits });
+  const used = async (userId: string) => (await e.t.db.select({ used: usageWindows.used }).from(usageWindows).where(eq(usageWindows.userId, userId)))[0]?.used ?? 0;
+  const until = async (done: () => boolean | Promise<boolean>) => {
+    while (!(await done())) await new Promise((resolve) => setImmediate(resolve));
+  };
+  /** 통화에 들어가 첫 셈이 걸릴 때까지. `left` 는 남은 시간. */
+  async function talking(c: Awaited<ReturnType<typeof setup>>, left: number) {
+    const user = await c.joinUser();
+    // 안내 말은 미리 만들어 두므로, 말했는지는 들린 소리로 본다. 사용자가 말하지 않는 통화다.
+    const heard = { samples: 0 };
+    user.onAudio((pcm) => void (heard.samples += pcm.length));
+    const planned = c.clock.waitFor(left);
+    const done = c.run();
+    await planned;
+    /** 1분을 당기고 남은 시간을 다시 잡을 때까지. */
+    const minute = async (next: number) => {
+      const replanned = c.clock.waitFor(next);
+      await c.clock.advance(60_000);
+      await replanned;
+    };
+    return { done, minute, heard };
+  }
+
+  // 2분 30초짜리 한도. 남은 시간을 다시 잡는 타이머(30초)는 1분 셈의 타이머와 겹치지 않는다.
+  it('남은 사용량만큼 통화하고, 1분마다 더하며, 1분 전에 알리고 끊는다', async () => {
+    const c = await setup({ usage: limit(125_000) });
+    const { done, minute, heard } = await talking(c, 150_000);
+    await minute(90_000);
+    expect(await used(c.userId)).toBe(50_000);
+    expect(heard.samples).toBe(0);
+    await c.clock.advance(30_000);
+    await until(() => heard.samples > 0);
+    const last = c.clock.waitFor(30_000);
+    await c.clock.advance(30_000);
+    await last;
+    expect((await c.status()).status).toBe('active');
+    await c.clock.advance(30_000);
+    await done;
+    expect(c.clock.now()).toBe(150_000);
+    expect(await c.status()).toEqual({ status: 'ended', endReason: 'usage_exhausted' });
+    expect(c.tts.spoken).toContain(USAGE_BYE_TEXT);
+    // 마지막 30초는 1분으로 올린다.
+    expect(await used(c.userId)).toBe(150_000);
+  });
+
+  it('중간에 끊으면 1분 미만을 올려 더한다', async () => {
+    const c = await setup({ usage: limit(500_000) });
+    const { done, minute } = await talking(c, 600_000);
+    await minute(540_000);
+    await c.clock.advance(30_000);
+    await c.close('user');
+    await done;
+    expect(await used(c.userId)).toBe(100_000);
+  });
+
+  it('티켓 자동 사용이 켜져 있으면 알리지 않고 한 장을 써서 이어 간다', async () => {
+    const c = await setup({ usage: limit(125_000) });
+    await e.t.db.update(users).set({ ticketAuto: true }).where(eq(users.id, c.userId));
+    await e.t.db.insert(usageTickets).values({ userId: c.userId, reason: 'onboarding', seq: 0 });
+    const { done, minute, heard } = await talking(c, 150_000);
+    await minute(90_000);
+    await c.clock.advance(30_000);
+    const last = c.clock.waitFor(30_000);
+    await c.clock.advance(30_000);
+    await last;
+    await c.clock.advance(30_000);
+    await until(async () => (await used(c.userId)) === 0);
+    expect((await c.status()).status).toBe('active');
+    expect(heard.samples).toBe(0);
+    await c.close('user');
+    await done;
+  });
+
+  it('사용량이 넉넉해도 2시간에 끊는다', async () => {
+    const c = await setup({ usage: limit(10_000_000, 0) });
+    const { done, heard } = await talking(c, 7_200_000);
+    await c.clock.advance(7_200_000 - 1);
+    expect((await c.status()).status).toBe('active');
+    await c.clock.advance(1);
+    await done;
+    expect(await c.status()).toEqual({ status: 'ended', endReason: 'max_length' });
+    expect(heard.samples).toBeGreaterThan(0);
   });
 });

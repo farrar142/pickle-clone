@@ -11,6 +11,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -57,6 +61,7 @@ import app.pickleclone.protocol.DictationState
 import app.pickleclone.protocol.DraftMarks
 import app.pickleclone.protocol.PcmRecorder
 import app.pickleclone.ui.call.LocalCall
+import androidx.compose.ui.unit.Dp
 import app.pickleclone.ui.call.rememberMicAccess
 import app.pickleclone.ui.peer.rememberSeenStore
 import app.pickleclone.ui.resources.Res
@@ -68,6 +73,8 @@ import app.pickleclone.ui.resources.dictation_notice
 import app.pickleclone.ui.resources.dictation_notice_ok
 import app.pickleclone.ui.resources.dictation_open_settings
 import app.pickleclone.ui.resources.dictation_preparing
+import app.pickleclone.ui.resources.dictation_release_cancel
+import app.pickleclone.ui.resources.dictation_release_send
 import app.pickleclone.ui.resources.dictation_say_again
 import app.pickleclone.ui.resources.dictation_start
 import app.pickleclone.ui.resources.dictation_stop
@@ -96,7 +103,10 @@ internal class DictationInput(
     val active: Boolean,
     val field: TextFieldValue,
     val onField: (TextFieldValue) -> Unit,
-    val mic: @Composable () -> Unit,
+    val mic: @Composable (enabled: Boolean) -> Unit,
+    /** 마이크를 누른 채 말하는 중. 손가락이 있는 입력칸은 두고 [heldBar] 를 그 위에 둔다. */
+    val holding: Boolean,
+    val heldBar: @Composable () -> Unit,
     /** 듣는 동안 입력칸 자리에 둔다. */
     val bar: @Composable () -> Unit,
     /** 입력칸 위의 알림. */
@@ -106,7 +116,12 @@ internal class DictationInput(
 )
 
 @Composable
-internal fun rememberDictationInput(draft: String, onDraft: (String) -> Unit): DictationInput? {
+internal fun rememberDictationInput(
+    draft: String,
+    onDraft: (String) -> Unit,
+    /** 누른 채 말하고 놓았을 때 보낸다. 지금 못 보내면 false 이고 글은 입력창에 남는다. */
+    onHeld: (String) -> Boolean,
+): DictationInput? {
     val ui = LocalDictation.current ?: return null
     val platform = rememberDictationPlatform()
     val scope = rememberCoroutineScope()
@@ -138,13 +153,21 @@ internal fun rememberDictationInput(draft: String, onDraft: (String) -> Unit): D
     }
     LaunchedEffect(state.unsupported) { if (state.unsupported) unsupported = true }
 
+    var holding by remember { mutableStateOf(false) }
+    var cancelling by remember { mutableStateOf(false) }
+    var sendResult by remember { mutableStateOf(false) }
     val currentDraft by rememberUpdatedState(draft)
+    val held by rememberUpdatedState(onHeld)
     LaunchedEffect(state.result) {
         state.result?.let {
-            onDraft(ui.marks.insert(currentDraft, it))
+            val text = ui.marks.insert(currentDraft, it)
+            onDraft(text)
+            if (sendResult && held(text)) onDraft("")
+            sendResult = false
             dictation.consume()
         }
     }
+    LaunchedEffect(state.notice, state.active) { if (state.notice != null) sendResult = false }
     SideEffect { ui.marks.edited(draft) }
 
     var field by remember { mutableStateOf(TextFieldValue(draft, TextRange(draft.length))) }
@@ -200,9 +223,44 @@ internal fun rememberDictationInput(draft: String, onDraft: (String) -> Unit): D
             denied = null
             onDraft(it.text)
         },
-        mic = {
+        mic = { enabled ->
             if (!unsupported && !inCall) {
-                MicButton { if (NOTICE_SEEN in seen.ids()) askThenListen() else explaining = true }
+                val tap = { if (NOTICE_SEEN in seen.ids()) askThenListen() else explaining = true }
+                val gesture = HoldGesture(
+                    onStart = {
+                        // 처음이라 안내나 권한을 물어야 하면 누른 것으로 친다.
+                        if (NOTICE_SEEN in seen.ids() && access.granted()) {
+                            holding = true
+                            cancelling = false
+                            sendResult = false
+                            listen()
+                        } else {
+                            tap()
+                        }
+                    },
+                    onCancelling = { cancelling = it },
+                    onRelease = { cancel ->
+                        if (holding) {
+                            holding = false
+                            if (cancel || dictation.state.value.phase != DictationPhase.Listening) dictation.cancel() else {
+                                sendResult = true
+                                dictation.stop()
+                            }
+                        }
+                    },
+                )
+                MicButton(enabled, gesture, tap)
+            }
+        },
+        holding = holding,
+        heldBar = {
+            Column(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)) {
+                if (state.partial.isNotEmpty()) Latest(state.partial, MaterialTheme.colorScheme.onSurface)
+                Text(
+                    stringResource(if (cancelling) Res.string.dictation_release_cancel else Res.string.dictation_release_send),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (cancelling) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         },
         bar = { ListeningBar(state, onStop = dictation::stop, onCancel = dictation::cancel) },
@@ -211,17 +269,61 @@ internal fun rememberDictationInput(draft: String, onDraft: (String) -> Unit): D
     )
 }
 
+private class HoldGesture(val onStart: () -> Unit, val onCancelling: (Boolean) -> Unit, val onRelease: (cancel: Boolean) -> Unit)
+
+/** 길게 누르면 시작하고 놓으면 끝난다. 짧게 누른 것은 건드리지 않아 버튼의 누름이 받는다. */
+private fun Modifier.holdToTalk(cancelSlide: Dp, gesture: () -> HoldGesture): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val released = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            while (awaitPointerEvent(PointerEventPass.Initial).changes.any { it.id == down.id && it.pressed }) Unit
+        }
+        if (released != null) return@awaitEachGesture
+        gesture().onStart()
+        var cancel = false
+        var finished = false
+        try {
+            while (!finished) {
+                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                // 버튼이 누름으로 받지 않게 먼저 쓴다.
+                change.consume()
+                val up = down.position.y - change.position.y > cancelSlide.toPx()
+                if (up != cancel) {
+                    cancel = up
+                    gesture().onCancelling(up)
+                }
+                finished = !change.pressed
+            }
+        } finally {
+            gesture().onRelease(cancel || !finished)
+        }
+    }
+}
+
 @Composable
-private fun MicButton(onClick: () -> Unit) {
+private fun MicButton(enabled: Boolean, hold: HoldGesture, onClick: () -> Unit) {
+    val current by rememberUpdatedState(hold)
     val label = stringResource(Res.string.dictation_start)
+    val slide = PickleTheme.sizes.cancelSlide
     Box(
         Modifier
             .size(PickleTheme.sizes.touchTarget)
-            .clickable(role = Role.Button, onClick = onClick)
+            .then(if (enabled) Modifier.holdToTalk(slide) { current } else Modifier)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(painterResource(PickleIcons.Mic), contentDescription = null, modifier = Modifier.size(PickleTheme.sizes.icon), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(painterResource(PickleIcons.Mic), contentDescription = null, modifier = Modifier.size(PickleTheme.sizes.icon), tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else PickleTheme.colors.textOff)
+    }
+}
+
+/** 긴 글은 몇 줄 높이 안에서 끝(방금 말한 곳)을 보인다. */
+@Composable
+private fun Latest(text: String, color: Color, modifier: Modifier = Modifier) {
+    val scroll = rememberScrollState()
+    LaunchedEffect(text, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+    Box(modifier.fillMaxWidth().heightIn(max = PickleTheme.sizes.touchTarget * 2).verticalScroll(scroll)) {
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = color)
     }
 }
 
@@ -237,12 +339,7 @@ private fun ListeningBar(state: DictationState, onStop: () -> Unit, onCancel: ()
         Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm),
         verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
     ) {
-        Text(
-            state.partial.ifEmpty { stringResource(status) },
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (state.partial.isEmpty()) scheme.onSurfaceVariant else scheme.onSurface,
-            maxLines = 4,
-        )
+        Latest(state.partial.ifEmpty { stringResource(status) }, if (state.partial.isEmpty()) scheme.onSurfaceVariant else scheme.onSurface)
         Box(Modifier.fillMaxWidth().height(PickleTheme.spacing.xs).background(scheme.surfaceContainer, PickleTheme.shapes.pill)) {
             Box(Modifier.fillMaxWidth(state.level).fillMaxHeight().background(scheme.primary, PickleTheme.shapes.pill))
         }

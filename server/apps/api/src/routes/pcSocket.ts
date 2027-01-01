@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { isSuspended } from '@pickle/events';
 import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { pcs } from '@pickle/db';
@@ -44,6 +45,8 @@ export function registerPcSocket(app: FastifyInstance, ctx: AppContext): void {
           send({ type: 'revoked' });
           return socket.close(CLOSE.revoked, 'revoked');
         }
+        // 등록은 둔다. 정지를 풀면 다시 붙는다.
+        if (await isSuspended(db, pc.userId)) return socket.close(CLOSE.unauthorized, 'suspended');
         if (!isSignedCap(pc.cap)) return socket.close(CLOSE.unauthorized, 'unauthorized');
         const version = String(frame.version).slice(0, 40);
         if (isOlderVersion(version, config.pcMinAgentVersion)) return socket.close(CLOSE.upgradeRequired, 'upgrade required');

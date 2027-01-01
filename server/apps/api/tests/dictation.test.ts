@@ -1,3 +1,8 @@
+import { chargeUsage, usageSettings } from '@pickle/events';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { WebSocketServer } from 'ws';
+import { GatewayStt, HttpVoiceGateway } from '@pickle/voice';
 import { randomUUID } from 'node:crypto';
 import { StubVoiceGateway } from '@pickle/voice/testing';
 import type { SttSession } from '@pickle/voice';
@@ -36,10 +41,14 @@ beforeAll(async () => {
             const seen = { session, lang, samples: [] as number[], closed: false };
             stt.opened.push(seen);
             let final: (text: string) => void = () => {};
+            let partial: (text: string) => void = () => {};
             return {
-              push: (pcm) => void seen.samples.push(...pcm),
+              push: (pcm) => {
+                seen.samples.push(...pcm);
+                partial(`${seen.samples.length}`);
+              },
               end: () => final(stt.text),
-              onPartial: () => {},
+              onPartial: (listener) => void (partial = listener),
               onFinal: (listener) => void (final = listener),
               onError: () => {},
               close: () => void (seen.closed = true),
@@ -61,6 +70,7 @@ beforeEach(() => {
   gateway.loaded = true;
   gateway.maxSessions = undefined;
   gateway.sessions = undefined;
+  gateway.dictationStream = undefined;
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -93,6 +103,13 @@ describe('받아쓰기 방식', () => {
 
     down = true;
     expect(await session(s)).toEqual({ mode: 'device', maxSeconds: 60 });
+
+    // 하루 사용량이 소진이면 게이트웨이가 되어도 기기 방식이다.
+    down = false;
+    gateway.sessions = undefined;
+    const userId = (await h.app.inject({ method: 'GET', url: '/v1/me', headers: bearer(s) })).json().user.id as string;
+    await chargeUsage(h.t.db, h.redis, userId, usageSettings().dailyUnits, new Date(h.clock.now));
+    expect(await session(s)).toEqual({ mode: 'device', maxSeconds: 60 });
   });
 
   it('게이트웨이 설정이 없으면 기기 방식이고 글로 바꾸지 않는다', async () => {
@@ -111,6 +128,50 @@ describe('받아쓰기 방식', () => {
     } finally {
       await bare.close();
     }
+  });
+});
+
+describe('이어 올리는 받아쓰기', () => {
+  const connect = async (s: Session) => {
+    if (!h.app.server.listening) await h.app.listen({ host: '127.0.0.1', port: 0 });
+    const addr = h.app.server.address();
+    return TestWs.connect(`ws://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}/v1/dictation/stream?lang=ja`, s.accessToken);
+  };
+
+  it('새 게이트웨이면 길고 이어 올리는 방식을 알린다', async () => {
+    const s = await newSession(h);
+    gateway.dictationStream = true;
+    expect(await session(s)).toEqual({ mode: 'server', maxSeconds: 300, loading: false, stream: true });
+  });
+
+  it('올리는 동안 중간 글을, 끝에 확정한 글을 주고 아무것도 남기지 않는다', async () => {
+    const s = await newSession(h);
+    const logs = (['log', 'info', 'warn', 'error', 'debug'] as const).map((k) => vi.spyOn(console, k).mockImplementation(() => {}));
+    const c = await connect(s);
+    await c.waitForFrame('ready');
+    c.ws.send(Buffer.from(pcm.buffer));
+    expect(await c.waitForFrame('partial')).toMatchObject({ text: '4' });
+    c.ws.send('{"type":"end"}');
+    expect(await c.waitForFrame('final')).toMatchObject({ text: '내일 세 시에 치과' });
+    expect((await c.waitClosed()).code).toBe(1000);
+    expect(stt.opened).toEqual([{ session: expect.stringMatching(/^dict:/), lang: 'ja', samples: [...pcm], closed: true }]);
+    expect(await h.t.db.select().from(messages).where(eq(messages.userId, s.user.id))).toEqual([]);
+    expect(logs.flatMap((l) => l.mock.calls)).toEqual([]);
+  });
+
+  it('인식기를 못 열거나 소진이면 error 로 닫는다', async () => {
+    const s = await newSession(h);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    stt.fail = true;
+    const refused = await connect(s);
+    await refused.waitForFrame('error');
+    expect((await refused.waitClosed()).code).toBe(1011);
+    stt.fail = false;
+    const userId = (await h.app.inject({ method: 'GET', url: '/v1/me', headers: bearer(s) })).json().user.id as string;
+    await chargeUsage(h.t.db, h.redis, userId, usageSettings().dailyUnits, new Date(h.clock.now));
+    const spent = await connect(s);
+    await spent.waitForFrame('error');
+    expect(stt.opened).toEqual([]);
   });
 });
 
@@ -136,11 +197,11 @@ describe('PCM → 글', () => {
     expect(logged.mock.calls).toEqual([['dictation failed', 'Error']]);
   });
 
-  it('빈 본문·홀수 바이트는 400, 2MiB 를 넘으면 413', async () => {
+  it('빈 본문·홀수 바이트는 400, 300초를 넘으면 413', async () => {
     const s = await newSession(h);
     expect((await transcribe(s, Buffer.alloc(0))).statusCode).toBe(400);
     expect((await transcribe(s, Buffer.alloc(3))).statusCode).toBe(400);
-    expect((await transcribe(s, Buffer.alloc(2 * 1024 * 1024 + 2))).statusCode).toBe(413);
+    expect((await transcribe(s, Buffer.alloc(300 * 32_000 + 64 * 1024 + 2))).statusCode).toBe(413);
     expect(stt.opened).toEqual([]);
   });
 
@@ -158,7 +219,7 @@ describe('받아쓴 구간', () => {
   it('보낸 말에 남기고, 글 밖이거나 겹친 구간은 버린다', async () => {
     const s = await newSession(h);
     await h.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, s.user.id));
-    await h.app.listen({ host: '127.0.0.1', port: 0 });
+    if (!h.app.server.listening) await h.app.listen({ host: '127.0.0.1', port: 0 });
     const addr = h.app.server.address();
     const c = await TestWs.connect(`ws://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}/v1/ws`, s.accessToken);
     await c.waitForFrame('hello');
@@ -171,5 +232,39 @@ describe('받아쓴 구간', () => {
     const [row] = await h.t.db.select().from(messages).where(eq(messages.userId, s.user.id));
     expect(row!.body).toEqual({ text: '내일 치과 가야 해', dictated: [{ start: 0, end: 5 }, { start: 6, end: 10 }] });
     c.ws.close();
+  });
+});
+
+// 운영은 서버가 먼저 바뀌고 음성 게이트웨이는 나중에 다시 켠다.
+describe('지난 음성 게이트웨이에 붙은 새 서버', () => {
+  it('길게 받거나 이어 올리라고 하지 않고 지금 길로 받아 적는다', async () => {
+    const asked: string[] = [];
+    // 지난 게이트웨이: health 에 dictationStream 이 없고 partial 을 모른다.
+    const server = createServer((req, res) => res.end(JSON.stringify(req.url === '/v1/health' ? { models: { stt: 'loaded' }, maxSessions: 4, sessions: 0 } : {})));
+    const wss = new WebSocketServer({ server });
+    wss.on('connection', (ws, req) => {
+      asked.push(req.url!);
+      ws.send(JSON.stringify({ type: 'ready' }));
+      ws.on('message', (_data, binary) => {
+        if (!binary) ws.send(JSON.stringify({ type: 'final', text: stt.text }));
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const config = { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, token: 't' };
+    const old = await createHarness({}, { dictation: { gateway: new HttpVoiceGateway(config), stt: (session, partial) => new GatewayStt({ ...config, session, partial }) } });
+    try {
+      const s = await newSession(old);
+      const way = await old.app.inject({ method: 'POST', url: '/v1/dictation/session', headers: bearer(s), payload: { lang: 'ko' } });
+      expect(way.json()).toEqual({ mode: 'server', maxSeconds: 60, loading: false });
+      const r = await old.app.inject({ method: 'POST', url: '/v1/dictation?lang=ko', headers: { ...bearer(s), 'content-type': 'application/octet-stream' }, payload: Buffer.from(pcm.buffer) });
+      expect(r.json()).toEqual({ text: stt.text });
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).not.toContain('partial');
+    } finally {
+      wss.close();
+      server.closeAllConnections();
+      server.close();
+      await old.close();
+    }
   });
 });

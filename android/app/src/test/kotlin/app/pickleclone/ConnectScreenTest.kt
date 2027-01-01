@@ -1,5 +1,9 @@
 package app.pickleclone
 
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Column
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
@@ -33,6 +37,7 @@ import app.pickleclone.ui.LocalNotYet
 import app.pickleclone.ui.NotYet
 import app.pickleclone.ui.proactive.ConnectOverlay
 import app.pickleclone.ui.proactive.ConnectSection
+import app.pickleclone.ui.proactive.FinanceSection
 import app.pickleclone.ui.proactive.McpSection
 import app.pickleclone.ui.proactive.LocalProactive
 import app.pickleclone.ui.proactive.ProactiveUi
@@ -133,6 +138,27 @@ class ConnectScreenTest {
     }
 
     @Test
+    fun 금융_계좌는_업체가_있는_서버에만_보이고_끝_네_자리와_끊기_확인을_둔다() {
+        server.on("GET", "/v1/finance", """{"available":true,"connections":[{"id":"f1","institution":"시험 은행","status":"connected","accounts":[{"name":"입출금 통장","kind":"bank","last4":"4455"}],"peerShare":"never"}]}""")
+        show { FinanceSection(vault) }
+        awaitText("시험 은행")
+        rule.onNodeWithText("은행 · 입출금 통장 ••••4455").assertExists()
+        rule.onNodeWithText("계좌 연결").assertExists()
+        rule.onNodeWithText("연결 끊기").performClick()
+        rule.onNodeWithText("시험 은행 연결을 끊을까요?", substring = true).assertExists()
+        assertEquals(0, server.count("/v1/finance/f1"))
+    }
+
+    @Test
+    fun 금융_업체가_없는_서버에는_아무것도_없다() {
+        server.on("GET", "/v1/finance", """{"available":false,"connections":[]}""")
+        show { FinanceSection(vault) }
+        rule.waitUntil(5_000) { server.count("/v1/finance") >= 1 }
+        rule.waitForIdle()
+        rule.onNodeWithText("금융 계좌").assertDoesNotExist()
+    }
+
+    @Test
     fun 읽는_중인_연결은_진행을_보이고_끊기는_확인한다() {
         server.on("GET", "/v1/connections", """{"available":["google"],"connections":[{"id":"c1","provider":"google","accountEmail":"a@example.test","mailOn":true,"calendarOn":true,"status":"connected","sync":{"status":"reading","done":2,"total":9}}]}""")
         server.on("DELETE", "/v1/connections/c1", "{}", 202)
@@ -144,6 +170,7 @@ class ConnectScreenTest {
         rule.onNodeWithText("a@example.test 연결을 끊을까요?").assertExists()
         // 기본은 꺼져 있고, 켜야 되돌릴 수 없다는 줄이 보인다.
         rule.onNodeWithText("기억도 지우기").assertIsOff()
+        rule.onNodeWithText("기억에 남은 일은 피클 프로필의 「함께한 추억」에서 지울 수 있어요.").assertExists()
         rule.onNodeWithText("이 계정에서 알게 된 기억을 지워요. 되돌릴 수 없어요.").assertDoesNotExist()
         rule.onNodeWithText("기억도 지우기").performClick()
         rule.onNodeWithText("이 계정에서 알게 된 기억을 지워요. 되돌릴 수 없어요.").assertExists()
@@ -164,12 +191,25 @@ class ConnectScreenTest {
     }
 
     @Test
+    fun 연결마다_동작별로_허용이나_먼저_묻기를_고른다() {
+        server.on("GET", "/v1/connections", """{"available":["google"],"connections":[{"id":"c1","provider":"google","accountEmail":"a@example.test","mailOn":true,"calendarOn":true,"status":"connected","actions":{"eventAdd":"allow","eventChange":"allow","eventDelete":"allow","inviteReply":"ask"}}]}""")
+        server.on("PATCH", "/v1/connections/c1", "{}")
+        show { Column(Modifier.verticalScroll(rememberScrollState())) { ConnectSection(vault) {} } }
+        awaitText("일정 지우기")
+        rule.onNodeWithContentDescription("초대에 답하기 · 먼저 묻기").assertIsSelected()
+        rule.onNodeWithContentDescription("일정 지우기 · 먼저 묻기").performScrollTo().performClick()
+        rule.waitUntil(5_000) { server.count("/v1/connections/c1") == 1 }
+        assertTrue(server.requests.last { it.path == "/v1/connections/c1" }.body.clone().readUtf8().contains("\"actions\":{\"eventDelete\":\"ask\"}"))
+    }
+
+    @Test
     fun 네이버_비밀번호는_암호화_기록으로만_나간다() {
         runBlocking { assertNull(vault.createKey()) }
+        server.on("GET", "/v1/connections", """{"available":["naver"],"connections":[]}""")
         server.on("POST", "/v1/connections/naver", "{}", 202)
         flow.open(ConnectRequest(ConnectRequest.NAVER))
         show { ConnectOverlay(vault) }
-        rule.onNodeWithText("이 비밀번호로는 메일 전체에 접근할 수 있고, 피클은 읽기만 해요").assertExists()
+        rule.onNodeWithText("이 비밀번호로는 메일 전체에 접근할 수 있어요. 메일은 카드를 눌러야 보내요").assertExists()
         assertTrue(rule.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
         rule.onNodeWithContentDescription("네이버 메일 주소").performScrollTo().performTextInput("Someone")
         rule.onNodeWithContentDescription("애플리케이션 비밀번호").performScrollTo().performTextInput("ABCD EFGH JKLM")
@@ -189,6 +229,7 @@ class ConnectScreenTest {
     @Test
     fun 네이버_로그인에_실패하면_주소를_남기고_비밀번호를_비운_채_남는다() {
         runBlocking { assertNull(vault.createKey()) }
+        server.on("GET", "/v1/connections", """{"available":["naver"],"connections":[]}""")
         server.on("POST", "/v1/connections/naver", "{}", 202)
         flow.open(ConnectRequest(ConnectRequest.NAVER))
         show { ConnectOverlay(vault) }

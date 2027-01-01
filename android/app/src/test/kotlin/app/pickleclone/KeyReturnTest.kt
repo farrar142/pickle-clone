@@ -43,7 +43,7 @@ class KeyReturnTest {
                 if (signedIn) ChatHomeScreen("피클", ChatState(loaded = true), {}, { _, _ -> }, onSignOut = { signedIn = false }, cards = CardsUi(vault = vault))
             }
         }
-        compose.onNodeWithText("나의 피클").performClick()
+        compose.tab("나의 피클")
         compose.waitUntil(5_000) { compose.onAllNodesWithText("연결된 앱 및 서비스").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("연결된 앱 및 서비스").performScrollTo().performClick()
         // 연결 화면에도 「새 키 만들기」가 있고 그 위에 키 설정이 늦게 덮인다. 설정에만 있는 글을 기다린다.

@@ -1,0 +1,28 @@
+<resources>
+    <string name="notify_all">Tüm bildirimler</string>
+    <string name="notify_all_off_title">Tüm bildirimler kapatılsın mı?</string>
+    <string name="notify_all_off_message">İzin istekleri ve senin adına yapılan aramalardaki sorular da bildirilmez. Süre dolarsa görev bırakılabilir.</string>
+    <string name="notify_all_off">Kapat</string>
+    <string name="report_bad_answer">Tuhaf yanıt</string>
+    <string name="report_kind">Tür</string>
+    <string name="report_kind_needed">Bir tür seç</string>
+    <string name="report_kind_chat">Sohbet</string>
+    <string name="report_kind_voice">Ses ve avatar</string>
+    <string name="report_kind_apps">Bağlı uygulamalar</string>
+    <string name="report_kind_friends">Arkadaşlar ve diğer Pickle'lar</string>
+    <string name="report_kind_privacy">Gizlilik ve paylaşım</string>
+    <string name="report_kind_account">Hesap</string>
+    <string name="report_kind_other">Diğer</string>
+    <string name="report_attach">Bu metni de gönder</string>
+    <string name="report_send">Gönder</string>
+    <string name="report_failed">Gönderilemedi</string>
+    <string name="report_limit">Günde en fazla 5 bildirim gönderebilirsin</string>
+    <string name="report_files_add">Ekran görüntüsü veya kayıt ekle</string>
+    <string name="report_files_too_many">En fazla 5 tane ekleyebilirsin</string>
+    <string name="report_problem">Sorun</string>
+    <string name="report_repro">Yeniden oluşturma adımları</string>
+    <string name="report_expected">Beklenen</string>
+    <string name="report_actual">Gerçekleşen</string>
+    <string name="report_problem_help">Sorunu en az 10 karakterle yaz.</string>
+    <string name="report_thanks">Gönderildi. Gönderdiğin için teşekkürler</string>
+</resources>

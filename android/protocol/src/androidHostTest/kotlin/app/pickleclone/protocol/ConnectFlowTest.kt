@@ -50,6 +50,16 @@ class ConnectFlowTest {
     }
 
     @Test
+    fun `Microsoft 는 제 주소로 시작하고 표의 앞머리로 알아 끝낸다`() = runBlocking {
+        answer("""{"url":"https://accounts.example.test/consent"}""")
+        flow.start(ConnectRequest(ConnectRequest.MICROSOFT))
+        assertTrue(sent().startsWith("POST /v1/connections/microsoft/start "))
+        answer("", 202)
+        assertTrue(flow.onLink(back.replace("ticket-1", "ms.ticket-1")))
+        assertEquals("""POST /v1/connections/microsoft/complete {"ticket":"ms.ticket-1","appVerifier":"fixed-verifier"}""", sent())
+    }
+
+    @Test
     fun `다른 주소는 받지 않는다`() = runBlocking {
         assertFalse(flow.onLink("$url/app/ticket?t=x"))
         assertFalse(flow.onLink("https://evil.example.test/app/connect?t=x"))
@@ -100,6 +110,23 @@ class ConnectFlowTest {
         flow.startMcp("notion")
         assertTrue(flow.onLink("$url/app/connect?error=mcp_access_denied"))
         assertTrue(flow.mcpFailed.value)
+        assertNull(flow.problem.value)
+    }
+
+    @Test
+    fun `금융 계좌 연결은 fin 표로 끝내고 실패는 따로 알린다`() = runBlocking {
+        answer("""{"url":"https://finance.example.test/link"}""")
+        assertEquals(ConnectStart.Open("https://finance.example.test/link"), flow.startFinance())
+        assertEquals("""POST /v1/finance/start {"appChallenge":"${AppVerifier.challenge("fixed-verifier")}"}""", sent())
+        answer("", 202)
+        assertTrue(flow.onLink("$url/app/connect?t=fin.ticket-1"))
+        assertEquals("""POST /v1/finance/complete {"ticket":"fin.ticket-1","appVerifier":"fixed-verifier"}""", sent())
+        assertFalse(flow.financeFailed.value)
+
+        answer("""{"url":"https://finance.example.test/link"}""")
+        flow.startFinance()
+        assertTrue(flow.onLink("$url/app/connect?error=finance_failed"))
+        assertTrue(flow.financeFailed.value)
         assertNull(flow.problem.value)
     }
 

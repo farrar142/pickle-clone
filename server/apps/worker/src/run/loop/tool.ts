@@ -1,9 +1,10 @@
 /** 도구: 한 응답의 호출을 차례로 실행한다. */
+import { authoredBy, rememberUrls } from '@pickle/core/base/seenUrls.js';
 import { eq } from 'drizzle-orm';
 import { stepLabel } from '@pickle/computer';
 import { cards, tasks, taskSteps } from '@pickle/db';
-import { END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, isComputerToolName, isPcOnlyToolName, logFailure, OPEN_ATTACHMENT, parseVaultFillInput, REPORT_PROGRESS, REQUEST_TAKEOVER, saysUnable, toolResultMessage, TRUNCATED_CALL_TEXT, USE_PC, VAULT_FILL, type AgentCall } from '@pickle/agent';
-import { createPermissionCardTx, publishStatus, type PermissionCardState, type TaskCardState } from '@pickle/events';
+import { END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, isComputerToolName, isPcOnlyToolName, logFailure, OPEN_ATTACHMENT, parseVaultFillInput, REPORT_PROGRESS, REQUEST_TAKEOVER, saysUnable, toolResultMessage, TRUNCATED_CALL_TEXT, USE_PC, USER_TAKEOVER_SKIPPED_TEXT, VAULT_FILL, VAULT_READ, type AgentCall } from '@pickle/agent';
+import { createPermissionCardTx, isSuspended, publishStatus, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import { openCardView } from '@pickle/protocol';
 import { isScreenTool, maskScreenInput } from '@pickle/pc-protocol';
 import { reportProgress } from '@pickle/core/task/plan.js';
@@ -21,7 +22,8 @@ import { openWait, DEFAULT_PERMISSION_LIMITS } from '@pickle/core/task/permissio
 import { LOOK_UPS_PER_RUN, LOOK_UP_LIMIT_TEXT, lookUpCount } from '@pickle/core/schedule/taskRun.js';
 import { redactDeep } from '../../base/redact.js';
 import { shopOf } from '../../base/siteRow.js';
-import { vaultFill, type VaultFillOutcome } from '../../purchase/vaultFill.js';
+import { keepBrowserFile, prepareUpload, type Upload } from '../../computer/transfer.js';
+import { vaultFill, vaultRead, type VaultFillOutcome } from '../../purchase/vaultFill.js';
 import { inputRefused, UNATTENDED_TEXT, type InputRequest } from '@pickle/core/purchase/vaultInput.js';
 import { DECLINED_TEXT, INTERRUPTED_CALL_TEXT, UNABLE_TEXT } from '@pickle/core/base/texts.js';
 import { transitionTask } from '@pickle/core/task/taskState.js';
@@ -31,6 +33,7 @@ import type { Desk } from './desk.js';
 import { guard, payJudge } from './guard.js';
 import { checkStepLimit, type Step } from './route.js';
 import { snapshot, type State, type ToolResults } from './state.js';
+import { userAsked } from './userTakeover.js';
 import { cardPause, inputWait, toolCardPause } from './wait.js';
 
 /** 확인 카드 때문에 같은 응답에서 실행하지 않은 호출에 주는 글. */
@@ -64,6 +67,8 @@ export async function tools(d: Desk, s: State): Promise<Step> {
   const declinedAgain = s.declined && !s.truncated && s.pending.every((c) => c.name === END_DECLINED);
   for (const [index, call] of s.pending.entries()) {
     const cut = index === cutIndex;
+    // 정지한 계정은 남은 도구를 실행하지 않는다. 넘겨받거나 승인된 호출은 `think` 를 거치지 않는다.
+    if (await isSuspended(d.db, d.userId)) throw new Error('정지한 계정이다');
     // 그만두거나 바꾸라는 말이 왔으면 남은 호출은 실행하지 않는다.
     if (await d.heard()) {
       logToolFailed(d.taskId, call.name, 'interrupted');
@@ -73,6 +78,12 @@ export async function tools(d: Desk, s: State): Promise<Step> {
     if (confirm) {
       logToolFailed(d.taskId, call.name, 'after_confirm');
       results.push({ call, ok: false, text: AFTER_CONFIRM_TEXT });
+      continue;
+    }
+    // 사용자가 넘겨받겠다고 했다: 화면을 만지는 남은 호출은 하지 않는다.
+    if ((isComputerToolName(call.name) || call.name === VAULT_FILL) && !d.askRefused && (await userAsked(d))) {
+      logToolFailed(d.taskId, call.name, 'user_takeover');
+      results.push({ call, ok: false, text: USER_TAKEOVER_SKIPPED_TEXT });
       continue;
     }
     // 작업 단계가 아니다: 카드에 줄을 남기지 않는다.
@@ -94,10 +105,11 @@ export async function tools(d: Desk, s: State): Promise<Step> {
     }
     const ran = await runCall(d, s, call, cut);
     if ('pcWait' in ran) return waitForPc(d, s, { call, seq: ran.seq, rest: s.pending.slice(index + 1) }, ran.pcWait, results);
-    if ('card' in ran) return d.suspend(toolCardPause(d, s, { call, seq: ran.seq, rest: s.pending.slice(index + 1) }, ran.card, results, () => afterBatch(d, s)));
+    if ('card' in ran) return d.suspend(toolCardPause(d, s, { call, seq: ran.seq, rest: s.pending.slice(index + 1) }, ran.card, results, () => afterBatch(d, s), ran.card.pin.serverId === 'browser'));
     if ('confirm' in ran) confirm = { call, request: ran.confirm };
     else results.push(ran.result);
   }
+  await rememberUrls(d.db, d.userId, results.map((r) => r.text), authoredBy(s.messages));
   if (!confirm) s.messages.push(toolResultMessage(results));
   else return d.suspend(cardPause(d, s, confirm.call, inputWait(d, confirm.request), results, () => afterBatch(d, s)));
   if (declinedAgain && (await sealTask(d.db, d.taskId))) {
@@ -167,6 +179,12 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
     const card = await feature.confirm(call);
     if (card) return { card, seq };
   }
+  // 올리기는 어느 사이트에 어느 파일인지 허락받은 뒤에만 한다.
+  let upload: Upload | null = null;
+  if (!skip && call.name === 'browser_upload' && !pcMode && !resumed?.refused && !resumed?.handedBack) {
+    upload = d.peer ? { error: '다른 사람의 부탁으로 하는 일에서는 파일을 올리지 않는다.' } : await prepareUpload({ db, store: d.deps.store, session: d.session, userId, taskId }, call.input);
+    if ('card' in upload) return { card: upload.card, seq };
+  }
   if (call.name === 'file_write') s.fileWriteTried = true;
   const gate: PressGate | undefined = d.peer
     ? undefined
@@ -178,7 +196,7 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
   let ranPc: PcRan | null = null;
   if (pcMode && !skip && !resumed?.refused && !resumed?.handedBack && (call.name === USE_PC || call.name === REQUEST_TAKEOVER || isPcModeTool(call.name))) {
     d.attempting ||= isAction;
-    ranPc = await runPcTool({ db, redis, ...(d.screen ? { screen: d.screen } : {}), pc: d.deps.pc!, store: d.deps.store, userId, taskId, fromCall: task.fromCallId !== null, scheduled: runId !== null, now: d.now, stopRequested: async () => (await pendingInterrupt(db, taskId)) !== null, running: (pc) => d.patch([{ op: 'add', path: '/pc', value: pc ? { name: pc.name } : null }, ...(pc ? [{ op: 'replace' as const, path: '/currentLabel', value: `「${pc.name}」에서 실행하는 중` }] : [])]) }, call, seq, resumed?.approval ? { approval: resumed.approval } : {});
+    ranPc = await runPcTool({ db, redis, ...(d.screen ? { screen: d.screen } : {}), pc: d.deps.pc!, store: d.deps.store, vault: d.deps.vault, userId, taskId, fromCall: task.fromCallId !== null, scheduled: runId !== null, now: d.now, stopRequested: async () => (await pendingInterrupt(db, taskId)) !== null, running: (pc) => d.patch([{ op: 'add', path: '/pc', value: pc ? { name: pc.name } : null }, ...(pc ? [{ op: 'replace' as const, path: '/currentLabel', value: `「${pc.name}」에서 실행하는 중` }] : [])]) }, call, seq, resumed?.approval ? { approval: resumed.approval } : {});
     if ('wait' in ranPc) {
       d.attempting = false;
       return { pcWait: ranPc.wait, seq };
@@ -191,7 +209,10 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
     if (ranPc && 'outcome' in ranPc) return ranPc.outcome;
     if (cut) return failed(TRUNCATED_CALL_TEXT);
     if (blocked) return failed(blocked.text);
-    if (isComputerToolName(call.name) && !pcMode) return d.runTool(call, seq, isAction, gate);
+    if (upload && 'error' in upload) return failed(upload.error);
+    if (isComputerToolName(call.name) && !pcMode) return d.runTool(call, seq, isAction, gate, upload && 'file' in upload ? upload.file : undefined);
+    // 바깥 신호(메일·일정·웹)가 시작시킨 일은 개인 정보를 읽지 않는다.
+    if (call.name === VAULT_READ && vault) return d.outside ? failed('바깥에서 온 일로 시작한 작업에서는 개인 정보를 읽지 않는다. 필요하면 사용자에게 묻는다.') : vaultRead({ db, vault, userId, taskId, now: d.now(), retryMs: d.deps.vaultRetryMs }, call.input);
     if (call.name === VAULT_FILL && vault) return withStall(stallMs, 'vault_fill', () => ((d.attempting = true), fill(d, s, call)));
     if (runId && call.name === 'look_up' && (await lookUpCount(db, taskId)) >= LOOK_UPS_PER_RUN) return failed(LOOK_UP_LIMIT_TEXT);
     if (d.attachments?.has(call.name)) {
@@ -208,6 +229,13 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
     d.attempting = false;
     return { confirm: outcome.confirm };
   }
+  // 받은 파일은 보관함에 넣은 결과까지 도구의 결과다.
+  if (outcome.ok && 'attach' in outcome && outcome.attach) {
+    const kept = await keepBrowserFile({ db, redis, store: d.deps.store, userId, taskId, seq }, outcome.attach);
+    outcome.ok = kept.ok;
+    outcome.text = `${outcome.text}\n${kept.text}`;
+    if (!kept.ok) outcome.label = stepLabel(call.name, call.input, { failed: true });
+  }
   /** 누르기 직전에 막았다. */
   const held = blocked?.press ?? pay.judged?.held ?? null;
   const notRun = skip || held !== null;
@@ -221,11 +249,11 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
     if (s.blockedPresses.has(heldKey)) s.blockedActions += 1;
     s.blockedPresses.add(heldKey);
   }
-  if (!notRun && ['browser_click', 'browser_type', 'browser_open'].includes(call.name)) s.payVerdicts.clear();
+  if (!notRun && ['browser_click', 'browser_type', 'browser_upload', 'browser_download', 'browser_open'].includes(call.name)) s.payVerdicts.clear();
   if (!notRun && call.name === 'browser_open') await noteMoved(db, taskId);
   // 명세 08 §10. 실패한 결과에도 읽은 글이 실린다.
   if (!notRun && !resumed?.refused && !ranPc && readsOutside(call.name)) await markTask(db, taskId, await readNow(db));
-  if (!outcome.ok) logToolFailed(taskId, call.name, cut ? 'truncated' : blocked || held ? 'blocked' : resumed?.refused ? 'refused' : !isComputerToolName(call.name) && call.name !== VAULT_FILL && !feature.has(call.name) && !d.attachments?.has(call.name) && !ranPc ? 'unknown_tool' : 'tool_error');
+  if (!outcome.ok) logToolFailed(taskId, call.name, cut ? 'truncated' : blocked || held ? 'blocked' : resumed?.refused ? 'refused' : !isComputerToolName(call.name) && call.name !== VAULT_FILL && call.name !== VAULT_READ && !feature.has(call.name) && !d.attachments?.has(call.name) && !ranPc ? 'unknown_tool' : 'tool_error');
   if (cut) logFailure('tool_call_truncated', { taskId, seq, tool: call.name }, new Error('출력 상한에 걸린 도구 호출'));
   const input = await redactDeep(call.input, d.redact);
   if (!isScreenTool(call.name)) s.files.record({ ...call, input }, outcome);
@@ -244,7 +272,7 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
     s.refusedIdle = true;
   }
   await db.update(tasks).set({ heartbeatAt: d.now() }).where(eq(tasks.id, taskId));
-  await db.insert(taskSteps).values({ taskId, seq, tool: call.name, label: outcome.label, input: { ...(pcMode ? redactPcInput(maskScreenInput(call.name, loggedInput(input) as Record<string, unknown>)) : (loggedInput(input) as Record<string, unknown>)), ...(pay.judged?.check ? { payCheck: pay.judged.check } : {}) }, outputRef: outcome.outputRef ?? null, startedAt: startedStep, endedAt: d.now() });
+  await db.insert(taskSteps).values({ taskId, seq, tool: call.name, label: outcome.label, input: { ...(pcMode ? redactPcInput(maskScreenInput(call.name, loggedInput(input) as Record<string, unknown>)) : (loggedInput(input) as Record<string, unknown>)), ...(pay.judged?.check ? { payCheck: pay.judged.check } : {}), ...(upload && 'hash' in upload && !notRun ? { uploadHash: upload.hash } : {}) }, outputRef: outcome.outputRef ?? null, startedAt: startedStep, endedAt: d.now() });
   d.attempting = false;
   const found = (outcome.receipts ?? []).filter((r) => !d.receipts.includes(r));
   d.receipts.push(...found);

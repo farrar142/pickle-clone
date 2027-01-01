@@ -6,6 +6,8 @@ export interface GatewayConfig {
   url: string;
   token: string;
   session: string;
+  /** 받아쓰기의 중간 글을 받는다. */
+  partial?: boolean;
 }
 
 /** 모델이 올라올 때까지. */
@@ -16,13 +18,14 @@ export class GatewayStt implements SpeechToText {
   constructor(private readonly config: GatewayConfig) {}
 
   open(lang: string): Promise<SttSession> {
-    const { url, token, session } = this.config;
-    const ws = new WebSocket(`${url.replace(/^http/, 'ws')}/v1/stt?session=${encodeURIComponent(session)}&lang=${lang}`, {
+    const { url, token, session, partial } = this.config;
+    const ws = new WebSocket(`${url.replace(/^http/, 'ws')}/v1/stt?session=${encodeURIComponent(session)}&lang=${lang}${partial ? '&partial=1' : ''}`, {
       headers: { authorization: `Bearer ${token}` },
       handshakeTimeout: READY_MS,
     });
     const finals: Array<(text: string, noSpeech: boolean) => void> = [];
     const errors: Array<(error: Error) => void> = [];
+    const partials: Array<(text: string) => void> = [];
     let closed = false;
     let failure: Error | null = null;
     const fail = (error: Error) => {
@@ -41,7 +44,7 @@ export class GatewayStt implements SpeechToText {
         if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'end' }));
         else fail(new Error('stt_closed'));
       },
-      onPartial: () => {},
+      onPartial: (listener) => void partials.push(listener),
       onFinal: (listener) => void finals.push(listener),
       onError: (listener) => {
         errors.push(listener);
@@ -69,7 +72,8 @@ export class GatewayStt implements SpeechToText {
         if (msg.type === 'ready') {
           clearTimeout(timer);
           resolve(stt);
-        } else if (msg.type === 'final') for (const l of finals) l(msg.text ?? '', msg.noSpeech === true);
+        } else if (msg.type === 'partial') for (const l of partials) l(msg.text ?? '');
+        else if (msg.type === 'final') for (const l of finals) l(msg.text ?? '', msg.noSpeech === true);
         else if (msg.type === 'error') down(new Error(`stt_${msg.code}`));
       });
     });

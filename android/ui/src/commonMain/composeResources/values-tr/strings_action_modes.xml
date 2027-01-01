@@ -1,0 +1,21 @@
+<resources>
+    <string name="action_allow">İzin ver</string>
+    <string name="action_ask">Önce sor</string>
+    <string name="action_event_add">Etkinlik ekleme</string>
+    <string name="action_event_change">Etkinlik düzenleme</string>
+    <string name="action_event_delete">Etkinlik silme</string>
+    <string name="action_invite_reply">Davetleri yanıtlama</string>
+    <string name="action_mail_organize">Postaları düzenleme (arşiv, etiket, okundu)</string>
+    <string name="action_mail_trash">Postayı çöpe atma</string>
+    <string name="mail_change_failed">Posta değiştirilemedi. Tekrar dokun</string>
+    <string name="mail_send_from">Gönderen hesap</string>
+    <string name="mail_send_to">Alıcı</string>
+    <string name="mail_send_cc">Bilgi (Cc)</string>
+    <string name="mail_send_bcc">Gizli (Bcc)</string>
+    <string name="mail_send_subject">Konu</string>
+    <string name="mail_send_attachments">Ekler</string>
+    <string name="mail_send_pick">Alıcı adresini seç</string>
+    <string name="mail_send_failed">Posta gönderilemedi. Tekrar dokun</string>
+    <string name="action_drive_upload">Drive’a yükleme</string>
+    <string name="action_drive_edit">Drive belgesi düzenleme</string>
+</resources>

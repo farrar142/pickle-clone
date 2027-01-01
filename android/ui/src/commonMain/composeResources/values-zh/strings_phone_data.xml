@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_data_title">手機資料</string>
+    <string name="phone_data_allow">允許存取</string>
+    <string name="phone_data_allow_title">允許存取 %1$s</string>
+    <string name="phone_data_notice">交辦的事需要時才讀取。讀到的內容會經過伺服器和模型供應商。</string>
+    <string name="phone_data_notice_alarm">設定和關閉你說的鬧鐘，也能計時。</string>
+    <string name="phone_data_notice_location">允許存取後，「附近」的問題和路線查詢會使用目前位置。位置會經過伺服器、模型供應商和地圖服務商。伺服器只保留最新的一筆，關閉後即刪除。</string>
+    <string name="phone_data_notice_location_background">允許存取後，即使關閉應用程式也會讀取位置，在你抵達或離開某地、或移動到遠處時主動和你說話。位置會經過伺服器。伺服器只保留最新的一筆，關閉後即刪除。</string>
+    <string name="phone_kind_alarm">鬧鐘・計時器</string>
+    <string name="phone_kind_reminders">提醒事項</string>
+    <string name="phone_kind_photos">照片圖庫</string>
+    <string name="phone_kind_music">音樂</string>
+    <string name="phone_kind_steps">步數</string>
+    <string name="phone_kind_location">位置</string>
+    <string name="phone_kind_location_background">背景位置</string>
+    <string name="phone_kind_screen_time">螢幕使用時間</string>
+    <string name="welcome_location_title">要連結位置嗎？</string>
+    <string name="phone_data_unsupported">這支手機無法使用</string>
+</resources>

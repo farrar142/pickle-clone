@@ -7,7 +7,10 @@ import {
   APPROVE_CARD,
   CANCEL_WORK,
   canApprove,
+  picksOnly,
+  pickOption,
   canClose,
+  onlyPayTalk,
   CHANGE_WORK,
   hasRuleTalk,
   logFailure,
@@ -20,6 +23,7 @@ import {
 import { cards, messages, permissionRequests, tasks, type Db, notRewound } from '@pickle/db';
 import { announcePermissionAnswer, applyPermissionAnswerTx, postMessage, publishStatus } from '@pickle/events';
 import type { Redis } from 'ioredis';
+import { dismissButtonCard, type ButtonCard } from './buttonCards.js';
 import type { WaitingPermission } from './promptState.js';
 import { interruptTask, type ResumeQueue, type Stopped } from '../task/interrupt.js';
 import { allStoppedText, cardRefusedText } from '../base/texts.js';
@@ -42,6 +46,8 @@ export interface CardTurn {
   said: { seq: number; text: string } | null;
   open: WaitingPermission[];
   running: RunningTask[];
+  /** 단추로만 되는 카드. 말로는 닫기만 한다. */
+  buttons?: ButtonCard[];
   computerQueue?: ResumeQueue;
 }
 
@@ -168,16 +174,26 @@ async function runCardCall(deps: Deps, t: CardTurn, c: CardCall, reply: Reply | 
     return done(await confirm(deps, t, { card, optionId: 'forgot', kind: 'cancel', ...(c.passwordUnknown ? { passwordUnknown: true } : { usernameUnknown: true }) }));
   }
 
+  const button = (id: string) => (t.buttons ?? []).some((b) => b.id === id);
   if (c.name === APPROVE_CARD) {
+    if (button(c.card)) return invalid('이 카드는 단추로만 된다. 말로 승인되지 않는다. 단추를 눌러 달라고 한다.');
     const card = cardOf(c.card);
     if (!card) return invalid(UNKNOWN_ID);
     if (card.input) return invalid('입력 카드는 채팅 말로 승인되지 않는다. 사용자가 카드에서 입력해야 한다.');
-    const yes = card.options.filter((o) => !o.declines);
-    const option = c.optionId ? card.options.find((o) => o.id === c.optionId) : yes.length === 1 || card.choice ? yes[0] : undefined;
+    // 간편결제는 콕 집어 말해야 고른다. 그냥 「응」은 원래의 선택지다.
+    const yes = card.options.filter((o) => !o.declines && !o.wallet);
+    // 어느 단추를 말했는지는 사용자의 말에서 서버가 정한다. 모델이 고른 것과 다르면 승인하지 않고 되묻는다.
+    const said = pickOption(t.text, card);
+    const pointed = said.kind === 'one' ? card.options.find((o) => o.id === said.optionId) : undefined;
+    if (said.kind === 'unclear' || (pointed && !pointed.declines && c.optionId && c.optionId !== pointed.id)) return invalid('말이 가리키는 선택지가 분명하지 않거나 option_id 와 달라 승인하지 않았다. 어느 것인지 되묻는다.');
+    const option = pointed ?? (c.optionId ? card.options.find((o) => o.id === c.optionId) : yes.length === 1 || card.choice ? yes[0] : undefined);
     if (!option) return invalid(`고른 선택지가 분명하지 않아 승인하지 않았다. option_id 는 ${card.options.map((o) => o.id).join('|')} 가운데 하나다. 모르면 되묻는다.`);
     if (option.declines) return closable([card.requestId], true) ? cancelCard(card) : { result: 'refused' };
     const repliedAfter = reply?.after.has(card.requestId) ?? false;
-    if (card.seq == null || card.seq >= t.firstSeq || (!card.choice && !canApprove(t.text, card, t.open, repliedAfter))) return { result: 'refused' };
+    // 돈이 걸린 선택은 모델이 고른 것이 아니라 사용자의 말이 가리켜야 한다.
+    const mustPoint = !card.choice && (yes.length > 1 || option.wallet || unnamedPay(card, t.text));
+    if (mustPoint && !pointed) return invalid('선택지가 여럿이라 어느 것인지 말해야 고른다. 승인하지 않았으니 어느 것인지 되묻는다.');
+    if (card.seq == null || card.seq >= t.firstSeq || (!card.choice && !canApprove(t.text, card, t.open, repliedAfter) && !(mustPoint && picksOnly(t.text, card, t.open)))) return { result: 'refused' };
     return done(await confirm(deps, t, { card, optionId: option.id, kind: 'approve' }));
   }
 
@@ -190,9 +206,13 @@ async function runCardCall(deps: Deps, t: CardTurn, c: CardCall, reply: Reply | 
     return done(await tell(deps, t, [taskOf(c.id)], 'change', said));
   }
 
+  const buttons = c.all ? (t.buttons ?? []).map((b) => b.id) : c.ids.filter(button);
   const all = [...t.open.map((r) => r.requestId), ...t.running.map((r) => r.taskId)];
-  const ids = c.all ? all : c.ids;
-  if (ids.length === 0 || !ids.every(known)) return invalid(UNKNOWN_ID);
+  const ids = c.all ? all : c.ids.filter((id) => !button(id));
+  if (ids.length + buttons.length === 0 || !ids.every(known)) return invalid(UNKNOWN_ID);
+  let dismissed = false;
+  for (const id of buttons) dismissed = (await dismissButtonCard(deps.db, deps.redis, t.userId, id)) || dismissed;
+  if (ids.length === 0) return done(dismissed);
   if (!closable(ids, true)) return { result: 'refused' };
   const only = ids.length === 1 ? cardOf(ids[0]!) : undefined;
   if (only) return cancelCard(only);
@@ -244,6 +264,9 @@ export async function runCardCalls(deps: Deps, t: CardTurn, calls: AgentCall[]):
   return out;
 }
 
+/** 간편결제가 있는 카드에 결제의 말만 했다: 어느 단추인지 되묻는다. */
+const unnamedPay = (card: WaitingPermission, text: string): boolean => card.options.some((o) => o.wallet) && onlyPayTalk(text);
+
 /**
  * 뜻이 하나뿐인 승인은 모델을 부르지 않고 확정한다: 말 하나, 열린 카드 한 장, 도는 작업 없음, 카드가 뜬 뒤 피클의 말 없음,
  * 하는 쪽 선택지 하나. 규칙 말이 섞였으면 모델이 본다.
@@ -252,8 +275,9 @@ export async function approveAtOnce(deps: Deps, t: CardTurn): Promise<boolean> {
   const [card] = t.open;
   if (!card || t.open.length !== 1 || t.running.length > 0 || card.input || card.seq == null || card.seq >= t.firstSeq) return false;
   if ((t.said && t.said.seq > card.seq) || hasRuleTalk(t.text)) return false;
-  const yes = card.options.filter((o) => !o.declines);
-  if (yes.length !== 1 || !canApprove(t.text, card, t.open, false)) return false;
+  const yes = card.options.filter((o) => !o.declines && !o.wallet);
+  const said = pickOption(t.text, card);
+  if (yes.length !== 1 || said.kind === 'unclear' || (said.kind === 'none' && unnamedPay(card, t.text)) || (said.kind === 'one' && said.optionId !== yes[0]!.id) || !canApprove(t.text, card, t.open, false)) return false;
   const startedAt = Date.now();
   const ok = await confirm(deps, t, { card, optionId: yes[0]!.id, kind: 'approve' });
   trace(t, startedAt, 'at_once', [card.requestId], ok ? 'done' : 'lost');

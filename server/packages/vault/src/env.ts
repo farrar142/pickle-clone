@@ -2,6 +2,8 @@
 export const VAULT_ENV = {
   /** api·worker. 없으면 비밀 도구·화면이 꺼진 채 돈다. */
   gateUrl: 'VAULT_GATE_URL',
+  /** api. 봉인 실행 환경 노드의 확인 자료 `{"proof":…,"operator_signature":…}`. 없으면 붙이지 않는다 */
+  nodeApproval: 'VAULT_NODE_APPROVAL',
   /** api·vault-gate */
   gateApiToken: 'VAULT_GATE_API_TOKEN',
   /** worker·vault-gate */

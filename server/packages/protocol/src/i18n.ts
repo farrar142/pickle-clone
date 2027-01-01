@@ -1,14 +1,21 @@
 import type { Bundle, BundleNode } from './bundle.js';
 import { LITERAL_KEYS } from './bundle.js';
 import { CATALOG } from './i18nCatalog.js';
+import { CATALOG_ZH_TR } from './i18nCatalogZhTr.js';
 
 /** 서버가 만드는 글의 언어(명세 16 §10). 글은 한국어로 만들고 나가는 경계에서 옮긴다. */
-export type Locale = 'ko' | 'en' | 'ja';
+export const LOCALES = ['ko', 'en', 'ja', 'zh-Hant', 'tr'] as const;
+export type Locale = (typeof LOCALES)[number];
+/** 한국어 원문에서 옮겨 가는 말. */
+export type Translated = Exclude<Locale, 'ko'>;
+const TRANSLATED = LOCALES.filter((l): l is Translated => l !== 'ko');
 
-/** `Accept-Language` 의 앞 언어. 모르면 한국어. */
+/** `Accept-Language` 의 앞 언어. 모르면 한국어. 중국어는 번체(`Hant`, 또는 글자 표기 없이 대만·홍콩·마카오)만 옮긴다. */
 export function localeOf(header: string | null | undefined): Locale {
-  const first = header?.trim().slice(0, 2).toLowerCase();
-  return first === 'en' || first === 'ja' ? first : 'ko';
+  const [language, ...rest] = (header ?? '').split(/[,;]/)[0]!.trim().toLowerCase().split(/[-_]/);
+  if (language === 'en' || language === 'ja' || language === 'tr') return language;
+  const traditional = rest.includes('hant') || (!rest.includes('hans') && rest.some((part) => part === 'tw' || part === 'hk' || part === 'mo'));
+  return language === 'zh' && traditional ? 'zh-Hant' : 'ko';
 }
 
 const HANGUL = /[가-힣]/;
@@ -16,7 +23,7 @@ const SLOT = /\{(\d+)\}/g;
 /** 틀의 한글이 이보다 적으면 빈칸에 한국어가 남는 맞춤은 버린다(사용자가 쓴 글에 잘못 맞지 않게). */
 const SHORT = 5;
 /** 서버가 틀의 빈칸에 넣는 짧은 낱말. 그 밖의 짧은 값은 이름일 수 있어 옮기지 않는다. */
-const SLOT_WORDS = new Set(['주문', '구매', '결제', '예약', '신청', '가게의 ', '한 번', '메일을', '일정을', '구글을']);
+const SLOT_WORDS = new Set(['주문', '구매', '결제', '예약', '신청', '가게의 ', '한 번', '메일을', '일정을', '구글을', '메일과 ', '일정과 ']);
 const DAY = '\\d{1,2}월 \\d{1,2}일(?: \\([일월화수목금토]\\))?';
 const TIME = '(?:오전|오후) \\d{1,2}시(?: \\d{1,2}분)?';
 /** 서버가 만든 날짜·시각 꼴. 짧아도 빈칸·마디에서 옮긴다. */
@@ -24,9 +31,14 @@ const WHEN = new RegExp(`^(?:${DAY}(?: \\d{2}:\\d{2}| ${TIME})?|${TIME})$`);
 const hangulCount = (text: string): number => [...text].filter((c) => HANGUL.test(c)).length;
 
 const WEEKDAYS = '일월화수목금토';
-const WEEKDAY_NAMES = { en: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], ja: ['日', '月', '火', '水', '木', '金', '土'] } as const;
+const WEEKDAY_NAMES: Record<Translated, readonly string[]> = {
+  en: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+  ja: ['日', '月', '火', '水', '木', '金', '土'],
+  'zh-Hant': ['日', '一', '二', '三', '四', '五', '六'],
+  tr: ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'],
+};
 
-type Pair = { en: string; ja: string };
+type Pair = Record<Translated, string>;
 type Pattern = Pair & { parts: string[]; regex: RegExp; slots: number[]; weekdays: number[]; weight: number; short: boolean; label: boolean };
 
 /** 카드의 「라벨: 말」 틀. 라벨은 빈칸의 말이 한글이어도 옮기고, 말은 표에 그대로 있을 때만 옮긴다. */
@@ -35,9 +47,13 @@ const LABEL_PATTERNS = new Set(['내 답: {0}', '상대 답: {0}']);
 const exact = new Map<string, Pair>();
 const patterns: Pattern[] = [];
 
+const zhTr = new Map(CATALOG_ZH_TR.map(([ko, zhHant, tr]) => [ko, { zhHant, tr }]));
+
 for (const [ko, en, ja] of CATALOG) {
+  // 번체 중국어·튀르키예어가 아직 없는 글은 영어로 읽는다.
+  const pair: Pair = { en, ja, 'zh-Hant': zhTr.get(ko)?.zhHant ?? en, tr: zhTr.get(ko)?.tr ?? en };
   if (!ko.match(SLOT)) {
-    exact.set(ko, { en, ja });
+    exact.set(ko, pair);
     continue;
   }
   const slots: number[] = [];
@@ -57,7 +73,7 @@ for (const [ko, en, ja] of CATALOG) {
   const literal = ko.replace(SLOT, '');
   const weekdays = slots.filter((n) => ko.includes(`({${n}})`) || ko.includes(`{${n}}요일`));
   const label = LABEL_PATTERNS.has(ko);
-  patterns.push({ label, parts: ko.split(SLOT).filter((part, i) => i % 2 === 0 && part), weekdays, en, ja, regex: new RegExp(`^${source}$`), slots, weight: literal.length, short: !label && [...literal].filter((c) => HANGUL.test(c)).length < SHORT });
+  patterns.push({ label, parts: ko.split(SLOT).filter((part, i) => i % 2 === 0 && part), weekdays, ...pair, regex: new RegExp(`^${source}$`), slots, weight: literal.length, short: !label && [...literal].filter((c) => HANGUL.test(c)).length < SHORT });
 }
 patterns.sort((a, b) => b.weight - a.weight);
 
@@ -66,7 +82,7 @@ const LONGEST = Math.max(1000, 4 * Math.max(...CATALOG.map(([ko]) => ko.length))
 
 const fill = (text: string, args: ReadonlyMap<number, string>): string => text.replace(SLOT, (all, n: string) => args.get(Number(n)) ?? all);
 
-function one(locale: 'en' | 'ja', text: string): string | null {
+function one(locale: Translated, text: string): string | null {
   const found = exact.get(text);
   if (found) return found[locale];
   if (text.length > LONGEST) return null;
@@ -74,7 +90,7 @@ function one(locale: 'en' | 'ja', text: string): string | null {
     if (!p.parts.every((part) => text.includes(part))) continue;
     const m = p.regex.exec(text);
     if (!m) continue;
-    const day = (slot: number, v: string) => (p.weekdays.includes(slot) && v.length === 1 && WEEKDAYS.includes(v) ? WEEKDAY_NAMES[locale][WEEKDAYS.indexOf(v)] : WHEN.test(v) ? (one(locale, v) ?? undefined) : undefined);
+    const day = (slot: number, v: string) => (p.weekdays.includes(slot) && v.length === 1 && WEEKDAYS.includes(v) ? WEEKDAY_NAMES[locale][WEEKDAYS.indexOf(v)]! : WHEN.test(v) ? (one(locale, v) ?? undefined) : undefined);
     const args = new Map(p.slots.map((slot, i) => [slot, day(slot, m[i + 1]!) ?? (!p.label && hangulCount(m[i + 1]!) < SHORT && !SLOT_WORDS.has(m[i + 1]!) ? m[i + 1]! : (exact.get(m[i + 1]!)?.[locale] ?? m[i + 1]!))]));
     if (p.short && [...args.values()].some((v, i) => HANGUL.test(m[i + 1]!) && day(p.slots[i]!, m[i + 1]!) === undefined)) continue;
     return fill(p[locale], args);
@@ -84,22 +100,33 @@ function one(locale: 'en' | 'ja', text: string): string | null {
 
 const ENGLISH_WORD = /(?<![A-Za-z])(?:the|a|an|at|to|for|of|is|are|please|can|you|me|my|i|it|what|how|and|with|under|on|in)(?![A-Za-z])/i;
 
-/** 사용자가 한 말이 어느 말인가. 글자가 없으면(숫자·이모지·주소뿐) null. 옮긴 말(「」·따옴표 안)과 주소는 보지 않는다. */
-export function languageOf(said: string): Locale | null {
+/** 다른 라틴 글에는 거의 없는 튀르키예어 글자. */
+const TURKISH_ONLY = /[ğışİĞŞ]/;
+/** 프랑스어·독일어에도 있는 글자라 영어 낱말이 없을 때만 튀르키예어로 본다. */
+const TURKISH_SHARED = /[çöüÇÖÜ]/;
+
+/**
+ * 사용자가 한 말이 어느 말인가. 글자가 없으면(숫자·이모지·주소뿐) null. 옮긴 말(「」·따옴표 안)과 주소는 보지 않는다.
+ * 한자만 있으면 화면 언어([screen])를 따르고, 화면 언어를 모르면 일본어다.
+ */
+export function languageOf(said: string, screen?: Locale | null): Locale | null {
   const own = said.replace(/「[^」]*」|"[^"]*"|https?:\/\/\S+/g, ' ');
   const text = /\p{L}/u.test(own) ? own : said;
   const hangul = hangulCount(text);
   const kana = [...text.matchAll(/[\u3041-\u30ff]/g)].length;
   if (kana > hangul) return 'ja';
   const latin = /[A-Za-z]/.test(text);
+  // 한국어 문장에 튀르키예어 이름만 섞인 말은 한국어다.
+  if (TURKISH_ONLY.test(text) && [...text.matchAll(/\p{Script=Latin}/gu)].length > 3 * hangul) return 'tr';
   // 영어 문장에 한글 이름만 섞인 말은 영어다.
   if (hangul > 0) return latin && ENGLISH_WORD.test(text) ? 'en' : 'ko';
-  if (/\p{Script=Han}/u.test(text)) return 'ja';
+  if (/\p{Script=Han}/u.test(text)) return screen ?? 'ja';
+  if (TURKISH_SHARED.test(text) && !ENGLISH_WORD.test(text)) return 'tr';
   return latin ? 'en' : null;
 }
 
 /** 「 · 」로 이은 줄의 한 마디. 「~」로 이은 날짜·시각은 양쪽을 옮긴다. */
-function segment(locale: 'en' | 'ja', text: string): string {
+function segment(locale: Translated, text: string): string {
   const range = text.split('~');
   if (range.length === 2 && range.every((v) => WHEN.test(v))) return range.map((v) => one(locale, v) ?? v).join('~');
   // 통화 결과의 조건 줄은 확인 카드와 같은 꼴로 옮긴다.
@@ -110,7 +137,7 @@ const CARD_DATE = new RegExp(`^\\d{1,2}월 \\d{1,2}일 \\([${WEEKDAYS}]\\)`);
 const UNDER_NAME = /^[^.!?]{1,30} 이름으로$/;
 
 /** 맞는 틀이 없는 줄은 서버가 마디를 이어 만든 것일 수 있다(「가게 이름 · 결과」). */
-const line = (locale: 'en' | 'ja', text: string): string => one(locale, text) ?? text.split(' · ').map((part) => segment(locale, part)).join(' · ');
+const line = (locale: Translated, text: string): string => one(locale, text) ?? text.split(' · ').map((part) => segment(locale, part)).join(' · ');
 
 /** 표에 없는 글(사용자·모델이 쓴 글)은 그대로 둔다. */
 export function localize(locale: Locale, text: string): string {
@@ -120,10 +147,10 @@ export function localize(locale: Locale, text: string): string {
 }
 
 /** 서버가 만든 글인지 본다. 말풍선은 옮겨 저장하므로 저장한 글을 한국어 상수와 바로 견주지 않는다. */
-export const isText = (stored: string, korean: string): boolean => stored === korean || stored === localize('en', korean) || stored === localize('ja', korean);
+export const isText = (stored: string, korean: string): boolean => stored === korean || TRANSLATED.some((locale) => stored === localize(locale, korean));
 
 /** 화면에 보이는 서버 글의 자리. 여기에 없는 자리(`value`·`name`·`number`·`question` 등)는 사용자가 확인하는 값이라 옮기지 않는다. */
-const SHOWN = new Set(['statusText', 'outcome', 'declinedText', 'currentLabel', 'resultText', 'resultLabel', 'resultNote', 'approveLabel', 'rejectLabel', 'buttonLabel', 'doneText', 'note', 'warning', 'scopeText', 'reason', 'message', 'text', 'title', 'body', 'description', 'redialBlocked', 'shareHint', 'summary', 'myAnswer', 'unconfirmedText']);
+const SHOWN = new Set(['statusText', 'outcome', 'declinedText', 'currentLabel', 'resultText', 'resultLabel', 'resultNote', 'approveLabel', 'rejectLabel', 'buttonLabel', 'doneText', 'note', 'warning', 'scopeText', 'reason', 'message', 'text', 'title', 'body', 'description', 'redialBlocked', 'shareHint', 'summary', 'myAnswer', 'unconfirmedText', 'notice']);
 /** `label` 은 이 목록의 항목일 때만 옮긴다. 다른 자리의 `label` 은 연락처 이름일 수 있다. */
 const LABELLED = new Set(['rows', 'options', 'steps', 'sections', 'receipts']);
 /** 사용자·모델이 지었을 수도 있는 자리. 짧은 글은 표의 낱말과 우연히 같을 수 있어 옮기지 않는다. */
@@ -137,18 +164,37 @@ const CARD_WHEN = new RegExp(`(\\d{1,2})월 (\\d{1,2})일 \\(([${WEEKDAYS}])\\)(
 /** 전화 확인 카드에서 조건을 적는 줄. */
 const CARD_TERM_ROWS = new Set(['확정해도 되는 것', '지금 예약', '취소할 예약']);
 
-/** 카드 안의 날짜·시각은 한 가지 꼴(en `Sat, Jan 2, 6:00 PM`)이다. 이름은 한글이어도 「이름으로」를 옮긴다. */
-function cardTerms(locale: 'en' | 'ja', text: string): string {
-  const time = (half: string, h: string, m: string | undefined) => (locale === 'en' ? `${h}:${(m ?? '').padStart(2, '0')} ${half === '오전' ? 'AM' : 'PM'}` : `${half === '오전' ? '午前' : '午後'}${h}時${m ? `${m}分` : ''}`);
+type CardForm = {
+  time: (pm: boolean, h: string, m: string | undefined) => string;
+  date: (month: number, day: string, weekday: number) => string;
+  between: string;
+  underName: string;
+  nameFor: string;
+};
+const clock = (h: string, m: string | undefined) => `${h}:${(m ?? '').padStart(2, '0')}`;
+/** 튀르키예어는 24시간 표기를 쓴다. */
+const hour24 = (pm: boolean, h: string) => String((Number(h) % 12) + (pm ? 12 : 0)).padStart(2, '0');
+const TR_MONTHS = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
+
+const CARD_FORMS: Record<Translated, CardForm> = {
+  en: { time: (pm, h, m) => `${clock(h, m)} ${pm ? 'PM' : 'AM'}`, date: (month, day, w) => `${WEEKDAY_NAMES.en[w]}, ${MONTHS[month - 1]} ${day}`, between: ', ', underName: 'Under the name $1', nameFor: 'Name for $1' },
+  ja: { time: (pm, h, m) => `${pm ? '午後' : '午前'}${h}時${m ? `${m}分` : ''}`, date: (month, day, w) => `${month}月${day}日（${WEEKDAY_NAMES.ja[w]}）`, between: ' ', underName: '$1の名前で', nameFor: '$1の名前' },
+  'zh-Hant': { time: (pm, h, m) => `${pm ? '下午' : '上午'}${h}點${m ? `${m}分` : ''}`, date: (month, day, w) => `${month}月${day}日（${WEEKDAY_NAMES['zh-Hant'][w]}）`, between: ' ', underName: '以$1的名義', nameFor: '$1的姓名' },
+  tr: { time: (pm, h, m) => clock(hour24(pm, h), m), date: (month, day, w) => `${day} ${TR_MONTHS[month - 1]} ${WEEKDAY_NAMES.tr[w]}`, between: ' ', underName: '$1 adına', nameFor: '$1 için ad' },
+};
+
+/** 카드 안의 날짜·시각은 말마다 한 가지 꼴(en `Sat, Jan 2, 6:00 PM`)이다. 이름은 한글이어도 「이름으로」를 옮긴다. */
+function cardTerms(locale: Translated, text: string): string {
+  const form = CARD_FORMS[locale];
+  const time = (half: string, h: string, m: string | undefined) => form.time(half === '오후', h, m);
   return text
     .replace(CARD_WHEN, (_, month?: string, day?: string, weekday?: string, half?: string, h?: string, m?: string, onlyHalf?: string, onlyH?: string, onlyM?: string) => {
       if (!month) return time(onlyHalf!, onlyH!, onlyM);
-      const at = WEEKDAYS.indexOf(weekday!);
-      const date = locale === 'en' ? `${WEEKDAY_NAMES.en[at]}, ${MONTHS[Number(month) - 1]} ${day}` : `${month}月${day}日（${WEEKDAY_NAMES.ja[at]}）`;
-      return half ? `${date}${locale === 'en' ? ', ' : ' '}${time(half, h!, m)}` : date;
+      const date = form.date(Number(month), day!, WEEKDAYS.indexOf(weekday!));
+      return half ? `${date}${form.between}${time(half, h!, m)}` : date;
     })
     .split(' · ')
-    .map((part) => part.replace(/^(.+) 이름으로$/, locale === 'en' ? 'Under the name $1' : '$1の名前で').replace(/^(.+) 이름$/, locale === 'en' ? 'Name for $1' : '$1の名前'))
+    .map((part) => part.replace(/^(.+) 이름으로$/, form.underName).replace(/^(.+) 이름$/, form.nameFor))
     .join(' · ');
 }
 

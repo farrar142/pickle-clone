@@ -1,8 +1,8 @@
 // 예약 엔진·알림(schedule.reminder)·정리(#477). 때 계산은 `@pickle/protocol` 의 `scheduleRule`, 만들고 고치는 것은 `@pickle/events` 의 `schedules` 다.
 import { and, asc, count, desc, eq, exists, inArray, isNotNull, isNull, lt, lte, ne, notExists, notInArray, sql } from 'drizzle-orm';
 import { cards, connections, scheduleRuns, schedules, users } from '@pickle/db';
-import { cancelRunsTx, leadOf, lockScheduleOwner, publishEvent, runsOfDay, SCHEDULE_LIMITS, UNFINISHED_RUNS, type ScheduleRow, type ScheduleRunRow, type ScheduleRunStatus } from '@pickle/events';
-import { firstNextAt, isMissed, planDue, wallTime, type ScheduleKind } from '@pickle/protocol';
+import { cancelRunsTx, leadOf, lockScheduleOwner, claimSkipNotice, publishEvent, runsOfDay, sweepUsage, usageStanding, SCHEDULE_LIMITS, UNFINISHED_RUNS, type ScheduleRow, type ScheduleRunRow, type ScheduleRunStatus } from '@pickle/events';
+import { firstNextAt, isMissed, planDue, usageSkippedText, wallTime, type ScheduleKind } from '@pickle/protocol';
 import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { callsLater } from '@pickle/core/base/contactGate.js';
 import { storedCallOf, unusableCallText } from '@pickle/core/schedule/storedCall.js';
@@ -55,11 +55,14 @@ interface Claimed {
   tell: string | null;
   /** 정한 때의 전화. 카드는 전화 기능의 정리가 올린다(`voice/scheduledCall.ts`). */
   phone: boolean;
+  /** 사용량 소진 때문에 건너뛰었다. */
+  limited: boolean;
 }
 
 /** 때가 된 예약 하나를 잡아 실행 행을 넣고 `next_at` 을 옮긴다. 다른 정리가 잡았거나 같은 회차가 있으면 null. */
 async function claim(deps: FeatureDeps, id: string, userId: string): Promise<Claimed | null> {
   const now = deps.now();
+  const exhausted = (await usageStanding(deps.db, userId, now)) !== 'ok';
   const claimed = await deps.db.transaction(async (tx) => {
     const user = await lockScheduleOwner(tx, userId);
     const [s] = await tx
@@ -78,6 +81,7 @@ async function claim(deps: FeatureDeps, id: string, userId: string): Promise<Cla
     let status: ScheduleRunStatus = 'queued';
     let tell: string | null = null;
     let busy = false;
+    let limited = false;
     if (isMissed(s.kind, rule, plan.at, now)) status = 'missed';
     else {
       const unfinished = await tx.select({ id: scheduleRuns.id, status: scheduleRuns.status }).from(scheduleRuns).where(and(eq(scheduleRuns.scheduleId, s.id), inArray(scheduleRuns.status, UNFINISHED_RUNS)));
@@ -86,11 +90,16 @@ async function claim(deps: FeatureDeps, id: string, userId: string): Promise<Cla
       if (waiting.length > 0) await tx.update(scheduleRuns).set({ status: 'expired', finishedAt: now }).where(inArray(scheduleRuns.id, waiting));
       busy = unfinished.length > waiting.length;
       if (busy) status = 'skipped';
-      else if (s.kind === 'briefing' || s.kind === 'check_reply') {
+      else if (s.kind === 'check_reply') {
         const [c] = await tx.select({ id: connections.id }).from(connections).where(and(eq(connections.userId, s.userId), ne(connections.status, 'disconnecting'))).limit(1);
         if (!c) status = 'skipped';
       }
       if (status === 'queued' && (await runsOfDay(tx, s.userId, plan.slot)) >= DAILY_RUN_MAX) status = 'skipped';
+      // 예약한 작업만 건너뛴다. 알림·브리핑·전화 예약은 그대로 돈다(명세 21 §3).
+      if (status === 'queued' && exhausted && s.kind === 'task' && storedCallOf(s) === null) {
+        status = 'skipped';
+        limited = true;
+      }
     }
 
     // 버린 회차(멈췄다 켬·시간대 바뀜)가 같은 자리를 잡고 있으면 새로 만든다.
@@ -111,6 +120,7 @@ async function claim(deps: FeatureDeps, id: string, userId: string): Promise<Cla
         scheduleId: s.id,
         slot: plan.slot,
         status,
+        limited,
         deliverAt: s.kind === 'briefing' ? plan.at : null,
         heartbeatAt: now,
         finishedAt: status === 'queued' ? null : now,
@@ -138,16 +148,19 @@ async function claim(deps: FeatureDeps, id: string, userId: string): Promise<Cla
     const taskId = s.kind === 'task' && status === 'queued' && !call && !phone ? await createRunTaskTx(tx, deps, { userId: s.userId, runId: run.id, title: s.title, instruction: s.instruction, marks: s }) : null;
 
     if (call) tell = unusableCallText(s.title);
-    else if (status !== 'queued' && rule.every === 'once') tell = missedText(s.title);
+    else if (status !== 'queued' && !limited && rule.every === 'once') tell = missedText(s.title);
     else if (busy) {
       // 잇따른 건너뜀이 딱 세 번이 된 때 한 번만 알린다.
-      const last = await tx.select({ status: scheduleRuns.status }).from(scheduleRuns).where(eq(scheduleRuns.scheduleId, s.id)).orderBy(desc(scheduleRuns.slot)).limit(SKIPS_TO_TELL + 1);
-      if (last.length >= SKIPS_TO_TELL && last.slice(0, SKIPS_TO_TELL).every((r) => r.status === 'skipped') && last[SKIPS_TO_TELL]?.status !== 'skipped') {
+      const last = await tx.select({ status: scheduleRuns.status, limited: scheduleRuns.limited }).from(scheduleRuns).where(eq(scheduleRuns.scheduleId, s.id)).orderBy(desc(scheduleRuns.slot)).limit(SKIPS_TO_TELL + 1);
+      const skips = last.map((r) => r.status === 'skipped' && !r.limited);
+      if (skips.length >= SKIPS_TO_TELL && skips.slice(0, SKIPS_TO_TELL).every(Boolean) && !skips[SKIPS_TO_TELL]) {
         tell = `앞 실행이 끝나지 않아 ${SKIPS_TO_TELL}번 건너뛰었어요: 「${s.title}」`;
       }
     }
-    return { schedule: s, run, tell, taskId, phone };
+    return { schedule: s, run, tell, taskId, phone, limited };
   });
+  // 건너뜀 알림은 창마다 한 번이다.
+  if (claimed?.limited && (await claimSkipNotice(deps.db, userId, now))) claimed.tell = usageSkippedText(claimed.schedule.title);
   if (claimed) await publishEvent(deps.db, deps.redis, userId, 'schedule.updated', { scheduleId: id });
   return claimed;
 }
@@ -156,7 +169,7 @@ async function claimDue(deps: FeatureDeps): Promise<void> {
   const due = await deps.db
     .select({ id: schedules.id, userId: schedules.userId, nextAt: schedules.nextAt })
     .from(schedules)
-    .where(and(eq(schedules.state, 'on'), isNull(schedules.deletedAt), lte(schedules.nextAt, deps.now()), inArray(schedules.kind, RUNNABLE_KINDS)))
+    .where(and(eq(schedules.state, 'on'), isNull(schedules.deletedAt), lte(schedules.nextAt, deps.now()), inArray(schedules.kind, RUNNABLE_KINDS), notInArray(schedules.userId, deps.db.select({ id: users.id }).from(users).where(isNotNull(users.suspendedAt)))))
     .orderBy(asc(schedules.nextAt), asc(schedules.id))
     .limit(CLAIM_BATCH);
   for (const d of fairOrder(due)) {
@@ -199,6 +212,15 @@ async function recoverRuns(deps: FeatureDeps): Promise<void> {
       }
       if (run.status === 'running') {
         if (silent <= STALL_AFTER_MS) continue;
+        // 멎은 알림은 다시 보낸다. 말풍선은 실행마다 하나라 두 번 가지 않는다.
+        if (schedule.kind === 'reminder') {
+          if (isMissed(schedule.kind, ruleOf(schedule), dueAt(run, r.timezone), now)) await missRun(deps, r);
+          else {
+            await deps.db.update(scheduleRuns).set({ status: 'queued', heartbeatAt: now }).where(and(eq(scheduleRuns.id, run.id), eq(scheduleRuns.status, 'running')));
+            await enqueueRun(deps, { id: run.id, kind: schedule.kind, userId: schedule.userId, deliverAt: null }, true);
+          }
+          continue;
+        }
         // 브리핑 준비가 멎으면 요약 없이 보낸다.
         if (!run.deliverAt) await finishRun(deps, run.id, 'failed');
         else await readyRun(deps, run.id, null);
@@ -257,6 +279,7 @@ export async function sweepSchedules(deps: FeatureDeps): Promise<void> {
   await claimDue(deps);
   // 방금 만료시킨 앞 실행의 작업까지 바로 닫아 칸과 잠금을 비운다.
   await closeDroppedRuns(deps);
+  await sweepUsage(deps.db, deps.redis, deps.now());
 }
 
 /** 알림 제목은 무엇을 알리는지다(앱 잠금이 켜져 있으면 앱이 가린다). 바깥 글의 영향을 받은 것은 알림에 넣지 않는다. */
@@ -270,7 +293,8 @@ async function runReminder(deps: FeatureDeps, runId: string): Promise<void> {
   try {
     await notifySchedule(deps, { userId: schedule.userId, scheduleId: schedule.id, clientId: `schedule-run:${runId}`, text: schedule.instruction || schedule.title, pushTitle: reminderPushTitle(schedule), marks: schedule });
   } catch (e) {
-    await finishRun(deps, runId, 'failed');
+    // 한 번짜리는 다음 차례가 없다. 「도는 중」으로 남겨 정리가 다시 보내게 한다.
+    if (ruleOf(schedule).every !== 'once') await finishRun(deps, runId, 'failed');
     throw e;
   }
   await finishRun(deps, runId, 'succeeded');
