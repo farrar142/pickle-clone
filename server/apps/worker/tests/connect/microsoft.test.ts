@@ -175,6 +175,25 @@ describe('Microsoft 연결', () => {
     expect(await source.list(range)).toMatchObject([{ title: '점심', start: new Date(`${day}T12:00:00+09:00`) }]);
   });
 
+  it('답을 잃고 다시 해도, 이미 된 일은 남이 바꿨다고 하지 않는다', async () => {
+    const { userId, account, row } = await connected();
+    const writer = await openWriter(deps, userId, row.id, '시험');
+    const day = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+    const at = (time: string) => ({ dateTime: `${day}T${time}:00`, timeZone: 'Asia/Seoul' });
+    await writer.apply({ op: 'insert', eventId: 'b'.repeat(32), body: { summary: '점심', start: at('12:00'), end: at('13:00') }, notify: false });
+    const eventId = devOutlook(account).events[0]!.id;
+    const { etag } = await writer.get(eventId);
+
+    const patch = { op: 'patch' as const, eventId, body: { summary: '저녁', start: at('18:00'), end: at('19:00') }, back: { summary: '점심' }, etag, notify: false };
+    await writer.apply(patch);
+    await expect(writer.apply(patch)).resolves.toMatchObject({ op: 'patch', body: { summary: '점심' } });
+    // 남이 바꾼 것은 그대로 둔다.
+    await expect(writer.apply({ ...patch, body: { summary: '회식' } })).rejects.toThrow();
+
+    await writer.apply({ op: 'remove', eventId, notify: false });
+    await expect(writer.apply({ op: 'remove', eventId, notify: false })).resolves.toBeNull();
+  });
+
   it('반복 규칙은 오가도 같다', () => {
     for (const rule of ['FREQ=DAILY', 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE', 'FREQ=MONTHLY;COUNT=3;BYMONTHDAY=15', 'FREQ=MONTHLY;BYDAY=-1FR', 'FREQ=YEARLY;UNTIL=20301231;BYMONTHDAY=5']) {
       expect(ruleOf(recurrenceOf(`RRULE:${rule}`, '2027-01-05'))).toBe(`RRULE:${rule}`);

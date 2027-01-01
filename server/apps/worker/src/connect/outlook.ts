@@ -6,7 +6,7 @@ import { ConnectionClosed } from '@pickle/core/connect/closed.js';
 import { instantOf, type MailAction } from '@pickle/protocol';
 import type { CalendarWatch, WatchedEvent } from './calendarWatch.js';
 import { GoogleApiError, unescape } from './gmail.js';
-import { EventChanged, type GoogleBody, type GoogleChange, type GoogleEventFull, type GoogleTime } from './googleCalendar.js';
+import { alreadyPatched, EventChanged, type GoogleBody, type GoogleChange, type GoogleEventFull, type GoogleTime } from './googleCalendar.js';
 import { sentNothing } from '@pickle/vault';
 import { MailNotSent, type CalendarEvent, type CalendarSource, type MailMessage, type MailQuery, type MailSink, type MailSource, type MailSummary, type OutgoingMail } from './mail.js';
 import type { MailWatch, WatchedMail } from './mailWatch.js';
@@ -709,13 +709,23 @@ export function outlookCalendarWriter(baseUrl: string, authed: AuthedFetch) {
           return made && { op: 'remove', eventId: made.id, etag: made['@odata.etag'], notify: change.notify };
         }
         case 'patch': {
-          const made = await call(path, { method: 'PATCH', body: eventBody(change.body), etag: change.etag });
+          const made = await call(path, { method: 'PATCH', body: eventBody(change.body), etag: change.etag }).catch(async (e: unknown) => {
+            if (!(e instanceof EventChanged)) throw e;
+            const now = await read(change.eventId);
+            if (!alreadyPatched(fullOf(now), change.body)) throw e;
+            return now;
+          });
           return change.back && { op: 'patch', eventId: change.eventId, body: change.back, back: null, etag: made?.['@odata.etag'], notify: change.notify };
         }
         case 'remove': {
           // 지운 일정은 되살릴 수 없어, 되돌리면 읽어 둔 값으로 다시 만든다.
-          const before = await read(change.eventId);
-          await call(path, { method: 'DELETE', etag: change.etag }, [410]);
+          // 이미 없으면 지우려던 상태다. 읽어 둔 값이 없어 되돌리기는 남기지 않는다.
+          const before = await read(change.eventId).catch((e: unknown) => {
+            if (e instanceof EventChanged) return null;
+            throw e;
+          });
+          if (!before) return null;
+          await call(path, { method: 'DELETE', etag: change.etag }, [404, 410]);
           const full = fullOf(before);
           const body: GoogleBody = {
             summary: full.summary ?? '',
