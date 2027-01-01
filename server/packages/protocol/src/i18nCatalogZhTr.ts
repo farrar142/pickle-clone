@@ -1584,4 +1584,7 @@ export const CATALOG_ZH_TR: ReadonlyArray<readonly [ko: string, zhHant: string, 
   ['사이트가 사람 확인을 요구해 멈췄어요', '網站要求真人驗證，已停止', 'Site insan doğrulaması istediği için durdu'],
   ['직접 확인한 뒤 ‘다시 켜 줘’라고 해 주세요', '請自己完成驗證後，說「再開啟」', 'Doğrulamayı kendin yapıp “tekrar aç” de'],
   ['자리가 나면', '有空位時', 'Yer açılınca'],
+  ['아직 답이 없어요. 서로 친구가 돼야 답이 와요', '還沒有回覆。互相成為好友後才會收到回覆', 'Henüz yanıt yok. Yanıt gelmesi için arkadaş olmanız gerekiyor'],
+  ['조용한 시간에 모은 알려 드릴 일이 {0}건 있어요', '安靜時段累積了 {0} 件要告訴你的事', 'Sessiz saatlerde biriken, sana bildireceğim {0} konu var'],
+  ['조용한 시간에 자동화가 알려 드린 것 {0}건이 위에 있어요', '安靜時段自動化通知的 {0} 件事在上面', 'Sessiz saatlerde otomasyonun bildirdiği {0} şey yukarıda'],
 ];
