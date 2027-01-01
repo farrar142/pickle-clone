@@ -2,7 +2,7 @@
 import { eq } from 'drizzle-orm';
 import { Redis } from 'ioredis';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { artifacts, calendarDevices, devices, messages, phoneDataDevices, phoneShares } from '@pickle/db';
+import { artifacts, calendarDevices, devices, messages, phoneDataDevices, sessions, phoneShares } from '@pickle/db';
 import { answerDeviceRequest, disablePhoneData, eventChannel } from '@pickle/events';
 import { loadConnectSettings, type PhoneKind } from '@pickle/protocol';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
@@ -47,6 +47,7 @@ async function phone(...kinds: PhoneKind[]): Promise<{ userId: string; deviceId:
   const userId = await newSettingUser(e);
   const deviceId = crypto.randomUUID();
   await e.t.db.insert(devices).values({ id: deviceId, userId });
+  await e.t.db.insert(sessions).values({ userId, deviceId, refreshHash: deviceId, expiresAt: new Date(Date.now() + 86_400_000) });
   for (const kind of kinds) await e.t.db.insert(phoneDataDevices).values({ deviceId, userId, kind });
   return { userId, deviceId };
 }
