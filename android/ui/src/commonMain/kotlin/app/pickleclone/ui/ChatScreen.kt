@@ -142,7 +142,9 @@ fun ChatTab(
     // 연결이 새로 붙을 때마다 서버의 한도를 다시 본다.
     LaunchedEffect(attachments, state.helloCount) { attachments?.tray?.refreshPolicy() }
     LaunchedEffect(asked) { if (asked != null && composing && draft.isBlank()) focus.clearFocus() }
-    val dictation = rememberDictationInput(draft, onDraft)
+    // 아래에서 채운다: 누른 채 말한 글을 지금 보낼 수 있으면 보낸다.
+    var sendHeld by remember { mutableStateOf<(String) -> Boolean>({ false }) }
+    val dictation = rememberDictationInput(draft, onDraft) { sendHeld(it) }
     // 서버가 거절한 말: 쓰던 것이 없으면 글과 첨부를 입력창에 되돌리고, 있으면 말풍선을 실패로 둔다(명세 21 §16.2).
     var returned by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(state.rejected) {
@@ -169,6 +171,14 @@ fun ChatTab(
     // 끊겨 있던 동안의 `usage.changed` 는 다시 읽어 맞춘다.
     LaunchedEffect(usage, state.helloCount) { usage?.refresh() }
     val exhausted = usage?.blocked == true
+    sendHeld = { text ->
+        val can = !exhausted && !containsCardNumber(text) && tray?.canSend != false
+        if (can) {
+            returned = null
+            onSend(text)
+        }
+        can
+    }
     BoxWithConstraints(Modifier.fillMaxSize().then(dictation?.dismissOnPress ?: Modifier)) {
     // 가로 화면에 키보드가 뜨면 남는 높이가 적어, 머리글을 접어 입력 칸에 내준다.
     val low = maxHeight < PickleTheme.sizes.lowChat
@@ -235,7 +245,8 @@ fun ChatTab(
             }
             dictation?.notice?.invoke()
             UsageBlockedLine()
-            if (dictation?.active == true) {
+            if (dictation?.holding == true) dictation.heldBar()
+            if (dictation?.active == true && !dictation.holding) {
                 dictation.bar()
             } else {
                 InputBar(

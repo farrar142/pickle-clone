@@ -13,4 +13,6 @@
     <string name="dictation_open_settings">Open settings</string>
     <string name="dictation_notice">Your voice passes through the server and speech recognition to become text. When the phone’s speech recognition is used, audio may go to the manufacturer’s server.</string>
     <string name="dictation_notice_ok">OK</string>
+    <string name="dictation_release_cancel">Release to cancel</string>
+    <string name="dictation_release_send">Release to send · slide up to cancel</string>
 </resources>
