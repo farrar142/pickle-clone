@@ -440,7 +440,7 @@ docker compose … run --rm -T vault-setup < deploy/vault-node/setup.sh
 
 ### 백업
 
-DB, 기록 버킷(`pickle-log-0000`, `<8자리>-pickle-log-0000`), KMS 키를 함께 백업해야 의미가 있다.
+DB, 기록 버킷(`pickle-log-0000`, `<8자리>-pickle-log-0000`), KMS 키를 함께 백업해야 의미가 있다. `appkeys` 볼륨(자동으로 만든 연락처 해시 키)도 DB 와 함께 백업한다.
 
 ## 계정 정지
 

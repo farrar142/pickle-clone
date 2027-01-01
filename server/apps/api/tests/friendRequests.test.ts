@@ -1,6 +1,6 @@
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { friendRequests, pickles, users } from '@pickle/db';
+import { blocks, friendRequests, pickles, users } from '@pickle/db';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -153,11 +153,14 @@ describe('친구 요청', () => {
     }
     const suggestions = async () => (await me.call('GET', '/v1/friends/suggestions')).json().items as Array<{ id: string; name: string; mutual: number }>;
     expect((await suggestions()).map((s) => [s.name, s.mutual]).sort()).toEqual([['두리', 1], ['하나', 1]]);
+    // 상대의 차단은 거절처럼 보이므로 추천에서 빠지지 않는다.
+    await h.t.db.insert(blocks).values({ userId: y.id, peerUserId: me.id });
+    expect((await suggestions()).map((s) => s.name).sort()).toEqual(['두리', '하나']);
     expect((await me.call('DELETE', `/v1/friends/suggestions/${x.id}`)).statusCode).toBe(204);
     expect((await me.call('POST', `/v1/friends/suggestions/${x.id}/add`)).statusCode).toBe(404);
     expect((await me.call('POST', `/v1/friends/suggestions/${y.id}/add`)).statusCode).toBe(201);
     expect(await suggestions()).toEqual([]);
-    expect(await requests(y)).toMatchObject([{ name: '가나' }]);
+    expect(await requests(y)).toEqual([]);
   });
 
   it('지웠다 다시 추가해도 알림은 30일에 한 번이다', async () => {

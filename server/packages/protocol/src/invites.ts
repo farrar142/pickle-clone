@@ -11,7 +11,7 @@ export interface InviteLinkDto {
 
 export interface InviteLinksResponse {
   items: InviteLinkDto[];
-  /** 더 만들 수 있는 수. 링크로 가입한 지 30일이 안 되면 0. */
+  /** 더 만들 수 있는 수. */
   remaining: number;
   /** 지금 만들 수 없으면 그 까닭(POST 의 오류 코드와 같다). */
   blockedReason: 'invite_limit' | null;

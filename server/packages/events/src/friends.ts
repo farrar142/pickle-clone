@@ -62,7 +62,7 @@ export interface FriendSuggestion {
   mutual: number;
 }
 
-/** 친구의 친구. 이미 넣었거나, 나에게 요청했거나, 어느 쪽이든 차단했거나, 넘긴 사람은 빠진다. */
+/** 친구의 친구. 이미 넣었거나, 나에게 요청했거나, 내가 차단했거나 넘긴 사람은 빠진다. 상대의 차단은 거절과 구별되지 않게 여기서 보지 않는다. */
 export async function friendSuggestions(db: DbExecutor, userId: string): Promise<FriendSuggestion[]> {
   const res = await db.execute(sql`
     SELECT g.peer_id AS "userId", u.name, p.contact_id AS "contactId", count(DISTINCT f.peer_id)::int AS mutual
@@ -74,10 +74,7 @@ export async function friendSuggestions(db: DbExecutor, userId: string): Promise
       AND NOT EXISTS (SELECT 1 FROM contacts c WHERE c.user_id = f.user_id AND c.peer_user_id = g.peer_id)
       AND NOT EXISTS (SELECT 1 FROM friend_requests r WHERE r.from_user_id = g.peer_id AND r.to_user_id = f.user_id)
       AND NOT EXISTS (SELECT 1 FROM dismissed_suggestions d WHERE d.user_id = f.user_id AND d.peer_user_id = g.peer_id)
-      AND NOT EXISTS (
-        SELECT 1 FROM blocks k
-        WHERE (k.user_id = f.user_id AND k.peer_user_id = g.peer_id) OR (k.user_id = g.peer_id AND k.peer_user_id = f.user_id)
-      )
+      AND NOT EXISTS (SELECT 1 FROM blocks k WHERE k.user_id = f.user_id AND k.peer_user_id = g.peer_id)
     GROUP BY g.peer_id, u.name, p.contact_id
     ORDER BY mutual DESC, g.peer_id
     LIMIT ${SUGGESTIONS_MAX}`);

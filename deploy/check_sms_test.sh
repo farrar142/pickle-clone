@@ -42,7 +42,7 @@ check() { # check <이름> <종료 코드> <있어야 하는 글>
 
 run "${good[@]}"; check '모두 통과' 0 '192.0.2.7'
 run; check '끈 서버' 0 '번호 인증을 끈 서버'
-run SMS_PROVIDER=stub; check '빠진 값' 1 'PHONEBOOK_KEY'
+run SMS_PROVIDER=stub; check '연락처 해시 키는 서버가 만든다' 0 '필수 환경값이 있다'
 run SMS_PROVIDER=nope PHONEBOOK_KEY=fake-secret-key; check '모르는 값' 1 'SMS_PROVIDER'
 run "${good[@]}" SMS_SENDER=02-000; check '발신번호 꼴' 1 'SMS_SENDER'
 run "${good[@]}" "SMS_SENDER_EXPIRES=$(date -d '+10 days' +%F)"; check '만료 30일 안' 1 '만료'
