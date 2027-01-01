@@ -21,6 +21,7 @@ fun cardTypes(ready: Boolean): Set<String> = if (ready) KNOWN_TYPES else KNOWN_T
 /** 번들 이름으로 그 카드의 파일을 고른다. 다른 카드는 null. */
 fun proactiveCardFor(bundleName: String): (@Composable (ProactiveCard) -> Unit)? = when (bundleName) {
     "connect-card" -> { card -> ConnectCard(card) }
+    "profile-intro-card" -> { card -> ProfileIntroCard(card) }
     "mcp-add-card" -> { card ->
         val vault = card.vault
         // 금고가 없는 곳은 번들의 글을 보인다.

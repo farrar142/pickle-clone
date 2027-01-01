@@ -137,11 +137,11 @@ actual fun rememberArchiveActions(archive: ArchiveEngine): ArchiveActions {
                             scope.launch {
                                 val status = PHPhotoLibrary.authorizationStatusForAccessLevel(PHAccessLevelAddOnly)
                                 if (!ok && (status == PHAuthorizationStatusDenied || status == PHAuthorizationStatusRestricted)) denied = true
-                                else showNotice(getString(if (ok) Res.string.artifact_saved else Res.string.artifact_save_failed))
+                                else showNotice(getString(savedNotice(a, ok)))
                             }
                         }
                     } else if (file == null || !exporter.export(file)) {
-                        showNotice(getString(Res.string.artifact_save_failed))
+                        showNotice(getString(savedNotice(a, false)))
                     }
                 }
             },

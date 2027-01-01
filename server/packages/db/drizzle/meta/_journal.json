@@ -614,8 +614,29 @@
     {
       "idx": 87,
       "version": "7",
-      "when": 1798788527701,
-      "tag": "0087_friend_discovery",
+      "when": 1798788060567,
+      "tag": "0087_phone_data",
+      "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1798788929891,
+      "tag": "0088_profiles_privacy_staff",
+      "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1798790214243,
+      "tag": "0089_live_activities",
+      "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1798790791780,
+      "tag": "0090_friend_discovery",
       "breakpoints": true
     }
   ]

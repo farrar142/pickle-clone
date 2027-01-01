@@ -291,3 +291,6 @@ export const cardRefusedText = (titles: string[]): string =>
 
 /** 차례가 실패했는데 열린 카드나 도는 작업이 있을 때 덧붙인다. */
 export const TARGETS_KEPT_TEXT = '카드와 하던 작업은 그대로예요.';
+
+export const profileIntroRecordText = (st: { bio: string; status: string }): string =>
+  `[프로필 소개 초안 카드: ${st.status === 'done' ? '프로필에 저장함' : st.status === 'dismissed' ? '닫힘' : '고르기 전'}] ${JSON.stringify(st.bio)}`;

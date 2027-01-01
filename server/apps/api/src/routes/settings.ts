@@ -1,6 +1,6 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { users, verifiedPhones } from '@pickle/db';
+import { improvementSamples, users, verifiedPhones } from '@pickle/db';
 import { deleteMyPhoneNumber, readMyPhoneNumber, saveMyPhoneNumber } from '@pickle/events';
 import { formatPhoneNumber, ownMobileNumber } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
@@ -43,6 +43,24 @@ export function registerSettingsRoutes(app: FastifyInstance, ctx: AppContext): v
       },
     });
   }
+
+  /** 「데이터와 개인 정보」 화면(명세 21 §16.23): 개선 참여 스위치와 운영자가 설정한 요청 메일·정책 주소. */
+  app.get('/v1/privacy', { preHandler: auth }, async (req) => {
+    const [u] = await db.select({ improve: users.improveOptIn }).from(users).where(eq(users.id, req.auth!.userId));
+    return { improve: u!.improve, requestEmail: ctx.config.privacyEmail ?? null, policyUrl: ctx.config.privacyPolicyUrl ?? null, staffAccess: !!ctx.config.staff };
+  });
+
+  app.put('/v1/privacy/improve', { preHandler: auth }, async (req, reply) => {
+    const { on } = (req.body ?? {}) as { on?: unknown };
+    if (typeof on !== 'boolean') return sendError(reply, new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.'));
+    const userId = req.auth!.userId;
+    await db.transaction(async (tx) => {
+      await tx.update(users).set({ improveOptIn: on }).where(eq(users.id, userId));
+      // 끄면 아직 쓰지 않은 표본을 지운다.
+      if (!on) await tx.delete(improvementSamples).where(and(eq(improvementSamples.userId, userId), isNull(improvementSamples.usedAt)));
+    });
+    return reply.status(204).send();
+  });
 
   app.put('/v1/settings/notifications', { preHandler: auth }, async (req, reply) => {
     const { all, taskDone, peer, progress, friendRequest, friendAccept, chat } = (req.body ?? {}) as { [k in 'all' | 'taskDone' | 'peer' | 'progress' | 'friendRequest' | 'friendAccept' | 'chat']?: unknown };

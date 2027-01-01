@@ -1,9 +1,9 @@
 import { screenStyleOf } from '@pickle/agent';
-import type { DictatedSpan } from '@pickle/protocol';
+import { type DictatedSpan } from '@pickle/protocol';
 import { and, eq, inArray } from 'drizzle-orm';
 import { historyMarks, NO_MARKS } from '@pickle/core/base/marks.js';
 import { appendEvent, artifacts, messages, notRewound, pickles, users } from '@pickle/db';
-import { markPending, postMessage, postMessageTx, publishEnvelope, toWireArtifact, type Envelope } from '@pickle/events';
+import { keepSample, markPending, postMessage, postMessageTx, publishEnvelope, toWireArtifact, type Envelope } from '@pickle/events';
 import type { AppContext } from './app.js';
 
 /** 대화가 열리는 온보딩 단계(자율 수준 고르기부터). */
@@ -18,7 +18,7 @@ export type SentMessage =
   | { ok: true; messageId: string; enqueue: () => Promise<void> };
 
 /** 사용자의 말 하나를 저장한다: `message.send` 와 둘러보기 「시작하기」가 함께 쓴다. */
-export async function sendUserMessage(ctx: AppContext, userId: string, body: { text: string; fromExplore?: true; dictated?: DictatedSpan[] }, clientId: string, attachments: string[] = [], replyTo?: string): Promise<SentMessage> {
+export async function sendUserMessage(ctx: AppContext, userId: string, body: { text: string; fromExplore?: true; dictated?: DictatedSpan[] }, clientId: string, attachments: string[] = [], replyTo?: string, written = true): Promise<SentMessage> {
   const { db, redis, now } = ctx;
   const [u] = await db.select({ step: users.onboardingStep }).from(users).where(eq(users.id, userId)).limit(1);
   if (!u || !CHAT_STEPS.has(u.step)) return { ok: false, code: 'onboarding_required' };
@@ -47,6 +47,8 @@ export async function sendUserMessage(ctx: AppContext, userId: string, body: { t
   }
   const posted = attachments.length > 0 ? await postWithAttachments(ctx, userId, body.text, clientId, attachments, reply) : await postMessage(db, redis, { userId, role: 'user', kind: 'text', body, clientId, ...reply });
   if (!posted) return { ok: false, code: 'attachment_missing' };
+  // 개선용 표본은 사용자가 직접 친 글만: 첨부, 바깥 글에 답한 것, 서버가 지은 둘러보기 글은 넣지 않는다.
+  if (posted.created && written && attachments.length === 0 && !marks.tainted) await keepSample(db, userId, posted.message.id, body.text, 'user');
   // 새 말의 판정이 끝날 때까지 버튼 답을 잡아 둔다(둘째 조각 명세 §6). 표시는 worker 가 치운다.
   if (posted.created) await markPending(redis, 'judging', userId, posted.message.id, ctx.config.judgeHoldMs);
   return { ok: true, messageId: posted.message.id, enqueue: async () => void (posted.created && (await ctx.chatQueue.enqueueTurn(userId, posted.message.id))) };
@@ -67,7 +69,7 @@ async function postWithAttachments(ctx: AppContext, userId: string, text: string
       const byId = new Map(rows.map((r) => [r.id, r]));
       const attached = ids.flatMap((id) => byId.get(id) ?? []);
       // 파일 이름은 바깥 글이다(명세 15 §4).
-      const posted = await postMessageTx(tx, { userId, role: 'user', kind: 'text', clientId, tainted: true, ...reply, body: { text, attachments: attached.map((r) => ({ artifactId: r.id, name: r.name, mime: r.mime, size: r.size })) } });
+      const posted = await postMessageTx(tx, { userId, role: 'user', kind: 'text', clientId, tainted: true, ...reply, body: { text, attachments: attached.map((r) => ({ artifactId: r.id, name: r.name, mime: r.mime, size: r.size, ...(r.scan ? { scan: r.scan } : {}) })) } });
       if (!posted.created) return { posted, envs: [] as Envelope[] };
       if (attached.length !== ids.length || attached.some((r) => r.clientId === null || r.messageId !== null || r.deletedAt !== null)) throw new Missing();
       await tx.update(artifacts).set({ messageId: posted.message.id, tainted: true }).where(inArray(artifacts.id, ids));

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notice_permission">허락이 필요해요</string>
+    <string name="notice_input">입력이 필요해요</string>
+    <string name="notice_choice">선택이 필요해요</string>
+    <string name="notice_failed">하지 못했어요</string>
+    <string name="notice_hidden">새 알림이 있어요</string>
+    <string name="notice_takeover">직접 해야 하는 단계가 있어요</string>
+    <string name="notice_input_login">%1$s 로그인</string>
+    <string name="notice_input_code">%1$s 인증번호</string>
+    <string name="notice_input_card">결제 수단</string>
+    <string name="notice_input_secret">비밀 정보</string>
+    <string name="notice_input_access">접근이 꺼져 있어요</string>
+    <string name="notice_input_card_site">처음 넣는 곳이에요</string>
+    <string name="notice_input_item_site">처음 넣는 곳이에요</string>
+    <string name="notice_ring_body">%1$s 역할로 받아 주세요</string>
+    <string name="notice_ring_title">연습 전화</string>
+</resources>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_data_title">휴대폰 데이터</string>
+    <string name="phone_data_allow">접근 허용</string>
+    <string name="phone_data_allow_title">%1$s 접근 허용</string>
+    <string name="phone_data_notice">맡긴 일에 필요할 때 읽어요. 읽은 내용은 서버와 모델 제공자를 지나요.</string>
+    <string name="phone_data_notice_alarm">말한 알람을 맞추고 끄고 타이머를 재요.</string>
+    <string name="phone_kind_alarm">알람·타이머</string>
+    <string name="phone_kind_reminders">미리 알림</string>
+    <string name="phone_kind_photos">사진 보관함</string>
+    <string name="phone_kind_music">음악</string>
+    <string name="phone_kind_steps">걸음 수</string>
+    <string name="phone_kind_screen_time">스크린 타임</string>
+</resources>

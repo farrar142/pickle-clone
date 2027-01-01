@@ -13,6 +13,7 @@ import app.pickleclone.ui.resources.files_delete_title
 import app.pickleclone.ui.resources.files_cancel
 import app.pickleclone.ui.resources.video_speed
 import app.pickleclone.ui.resources.photo_load_failed
+import app.pickleclone.ui.resources.video_load_failed
 import app.pickleclone.ui.resources.scan_unchecked
 import app.pickleclone.ui.resources.scan_flagged
 import app.pickleclone.ui.resources.ask_about
@@ -288,7 +289,7 @@ private fun MediaViewer(a: Artifact, actions: ArchiveActions, onShowInChat: (Lon
                 }
             }
             val bitmap = image
-            ScanLabel(a, Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal))
+            ScanLabel(a.scan, Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal))
             if (bitmap != null) {
                 Image(bitmap, contentDescription = null, Modifier.fillMaxWidth(), contentScale = ContentScale.Fit)
             } else {
@@ -300,15 +301,16 @@ private fun MediaViewer(a: Artifact, actions: ArchiveActions, onShowInChat: (Lon
     }
 }
 
-/** 동영상을 받아 튼다. 받지 못했거나 틀 수 없으면 자리를 비우고 아래 줄로 연다. */
+/** 동영상을 받아 튼다. 받지 못했거나 틀 수 없으면 그렇게 알린다. 받지 못한 때는 [onFetchFailed] 도 부른다. */
 @Composable
-private fun VideoBox(a: Artifact, actions: ArchiveActions) {
+internal fun VideoBox(a: Artifact, actions: ArchiveActions, onFetchFailed: () -> Unit = {}) {
     var failed by remember(a.id) { mutableStateOf(false) }
     val path by produceState<String?>(null, a.id) {
         value = actions.onFetch(a)
         failed = value == null
+        if (failed) onFetchFailed()
     }
-    if (failed) return
+    if (failed) return LoadFailed(Res.string.video_load_failed)
     var speed by rememberSaveable(a.id) { mutableStateOf(1f) }
     Box(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
         val file = path
@@ -328,9 +330,12 @@ internal val VIDEO_SPEEDS = listOf(0.5f, 1f, 1.25f, 1.5f, 2f)
 internal fun speedLabel(speed: Float) = speed.toString().removeSuffix(".0") + "×"
 
 @Composable
-internal fun PhotoLoadFailed() {
+internal fun PhotoLoadFailed() = LoadFailed(Res.string.photo_load_failed)
+
+@Composable
+private fun LoadFailed(message: StringResource) {
     Text(
-        stringResource(Res.string.photo_load_failed),
+        stringResource(message),
         Modifier.fillMaxWidth().padding(PickleTheme.spacing.screenHorizontal),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.error,
@@ -340,16 +345,16 @@ internal fun PhotoLoadFailed() {
 
 /** 검사하지 않았거나 위험하다고 나온 파일의 표시(명세 21 §16.5). */
 @Composable
-private fun scanLabel(a: Artifact): String? = when (a.scan) {
+private fun scanLabel(scan: String?): String? = when (scan) {
     "clean" -> null
     "flagged" -> stringResource(Res.string.scan_flagged)
     else -> stringResource(Res.string.scan_unchecked)
 }
 
 @Composable
-private fun ScanLabel(a: Artifact, modifier: Modifier) {
-    val label = scanLabel(a) ?: return
-    Text(label, modifier, style = MaterialTheme.typography.labelMedium, color = if (a.scan == "flagged") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+internal fun ScanLabel(scan: String?, modifier: Modifier = Modifier) {
+    val label = scanLabel(scan) ?: return
+    Text(label, modifier, style = MaterialTheme.typography.labelMedium, color = if (scan == "flagged") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** 「더 보기」: 열기·공유·저장·복사·채팅에서 보기·지우기. */
@@ -389,7 +394,7 @@ private fun ArtifactMore(a: Artifact, actions: ArchiveActions, onShowInChat: (Lo
 /** 파일 한 줄(종류, 크기). 탭하면 열고, 오른쪽 「더 보기」에 나머지가 있다. */
 @Composable
 fun ArtifactRow(a: Artifact, actions: ArchiveActions, onShowInChat: (Long) -> Unit = {}, selected: Boolean = false, onHold: ((Artifact) -> Unit)? = null, onPick: ((Artifact) -> Unit)? = null) {
-    val subtitle = listOfNotNull(fileSubtitle(a), scanLabel(a)).joinToString(" · ")
+    val subtitle = listOfNotNull(fileSubtitle(a), scanLabel(a.scan)).joinToString(" · ")
     ListRow(
         a.name,
         modifier = if (selected) Modifier.background(PickleTheme.colors.surfaceRaised).semantics { this.selected = true } else Modifier,
@@ -507,7 +512,7 @@ fun ArtifactSheet(viewer: ViewerState, actions: ArchiveActions) {
 }
 
 @Composable
-private fun SheetButton(icon: DrawableResource, label: String, onClick: () -> Unit) {
+internal fun SheetButton(icon: DrawableResource, label: String, onClick: () -> Unit) {
     IconButton(onClick = onClick) {
         Icon(painterResource(icon), label, Modifier.size(PickleTheme.sizes.icon), tint = MaterialTheme.colorScheme.onSurface)
     }

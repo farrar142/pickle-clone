@@ -2,11 +2,14 @@
  * 첨부를 모델에 싣기(명세 15 §3.4·§3.5·§4). 모델·풀이기는 가짜고, 모델이 받은 입력과 도구 목록을 본다.
  */
 import { and, eq } from 'drizzle-orm';
+import { jsonSchema, tool } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { artifacts, automations, contacts, messages, peerErrands, scheduleRuns, tasks, users } from '@pickle/db';
 import { postMessage } from '@pickle/events';
-import type { ModelRouter, UseOptions } from '@pickle/agent';
+import type { AgentCall, ModelRouter, UseOptions } from '@pickle/agent';
+import { loadConnectSettings } from '@pickle/protocol';
+import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { FileFaultError, type FileExtractor } from '@pickle/core/base/fileExtractor.js';
 import { attachmentSession } from '@pickle/core/chat/attachmentContent.js';
 import { readerStub, STUB_READ_MARK } from '@pickle/core/media/providers/readerStub.js';
@@ -99,6 +102,22 @@ const replyTo = async (userId: string, messageId: string) => (await e.t.db.selec
 const open = (input: unknown) => (at: number) => (at === 1 ? toolReply([{ id: 'a1', name: 'open_attachment', input }]) : textReply('봤어요.'));
 
 describe('첨부를 모델에 싣기', () => {
+  it('도구가 가져온 첨부는 같은 결과에 내용까지 실린다', async () => {
+    const userId = await newUser();
+    const { ids } = await send(userId, '', ['사진.jpg']);
+    await run(userId, (await send(userId, '안녕')).messageId);
+    const { messageId } = await send(userId, '어제 찍은 영수증 찾아줘');
+    const feature: WorkerFeature = {
+      name: 'bring',
+      chatTools: async () => ({ tools: { bring_it: tool({ inputSchema: jsonSchema({ type: 'object' }) }) }, run: async (calls: AgentCall[]) => calls.map((call) => ({ call, ok: true, text: '가져왔다.', opens: ids })) }),
+    };
+    seen = [];
+    reply = (at) => (at === 1 ? toolReply([{ id: 'p1', name: 'bring_it', input: {} }]) : textReply('봤어요.'));
+    await createTurnRunner(router, { files: { store, extractor }, features: { list: [feature], deps: { db: e.t.db, redis: e.redis, now: () => new Date(), router, connect: loadConnectSettings({}) } as unknown as FeatureDeps } })({ db: e.t.db, redis: e.redis }, userId, messageId);
+    expect(seen[0]!.files).toEqual([]);
+    expect(seen[1]!.files).toEqual(['image/jpeg']);
+  });
+
   it('답하지 않은 말의 첨부가 함께 실리고 다음 차례에는 이름 한 줄만 남는다', async () => {
     const userId = await newUser();
     await send(userId, '', ['영수증.jpg']);

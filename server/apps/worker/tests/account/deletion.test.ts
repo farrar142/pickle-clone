@@ -46,11 +46,15 @@ const FIXED: Record<string, Record<string, unknown>> = {
   peer_proposals: { kind: 'action', rows: [], status: 'open' },
   pending_actions: { kind: 'connect' },
   phonebook_links: { state: 'linked' },
+  phone_data_devices: { kind: 'alarm' },
+  phone_shares: { kind: 'calendar' },
   sms_sends: { outcome: 'sent' },
+  ticket_purchases: { kind: 'full' },
   permission_requests: { kind: 'permission' },
   phone_calls: { status: 'completed', number_source: 'user', kind: 'book' },
   reports: { kind: 'chat' },
   schedules: { kind: 'task', made_by: 'user' },
+  usage_periods: { period: 'week' },
   usage_tickets: { reason: 'onboarding' },
   vault_items: { kind: 'login' },
 };
@@ -157,7 +161,7 @@ const ALLOWED = {
   fk: ['invites.inviter_user_id', 'invites.used_by', 'peer_proposals.cancelled_by', 'sms_sends.user_id'],
   // FK 가 없는 사용자 열: 삭제 장부. `username` 은 저장한 로그인의 아이디다(행이 cascade).
   // `user_code` 는 기기 로그인 흐름의 확인 글자다(행이 cascade).
-  column: ['account_deletions.user_id', 'mcp_device_flows.user_code', 'vault_items.username'],
+  column: ['account_deletions.user_id', 'mcp_device_flows.user_code', 'staff_access_logs.target_user_id', 'vault_items.username'],
   table: [
     'account_deletions', // 장부
     'auth_flows', // 짧게 산다
@@ -167,6 +171,7 @@ const ALLOWED = {
     'pc_pairings', // approval->>'userId' 로 지운다
     'phone_blocks', 'phone_usage', // 명세상 남긴다
     'sms_sends', // 30일 뒤 worker 가 지운다
+    'staff_access_logs', // 열람 책임 기록. 1년 뒤 worker 가 지운다
     'users',
   ],
 };

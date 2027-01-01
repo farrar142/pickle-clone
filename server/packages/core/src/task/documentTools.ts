@@ -267,7 +267,7 @@ export function documentFeatureOf(env: NodeJS.ProcessEnv, send: typeof fetch = f
       const guides = await recent(deps, ctx.userId);
       return {
         tools: TOOLS,
-        guides: [...GUIDES, ...guides],
+        guides: [...GUIDES, ...guides], plain: guides.length === 0,
         startsTask: [...NAMES],
         run: async (calls) => calls.map((call) => ({ call, ok: false, text: '문서는 작업에서 만든다. 지금은 만들지 않았다. 만들었다고 말하지 않는다.' })),
       };
@@ -275,7 +275,8 @@ export function documentFeatureOf(env: NodeJS.ProcessEnv, send: typeof fetch = f
     taskTools: async (deps, ctx) => {
       if (!on(deps)) return null;
       const tasks = documentTasks(url!, send, deps, ctx);
-      return { ...tasks, guides: [...GUIDES, ...(await recent(deps, ctx.userId))] };
+      const lines = await recent(deps, ctx.userId);
+      return { ...tasks, guides: [...GUIDES, ...lines], plain: lines.length === 0 };
     },
   };
 }

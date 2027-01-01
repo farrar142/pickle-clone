@@ -7,3 +7,8 @@
 "NSSpeechRecognitionUsageDescription" = "話した内容を文字にするために使います。";
 "NSCalendarsFullAccessUsageDescription" = "端末のカレンダーを連携すると予定を読み取り、確認したものを作成・変更します。予定の内容はサーバーとモデル提供者を経由します。";
 "NSLocalNetworkUsageDescription" = "同じネットワーク上のテストサーバーに接続するために使います。";
+"NSRemindersFullAccessUsageDescription" = "許可すると、頼んだことに必要なときにリマインダーを読みます。読んだ内容はサーバーとモデル提供者を経由します。";
+"NSPhotoLibraryUsageDescription" = "許可すると、頼んだことに必要なときに写真の一覧を読み、選んだ写真をチャットに取り込みます。写真はサーバーとモデル提供者を経由します。";
+"NSAppleMusicUsageDescription" = "許可すると、頼んだことに必要なときにミュージックライブラリと最近の再生を読みます。読んだ内容はサーバーとモデル提供者を経由します。";
+"NSMotionUsageDescription" = "許可すると、頼んだことに必要なときに歩数を読みます。読んだ内容はサーバーとモデル提供者を経由します。";
+"NSAlarmKitUsageDescription" = "話したアラームの設定と解除、タイマーに使います。";

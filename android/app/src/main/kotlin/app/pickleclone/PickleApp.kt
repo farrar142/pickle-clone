@@ -34,6 +34,7 @@ import app.pickleclone.push.TaskProgressNotifier
 import app.pickleclone.protocol.PhonebookApi
 import app.pickleclone.ui.peer.AndroidPhonebook
 import app.pickleclone.ui.proactive.AndroidPhoneCalendar
+import app.pickleclone.ui.proactive.AndroidPhoneData
 import app.pickleclone.ui.peer.ContactsUi
 import app.pickleclone.ui.peer.PhonebookUi
 import app.pickleclone.ui.PcUi
@@ -184,6 +185,7 @@ open class PickleApp : Application() {
         }
         AppController(
             phoneCalendar = AndroidPhoneCalendar(this),
+            phoneData = AndroidPhoneData(this),
             api = api,
             sessions = sessions,
             store = store,

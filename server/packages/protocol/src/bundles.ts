@@ -3,6 +3,7 @@ import type { Bundle } from './bundle.js';
 import { PHONE_NUMBERS_CARD_BUNDLE } from './phonebookCard.js';
 import { SCREEN_CARD_BUNDLE } from './screens.js';
 import { MCP_ADD_CARD_BUNDLE } from './mcpCard.js';
+import { PROFILE_INTRO_CARD_BUNDLE } from './profile.js';
 import { PHONE_CALL_CARD_BUNDLE, PHONE_CALL_CARD_V2_BUNDLE, PHONE_CALL_CARD_V3_BUNDLE, PHONE_QUESTION_CARD_BUNDLE, PHONE_QUESTION_CARD_V2_BUNDLE } from './callBundles.js';
 import { PEER_CARD_BUNDLE, PEER_RESULT_BUNDLE, PEER_CARD_V2_BUNDLE, PEER_RESULT_V2_BUNDLE } from './peerBundles.js';
 import { BRIEFING_CARD_BUNDLE, CALENDAR_ADD_CARD_BUNDLE, CONNECT_CARD_BUNDLE, CONNECT_CARD_V2_BUNDLE, CALENDAR_ADD_CARD_V2_BUNDLE, CALENDAR_ADD_CARD_V3_BUNDLE, BRIEFING_CARD_V2_BUNDLE, OFFER_CARD_BUNDLE, MAIL_CHANGE_CARD_BUNDLE, MAIL_SEND_CARD_BUNDLE } from './proactiveBundles.js';
@@ -733,6 +734,7 @@ export const SERVER_BUNDLES: Readonly<Record<string, Bundle>> = {
   'screen-card@1': SCREEN_CARD_BUNDLE,
   'phone-numbers-card@1': PHONE_NUMBERS_CARD_BUNDLE,
   'mcp-add-card@1': MCP_ADD_CARD_BUNDLE,
+  'profile-intro-card@1': PROFILE_INTRO_CARD_BUNDLE,
 };
 
 /** 작업 카드가 가리키는 번들 참조. */

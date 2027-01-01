@@ -7,3 +7,8 @@
 "NSSpeechRecognitionUsageDescription" = "Used to turn what you say into text.";
 "NSCalendarsFullAccessUsageDescription" = "When you connect the phone calendar, events are read, and the ones you confirm are created or changed. Event contents pass through the server and the model provider.";
 "NSLocalNetworkUsageDescription" = "Used to connect to a test server on the same network.";
+"NSRemindersFullAccessUsageDescription" = "When allowed, reminders are read when a task needs them. What is read passes through the server and the model provider.";
+"NSPhotoLibraryUsageDescription" = "When allowed, the photo list is read when a task needs it and the chosen photos are brought into the chat. Photos pass through the server and the model provider.";
+"NSAppleMusicUsageDescription" = "When allowed, your music library and recently played songs are read when a task needs them. What is read passes through the server and the model provider.";
+"NSMotionUsageDescription" = "When allowed, your step count is read when a task needs it. What is read passes through the server and the model provider.";
+"NSAlarmKitUsageDescription" = "Used to set and turn off the alarms you ask for, and to run timers.";

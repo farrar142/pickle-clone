@@ -1,3 +1,4 @@
+import { promptClean } from '@pickle/core/base/sample.js';
 /** 생각: 그 사이 온 사용자의 말을 받고 모델을 한 번 부른다. */
 import { setTimeout as sleep } from 'node:timers/promises';
 import { eq, and } from 'drizzle-orm';
@@ -28,10 +29,17 @@ async function askedWith({ db, task }: Desk): Promise<string | null> {
   return (m?.body as { text?: string } | undefined)?.text || null;
 }
 
+/** 이 작업의 답과 기록을 개선용 표본에서 뺀다. */
+const spoil = ({ db, taskId }: Desk) => db.update(tasks).set({ sampleOk: false }).where(and(eq(tasks.id, taskId), eq(tasks.sampleOk, true)));
+
+/** 이 도구만 쓴 작업은 연결한 계정·휴대폰·기억·금고를 읽지 않았다. */
+const unread = (name: string): boolean => name in computerToolSet() || name in permissionToolSet() || name in declineToolSet() || name in progressToolSet();
+
 /** 모델을 부를 때마다 다시 만든다: 작업 중에 바뀐 자율 수준이 다음 호출부터 반영된다(둘째 조각 명세 §6). */
 async function systemNow(d: Desk, said: string): Promise<string> {
   const { db, userId, taskId, task, deps, pcMode, screen, vault, feature } = d;
   const [u] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+  if (d.peer) await spoil(d);
   // 부탁 작업의 프롬프트에는 기록·지난 작업·연 주소·대기 중 카드·비밀 목록·예외를 넣지 않는다.
   if (d.peer) {
     const [p] = await db.select({ name: pickles.name }).from(pickles).where(eq(pickles.userId, userId));
@@ -44,8 +52,10 @@ async function systemNow(d: Desk, said: string): Promise<string> {
   const [own] = await db.select({ allowQuote: tasks.allowQuote }).from(tasks).where(eq(tasks.id, taskId));
   const never = own?.allowQuote ? await neverTexts(db, userId, 'anyone') : [];
   const allowQuote = own?.allowQuote?.split('\n').filter((line) => !hitsNever(line, never)).join(' ');
+  const secrets = vault ? (await vaultSecrets(db, userId)).filter((s) => !(d.outside && s.kind === 'info')) : [];
+  if (pcMode || task.fromCallId || d.runId || !promptClean(feature.plainGuides, [records, addresses, waiting, appointments, secrets])) await spoil(d);
   return buildSystemPrompt({ said: languageOf(said) ?? u?.locale ?? 'ko', locale: u?.locale, ...(allowQuote ? { allowQuote } : {}), appointments, userName: u?.name ?? '사용자', pickleName, speechStyle, ...(d.usage ? { usage: d.usage } : {}), computer: true, progress: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: [...feature.guides, ...(d.attachments ? [ATTACHMENT_GUIDE] : [])], ...(task.fromCallId ? { fromCall: true } : {}), ...(pcMode ? { pc: true, pcTabs: d.pcTabs, ...(screen ? { screen } : {}), ...(deps.vault ? { pcSecrets: (await anywhereItems(db, userId, d.now())).map((i) => i.label) } : {}) } : {}), ...(deps.live && !pcMode ? { takeover: true } : {}), // 바깥 신호가 시작시킨 일에는 개인 정보를 싣지 않는다.
-    ...(vault ? { vault: { secrets: (await vaultSecrets(db, userId)).filter((s) => !(d.outside && s.kind === 'info')) } } : {}) });
+    ...(vault ? { vault: { secrets } } : {}) });
 }
 
 const toolsNow = (d: Desk) =>
@@ -88,6 +98,7 @@ export async function think(d: Desk, s: State): Promise<Step> {
     // 모델을 부르는 사이에는 한 번만 연다: 못 열면 모델이 잇고 다음에 다시 본다.
     d.askTried = true;
     s.pending = [userCall(s.seq)];
+    await spoil(d);
     return 'takeover';
   }
   const lang = languageOf(said);
@@ -112,6 +123,7 @@ export async function think(d: Desk, s: State): Promise<Step> {
   d.askTried = false;
   const before = s.messages.length;
   s.messages.push(...step.responseMessages);
+  if (!step.calls.every((c) => unread(c.name))) await spoil(d);
   s.truncated = step.truncated;
   if (step.calls.length === 0) {
     // 답을 만드는 사이에 넘겨받겠다고 했으면 그 답은 버리고 넘긴다. 다녀와서 다시 답한다.
@@ -126,6 +138,7 @@ export async function think(d: Desk, s: State): Promise<Step> {
       s.truncated = false;
       s.pending = [userCall(s.seq)];
       d.askTried = true;
+      await spoil(d);
       return 'takeover';
     }
     // 답을 만드는 사이에 온 말이 있으면 그 답은 버리고 말을 받아 다시 한다.
