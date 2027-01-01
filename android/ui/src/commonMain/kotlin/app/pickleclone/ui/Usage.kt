@@ -64,12 +64,11 @@ import app.pickleclone.ui.resources.usage_use_ticket
 import app.pickleclone.ui.resources.usage_wait_days
 import app.pickleclone.ui.resources.usage_wait_hours
 import app.pickleclone.ui.resources.usage_wait_minutes
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
@@ -145,11 +144,11 @@ class UsageUi(private val server: ProactiveServer, private val checkout: StoreCh
         val productId = order.productId
         if (productId != null && checkout != null) {
             // 창을 닫은 것은 실패가 아니다. 스토어의 오류는 구매 창이 알린다.
-            val owned = suspendCoroutine { done -> checkout.unfinished { done.resume(it) } }.firstOrNull { it.productId == productId }
+            val owned = firstAnswer(checkout::unfinished).firstOrNull { it.productId == productId }
             val earlier = owned?.let { confirm(checkout, it) ?: return false }
             // 다른 계정의 구매가 남아 있었으면 마저 확인해 끝내고 새로 산다.
             if (earlier == null || (!earlier.mine && earlier.status != "pending")) {
-                val bought = suspendCoroutine<StoreBought?> { done -> checkout.buy(productId, order.id) { done.resume(it) } } ?: return true
+                val bought = firstAnswer<StoreBought?> { checkout.buy(productId, order.id, it) } ?: return true
                 confirm(checkout, bought) ?: return false
             }
             orders.remove(kind)
@@ -161,7 +160,7 @@ class UsageUi(private val server: ProactiveServer, private val checkout: StoreCh
     /** 결제됐지만 서버에 못 알린 구매를 마저 확인한다. */
     suspend fun restorePurchases() {
         val store = checkout ?: return
-        for (bought in suspendCoroutine { done -> store.unfinished { done.resume(it) } }) confirm(store, bought)
+        for (bought in firstAnswer(store::unfinished)) confirm(store, bought)
     }
 
     /** 서버가 확인하지 못하면 null. */
@@ -207,6 +206,13 @@ fun rememberUsage(server: ProactiveServer?): UsageUi? {
         ui.refresh()
     }
     return ui
+}
+
+/** 결제 라이브러리는 답을 두 번 줄 수 있다. 처음 답만 받는다. */
+private suspend fun <T> firstAnswer(ask: ((T) -> Unit) -> Unit): T {
+    val answer = CompletableDeferred<T>()
+    ask { answer.complete(it) }
+    return answer.await()
 }
 
 private const val RESET_SLACK_MS = 1000L
