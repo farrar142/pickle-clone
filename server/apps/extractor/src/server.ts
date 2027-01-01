@@ -53,7 +53,7 @@ async function readBody(req: IncomingMessage, max: number): Promise<Uint8Array |
 export function createExtractorServer(deps: ServerDeps): Server {
   const limits = deps.limits ?? SERVER_LIMITS;
   const take = slots(limits.concurrent, limits.queued, limits.waitMs);
-  // 만들기는 동시에 1건만(명세 18 §3).
+  // 만들기·고치기는 동시에 1건만(명세 18 §3).
   const takeMake = slots(1, limits.queued, limits.waitMs);
   return createServer((req, res) => {
     const send = (status: number, value: unknown) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value));
@@ -63,7 +63,7 @@ export function createExtractorServer(deps: ServerDeps): Server {
     if (req.method !== 'POST' || !url.pathname.startsWith('/v1/') || !OPS.includes(op)) return void send(404, {});
     void (async () => {
       // 본문을 받기 전에 자리를 잡는다: 기다리는 요청의 파일이 메모리에 쌓이지 않는다.
-      const releaseMake = op === 'make' ? await takeMake() : () => {};
+      const releaseMake = op === 'make' || op === 'edit' ? await takeMake() : () => {};
       const releaseSlot = releaseMake && (await take());
       if (!releaseMake || !releaseSlot) {
         releaseMake?.();

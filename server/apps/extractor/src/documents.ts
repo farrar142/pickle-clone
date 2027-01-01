@@ -40,7 +40,7 @@ export function kindOf(bytes: Uint8Array, name: string): Kind {
 }
 
 const ENTITIES: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
-const unescapeXml = (s: string) =>
+export const unescapeXml = (s: string) =>
   s.replace(/&(#x?[0-9a-fA-F]+|\w+);/g, (all, e: string) => {
     if (e[0] !== '#') return ENTITIES[e] ?? all;
     const code = e[1] === 'x' ? Number.parseInt(e.slice(2), 16) : Number(e.slice(1));

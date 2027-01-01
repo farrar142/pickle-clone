@@ -6,7 +6,7 @@ import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, ne, sql } from 'dri
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { appendEvent, connectFlows, connections, pendingActions, syncJobs, users } from '@pickle/db';
 import { bumpShareVersion, publishEnvelope, type Envelope } from '@pickle/events';
-import { actionModes, availableProviders, parseActionModes, GOOGLE_SCOPES, NAVER_FLOW, NAVER_SITE, naverEmail, PEER_SHARES, unreadScopes, type ConnectionsResponse, type ConnectProvider, type GoogleStartResponse, type NaverFlowPayload, type WireConnection } from '@pickle/protocol';
+import { actionModes, availableProviders, parseActionModes, googleScopes, NAVER_FLOW, NAVER_SITE, naverEmail, PEER_SHARES, unreadScopes, type ConnectionsResponse, type ConnectProvider, type GoogleStartResponse, type NaverFlowPayload, type WireConnection } from '@pickle/protocol';
 import { itemBindBytes, verifyVaultSignature } from '@pickle/vault';
 import { GOOGLE_PROVIDER, NODE_FLOW, nodeGoogle } from '@pickle/core/connect/node.js';
 import type { AppContext } from '../app.js';
@@ -78,7 +78,7 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
       mailOn: row.mailOn,
       calendarOn: row.calendarOn,
       status: row.status,
-      granted: { mail: (row.granted as { mail?: boolean } | null)?.mail === true, mailWrite: (row.granted as { mailWrite?: boolean } | null)?.mailWrite === true, calendar: (row.granted as { calendar?: boolean } | null)?.calendar === true },
+      granted: { mail: (row.granted as { mail?: boolean } | null)?.mail === true, mailWrite: (row.granted as { mailWrite?: boolean } | null)?.mailWrite === true, calendar: (row.granted as { calendar?: boolean } | null)?.calendar === true, ...((row.granted as { drive?: boolean } | null)?.drive === true ? { drive: true } : {}) },
       sync: sync ? { status: sync.status, done: sync.done, total: sync.total } : null,
       peerShare: row.peerShare,
       actions: actionModes(row.actions),
@@ -150,7 +150,7 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
           definitions: node.definitions,
           provider: GOOGLE_PROVIDER,
           client: node.client,
-          params: { scope: GOOGLE_SCOPES.join(' '), access_type: 'offline', prompt: 'consent' },
+          params: { scope: googleScopes(settings).join(' '), access_type: 'offline', prompt: 'consent' },
           operatorState: randomToken(),
         })
         .catch(() => {
@@ -168,7 +168,7 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
       client_id: settings.clientId,
       redirect_uri: settings.redirectUri,
       response_type: 'code',
-      scope: GOOGLE_SCOPES.join(' '),
+      scope: googleScopes(settings).join(' '),
       access_type: 'offline',
       prompt: 'consent',
       state,

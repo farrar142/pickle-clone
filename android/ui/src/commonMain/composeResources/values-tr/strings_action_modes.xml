@@ -16,4 +16,6 @@
     <string name="mail_send_attachments">Ekler</string>
     <string name="mail_send_pick">Alıcı adresini seç</string>
     <string name="mail_send_failed">Posta gönderilemedi. Tekrar dokun</string>
+    <string name="action_drive_upload">Drive’a yükleme</string>
+    <string name="action_drive_edit">Drive belgesi düzenleme</string>
 </resources>

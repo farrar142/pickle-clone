@@ -247,7 +247,7 @@ describe('연결의 공개 범위', () => {
     for (const bad of [{ peerShare: 'all' }, { peerShare: true }, { mailOn: 'by_level' }]) expect((await patch(bad)).statusCode).toBe(400);
 
     // 동작별 설정(명세 21 §7): 처음 값은 초대 응답만 묻고, 보낸 칸만 바뀐다. 휴대폰 캘린더는 따로 둔다.
-    const defaults = { eventAdd: 'allow', eventChange: 'allow', eventDelete: 'allow', inviteReply: 'ask', mailOrganize: 'allow', mailTrash: 'ask' };
+    const defaults = { eventAdd: 'allow', eventChange: 'allow', eventDelete: 'allow', inviteReply: 'ask', mailOrganize: 'allow', mailTrash: 'ask', driveUpload: 'ask', driveEdit: 'ask' };
     for (const bad of [{ actions: {} }, { actions: { eventAdd: 'never' } }, { actions: { mailSend: 'allow' } }]) expect((await patch(bad)).statusCode).toBe(400);
     await patch({ actions: { eventAdd: 'ask' } });
     expect((await patch({ actions: { inviteReply: 'allow' } })).json()).toMatchObject({ actions: { ...defaults, eventAdd: 'ask', inviteReply: 'allow' } });

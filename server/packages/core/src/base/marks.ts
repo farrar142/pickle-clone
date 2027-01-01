@@ -33,7 +33,7 @@ export const markUpdate = (column: AnyPgColumn, m: Marks): { tainted?: true; out
 };
 
 /** 서버 컴퓨터·연결의 도구 가운데 바깥에서 온 글을 읽는 것(서버 컴퓨터에는 파일을 다시 읽는 도구가 없다). PC 도구의 표시는 PC 가 알려 준다. */
-export const readsOutside = (tool: string): boolean => tool.startsWith('browser_') || tool === 'look_up' || tool === 'open_attachment' || tool === 'find_attachments' || tool === 'find_phonebook' || tool.startsWith('mcp__') || tool.startsWith('partner_');
+export const readsOutside = (tool: string): boolean => tool.startsWith('browser_') || tool === 'look_up' || tool === 'open_attachment' || tool === 'find_attachments' || tool === 'find_phonebook' || tool === 'find_drive_files' || tool === 'read_drive_file' || tool.startsWith('mcp__') || tool.startsWith('partner_');
 
 /** `pcRead` 는 이 일이 PC 를 읽었다는 답을 받은 곳만 켠다. */
 export async function markTask(db: DbExecutor, taskId: string, { pcRead, ...marks }: Marks & { pcRead?: boolean }): Promise<void> {
