@@ -147,6 +147,8 @@ export async function peerLookUp(deps: FeatureDeps, userId: string, args: Connec
   const [u] = await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId)).limit(1);
   const timeZone = u?.timezone ?? DEFAULT_TIME_ZONE;
   const { kind, at, only, ...rest } = args;
+  // 휴대폰 연락처는 여기서 읽지 않는다(peer/phoneContacts).
+  if (kind === 'contacts') return [];
   if (kind !== 'availability') return searchConnections(deps, userId, { kind, ...rest }, timeZone, undefined, [], true);
   return availability(deps, userId, { at, only, from: rest.from, to: rest.to }, timeZone);
 }

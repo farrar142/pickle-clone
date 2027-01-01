@@ -38,6 +38,9 @@ import app.pickleclone.designsystem.PickleField
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.SectionTitle
 import app.pickleclone.designsystem.Text
+import app.pickleclone.protocol.setPhonebookPeerShare
+import app.pickleclone.ui.proactive.PeerShareRow
+import app.pickleclone.ui.resources.peer_share_hint_apps
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.Phonebook
 import app.pickleclone.protocol.PhonebookAccess
@@ -185,6 +188,20 @@ internal fun PhonebookPage(ui: PhonebookUi, book: Loader<Phonebook>) {
                 PickleButton(stringResource(Res.string.phonebook_open_settings), { ui.platform.openSettings() }, side, ButtonKind.Outline)
             }
             message?.let { ErrorBox(stringResource(it), side) }
+            val share = value.peerShare
+            val server = LocalProactive.current.server
+            if (share != null && server != null && value.devices.isNotEmpty()) {
+                PeerShareRow(share, !busy, side, Res.string.peer_share_hint_apps) { next ->
+                    busy = true
+                    message = null
+                    scope.launch {
+                        val r = server.sessions.authorized { server.api.setPhonebookPeerShare(it, next) }
+                        if (r !is ApiResult.Ok) message = Res.string.phonebook_failed
+                        busy = false
+                        book.reload()
+                    }
+                }
+            }
             value.devices.forEach { device ->
                 val name = if (device.current) stringResource(Res.string.phonebook_this_device) else device.model ?: stringResource(Res.string.phonebook_device)
                 ListRow(

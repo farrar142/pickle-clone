@@ -3,4 +3,5 @@
     <string name="peer_share_by_level">公開範囲に従う</string>
     <string name="peer_share_hint">予定やメールの原文は伝えず、そこから覚えたことだけ</string>
     <string name="peer_share_label">相手に話す</string>
+    <string name="peer_share_hint_apps">初対面の相手には話しません</string>
 </resources>

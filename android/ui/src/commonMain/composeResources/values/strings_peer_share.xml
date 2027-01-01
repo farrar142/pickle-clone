@@ -3,4 +3,5 @@
     <string name="peer_share_by_level">공개 범위에 따라</string>
     <string name="peer_share_hint">일정·메일 원문은 전하지 않고, 거기서 기억한 것만</string>
     <string name="peer_share_label">상대에게 말하기</string>
+    <string name="peer_share_hint_apps">처음 보는 사이에는 말하지 않음</string>
 </resources>

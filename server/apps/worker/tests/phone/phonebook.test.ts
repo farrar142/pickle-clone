@@ -1,4 +1,5 @@
 // 번호 연락처 찾기와 전화(명세 15 §6.3). 모델·음성은 가짜, 시계는 주입한다.
+import { peerPhoneContacts } from '@pickle/core/peer/phoneContacts.js';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cards, contacts, messages, peerErrands, pendingActions, phoneCalls, phonebookEntries, phonebookLinks, tasks, users } from '@pickle/db';
@@ -254,6 +255,18 @@ it('번호도 phonebookId 도 없는 전화는 연락처에서 먼저 찾고, �
   expect(await phones(userId)).toHaveLength(2);
   expect(await looked()).toHaveLength(2);
   expect(prompts()).not.toMatch(SECRET);
+});
+
+it('상대와 말하는 피클의 연락처 읽기는 말해도 되게 둔 때만 이름을 주고 번호는 주지 않는다(명세 21 §16.10)', async () => {
+  const userId = await newUser();
+  await entry(userId, '김민수', [MOBILE]);
+  const contacts = peerPhoneContacts(e.t.db, KEY);
+  expect([await contacts.shared(userId), await contacts.find(userId, '민수')]).toEqual([false, []]);
+  await e.t.db.update(users).set({ phoneContactsShare: 'by_level' }).where(eq(users.id, userId));
+  expect(await contacts.find(userId, '')).toEqual([]);
+  expect(await contacts.find(userId, '민수')).toEqual(['- 김민수']);
+  await e.t.db.update(users).set({ phoneContactsShare: 'never' }).where(eq(users.id, userId));
+  expect(await contacts.find(userId, '민수')).toEqual([]);
 });
 
 it('번호 카드는 이번에 말한 이름만 받고, 전화를 부탁한 말은 카드로 끝나지 않으며 같은 이름은 되묻는다', async () => {

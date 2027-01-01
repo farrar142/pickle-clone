@@ -407,13 +407,13 @@ private fun ConnectionRow(server: ProactiveServer, connection: Connection, sameS
 /** 이 연결에서 기억한 것을 상대에게 말할지(명세 18 §8). 라벨을 누르면 툴팁이 뜬다. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun PeerShareRow(share: String, enabled: Boolean, modifier: Modifier, onPick: (String) -> Unit) {
+internal fun PeerShareRow(share: String, enabled: Boolean, modifier: Modifier, hintText: StringResource = Res.string.peer_share_hint, onPick: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     val hint = rememberTooltipState(isPersistent = true)
     Column(modifier) {
         TooltipBox(
             positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-            tooltip = { PlainTooltip { SystemTextSize { Text(stringResource(Res.string.peer_share_hint)) } } },
+            tooltip = { PlainTooltip { SystemTextSize { Text(stringResource(hintText)) } } },
             state = hint,
         ) {
             Box(Modifier.heightIn(min = PickleTheme.sizes.touchTarget).clickable { scope.launch { hint.show() } }, Alignment.CenterStart) {

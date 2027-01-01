@@ -35,6 +35,7 @@ import app.pickleclone.protocol.connectUserMcp
 import app.pickleclone.protocol.disconnectMcp
 import app.pickleclone.protocol.mcpServers
 import app.pickleclone.protocol.setMcpAllowed
+import app.pickleclone.protocol.setMcpPeerShare
 import app.pickleclone.ui.SecureField
 import app.pickleclone.ui.rememberOpenLink
 import app.pickleclone.ui.resources.Res
@@ -56,6 +57,7 @@ import app.pickleclone.ui.resources.mcp_user_tool_list_close
 import app.pickleclone.ui.resources.mcp_user_tool_read
 import app.pickleclone.ui.resources.mcp_user_skipped
 import app.pickleclone.ui.resources.mcp_user_tools
+import app.pickleclone.ui.resources.peer_share_hint_apps
 import app.pickleclone.vault.Vault
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -183,6 +185,16 @@ internal fun McpServerRow(vault: Vault, target: McpServer, onChanged: () -> Unit
         Column(side, Arrangement.spacedBy(PickleTheme.spacing.sm)) {
             SecureField(token, { token = it }, stringResource(Res.string.mcp_token), secret = true, enabled = !attempt.busy)
             PickleButton(stringResource(Res.string.mcp_connect), { run { connectToken() } }, Modifier.fillMaxWidth(), enabled = !attempt.busy && token.isNotBlank())
+        }
+    }
+    val share = target.peerShare
+    if (target.status == "connected" && share != null) {
+        PeerShareRow(share, !attempt.busy, side, Res.string.peer_share_hint_apps) { next ->
+            run {
+                val r = server.sessions.authorized { server.api.setMcpPeerShare(it, target.id, next) }
+                if (r !is ApiResult.Ok) attempt.error = mcpError((r as? ApiResult.Failure)?.error?.code)
+                onChanged()
+            }
         }
     }
     val tools = target.readTools

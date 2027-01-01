@@ -36,7 +36,7 @@ data class McpUserConnect(val kind: String, val serverId: String? = null, val ur
 
 /** [status] 는 `none`·`connected`·`reconnect`, [auth] 는 `oauth`·`token`·`device`·`none`. */
 @Serializable
-data class McpServer(val id: String, val name: String, val auth: String, val status: String, val user: Boolean = false, val host: String? = null, val description: String? = null, val readTools: List<McpReadTool> = emptyList(), val skippedTools: Int = 0, val askTools: List<McpToolInfo> = emptyList())
+data class McpServer(val id: String, val name: String, val auth: String, val status: String, val user: Boolean = false, val host: String? = null, val description: String? = null, val readTools: List<McpReadTool> = emptyList(), val skippedTools: Int = 0, val askTools: List<McpToolInfo> = emptyList(), val peerShare: String? = null)
 
 @Serializable
 data class McpServers(val servers: List<McpServer> = emptyList())
@@ -56,6 +56,12 @@ suspend fun PickleApi.voicePreview(accessToken: String, voice: String, lang: Str
 
 suspend fun PickleApi.setPeerShare(accessToken: String, connectionId: String, peerShare: String): ApiResult<Unit> =
     patch("v1/connections/$connectionId", buildJsonObject { put("peerShare", peerShare) }.toString(), accessToken) { }
+
+suspend fun PickleApi.setMcpPeerShare(accessToken: String, serverId: String, peerShare: String): ApiResult<Unit> =
+    patch("v1/mcp/$serverId", buildJsonObject { put("peerShare", peerShare) }.toString(), accessToken) { }
+
+suspend fun PickleApi.setPhonebookPeerShare(accessToken: String, peerShare: String): ApiResult<Unit> =
+    patch("v1/phonebook", buildJsonObject { put("peerShare", peerShare) }.toString(), accessToken) { }
 
 suspend fun PickleApi.mcpServers(accessToken: String): ApiResult<McpServers> =
     get("v1/mcp/servers", accessToken) { WireJson.decodeFromString<McpServers>(it) }

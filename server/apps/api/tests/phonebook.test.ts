@@ -56,6 +56,18 @@ async function twoDevices(): Promise<[S, S]> {
 }
 
 describe('번호 연락처', () => {
+  it('남에게 말해도 되는지는 「말하지 않음」이 기본이고, 주소록이 다 지워지면 기본으로 돌아간다', async () => {
+    const [s] = await twoDevices();
+    const share = async () => ((await call(s, 'GET', '/v1/phonebook')).json() as { peerShare: string }).peerShare;
+    await sync(s, [who('1', '김민수', '010-1234-5678')]);
+    expect(await share()).toBe('never');
+    expect((await call(s, 'PATCH', '/v1/phonebook', { peerShare: 'friends' })).statusCode).toBe(400);
+    expect((await call(s, 'PATCH', '/v1/phonebook', { peerShare: 'by_level' })).statusCode).toBe(204);
+    expect(await share()).toBe('by_level');
+    await call(s, 'DELETE', `/v1/phonebook?deviceId=${s.deviceId}`);
+    expect(await share()).toBe('never');
+  });
+
   it('이름과 번호는 잠가 두고 서버가 잘라 저장한다', async () => {
     const s = await newSession(h);
     const numbers = Array.from({ length: 25 }, (_, i) => ({ number: `010-0000-${String(i).padStart(4, '0')}`, label: i ? 'x' : 'work', email: 'a@b.c' }));

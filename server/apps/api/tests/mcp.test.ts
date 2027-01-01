@@ -119,6 +119,10 @@ describe('OAuth 연결', () => {
 
     jobs.length = 0;
     const revoked = mcp.state().revoked;
+    const share = (peerShare: string) => h.app.inject({ method: 'PATCH', url: '/v1/mcp/notion', headers: bearer(s), payload: { peerShare } });
+    expect((await rows(s))[0]!.peerShare).toBe('never');
+    expect([(await share('friends')).statusCode, (await share('by_level')).statusCode]).toEqual([400, 204]);
+    expect((await rows(s))[0]!.peerShare).toBe('by_level');
     expect((await h.app.inject({ method: 'DELETE', url: '/v1/mcp/notion', headers: bearer(s) })).statusCode).toBe(204);
     expect(await rows(s)).toEqual([]);
     expect(jobs).toMatchObject([{ kind: 'mcp_release', userId: s.user.id, serverId: 'notion', revoke: true }]);
