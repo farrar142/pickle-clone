@@ -3,8 +3,8 @@ package app.pickleclone.ui.peer
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.ImageBitmap
 
-/** 초대를 바로 보낼 수 있는 메신저. */
-internal enum class InviteApp(val id: String) { KakaoTalk("com.kakao.talk"), Line("jp.naver.line.android") }
+/** 초대를 바로 보낼 수 있는 앱. */
+internal enum class InviteApp(val id: String) { KakaoTalk("com.kakao.talk"), Line("jp.naver.line.android"), Threads("com.instagram.barcelona") }
 
 /** 연락처 ID·링크를 앱 밖으로 내보낸다. */
 internal interface ShareOut {

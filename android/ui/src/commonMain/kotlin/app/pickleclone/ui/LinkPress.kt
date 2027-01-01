@@ -32,6 +32,8 @@ import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.cancel
 import app.pickleclone.ui.resources.link_blocked_body
 import app.pickleclone.ui.resources.link_blocked_title
+import app.pickleclone.ui.resources.link_call
+import app.pickleclone.ui.resources.link_call_title
 import app.pickleclone.ui.resources.link_mail
 import app.pickleclone.ui.resources.link_mail_title
 import app.pickleclone.ui.resources.link_open
@@ -62,6 +64,7 @@ internal fun rememberLinkPress(): (LinkTarget) -> Unit {
             dismiss = cancel, danger = target.suspicious,
         )
         is LinkTarget.Phone -> PickleConfirmDialog(stringResource(Res.string.link_sms_title), stringResource(Res.string.link_sms), { open("sms:${target.number}") }, close, message = target.number, dismiss = cancel)
+        is LinkTarget.Call -> PickleConfirmDialog(stringResource(Res.string.link_call_title), stringResource(Res.string.link_call), { open("tel:${target.number}") }, close, message = target.number, dismiss = cancel)
         is LinkTarget.Mail -> PickleConfirmDialog(stringResource(Res.string.link_mail_title), stringResource(Res.string.link_mail), { open("mailto:${target.address}") }, close, message = target.address, dismiss = cancel)
         is LinkTarget.Unsupported -> PickleConfirmDialog(stringResource(Res.string.link_blocked_title), confirm = null, onConfirm = {}, onDismiss = close, message = stringResource(Res.string.link_blocked_body) + "\n\n" + target.url)
     }

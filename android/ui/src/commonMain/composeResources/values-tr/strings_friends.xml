@@ -20,6 +20,7 @@
     <string name="invite_messenger">Mesajlaşma uygulaması</string>
     <string name="invite_kakao">KakaoTalk</string>
     <string name="invite_line">LINE</string>
+    <string name="invite_threads">Threads</string>
     <string name="invite_sms">SMS</string>
     <string name="invite_copy_link">Bağlantıyı kopyala</string>
     <string name="friend_request_send">Arkadaşlık isteği gönder</string>

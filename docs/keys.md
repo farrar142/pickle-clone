@@ -123,6 +123,7 @@ FCM 은 무료(Spark) 요금제에서 결제 수단 없이 된다([요금](https
 일회성 상품 두 개(한 장, 절반)만 판다. 구독은 없다. 상품 가격은 `TICKET_PRICE_FULL`·`TICKET_PRICE_HALF` 와 맞춘다.
 
 - Google Play: 콘솔에서 일회성 상품을 만들고, Android Publisher API 권한(주문 조회)이 있는 서비스 계정의 JSON 을 `PLAY_BILLING_SERVICE_ACCOUNT_JSON`, 패키지 이름을 `PLAY_BILLING_PACKAGE` 에 넣는다. 실시간 개발자 알림의 push 주소는 `<서버의 https 주소>/v1/usage/purchases/notify`.
+- 스토어 키 없이 구매 흐름을 보려면 `TICKET_STORE_PROVIDER=stub` 과 `STUB_ALLOW=1` 을 둔다(결제 없이 티켓을 준다. `start.sh` 가 빈 설정에 채운다). 운영에는 켜지 않는다.
 - App Store: 소모성 상품을 만들고, App Store Server API 키를 `APPSTORE_KEY_ID`·`APPSTORE_ISSUER_ID`·`APPSTORE_PRIVATE_KEY`, 번들 id 를 `APPSTORE_BUNDLE_ID` 에 넣는다. Server Notifications(V2) 주소는 위와 같다.
 
 ### 네이버 메일(애플리케이션 비밀번호)

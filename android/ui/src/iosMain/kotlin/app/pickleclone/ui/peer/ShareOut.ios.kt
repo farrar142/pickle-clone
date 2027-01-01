@@ -46,12 +46,15 @@ private val out = object : ShareOut {
 
     override fun send(app: InviteApp, card: ImageBitmap?, message: String) {
         // 카카오톡은 SDK 없이 글을 담아 바로 여는 공식 방법이 없어 공유 창이다. 그림도 함께 간다.
-        if (app != InviteApp.Line) return invite(card, message)
-        // LINE 의 공유 URL 은 글만 받는다.
+        if (app == InviteApp.KakaoTalk) return invite(card, message)
+        // LINE 과 Threads 의 주소는 글만 받는다.
         val text = (message as NSString).stringByAddingPercentEncodingWithAllowedCharacters(NSCharacterSet.characterSetWithCharactersInString(UNRESERVED)) ?: return share(message)
-        val url = NSURL.URLWithString("https://line.me/R/share?text=$text") ?: return share(message)
-        // 앱이 없으면 웹을 열지 않고 공유 창으로 간다.
-        UIApplication.sharedApplication.openURL(url, mapOf<Any?, Any>(UIApplicationOpenURLOptionUniversalLinksOnly to true)) { opened -> if (!opened) share(message) }
+        val threads = app == InviteApp.Threads
+        val address = if (threads) "https://www.threads.com/intent/post?text=$text" else "https://line.me/R/share?text=$text"
+        val url = NSURL.URLWithString(address) ?: return share(message)
+        // LINE 은 앱이 없으면 웹을 열지 않고 공유 창으로 간다. Threads 의 작성 주소는 웹에서도 글을 쓴다.
+        val options = if (threads) emptyMap<Any?, Any>() else mapOf<Any?, Any>(UIApplicationOpenURLOptionUniversalLinksOnly to true)
+        UIApplication.sharedApplication.openURL(url, options) { opened -> if (!opened) share(message) }
     }
 
     override fun sms(message: String) {

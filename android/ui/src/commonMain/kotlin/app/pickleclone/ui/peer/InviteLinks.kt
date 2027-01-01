@@ -31,7 +31,6 @@ import app.pickleclone.designsystem.ErrorBox
 import app.pickleclone.designsystem.ListRow
 import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.PickleTheme
-import app.pickleclone.designsystem.SectionTitle
 import app.pickleclone.designsystem.Text
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.CreatedInviteLink
@@ -44,6 +43,7 @@ import app.pickleclone.ui.resources.invite_kakao
 import app.pickleclone.ui.resources.invite_line
 import app.pickleclone.ui.resources.invite_messenger
 import app.pickleclone.ui.resources.invite_sms
+import app.pickleclone.ui.resources.invite_threads
 import app.pickleclone.ui.resources.error_save_failed
 import app.pickleclone.ui.resources.invite_link_create
 import app.pickleclone.ui.resources.invite_link_failed
@@ -108,7 +108,8 @@ fun InviteLinkButton(
         failed?.let { ErrorBox(it, side) }
         // 취소한 링크는 다시 내놓지 않는다.
         created?.takeIf { c -> links.value?.items.orEmpty().none { it.id == c.id && it.status != "active" } }?.let { link ->
-            if (!asLink) SectionTitle(stringResource(Res.string.invite_link_new))
+            // 초대 링크 화면에서는 구분선 없이 단추 바로 아래에 이름을 붙인다.
+            if (!asLink) Text(stringResource(Res.string.invite_link_new), side.fillMaxWidth(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
             InviteShare(out, link.url, side)
         }
     }
@@ -149,11 +150,16 @@ private fun InviteShare(out: ShareOut, url: String, modifier: Modifier) {
             Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
             QrImage(url, title)
         }
-        FlowRow(Modifier.padding(top = PickleTheme.spacing.sm), horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+        FlowRow(
+            Modifier.padding(top = PickleTheme.spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
+        ) {
             for (app in out.apps) {
                 val name = when (app) {
                     InviteApp.KakaoTalk -> Res.string.invite_kakao
                     InviteApp.Line -> Res.string.invite_line
+                    InviteApp.Threads -> Res.string.invite_threads
                 }
                 PickleButton(stringResource(name), { withCard { out.send(app, it, message) } }, kind = ButtonKind.Outline)
             }
