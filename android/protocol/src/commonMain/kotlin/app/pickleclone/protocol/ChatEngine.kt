@@ -55,6 +55,9 @@ data class ChatItem(
     /** 메일·일정 같은 바깥 내용이 든 피클의 말(명세 06 §6). */
     val external: Boolean get() = role == "pickle" && (body["external"] as? JsonPrimitive)?.content == "true"
 
+    /** 답이 도중에 끊긴 말풍선. */
+    val interrupted: Boolean get() = role == "pickle" && (body["interrupted"] as? JsonPrimitive)?.content == "true"
+
     /** 연락처에 없는 사람을 부탁받은 말. 아래에 「초대 링크 만들기」가 붙는다(명세 05 §4). */
     val offersInvite: Boolean get() = role == "pickle" && (body["invite"] as? JsonPrimitive)?.content == "true"
 
@@ -201,6 +204,8 @@ class ChatEngine(
     /** 보낸 말의 `message.ack` 를 기다리는 시간. 지나면 「확인 필요」다. */
     private val sendTimeout: suspend () -> Unit = { delay(10_000L) },
 ) : ChatSearch {
+    val memory: ChatMemory get() = cache
+
     private val _state = MutableStateFlow(ChatState())
     val state: StateFlow<ChatState> = _state.asStateFlow()
 
@@ -1107,7 +1112,18 @@ private const val QUOTE_LENGTH = 200
 @kotlinx.serialization.Serializable
 data class ChatSnapshot(val messages: List<WireMessage>)
 
-interface ChatCache {
+/** 화면이 기기에 두는 것: 쓰던 글과 마지막으로 본 자리. */
+interface ChatMemory {
+    fun draft(): String = ""
+
+    fun saveDraft(text: String) {}
+
+    fun readSeq(): Long = 0
+
+    fun saveReadSeq(seq: Long) {}
+}
+
+interface ChatCache : ChatMemory {
     fun load(): ChatSnapshot?
 
     fun save(snapshot: ChatSnapshot?)
@@ -1121,6 +1137,14 @@ interface ChatCache {
 
 /** [SessionStore] 에 JSON 으로 둔다. 깨졌거나 모르는 값이면 없는 것으로 친다. */
 class StoreChatCache(private val store: SessionStore) : ChatCache {
+    override fun draft(): String = store.chatDraft().orEmpty()
+
+    override fun saveDraft(text: String) = store.setChatDraft(text.ifEmpty { null })
+
+    override fun readSeq(): Long = store.chatReadSeq()?.toLongOrNull() ?: 0
+
+    override fun saveReadSeq(seq: Long) = store.setChatReadSeq(seq.toString())
+
     override fun load(): ChatSnapshot? = store.chatCache()?.let { runCatching { WireJson.decodeFromString(ChatSnapshot.serializer(), it) }.getOrNull() }?.takeIf { it.messages.isNotEmpty() }
 
     override fun save(snapshot: ChatSnapshot?) = store.setChatCache(snapshot?.let { WireJson.encodeToString(ChatSnapshot.serializer(), it) })

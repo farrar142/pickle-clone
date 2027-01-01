@@ -50,6 +50,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import app.pickleclone.designsystem.CardState
@@ -61,6 +62,9 @@ import app.pickleclone.designsystem.StatusCard
 import app.pickleclone.designsystem.Text
 import app.pickleclone.designsystem.isLargeText
 import app.pickleclone.protocol.ChatItem
+import app.pickleclone.protocol.ChatMemory
+import app.pickleclone.protocol.OlderHistory
+import androidx.compose.material3.Surface
 import app.pickleclone.protocol.ChatState
 import app.pickleclone.protocol.SendState
 import app.pickleclone.protocol.lastSendState
@@ -73,6 +77,12 @@ import app.pickleclone.ui.resources.call_start
 import app.pickleclone.ui.resources.card_band_choice
 import app.pickleclone.ui.resources.chat_ask_needed
 import app.pickleclone.ui.resources.chat_failed
+import app.pickleclone.ui.resources.answer_continue
+import app.pickleclone.ui.resources.answer_continue_message
+import app.pickleclone.ui.resources.answer_interrupted
+import app.pickleclone.ui.resources.suggest_dinner
+import app.pickleclone.ui.resources.suggest_news
+import app.pickleclone.ui.resources.suggest_schedule
 import app.pickleclone.ui.resources.chat_input_hint
 import app.pickleclone.ui.resources.chat_offline
 import app.pickleclone.ui.resources.chat_pending
@@ -120,6 +130,7 @@ fun ChatTab(
     /** 대화 알림을 꺼 두었다: 이름 옆에 종 표시를 둔다. */
     muted: Boolean = false,
     rejections: SendRejections = SendRejections(),
+    memory: ChatMemory = object : ChatMemory {},
 ) {
     val focus = LocalFocusManager.current
     val name = pickleName ?: appName()
@@ -175,7 +186,13 @@ fun ChatTab(
                 ChatWindowList(state, old, cards, onChoose, onRetry, window, Modifier.weight(1f).fillMaxWidth(), bubbleExtras)
             } else {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    ChatList(state, cards, onChoose, onRetry, focusCardId, onCardFocused, onLoadOlder, Modifier.fillMaxSize(), bubbleExtras, onDrag = { composing.also { if (it) focus.clearFocus() } })
+                    val continueText = stringResource(Res.string.answer_continue_message)
+                    val extras: @Composable (ChatItem) -> Unit = { item ->
+                        bubbleExtras(item)
+                        // 도중에 끊긴 답은 마지막 말일 때 이어서 답하게 한다.
+                        if (item.interrupted) InterruptedLine(onContinue = { onSend(continueText) }.takeIf { item.key == state.items.lastOrNull()?.key })
+                    }
+                    ChatList(state, cards, onChoose, onRetry, focusCardId, onCardFocused, onLoadOlder, Modifier.fillMaxSize(), extras, memory = memory, onDrag = { composing.also { if (it) focus.clearFocus() } })
                     if (old != null) WindowOpening(old, window.onClose)
                 }
             }
@@ -206,6 +223,7 @@ fun ChatTab(
                 )
             }
             ReplyBar()
+            if (showsSuggestions(state) && draft.isBlank()) SuggestionCards(onSend)
             if (attachments != null && tray != null) AttachmentTrayRow(tray, attachments)
             val onCall: (() -> Unit)? = if (startCall != null) {
                 {
@@ -311,6 +329,32 @@ internal fun MessageRow(item: ChatItem, state: ChatState, cards: CardsUi, onChoo
             if (item.unconfirmed) RetryLine(stringResource(Res.string.send_unconfirmed)) { item.clientId?.let(onRetry) }
             if (item.attachmentsMissing) Text(stringResource(Res.string.attach_missing), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
             else if (item.failed) RetryLine(stringResource(Res.string.chat_failed)) { item.clientId?.let(onRetry) }
+        }
+    }
+}
+
+@Composable
+private fun InterruptedLine(onContinue: (() -> Unit)?) {
+    Text(stringResource(Res.string.answer_interrupted), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
+    if (onContinue != null) PickleButton(stringResource(Res.string.answer_continue), onContinue, kind = ButtonKind.Outline)
+}
+
+/** 아직 아무 말도 안 한 채팅. */
+private fun showsSuggestions(state: ChatState) = state.loaded && state.window == null && state.older != OlderHistory.More &&
+    state.items.size <= 2 && state.items.all { it.role != "user" && it.kind == "text" }
+
+/** 빈 채팅의 할 만한 일. 누르면 그 말을 보낸다(명세 21 §16.2). */
+@Composable
+private fun SuggestionCards(onSend: (String) -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
+    ) {
+        for (res in listOf(Res.string.suggest_schedule, Res.string.suggest_dinner, Res.string.suggest_news)) {
+            val text = stringResource(res)
+            Surface(onClick = { onSend(text) }, shape = PickleTheme.shapes.card, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget).semantics { role = Role.Button }) {
+                Box(contentAlignment = Alignment.CenterStart) { Text(text, Modifier.padding(horizontal = PickleTheme.spacing.lg, vertical = PickleTheme.spacing.sm), style = MaterialTheme.typography.bodyMedium) }
+            }
         }
     }
 }

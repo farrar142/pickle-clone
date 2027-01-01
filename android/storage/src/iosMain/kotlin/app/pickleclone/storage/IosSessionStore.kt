@@ -48,7 +48,7 @@ class IosSessionStore(
 
     override fun clear() {
         if (file.get(ACCESS) != null) file.edit(mapOf(SIGNED_IN to "1"))
-        writeCache { listOf(ARCHIVE, CHAT).associateWith { null } }
+        writeCache { listOf(ARCHIVE, CHAT, DRAFT, READ_SEQ).associateWith { null } }
         file.edit(listOf(ACCESS, REFRESH, USER, READY, LOOK).associateWith { null })
     }
 
@@ -95,6 +95,14 @@ class IosSessionStore(
 
     override fun setChatCache(json: String?) = writeCache(CHAT, json)
 
+    override fun chatDraft(): String? = readCache(DRAFT)
+
+    override fun setChatDraft(text: String?) = writeCache(DRAFT, text)
+
+    override fun chatReadSeq(): String? = readCache(READ_SEQ)
+
+    override fun setChatReadSeq(seq: String?) = writeCache(READ_SEQ, seq)
+
     override fun bundleCache(): String? = readCache(BUNDLES)
 
     override fun setBundleCache(json: String?) = writeCache(BUNDLES, json)
@@ -117,6 +125,8 @@ class IosSessionStore(
         const val ARCHIVE = "archive_cache"
         const val CHAT = "chat_cache"
         const val BUNDLES = "bundle_cache"
+        const val DRAFT = "chat_draft"
+        const val READ_SEQ = "chat_read_seq"
         const val CONTACT = "pending_contact"
         const val INVITE = "pending_invite"
     }

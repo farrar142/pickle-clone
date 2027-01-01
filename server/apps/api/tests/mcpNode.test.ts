@@ -82,7 +82,7 @@ secrets.serve = (request) => {
 const deps = (): FeatureDeps => ({ db: h.t.db, redis: h.redis, vault: secrets, now: () => new Date(h.clock.now), queues: { computerQueue: {}, connect: { add: async (_n: string, data: ConnectJob) => void jobs.push(data) } } }) as never;
 const runJob = (job: ConnectJob) => feature.connectJobs![job.kind]!(deps(), job as never);
 
-async function connected() {
+async function connected(o: { follow?: boolean } = {}) {
   const s = await newSession(h);
   const userId = s.user.id;
   await h.t.db.insert(vaultKeys).values({ userId, keyId: `fake-${userId}`, signPk: 'x', logPk: 'x' });
@@ -93,9 +93,16 @@ async function connected() {
   const appVerifier = randomBytes(32).toString('base64url');
   const res = (await call('POST', '/v1/mcp/user-servers', { actionId: action!.id, appChallenge: createHash('sha256').update(appVerifier).digest('base64url') })).json<McpUserConnectResponse>();
   if (res.kind !== 'oauth') throw new Error(JSON.stringify(res));
-  const code = `fake-code-${userId}`;
-  secrets.grants.set(code, { sub: 'fake-sub', email: 'fake@provider.example', scope: 'notes' });
-  const back = await h.app.inject({ method: 'GET', url: `/v1/mcp/callback?${new URLSearchParams({ code, state: new URL(res.url).searchParams.get('state')! })}` });
+  let code = `fake-code-${userId}`;
+  let state = new URL(res.url).searchParams.get('state')!;
+  if (o.follow) {
+    // 노드를 거치지 않는 동의: 가짜 서버의 승인 화면이 코드를 돌려준다.
+    const approved = await fetch(res.url.replace(APP, dev.url), { redirect: 'manual' });
+    const returned = new URL(approved.headers.get('location')!);
+    code = returned.searchParams.get('code')!;
+    state = returned.searchParams.get('state')!;
+  } else secrets.grants.set(code, { sub: 'fake-sub', email: 'fake@provider.example', scope: 'notes' });
+  const back = await h.app.inject({ method: 'GET', url: `/v1/mcp/callback?${new URLSearchParams({ code, state })}` });
   jobs.length = 0;
   const done = await call('POST', '/v1/mcp/complete', { ticket: new URL(back.headers.location as string).searchParams.get('t'), appVerifier });
   expect(done.statusCode).toBe(204);
@@ -143,6 +150,35 @@ describe('노드를 거치는 MCP 앱', () => {
     secrets.refuseRefresh = 'invalid_grant';
     await expect(c.use()).rejects.toMatchObject({ reason: 'reconnect' });
     expect((await c.row())!.status).toBe('reconnect');
+  });
+
+  it('잠깐의 갱신 실패는 연결을 남기고, 함께 온 401 은 한 번만 갱신한다', async () => {
+    const c = await connected();
+    for (const job of jobs.splice(0)) await runJob(job);
+    unauthorized = 1;
+    secrets.refuseRefresh = 'temporarily_unavailable';
+    await expect(c.use()).rejects.toMatchObject({ reason: 'error' });
+    expect((await c.row())!.status).not.toBe('reconnect');
+
+    const before = secrets.nodeCalls.filter((n) => n === 'refresh').length;
+    unauthorized = 2;
+    await expect(Promise.all([c.use(), c.use()])).resolves.toHaveLength(2);
+    expect(secrets.nodeCalls.filter((n) => n === 'refresh')).toHaveLength(before + 1);
+  });
+
+  it('우리 정의를 받지 않는 노드면 토큰을 봉해 두고 요청마다 꺼내 쓴다', async () => {
+    // 다시 불러온 앱과 같은 모듈의 오류여야 알아본다.
+    const { VaultError } = await import('@pickle/vault');
+    vi.spyOn(secrets.connected, 'oauthBegin').mockRejectedValueOnce(new VaultError('not_allowed'));
+    const c = await connected({ follow: true });
+    expect((await c.row())!.keyRecord).not.toMatchObject({ kind: 'oauth' });
+    const released = () => secrets.calls.filter((x) => x.method === 'release').length;
+    const before = released();
+    const open = () => openMcp(deps() as never, { userId: c.userId, server: c.server, fetch: () => Promise.reject(new Error('갱신하지 않는다')), guard: settings.user, context: '시험' });
+    expect((await open()).token).not.toBe('');
+    await open();
+    expect(released()).toBe(before + 2);
+    expect((await c.row())!.status).not.toBe('reconnect');
   });
 
   it('도구를 읽지 못하면 연결을 지운다', async () => {

@@ -7,6 +7,8 @@ import type { CommandEnvelope, SignedMessage, VaultNodeInfo, VaultRecord } from 
 import type { ConnectedRecord, ConnectedVault, Definitions, DelegationPresence, MailAnswer, MailCall, ReleaseRequest, SecretVault, StoreRequest } from './vault.js';
 
 export interface EnclaveNodeVaultConfig {
+  /** [정의에 적는 출처, 폰이 여는 출처]. */
+  authorizeOpen?: Array<[string, string]>;
   /** `VAULT_GATE_URL` */
   url: string;
   /** 호출자(api 또는 worker)의 gate 토큰. 토큰마다 쓸 수 있는 경로가 다르다. */
@@ -88,6 +90,12 @@ export class EnclaveNodeVault implements SecretVault {
     this.base = config.url.replace(/\/+$/, '');
   }
 
+  /** 출처가 `authorizeOpen` 의 `from` 쪽이면 다른 쪽으로 바꾼다. */
+  private moved(url: string, from: 0 | 1): string {
+    const pair = this.config.authorizeOpen?.find((p) => url === p[from] || url.startsWith(`${p[from]}/`));
+    return pair ? `${pair[1 - from]}${url.slice(pair[from].length)}` : url;
+  }
+
   private async send(path: string, body?: string | Buffer): Promise<Response> {
     try {
       return await (this.config.fetch ?? fetch)(`${this.base}/v4/${path}`, {
@@ -127,6 +135,7 @@ export class EnclaveNodeVault implements SecretVault {
   }
 
   readonly connected: ConnectedVault = {
+    definedAuthorizeUrl: (url) => this.moved(url, 1),
     oauthBegin: (o) =>
       this.defined(o.definitions, async () => {
         const answer = await this.call<{ authorization_url: string; state: string }>('oauth/begin', {
@@ -138,7 +147,7 @@ export class EnclaveNodeVault implements SecretVault {
           params: o.params,
           operator_state: o.operatorState,
         });
-        return { authorizationUrl: text(answer.authorization_url), state: text(answer.state) };
+        return { authorizationUrl: this.moved(text(answer.authorization_url), 0), state: text(answer.state) };
       }),
     oauthComplete: (o) =>
       this.defined(o.definitions, () =>

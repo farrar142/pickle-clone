@@ -563,6 +563,7 @@ worker 가 지킨다. 항목이 `kind=card` 면 `field` 가 무엇이든 이 확
 
 ### vault-node 와 vault-gate
 
+- **시험 CA 이미지**: 가짜 제공사를 부르는 시험·스테이징에만 `test-ca.patch` 를 더 넣은 이미지를 `ghcr.io/<저장소>:vault-node-testca-…`(`tag.sh --test-ca`)로 따로 올린다. `CREDENTIAL_ENCLAVE_TEST_CA_FILE` 이 비면 더 믿는 CA 가 없다. 운영·기본 compose 는 가리키지 않는다(`scripts/ci/compose_check.sh`).
 - **vault-node 이미지**: 업스트림 고정 커밋에 `deploy/vault-node/prepare.sh` 로 패치와 같은 서비스 표를 얹어 `build/local.Dockerfile` 로 CI 가 만들어 `ghcr.io` 에 올린다. 태그는 `tag.sh`(커밋과 얹은 것의 해시)다. 이미지·설정이 같으면 배포해도 컨테이너가 다시 만들어지지 않아야 한다(다시 만들면 접근이 사라진다).
 - **vault-gate**: 앱 이미지의 작은 프로세스(`server/apps/vault-gate`). 호출자 토큰마다 아래 경로만 노드에 넘기고 나머지는 404 다. `transfer/*`·`close`·`boot`·`fill/complete`·`log-store/credentials` 는 누구에게도 넘기지 않는다. 호출자는 `Authorization: Bearer <토큰>` 을 싣고, 토큰이 없거나 틀려도 404 다. 호출은 8090, 기록 저장소 중계는 9000 포트다. 노드의 기록 저장소 요청은 `Host` 헤더를 바꾸지 않고(SigV4 서명 대상) MinIO 로 중계한다.
 
