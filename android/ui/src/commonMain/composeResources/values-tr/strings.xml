@@ -1413,4 +1413,6 @@
     <string name="notifications_marketing">Pazarlama iletileri</string>
     <string name="automations_reason_human">İnsan doğrulaması gerekiyor</string>
     <string name="takeover_full">Yer açılır açılmaz kontrol sana geçer</string>
+    <string name="call_expand">Genişlet</string>
+    <string name="phone_status_ringing">Açılması bekleniyor</string>
 </resources>
