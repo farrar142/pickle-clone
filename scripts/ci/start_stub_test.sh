@@ -92,6 +92,7 @@ row 문자 스텁
 row 그림 스텁
 row 읽기 스텁
 row MCP 스텁
+for k in 간편결제 티켓구매; do grep -q -- "^  $k *스텁  결제 없이 된다" "$dir/out" || fail "$k 이 결제 없이 된다고 알리지 않는다"; done
 row 전화 "연습 전화"
 grep -q '모델 *스텁  연습용 모델 · ' "$dir/out" || fail "쓰는 모델 이름이 없다"
 grep -q 'http://localhost:18420' "$dir/out" || fail "서버 주소가 localhost 가 아니다"
