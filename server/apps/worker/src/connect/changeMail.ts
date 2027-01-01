@@ -64,6 +64,8 @@ export interface MailChangePayload {
   items: MailItem[];
   /** 받은 편지함에도 되돌려 놓을 것(휴지통에서 되돌릴 때). */
   inbox?: string[];
+  /** 휴지통에 보내기 전의 폴더. 원래 폴더를 알려 주는 업체만. */
+  from?: Record<string, string>;
   undo?: true;
   /** 사용자가 뺀 줄의 `key`. api 가 승인하며 적는다. */
   exclude?: string[];
@@ -190,7 +192,7 @@ async function insertMailCard(
 async function apply(deps: FeatureDeps, userId: string, payload: MailChangePayload, context: string) {
   const sink = await openMailSink(deps, { userId, connectionId: payload.connectionId, context });
   const ids = payload.items.filter((i) => !payload.exclude?.includes(i.key)).map((i) => i.id);
-  const got = await sink.change(ids, payload.action, payload.label);
+  const got = await sink.change(ids, payload.action, payload.label, payload.from);
   const inbox = payload.inbox?.filter((id) => ids.includes(id)) ?? [];
   if (inbox.length) await sink.change(inbox, 'unarchive', null);
   return { ...got, wanted: ids.length };
@@ -214,6 +216,7 @@ async function direct(deps: FeatureDeps, userId: string, payload: MailChangePayl
     label: payload.label,
     items: changed,
     ...(payload.action === 'trash' && got.inbox.length ? { inbox: got.inbox } : {}),
+    ...(got.from ? { from: got.from } : {}),
     undo: true,
   };
   try {
@@ -346,10 +349,10 @@ async function close(deps: FeatureDeps, userId: string, actionId: string, from: 
   for (const env of envs) await publishEnvelope(deps.redis, userId, env);
 }
 
-/** 원래와 다른 곳으로 가거나 일부만 돌아간 것은 그대로 말한다. Outlook 은 원래 있던 폴더를 모른다. */
+/** 원래와 다른 곳으로 가거나 일부만 돌아간 것은 그대로 말한다. 폴더를 남기지 않은 Outlook 의 것은 받은 편지함으로 간다. */
 function undoneText(provider: string, payload: MailChangePayload, changed: string[], wanted: number): string {
   let moved = '';
-  if (provider === 'microsoft' && payload.action === 'untrash' && changed.some((id) => !payload.inbox?.includes(id))) moved = '받은 편지함으로 옮겨 ';
+  if (provider === 'microsoft' && payload.action === 'untrash' && changed.some((id) => !payload.inbox?.includes(id) && !payload.from?.[id])) moved = '받은 편지함으로 옮겨 ';
   if (provider === 'microsoft' && payload.action === 'archive') moved = '보관함으로 옮겨 ';
   return changed.length < wanted ? `${moved}${changed.length}통만 되돌렸어요` : `${moved}${UNDONE_TEXT}`;
 }

@@ -106,10 +106,10 @@ describe('Microsoft 연결', () => {
 
     const sink = await openMailSink(deps, o);
     expect(await sink.change(['m1', 'gone'], 'archive', null)).toEqual({ changed: ['m1'], inbox: ['m1'] });
-    expect(await sink.change(['m1'], 'trash', null)).toEqual({ changed: ['m1'], inbox: [] });
+    expect(await sink.change(['m1'], 'trash', null)).toMatchObject({ changed: ['m1'], inbox: [] });
     expect(await source.list({ box: 'trash', limit: 10 })).toEqual(['m1']);
     expect(await source.list({ box: 'all', limit: 10 })).not.toContain('m1');
-    expect(await sink.change(['m1'], 'untrash', null)).toEqual({ changed: ['m1'], inbox: [] });
+    expect(await sink.change(['m1'], 'untrash', null)).toMatchObject({ changed: ['m1'], inbox: [] });
     expect(await sink.change(['m1'], 'label_add', '업무')).toEqual({ changed: ['m1'], inbox: ['m1'] });
     expect(box.categories.map((c) => c.displayName)).toEqual(['업무']);
     await sink.change(['m1'], 'star', null);
@@ -128,6 +128,16 @@ describe('Microsoft 연결', () => {
     const made = box.mails.find((m) => m.subject === '큰 파일')!;
     expect(made.folder).toBe('sentitems');
     expect(Buffer.from(made.attachments![0]!.data).equals(Buffer.from(data))).toBe(true);
+  });
+
+  it('휴지통에서 되돌리면 원래 있던 폴더로 간다', async () => {
+    const { userId, account, row } = await connected();
+    const box = devOutlook(account);
+    box.mails.push(devMail({ id: 'sent1', subject: '보낸 것', body: '보냈어요', folder: 'sentitems' }));
+    const sink = await openMailSink(deps, { userId, connectionId: row.id, context: '시험' });
+    const got = await sink.change(['sent1'], 'trash', null);
+    await sink.change(['sent1'], 'untrash', null, got.from);
+    expect(box.mails.find((m) => m.id === 'sent1')!.folder).toBe('sentitems');
   });
 
   it('새 메일 확인은 위치 뒤의 것만 돌려준다', async () => {

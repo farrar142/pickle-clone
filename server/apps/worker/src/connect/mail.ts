@@ -73,6 +73,8 @@ export interface MailChange {
   changed: string[];
   /** [changed] 가운데 바꾸기 전에 받은 편지함에 있던 것. */
   inbox: string[];
+  /** `trash` 에서 바꾸기 전에 있던 폴더. `untrash` 에 돌려줘야 하는 업체만 낸다. */
+  from?: Record<string, string>;
   /** 새 라벨을 만들었다. */
   created?: true;
 }
@@ -118,8 +120,9 @@ export interface MailSink {
   send(mail: OutgoingMail): Promise<void>;
   /** 임시보관에 저장한다. */
   saveDraft(mail: OutgoingMail): Promise<void>;
-  /** 이미 그 상태인 메일은 건드리지 않는다. `label_delete` 는 새로 만든 라벨을 되돌릴 때만 쓴다. */
-  change(ids: string[], action: MailAction | 'label_delete', label: string | null): Promise<MailChange>;
+  /** [from] 은 `untrash` 가 돌려놓을 원래 폴더다.
+   * 이미 그 상태인 메일은 건드리지 않는다. `label_delete` 는 새로 만든 라벨을 되돌릴 때만 쓴다. */
+  change(ids: string[], action: MailAction | 'label_delete', label: string | null, from?: Record<string, string>): Promise<MailChange>;
 }
 
 export interface CalendarEvent {

@@ -368,7 +368,7 @@ export function outlookSink(baseUrl: string, call: AuthedFetch): MailSink {
       await deliver(`/me/messages/${id(made)}/send`, {});
     },
     saveDraft: async (mail) => void (await draft(mail)),
-    async change(ids, action, label) {
+    async change(ids, action, label, from) {
       const none = { changed: [], inbox: [] };
       if (action === 'label_create' || action === 'label_delete') {
         const found = await named(label!);
@@ -391,7 +391,7 @@ export function outlookSink(baseUrl: string, call: AuthedFetch): MailSink {
         archive: [(m) => m.parentFolderId === inbox, move('archive')],
         unarchive: [(m) => m.parentFolderId !== inbox && m.parentFolderId !== trash, move('inbox')],
         trash: [(m) => m.parentFolderId !== trash, move('deleteditems')],
-        untrash: [(m) => m.parentFolderId === trash, move('inbox')],
+        untrash: [(m) => m.parentFolderId === trash, (m) => move(from?.[m.id] ?? 'inbox')(m)],
         read: [(m) => !m.isRead, patch(() => ({ isRead: true }))],
         unread: [(m) => !!m.isRead, patch(() => ({ isRead: false }))],
         star: [(m) => !flagged(m), patch(() => ({ flag: { flagStatus: 'flagged' } }))],
@@ -406,7 +406,11 @@ export function outlookSink(baseUrl: string, call: AuthedFetch): MailSink {
       if (action === 'label_add' && !(await named(label!))) await create(label!);
       const todo = have.filter(op[0]);
       for (const m of todo) await op[1](m);
-      return { changed: todo.map((m) => m.id), inbox: todo.filter((m) => m.parentFolderId === inbox).map((m) => m.id) };
+      return {
+        changed: todo.map((m) => m.id),
+        inbox: todo.filter((m) => m.parentFolderId === inbox).map((m) => m.id),
+        ...(action === 'trash' ? { from: Object.fromEntries(todo.map((m) => [m.id, m.parentFolderId!])) } : {}),
+      };
     },
   };
 }
