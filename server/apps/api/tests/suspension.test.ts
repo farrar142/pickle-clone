@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { usageTickets, users } from '@pickle/db';
+import { calls, usageTickets, users } from '@pickle/db';
 import { claimSkipNotice, ensureUsage, isGone, releaseAccount, suspendAccount, usageStanding } from '@pickle/events';
 import { MemoryStore } from '@pickle/storage';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
@@ -17,7 +17,10 @@ describe('계정 정지', () => {
     const [user] = await h.t.db.select({ id: users.id }).from(users);
     const id = user!.id;
     const get = (url: string) => h.app.inject({ method: 'GET', url, headers: bearer(s) });
+    await h.t.db.insert(calls).values({ userId: id, kind: 'user', status: 'active' });
     expect(await suspendAccount(h.t.db, h.redis, id, '운영 규칙 위반')).toBe(true);
+    // 붙어 있는 통화는 세션을 끊어도 남으므로 닫는다.
+    expect((await h.t.db.select({ status: calls.status }).from(calls))[0]!.status).toBe('ended');
 
     const me = await get('/v1/me');
     expect(me.statusCode).toBe(403);

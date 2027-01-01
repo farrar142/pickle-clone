@@ -816,7 +816,7 @@ class AppController(
             is ApiResult.Ok -> route(r.value.onboardingStep)
             is ApiResult.Failure -> when {
                 r.status == 409 && r.error?.currentStep != null -> route(r.error?.currentStep.orEmpty())
-                r.status == 401 -> enterSignedIn()
+                r.status == 401 || r.error?.code == ACCOUNT_SUSPENDED -> enterSignedIn()
                 r.error?.code == "underage" -> _screen.value = Screen.Profile(UiError.Underage, minAge = r.error?.minAge)
                 r.error?.code == "offensive" -> _screen.value = onError(UiError.Offensive)
                 r.status == 400 -> _screen.value = onError(errorFor400())

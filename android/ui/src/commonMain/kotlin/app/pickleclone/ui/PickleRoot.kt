@@ -122,7 +122,7 @@ private fun Screens(controller: AppController, notifier: Notifier, vault: Vault?
             .drop(1).filter { !it }.collect { controller.checkSuspension() }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        if (screen is Screen.Chat || suspension != null) scope.launch { controller.checkSuspension() }
+        if (screen !is Screen.Loading || suspension != null) scope.launch { controller.checkSuspension() }
     }
     if (suspension != null) {
         LaunchedEffect(Unit) { calls?.calls?.end() }

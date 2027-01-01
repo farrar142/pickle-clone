@@ -3,6 +3,8 @@
 import { Redis } from 'ioredis';
 import { createDb, databaseUrlFromEnv } from '@pickle/db';
 import { releaseAccount, suspendAccount } from '@pickle/events';
+import { LiveKitRooms } from '@pickle/voice';
+import { loadCallSettings } from '@pickle/protocol';
 
 const [action, userId, ...reason] = process.argv.slice(2);
 if ((action !== 'suspend' && action !== 'unsuspend') || !userId || !process.env.REDIS_URL) {
@@ -11,8 +13,10 @@ if ((action !== 'suspend' && action !== 'unsuspend') || !userId || !process.env.
 }
 const handle = createDb(databaseUrlFromEnv(), { max: 1 });
 const redis = new Redis(process.env.REDIS_URL);
+// 통화를 켠 서버는 열린 통화의 방도 지운다.
+const { livekit } = loadCallSettings(process.env);
 try {
-  const found = action === 'suspend' ? await suspendAccount(handle.db, redis, userId, reason.join(' ')) : await releaseAccount(handle.db, userId);
+  const found = action === 'suspend' ? await suspendAccount(handle.db, redis, userId, reason.join(' '), new Date(), livekit ? new LiveKitRooms(livekit) : undefined) : await releaseAccount(handle.db, userId);
   console.log(found ? (action === 'suspend' ? '정지했어요' : '풀었어요') : '그 사용자가 없어요');
   if (!found) process.exitCode = 1;
 } finally {

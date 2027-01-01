@@ -142,7 +142,8 @@ export function startWorkers(o: WorkersOptions): Workers {
         const { data, queueName } = args[0] as { data?: { userId?: string }; queueName?: string };
         const userId = data?.userId;
         // 정지한 사용자의 작업 job 은 돌려서 다음 단계에서 닫는다. 버리면 도는 중으로 남는다.
-        if (userId && (await isGone(o.db, userId)) && !((queueName === QUEUE_COMPUTER || queueName === QUEUE_PC) && (await isSuspended(o.db, userId)))) return;
+        // 세팅은 돌린다: 버리면 풀어도 worker 를 다시 켤 때까지 멈춰 있다. 지켜보기의 확인은 새로 시작하는 일이라 버린다.
+        if (userId && (await isGone(o.db, userId)) && !((queueName === QUEUE_SETUP || ((queueName === QUEUE_COMPUTER || queueName === QUEUE_PC) && (data as ComputerJob).kind !== 'watch')) && (await isSuspended(o.db, userId)))) return;
         // job 의 모델 호출은 그 사용자의 사용량에서 깎는다. 깎지 않는 것은 부르는 자리가 `withoutUsage` 로 적는다(명세 21 §3).
         await (userId ? billUsage({ db: o.db, redis: o.redis, ...(o.now ? { now: o.now } : {}) }, userId, () => process(...args)) : process(...args));
       } finally {

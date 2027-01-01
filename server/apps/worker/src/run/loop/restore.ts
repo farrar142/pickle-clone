@@ -2,7 +2,7 @@
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { cards, permissionRequests, tasks, taskSteps } from '@pickle/db';
 import { PC_TAKEOVER_DISMISSED_TEXT, PC_TAKEOVER_DONE_TEXT, PC_TAKEOVER_TIMEOUT_TEXT, toolResultMessage } from '@pickle/agent';
-import { cancelRequested, declinesOption, patchCard } from '@pickle/events';
+import { cancelRequested, declinesOption, isSuspended, patchCard } from '@pickle/events';
 import { DISCONNECTED_TEXT, mcpPinOf } from '@pickle/core/mcp/cards.js';
 import { usedComputer } from '@pickle/core/schedule/taskRun.js';
 import { asOfHandoff, resumeNotice } from '../../base/history.js';
@@ -43,6 +43,7 @@ export function restoreEarly(d: Desk, s: State): void {
 const stepRows = (d: Desk) => d.db.select().from(taskSteps).where(eq(taskSteps.taskId, d.taskId)).orderBy(asc(taskSteps.seq));
 
 export async function restoreRest(d: Desk, s: State): Promise<void> {
+  if (await isSuspended(d.db, d.userId)) throw new Error('정지한 계정이다');
   const { request, resume } = d;
   if (request && resume && request.kind === 'pc') await fromPcWait(d, s);
   else if (request && resume?.pc && mcpPinOf(request)) await fromToolCard(d, s);
