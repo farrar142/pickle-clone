@@ -1,10 +1,10 @@
-// `FileExtractor` 의 여섯 일과 문서 만들기. 남기는 것 없이 결과만 돌려준다.
+// `FileExtractor` 의 여섯 일과 문서 만들기·고치기. 남기는 것 없이 결과만 돌려준다.
 import { capped, documentText, kindOf, type Kind } from './documents.js';
 import { ExtractFailure } from './error.js';
 import { pdfPageCount, pdfPages, pdfText, toJpeg } from './tools.js';
 import { inflate, listZip, readZip } from './zip.js';
 
-export const OPS = ['probe', 'text', 'list', 'entry', 'pages', 'image', 'make'] as const;
+export const OPS = ['probe', 'text', 'list', 'entry', 'pages', 'image', 'make', 'edit'] as const;
 export type Op = (typeof OPS)[number];
 
 export interface OpRequest {
@@ -66,5 +66,16 @@ export async function runOp(r: OpRequest): Promise<OpResult> {
     case 'make':
       // 만들기 라이브러리는 만들 때만 읽는다.
       return { bytes: await (await import('./make/index.js')).makeDocument(r.bytes) };
+    case 'edit': {
+      let body: { file?: unknown; edits?: unknown };
+      try {
+        body = JSON.parse(new TextDecoder().decode(r.bytes)) as typeof body;
+      } catch {
+        throw new ExtractFailure('unsupported');
+      }
+      if (typeof body?.file !== 'string') throw new ExtractFailure('unsupported');
+      const out = (await import('./edit.js')).editDocument(new Uint8Array(Buffer.from(body.file, 'base64')), body.edits);
+      return out instanceof Uint8Array ? { bytes: out } : { json: out };
+    }
   }
 }
