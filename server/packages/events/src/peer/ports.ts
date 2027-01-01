@@ -59,7 +59,7 @@ export interface PeerChange {
   errandId: string;
   /** 화면을 다시 맞출 사람들. 여기 없는 사람에게는 아무것도 내지 않는다. */
   userIds: string[];
-  kind: 'opened' | 'message' | 'question' | 'proposal' | 'resumed' | 'held' | 'closed' | 'appointment_cancelled';
+  kind: 'opened' | 'message' | 'question' | 'proposal' | 'resumed' | 'started' | 'held' | 'closed' | 'appointment_cancelled';
 }
 
 /** 용건 서비스의 트랜잭션 하나. */

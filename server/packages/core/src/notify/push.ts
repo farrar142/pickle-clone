@@ -38,14 +38,14 @@ export interface PeerPush extends PushOptions {
   errandId: string;
   /** 누르면 이 카드의 말풍선으로 간다. 카드가 없으면 빈 글. */
   cardId: string;
-  /** `ask` 는 질문·확인(상대마다 하루 한도). 앱에 보내는 값은 아니다. */
-  kind: 'ask' | 'result';
+  /** `ask` 는 질문·확인(상대마다 하루 한도), `start` 는 상대가 건 대화의 시작. 앱에는 `start` 만 알린다. */
+  kind: 'ask' | 'result' | 'start';
   title: string;
   body: string;
 }
 
 export function peerDataOf(p: PeerPush): PeerPushData {
-  return { type: 'peer', errandId: p.errandId, cardId: p.cardId, title: p.title, body: p.body };
+  return { type: 'peer', errandId: p.errandId, cardId: p.cardId, title: p.title, body: p.body, ...(p.kind === 'start' ? { start: '1' } : {}) };
 }
 
 /** 시한이 있는 알림의 남은 시간. 그 안에 기기에 닿지 않으면 FCM 이 버린다. 없으면 FCM 기본(4주). */

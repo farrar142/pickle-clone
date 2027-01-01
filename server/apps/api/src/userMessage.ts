@@ -7,6 +7,9 @@ import { markPending, postMessage, postMessageTx, publishEnvelope, toWireArtifac
 import type { AppContext } from './app.js';
 
 /** 대화가 열리는 온보딩 단계(자율 수준 고르기부터). */
+/** 말 하나의 최대 글자 수. */
+export const MAX_TEXT = 4000;
+
 const CHAT_STEPS = new Set(['autonomy', 'done']);
 
 export type SentMessage =
