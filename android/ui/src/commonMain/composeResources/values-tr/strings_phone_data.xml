@@ -5,10 +5,12 @@
     <string name="phone_data_allow_title">%1$s erişimine izin ver</string>
     <string name="phone_data_notice">Yalnızca bir iş gerektirdiğinde okunur. Okunanlar sunucudan ve model sağlayıcısından geçer.</string>
     <string name="phone_data_notice_alarm">İstediğin alarmları kurar ve kapatır, zamanlayıcı çalıştırır.</string>
+    <string name="phone_data_notice_location">Erişime izin verirseniz “yakınımda” soruları ve yol tarifi için mevcut konumunuz kullanılır. Konum sunucudan, model sağlayıcısından ve harita sağlayıcısından geçer. Sunucuda yalnızca en son konum tutulur ve kapattığınızda silinir.</string>
     <string name="phone_kind_alarm">Alarm ve zamanlayıcı</string>
     <string name="phone_kind_reminders">Anımsatıcılar</string>
     <string name="phone_kind_photos">Fotoğraf arşivi</string>
     <string name="phone_kind_music">Müzik</string>
     <string name="phone_kind_steps">Adım sayısı</string>
+    <string name="phone_kind_location">Konum</string>
     <string name="phone_kind_screen_time">Ekran süresi</string>
 </resources>

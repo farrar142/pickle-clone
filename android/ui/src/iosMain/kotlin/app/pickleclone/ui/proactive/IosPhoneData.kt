@@ -4,6 +4,8 @@ package app.pickleclone.ui.proactive
 
 import androidx.compose.runtime.Composable
 import app.pickleclone.protocol.PHONE_ALARM
+import app.pickleclone.protocol.PHONE_LOCATION
+import app.pickleclone.protocol.PhoneLocation
 import app.pickleclone.protocol.PHONE_MUSIC
 import app.pickleclone.protocol.PHONE_PHOTO_KIND
 import app.pickleclone.protocol.PHONE_REMINDERS
@@ -101,6 +103,10 @@ class IosPhoneData(private val alarms: AlarmBridge?) : PhoneDataPlatform {
     private val defaults get() = NSUserDefaults.standardUserDefaults
     private val photoDir = NSTemporaryDirectory() + "phone-photos/"
 
+    private val location by lazy { IosLocation() }
+
+    override suspend fun location(): PhoneLocation? = location.current()
+
     override var enabled: Set<String>
         get() = defaults.stringForKey(ENABLED)?.split(',')?.filter { it.isNotEmpty() }?.toSet().orEmpty()
         set(value) = defaults.setObject(value.joinToString(","), ENABLED)
@@ -112,7 +118,7 @@ class IosPhoneData(private val alarms: AlarmBridge?) : PhoneDataPlatform {
     override fun supports(kind: String) = when (kind) {
         PHONE_ALARM -> alarms?.supported() == true
         PHONE_STEPS -> CMPedometer.isStepCountingAvailable()
-        PHONE_REMINDERS, PHONE_PHOTO_KIND, PHONE_MUSIC, PHONE_SCREEN_TIME -> true
+        PHONE_REMINDERS, PHONE_PHOTO_KIND, PHONE_MUSIC, PHONE_SCREEN_TIME, PHONE_LOCATION -> true
         else -> false
     }
 
@@ -122,6 +128,7 @@ class IosPhoneData(private val alarms: AlarmBridge?) : PhoneDataPlatform {
         PHONE_PHOTO_KIND -> PHPhotoLibrary.authorizationStatusForAccessLevel(PH_READ_WRITE).toLong().let { it == PH_AUTHORIZED || it == PH_LIMITED }
         PHONE_MUSIC -> MPMediaLibrary.authorizationStatus().toLong() == MP_AUTHORIZED
         PHONE_STEPS -> CMPedometer.authorizationStatus().toLong() == CM_AUTHORIZED
+        PHONE_LOCATION -> location.allowed()
         else -> true
     }
 
@@ -135,6 +142,7 @@ class IosPhoneData(private val alarms: AlarmBridge?) : PhoneDataPlatform {
             PHONE_MUSIC -> MPMediaLibrary.requestAuthorization { done() }
             // 한 번 읽어야 권한 창이 뜬다.
             PHONE_STEPS -> CMPedometer().queryPedometerDataFromDate(date(now() - 60_000), NSDate()) { _, _ -> done() }
+            PHONE_LOCATION -> location.authorize(done)
             else -> done()
         }
     }

@@ -1,6 +1,7 @@
 package app.pickleclone.ui.proactive
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.AppOpsManager
 import android.app.usage.UsageEvents
@@ -29,6 +30,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.pickleclone.protocol.PHONE_ALARM
+import app.pickleclone.protocol.PHONE_LOCATION
+import app.pickleclone.protocol.PhoneLocation
 import app.pickleclone.protocol.PHONE_MUSIC
 import app.pickleclone.protocol.PHONE_PHOTO_KIND
 import app.pickleclone.protocol.PHONE_SCREEN_TIME
@@ -44,6 +47,8 @@ import app.pickleclone.protocol.phoneRange
 import app.pickleclone.protocol.screenOnMillis
 import app.pickleclone.protocol.stepsItem
 import app.pickleclone.ui.shrink
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
 import java.io.File
 import java.util.Calendar
 import kotlin.coroutines.resume
@@ -79,7 +84,7 @@ class AndroidPhoneData(private val context: Context) : PhoneDataPlatform {
         }
 
     override fun supports(kind: String) = when (kind) {
-        PHONE_ALARM, PHONE_PHOTO_KIND, PHONE_MUSIC, PHONE_SCREEN_TIME -> true
+        PHONE_ALARM, PHONE_PHOTO_KIND, PHONE_MUSIC, PHONE_SCREEN_TIME, PHONE_LOCATION -> true
         PHONE_STEPS -> sensors?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null
         else -> false
     }
@@ -94,6 +99,7 @@ class AndroidPhoneData(private val context: Context) : PhoneDataPlatform {
         }
         PHONE_MUSIC -> arrayOf(if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE)
         PHONE_STEPS -> if (Build.VERSION.SDK_INT >= 29) arrayOf(Manifest.permission.ACTIVITY_RECOGNITION) else emptyArray()
+        PHONE_LOCATION -> arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         else -> emptyArray()
     }
 
@@ -153,6 +159,17 @@ class AndroidPhoneData(private val context: Context) : PhoneDataPlatform {
             }
             manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
             waiting.invokeOnCancellation { manager.unregisterListener(listener) }
+        }
+    }
+
+    // 앱이 앞에 없으면 OS 가 위치를 주지 않는다. 대략만 허락해도 쓴다.
+    @SuppressLint("MissingPermission")
+    override suspend fun location(): PhoneLocation? = withTimeoutOrNull(SENSOR_WAIT_MS * 2) {
+        suspendCancellableCoroutine { waiting ->
+            LocationServices.getFusedLocationProviderClient(context)
+                .getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null)
+                .addOnSuccessListener { found -> waiting.resume(found?.let { PhoneLocation(it.latitude, it.longitude, it.accuracy.toDouble()) }) }
+                .addOnFailureListener { waiting.resume(null) }
         }
     }
 

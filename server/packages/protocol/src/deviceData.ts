@@ -3,8 +3,11 @@
 /** 휴대폰에서 읽는 것. */
 export const PHONE_READ_KINDS = ['reminders', 'photos', 'music', 'steps', 'screen_time'] as const;
 export type PhoneReadKind = (typeof PHONE_READ_KINDS)[number];
+/** 위치(명세 21 §16.29). `location_background` 는 앱을 닫아 둔 동안의 위치다. */
+export const PHONE_LOCATION = 'location';
+export const PHONE_LOCATION_BACKGROUND = 'location_background';
 /** 기기마다 켜는 것. `alarm` 은 알람·타이머다. */
-export const PHONE_KINDS = ['alarm', ...PHONE_READ_KINDS] as const;
+export const PHONE_KINDS = ['alarm', ...PHONE_READ_KINDS, PHONE_LOCATION, PHONE_LOCATION_BACKGROUND] as const;
 export type PhoneKind = (typeof PHONE_KINDS)[number];
 /** 남에게 말해도 되는지를 정하는 것. 일정은 캘린더를 켠 기기에서 읽는다. */
 export const PHONE_SHARE_KINDS = ['calendar', ...PHONE_READ_KINDS] as const;
@@ -46,6 +49,20 @@ export function parsePhoneItems(result: Record<string, unknown>): { items: Phone
     items.push({ ...(id ? { id } : {}), title, ...(detail ? { detail } : {}), ...(at && !Number.isNaN(Date.parse(at)) ? { at } : {}) });
   }
   return { items, truncated: result.truncated === true || result.items.length > PHONE_ITEM_LIMIT };
+}
+
+export interface PhoneLocation {
+  lat: number;
+  lng: number;
+  /** 미터. */
+  accuracy?: number;
+}
+
+/** 앱이 보낸 좌표. 지구 위의 값이 아니면 null. */
+export function parsePhoneLocation(result: Record<string, unknown>): PhoneLocation | null {
+  const { lat, lng, accuracy } = result;
+  if (typeof lat !== 'number' || typeof lng !== 'number' || !(Math.abs(lat) <= 90) || !(Math.abs(lng) <= 180)) return null;
+  return { lat, lng, ...(typeof accuracy === 'number' && accuracy >= 0 ? { accuracy: Math.min(accuracy, 1e6) } : {}) };
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
