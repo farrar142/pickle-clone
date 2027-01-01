@@ -45,9 +45,8 @@ export async function sendUserMessage(ctx: AppContext, userId: string, body: { t
   // 앱이 맡기지 못하고 가린 글만 보낸 것도 열린 카드가 있으면 같은 안내를 한다.
   const card = typed !== null || body.text.includes(LOGIN_CODE_MASK) ? await codeCard(ctx, userId) : undefined;
   const forCard = card === 'open';
-  // 카드가 막 닫힌 뒤에 번호만 적은 것도 남기지 않는다.
-  const late = card === 'recent' && typed?.masked === LOGIN_CODE_MASK;
-  const text = typed && (forCard || late) ? typed.masked : maskNamedLoginCode(body.text);
+  // 방금 닫힌 카드에 적은 번호도 가려서 남긴다.
+  const text = typed && card ? typed.masked : maskNamedLoginCode(body.text);
   if (text !== body.text) body = { text, ...(body.fromExplore ? { fromExplore: true as const } : {}) };
   const reply = { ...(replyTo === undefined ? {} : { replyTo }), ...(marks.tainted ? { tainted: true, outsideAt: marks.outsideAt } : {}) };
   // 말투 화면에서 고른 말은 모델에 기대지 않고 바로 저장한다. 말풍선이 앱에 돌아가기 전에 저장한다.
@@ -71,15 +70,16 @@ export async function sendUserMessage(ctx: AppContext, userId: string, body: { t
   return { ok: true, messageId: posted.message.id, enqueue: async () => void (posted.created && (await ctx.chatQueue.enqueueTurn(userId, posted.message.id))) };
 }
 
-/** 카드가 뜬 뒤 이만큼은 닫혔어도 번호만 적은 글을 가린다. */
+/** 카드가 뜨거나 닫힌 뒤 이만큼은 채팅에 적은 번호를 가린다. */
 const LATE_CODE_MS = 15 * 60_000;
 
 /** 답을 기다리는 인증번호 카드(`open`), 없으면 방금 떴던 것(`recent`). */
 async function codeCard(ctx: AppContext, userId: string): Promise<'open' | 'recent' | undefined> {
+  const since = new Date(Date.now() - LATE_CODE_MS);
   const cards = await ctx.db
     .select({ status: permissionRequests.status })
     .from(permissionRequests)
-    .where(and(eq(permissionRequests.userId, userId), eq(permissionRequests.kind, 'vault'), sql`${permissionRequests.vault}->>'form' = 'code'`, or(eq(permissionRequests.status, 'open'), gt(permissionRequests.createdAt, new Date(Date.now() - LATE_CODE_MS)))));
+    .where(and(eq(permissionRequests.userId, userId), eq(permissionRequests.kind, 'vault'), sql`${permissionRequests.vault}->>'form' = 'code'`, or(eq(permissionRequests.status, 'open'), gt(permissionRequests.createdAt, since), gt(permissionRequests.answeredAt, since))));
   return cards.some((c) => c.status === 'open') ? 'open' : cards.length > 0 ? 'recent' : undefined;
 }
 

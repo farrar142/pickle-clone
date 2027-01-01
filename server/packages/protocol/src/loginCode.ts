@@ -11,8 +11,10 @@ const UNIT_AFTER = /^\s?(?:원|만\s?원|천\s?원|억|円|元|달러|%|개|명|
 const MONEY_BEFORE = /[$₩¥€₺]\s?$/;
 /** 글 전체가 영문·숫자가 섞인 번호 하나인 꼴. 숫자가 셋은 있어야 한다(「iphone15」는 아니다). */
 const LONE_TOKEN = /^(?=(?:[A-Z-]*\d){3})[A-Z0-9-]{4,10}$/i;
-/** 번호 말고 남는 글이 이만큼이면 번호를 건네는 말로 본다(「482913이야」, 「여기 482913」). */
-const SHORT_REST = 10;
+/** 번호 말고 남는 글이 건네는 말뿐이면 번호로 본다(「482913이야」, 「여기 482913」). */
+const HANDOVER = /^(?:여기|이거|자|요|이야|야|이에요|에요|예요|입니다|이요|왔어|왔습니다|넣어줘|넣어주세요|here|its|です|だよ|だ|これ|这是|這是|是|işte)*$/i;
+/** 인증번호가 아닌 번호. */
+const OTHER_NUMBER = /(?:주문|예약|전화|계좌|운송장|우편)\s*(?:번호|코드)|\b(?:order|phone|booking|zip|postal)\s+(?:number|code)\b/i;
 
 export const LOGIN_CODE_MASK = '••••';
 
@@ -30,7 +32,7 @@ export function typedLoginCode(text: string): TypedCode | null {
     const digits = found[0];
     const before = t.slice(0, found.index);
     const after = t.slice(found.index + digits.length);
-    if ((before + after).replace(/[\s.,!~]/g, '').length > SHORT_REST && !CARD_WORDS.test(t) && !NAMED.test(t)) return null;
+    if (!HANDOVER.test((before + after).replace(/[\s.,!~:：'’=]/g, '')) && (OTHER_NUMBER.test(t) || !(CARD_WORDS.test(t) || NAMED.test(t)))) return null;
     return { code: digits.replace(/[ -]/g, ''), masked: before + LOGIN_CODE_MASK + after };
   }
   return LONE_TOKEN.test(t) ? { code: t, masked: LOGIN_CODE_MASK } : null;

@@ -11,7 +11,8 @@ private val CARD_WORDS = Regex("(?:번호|코드|\\bcode\\b|コード|番号|驗
 private val UNIT_AFTER = Regex("^\\s?(?:원|만\\s?원|천\\s?원|억|円|元|달러|%|개|명|년|won\\b|dollars?\\b|TL\\b)", RegexOption.IGNORE_CASE)
 private val MONEY_BEFORE = Regex("[$₩¥€₺]\\s?$")
 private val LONE_TOKEN = Regex("(?=(?:[A-Za-z-]*[0-9]){3})[A-Za-z0-9-]{4,10}")
-private const val SHORT_REST = 10
+private val HANDOVER = Regex("(?:여기|이거|자|요|이야|야|이에요|에요|예요|입니다|이요|왔어|왔습니다|넣어줘|넣어주세요|here|its|です|だよ|だ|これ|这是|這是|是|işte)*", RegexOption.IGNORE_CASE)
+private val OTHER_NUMBER = Regex("(?:주문|예약|전화|계좌|운송장|우편)\\s*(?:번호|코드)|\\b(?:order|phone|booking|zip|postal)\\s+(?:number|code)\\b", RegexOption.IGNORE_CASE)
 
 const val LOGIN_CODE_MASK = "••••"
 
@@ -27,8 +28,8 @@ fun typedLoginCode(text: String): TypedCode? {
     if (found != null) {
         val before = t.substring(0, found.range.first)
         val after = t.substring(found.range.last + 1)
-        val rest = (before + after).filterNot { it.isWhitespace() || it in ".,!~" }
-        if (rest.length > SHORT_REST && !CARD_WORDS.containsMatchIn(t) && !NAMED.containsMatchIn(t)) return null
+        val rest = (before + after).filterNot { it.isWhitespace() || it in ".,!~:：'’=" }
+        if (!HANDOVER.matches(rest) && (OTHER_NUMBER.containsMatchIn(t) || !(CARD_WORDS.containsMatchIn(t) || NAMED.containsMatchIn(t)))) return null
         return TypedCode(found.value.filterNot { it == ' ' || it == '-' }, before + LOGIN_CODE_MASK + after)
     }
     return if (LONE_TOKEN.matches(t)) TypedCode(t, LOGIN_CODE_MASK) else null
