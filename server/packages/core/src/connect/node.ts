@@ -3,15 +3,13 @@
 import { and, eq } from 'drizzle-orm';
 import { connections } from '@pickle/db';
 import type { GoogleSettings } from '@pickle/protocol';
-import { oauthDefinitions, VaultError, type ConnectedVault, type Definitions, type SecretVault, type VaultRecord } from '@pickle/vault';
+import { grantGone, oauthDefinitions, VaultError, type ConnectedVault, type Definitions, type SecretVault, type VaultRecord } from '@pickle/vault';
 import type { FeatureDeps } from '../base/feature.js';
 import type { AuthedFetch } from './authed.js';
 import { ConnectionClosed } from './closed.js';
 import { markReconnect } from './reconnect.js';
 
 const TIMEOUT_MS = 20_000;
-/** 제공자가 이 말로 거절한 갱신은 다시 동의해야 한다. */
-const GONE_GRANT = new Set(['invalid_grant', 'invalid_refresh_token', 'token_revoked', 'token_expired']);
 
 export const GOOGLE_PROVIDER = 'google_workspace';
 /** 노드가 교환하는 연결 흐름의 표시. PKCE 를 노드가 들어 흐름 행에 verifier 가 없다. */
@@ -46,7 +44,7 @@ export function nodeGoogle(google: GoogleSettings | null, vault: SecretVault | n
 export async function closedBy(deps: Pick<FeatureDeps, 'db' | 'redis' | 'push'>, o: { userId: string; connectionId: string }, e: unknown): Promise<never> {
   if (!(e instanceof VaultError)) throw e;
   if (e.code === 'delegation_absent') throw new ConnectionClosed('locked');
-  if (e.code === 'record_invalid' || e.code === 'key_mismatch' || (e.code === 'refresh_failed' && GONE_GRANT.has(e.providerError ?? ''))) {
+  if (e.code === 'record_invalid' || e.code === 'key_mismatch' || grantGone(e)) {
     await markReconnect(deps, o);
     throw new ConnectionClosed('reconnect');
   }

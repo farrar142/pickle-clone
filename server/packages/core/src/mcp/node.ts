@@ -1,9 +1,10 @@
 // 금고가 켜진 서버에서 OAuth 로 붙는 MCP 앱은 노드가 토큰을 들고 요청을 보낸다(명세 03 §11).
 // 앱마다 정의 하나를 만들어 준다. 노드가 받는 주소(포트 없는 https)가 아니거나 우리 정의를 받지 않는 노드면 쓰지 않는다.
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { and, eq } from 'drizzle-orm';
 import { mcpConnections, vaultKeys } from '@pickle/db';
-import { oauthDefinitions, VaultError, type ConnectedVault, type Definitions, type SecretVault, type VaultRecord } from '@pickle/vault';
+import { grantGone, oauthDefinitions, VaultError, type ConnectedVault, type Definitions, type SecretVault, type VaultRecord } from '@pickle/vault';
 import type { McpFetch } from './client.js';
 import { McpClosed } from './closed.js';
 import type { McpAccessDeps } from './connection.js';
@@ -75,9 +76,23 @@ export async function nodeMcpFetch(
   const closed = async (e: unknown): Promise<never> => {
     if (!(e instanceof VaultError)) throw e;
     if (e.code === 'delegation_absent') throw new McpClosed('locked');
-    if (e.code === 'record_invalid' || e.code === 'key_mismatch' || e.code === 'refresh_failed') return reconnect();
+    if (e.code === 'record_invalid' || e.code === 'key_mismatch' || grantGone(e)) return reconnect();
     throw new McpClosed('error');
   };
+
+  // 갱신 토큰이 한 번만 쓰이는 서버가 있어 연결 행을 잠그고 갱신한다. 그사이 남이 갱신했으면 그 기록을 쓴다.
+  const renew = (stale: NodeMcpRecord): Promise<NodeMcpRecord> =>
+    deps.db.transaction(async (tx) => {
+      const [now] = await tx.select().from(mcpConnections).where(where).for('update');
+      if (!now?.keyRecord) throw new McpClosed('gone');
+      if (now.status === 'reconnect') throw new McpClosed('reconnect');
+      const current = now.keyRecord as NodeMcpRecord;
+      if (!isDeepStrictEqual(current, stale)) return current;
+      const next = await node.refresh({ userId: o.userId, context: o.context, ...parts(current, o.server, deps.env) });
+      const renewed = { ...next.record, mcp: current.mcp };
+      await tx.update(mcpConnections).set({ keyRecord: renewed }).where(where);
+      return renewed;
+    });
 
   return async (input, init = {}) => {
     const method = (init.method ?? 'GET').toUpperCase();
@@ -95,9 +110,7 @@ export async function nodeMcpFetch(
       let answer = await send();
       if (answer.status === 401) {
         if (!record.mcp.refresh) return await reconnect();
-        const next = await node.refresh({ userId: o.userId, context: o.context, ...parts(record, o.server, deps.env) });
-        record = { ...next.record, mcp: record.mcp };
-        await deps.db.update(mcpConnections).set({ keyRecord: record }).where(where);
+        record = await renew(record);
         answer = await send();
       }
       // 옮겨 가라는 답은 따르지 않는다: 허용한 주소가 아니면 노드도 보내지 않는다.
