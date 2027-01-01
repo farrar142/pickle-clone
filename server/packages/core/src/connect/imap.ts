@@ -415,6 +415,10 @@ export const nodeNaver = (deps: Pick<FeatureDeps, 'vault' | 'connect'>): boolean
 export async function openAppPassword(deps: PasswordDeps, o: { userId: string; record: VaultRecord; bind: string; signPk: string; keyId: string; context: string }): Promise<string> {
   const bytes = itemBindBytes({ userId: o.userId, recordIds: [o.record.id], sites: [NAVER_SITE], allowPlain: false });
   if (o.record.key_id !== o.keyId || !verifyVaultSignature(o.signPk, bytes, o.bind)) throw new ConnectionClosed('reconnect');
+  return releaseRecord(deps, o);
+}
+
+async function releaseRecord(deps: PasswordDeps, o: { userId: string; record: VaultRecord; context: string }): Promise<string> {
   if (!deps.vault) throw new ConnectionClosed('error');
   try {
     const record = { ...(o.record as NaverRecord) };
@@ -434,7 +438,7 @@ type OpenDeps = Pick<FeatureDeps, 'db' | 'redis' | 'push' | 'connect' | 'vault'>
 export async function openNaverPassword(deps: OpenDeps, o: { userId: string; connectionId: string; context: string }): Promise<{ email: string; password: string }> {
   const [row] = await deps.db.select().from(connections).where(and(eq(connections.id, o.connectionId), eq(connections.userId, o.userId), eq(connections.provider, 'naver'))).limit(1);
   if (!row || row.status === 'disconnecting') throw new ConnectionClosed('gone');
-  if (row.status === 'reconnect' || !row.keyRecord || !row.bind) throw new ConnectionClosed('reconnect');
+  if (row.status === 'reconnect' || !row.keyRecord || (!row.bind && !row.serverSealed)) throw new ConnectionClosed('reconnect');
   // 노드를 거치기 전에 저장한 연결은 옮기지 않고 다시 연결하게 한다(명세 03 §11).
   if (nodeNaver(deps) && !(row.keyRecord as NaverRecord).release) {
     await markReconnect(deps, o);
@@ -443,7 +447,12 @@ export async function openNaverPassword(deps: OpenDeps, o: { userId: string; con
   const [key] = await deps.db.select().from(vaultKeys).where(eq(vaultKeys.userId, o.userId)).limit(1);
   try {
     if (!key) throw new ConnectionClosed('reconnect');
-    const password = await openAppPassword(deps, { userId: o.userId, record: row.keyRecord as VaultRecord, bind: row.bind, signPk: key.signPk, keyId: key.keyId, context: o.context });
+    const record = row.keyRecord as VaultRecord;
+    // 서버가 만든 기록에는 앱의 서명이 없다. 그 밖에는 서명을 확인한 뒤에만 연다.
+    if (row.serverSealed && record.key_id !== key.keyId) throw new ConnectionClosed('reconnect');
+    const password = row.serverSealed
+      ? await releaseRecord(deps, { userId: o.userId, record, context: o.context })
+      : await openAppPassword(deps, { userId: o.userId, record, bind: row.bind!, signPk: key.signPk, keyId: key.keyId, context: o.context });
     return { email: row.accountEmail, password };
   } catch (e) {
     if (e instanceof ConnectionClosed && e.reason === 'reconnect') await markReconnect(deps, o);

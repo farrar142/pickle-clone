@@ -44,6 +44,8 @@ export interface ConnectSettings {
   naverImap: { host: string; port: number; plain: boolean };
   /** 처음부터 TLS(465). `plain` 은 가짜 SMTP 전용이고 조건은 IMAP 과 같다. */
   naverSmtp: { host: string; port: number; plain: boolean };
+  /** 「피클에게 설정 맡기기」(명세 21 §10). `NAVER_SETUP_ENABLED=1` 일 때만 있다. */
+  naverSetup?: { mailSettingsUrl: string; securityUrl: string };
   /** 읽는 모델이 될 수 있는 공급자(명세 06 §7). */
   personalDataProviders: string[];
 }
@@ -80,6 +82,14 @@ export function loadConnectSettings(env: Record<string, string | undefined>): Co
       port: Number.isInteger(smtpPort) && smtpPort > 0 ? smtpPort : 465,
       plain: get('DEV_IMAP_ALLOW') === '1' && smtpHost !== NAVER_SMTP_DEFAULT_HOST,
     },
+    ...(get('NAVER_SETUP_ENABLED') === '1'
+      ? {
+          naverSetup: {
+            mailSettingsUrl: get('NAVER_SETUP_MAIL_URL', 'https://mail.naver.com/v2/settings/smtp/imap'),
+            securityUrl: get('NAVER_SETUP_SECURITY_URL', 'https://nid.naver.com/user2/help/myInfoV2?lang=ko_KR'),
+          },
+        }
+      : {}),
     personalDataProviders: [
       ...get('PERSONAL_DATA_PROVIDERS', 'local').split(',').map((s) => s.trim()).filter(Boolean),
       // 가짜 모델 서버(개발·스테이징)를 쓰면 기본 공급자에게 간 것이 밖으로 나가지 않는다.
@@ -121,6 +131,8 @@ export interface ConnectionsResponse {
   reader?: ReaderModel;
   /** 네이버 비밀번호를 보안 서버가 드는 서버다. 앱은 `app_password` 기록을 만든다. */
   naverNode?: boolean;
+  /** 네이버 메일 설정을 맡길 수 있다. `taskId` 는 지금 도는 설정 작업(그만두기에 쓴다). */
+  naverSetup?: { taskId: string | null };
   /** 휴대폰 캘린더의 동작별 설정. */
   phoneActions?: ActionModes;
 }
@@ -295,6 +307,9 @@ export interface NaverFlowPayload {
   record: object;
   bind: string;
 }
+
+/** 설정 맡기기 작업의 넘겨받은 호출 이름(`tasks.handoff`). 모델의 도구가 아니다. */
+export const NAVER_SETUP = 'naver_setup';
 
 /** 입력한 아이디나 주소를 `…@naver.com` 으로. 네이버 주소가 아니면 null. */
 export function naverEmail(input: string): string | null {

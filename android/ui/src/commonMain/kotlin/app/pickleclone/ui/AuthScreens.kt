@@ -1,5 +1,6 @@
 package app.pickleclone.ui
 
+import app.pickleclone.ui.resources.passkey_login
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -119,13 +120,14 @@ internal fun providerLabel(button: LoginButton): String = when (button.id) {
 }
 
 @Composable
-fun LoginScreen(error: UiError?, busy: Boolean, onProvider: (String) -> Unit, onBack: () -> Unit, buttons: List<LoginButton>? = null) {
+fun LoginScreen(error: UiError?, busy: Boolean, onProvider: (String) -> Unit, onBack: () -> Unit, buttons: List<LoginButton>? = null, onPasskey: (() -> Unit)? = null) {
     // 시스템 뒤로 가기도 화면의 「초대 코드 다시 입력」와 같다.
     BackHandler(onBack = onBack)
     IntroScreen(
         dock = {
             // 서버의 답이 없으면(옛 서버·읽는 중) 지금의 두 버튼.
             val shown = buttons ?: listOf(LoginButton("google", ""), LoginButton("kakao", ""))
+            if (onPasskey != null) PickleButton(stringResource(Res.string.passkey_login), onPasskey, Modifier.fillMaxWidth(), ButtonKind.Outline, !busy)
             shown.forEach { b -> PickleButton(providerLabel(b), { onProvider(b.id) }, Modifier.fillMaxWidth(), ButtonKind.Outline, !busy) }
             PickleButton(stringResource(Res.string.login_back), onBack, Modifier.fillMaxWidth(), ButtonKind.Text)
         },

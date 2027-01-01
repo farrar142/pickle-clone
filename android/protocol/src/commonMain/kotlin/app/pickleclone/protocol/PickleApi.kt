@@ -52,8 +52,8 @@ class PickleApi(
             WireJson.decodeFromString<InviteCheckResponse>(it)
         }
 
-    suspend fun redeem(request: RedeemRequest): ApiResult<RedeemResponse> =
-        post("v1/auth/ticket/redeem", WireJson.encodeToString(request)) { WireJson.decodeFromString<RedeemResponse>(it) }
+    suspend fun redeem(request: RedeemRequest): ApiResult<PasswordResponse> =
+        post("v1/auth/ticket/redeem", WireJson.encodeToString(request)) { WireJson.decodeFromString<PasswordResponse>(it) }
 
     /** 이 서버가 켠 로그인 방식. 이 경로가 없는 옛 서버는 404. */
     suspend fun authMethods(): ApiResult<AuthMethodsResponse> =

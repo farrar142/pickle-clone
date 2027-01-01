@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
-import { authCodes, authIdentities, authTickets, devices, passwordCredentials, pcPairings, pcs, phoneCalls, recoveryCodes, sessions, tasks, trustedDevices, users, vaultKeys, type Db, type DbExecutor } from '@pickle/db';
+import { authCodes, authIdentities, authTickets, devices, mfaChallenges, passwordCredentials, pcPairings, pcs, phoneCalls, recoveryCodes, sessions, tasks, trustedDevices, users, vaultKeys, type Db, type DbExecutor } from '@pickle/db';
 import { cancelRequested, cutLive, publishSessionCut } from '@pickle/events';
 import type { Redis } from 'ioredis';
 import { clearTransfer } from '../vaultTransfer.js';
@@ -29,6 +29,7 @@ export async function cutSignIns(tx: DbExecutor, userId: string, at: Date, keepS
   const [identity] = await tx.select({ subject: authIdentities.subject }).from(authIdentities).where(and(eq(authIdentities.userId, userId), eq(authIdentities.provider, 'password'))).limit(1);
   await tx.delete(authCodes).where(identity ? or(eq(authCodes.userId, userId), eq(authCodes.email, identity.subject)) : eq(authCodes.userId, userId));
   await tx.delete(authTickets).where(eq(authTickets.userId, userId));
+  await tx.delete(mfaChallenges).where(eq(mfaChallenges.userId, userId));
   return revoked.map((r) => r.id);
 }
 

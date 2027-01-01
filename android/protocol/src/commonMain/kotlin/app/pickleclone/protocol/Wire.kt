@@ -20,7 +20,7 @@ data class InviteCheckRequest(val code: String)
 data class InviteCheckResponse(val inviteToken: String, val inviterContactId: String? = null)
 
 @Serializable
-data class RedeemRequest(val ticket: String, val appVerifier: String, val device: Device)
+data class RedeemRequest(val ticket: String, val appVerifier: String, val device: Device, val mfa: Boolean? = null)
 
 @Serializable
 data class RefreshRequest(val refreshToken: String)

@@ -170,7 +170,7 @@ export const sessions = pgTable(
     expiresAt: ts('expires_at').notNull(),
     revokedAt: ts('revoked_at'),
     /** 만든 로그인 방식(명세 09 §8). null 은 이 열이 생기기 전의 세션이다. */
-    method: text('method').$type<'oidc' | 'password'>(),
+    method: text('method').$type<'oidc' | 'password' | 'passkey'>(),
   },
   (t) => [index('sessions_user_idx').on(t.userId)],
 );
@@ -816,6 +816,8 @@ export const connections = pgTable(
     granted: jsonb('granted'),
     keyRecord: jsonb('key_record'),
     bind: text('bind'),
+    /** 서버가 만든 기록(설정 맡기기, 명세 21 §10). 앱의 `bind` 서명 없이 연다. */
+    serverSealed: boolean('server_sealed').notNull().default(false),
     status: text('status').$type<'connected' | 'reconnect' | 'disconnecting'>().notNull().default('connected'),
     cursors: jsonb('cursors'),
     nextSyncAt: ts('next_sync_at'),
@@ -1740,6 +1742,64 @@ export const usageTickets = pgTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex('usage_tickets_grant_idx').on(t.userId, t.reason, t.seq), check('usage_tickets_reason_check', sql`${t.reason} IN ('onboarding', 'friends')`), check('usage_tickets_kind_check', sql`${t.kind} IN ('full', 'half')`)],
+);
+
+/** 2단계 인증(명세 21 §16.25). 비밀 키는 봉인해 둔다. */
+export const mfaSettings = pgTable('mfa_settings', {
+  userId: userRef('user_id').primaryKey(),
+  totpSecret: text('totp_secret'),
+  /** 마지막으로 쓴 인증 앱 코드의 시간 칸. 같은 코드를 두 번 받지 않는다. */
+  totpLastStep: integer('totp_last_step').notNull().default(0),
+  smsEnabledAt: ts('sms_enabled_at'),
+  defaultMethod: text('default_method').$type<'totp' | 'sms'>(),
+});
+
+/** 2단계를 못 할 때 한 번씩 쓰는 코드. 해시만 둔다. */
+export const mfaBackupCodes = pgTable(
+  'mfa_backup_codes',
+  {
+    userId: userRef('user_id'),
+    codeHash: text('code_hash').notNull(),
+    usedAt: ts('used_at'),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.codeHash] })],
+);
+
+/** 첫 로그인 수단을 통과한 뒤 2단계를 기다리는 로그인. */
+export const mfaChallenges = pgTable(
+  'mfa_challenges',
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    deviceId: uuid('device_id').notNull(),
+    model: text('model'),
+    appVersion: text('app_version'),
+    method: text('method').notNull(),
+    smsHmac: text('sms_hmac'),
+    smsSentAt: ts('sms_sent_at'),
+    attempts: integer('attempts').notNull().default(0),
+    /** 로그인한 기기에 묻는 중이면 그 답. */
+    approval: text('approval').$type<'pending' | 'approved' | 'denied'>(),
+    approvalAt: ts('approval_at'),
+    expiresAt: ts('expires_at').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('mfa_challenges_user_idx').on(t.userId)],
+);
+
+export const passkeys = pgTable(
+  'passkeys',
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    credentialId: text('credential_id').notNull().unique(),
+    publicKey: text('public_key').notNull(),
+    counter: integer('counter').notNull().default(0),
+    name: text('name').notNull(),
+    createdAt: createdAt(),
+    lastUsedAt: ts('last_used_at'),
+  },
+  (t) => [index('passkeys_user_idx').on(t.userId)],
 );
 
 /** 도구가 돌려준 글에 나온 웹 주소의 해시(명세 21 §16.3). */

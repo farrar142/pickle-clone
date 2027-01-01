@@ -1,4 +1,5 @@
 import { nodeNaver } from '@pickle/core/connect/imap.js';
+import { activeNaverSetup, createNaverSetup } from '@pickle/core/connect/setupTask.js';
 import { APP_PLATFORMS, type AppPlatform } from '@pickle/protocol';
 // 메일·일정 연결(명세 06 §4·§11). api 는 토큰·비밀번호를 만지지 않는다: 교환·로그인·저장·회수는 worker 의 `connect` 작업이 한다.
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
@@ -130,7 +131,8 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
     const phoneActions = await phoneModes(userId);
     if (!ctx.connect.enabled) return { available: [], connections: [], phoneActions };
     const rows = await db.select().from(connections).where(eq(connections.userId, userId)).orderBy(asc(connections.createdAt), asc(connections.id));
-    return { ...(nodeNaver(naverDeps) ? { naverNode: true } : {}), available: ctx.canRead(userId) ? availableProviders(ctx.connect) : [], connections: await Promise.all(rows.map(wire)), reader: ctx.readerModel(userId), phoneActions };
+    const setup = ctx.connect.naverSetup && ctx.config.live && ctx.canRead(userId) ? { naverSetup: { taskId: await activeNaverSetup(db, userId) } } : {};
+    return { ...setup, ...(nodeNaver(naverDeps) ? { naverNode: true } : {}), available: ctx.canRead(userId) ? availableProviders(ctx.connect) : [], connections: await Promise.all(rows.map(wire)), reader: ctx.readerModel(userId), phoneActions };
   });
 
   route('POST', '/v1/connections/google/start', async (req, _reply, userId, sessionId): Promise<GoogleStartResponse> => {
@@ -280,6 +282,20 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
     await db.insert(connectFlows).values({ state, userId, sessionId, connectionId, codeVerifier: '', appChallenge: NAVER_FLOW, code: JSON.stringify(payload), expiresAt: new Date(now() + FLOW_TTL_MS) });
     await ctx.connectQueue.add('complete', { kind: 'complete', userId, flowState: state }, { jobId: `complete-${state}` });
     return reply.status(202).send({});
+  });
+
+  // 네이버 메일 설정 맡기기(명세 21 §10). 작업은 worker 가 만든다.
+  route('POST', '/v1/connections/naver/setup', async (req, reply, userId) => {
+    if (!ctx.connect.enabled || !ctx.vault || !ctx.connect.naverSetup || !ctx.config.live || !ctx.canRead(userId)) throw new ApiError(404, 'connect_unavailable', '지금은 연결할 수 없어요.');
+    const body = req.body;
+    if (!isObject(body) || !onlyKeys(body, ['connectionId', 'actionId'])) throw invalid();
+    const wait = starts.hit(userId);
+    if (wait !== null) throw limited(wait);
+    const connectionId = await reconnectTarget(userId, body, 'naver');
+    await accessibleKey(userId);
+    const { taskId, created } = await createNaverSetup({ db, redis: ctx.redis }, { userId, connectionId });
+    if (created) await ctx.connectQueue.add('naver_setup', { kind: 'naver_setup', userId, taskId });
+    return reply.status(202).send({ taskId });
   });
 
   route('DELETE', '/v1/connections/:id', async (req, reply, userId) => {
