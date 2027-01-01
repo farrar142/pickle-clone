@@ -2,7 +2,10 @@ import type { PickleLook } from './look.js';
 import type { LinkedPhonebookDto, PhonebookAskDto } from './phoneIdentity.js';
 import type { PeerResultKind } from './peerBundles.js';
 // 피클끼리 대화(명세 05)의 공용 타입과 값 검사. 서버의 모든 덩어리가 이것만 본다.
+import { luhn } from './luhn.js';
 import { ALIAS_CHARS } from './names.js';
+
+export { luhn };
 
 /** 연락처 단계. 뒤로 갈수록 가깝다. */
 export const CONTACT_LEVELS = ['stranger', 'acquaintance', 'close', 'all'] as const;
@@ -86,17 +89,6 @@ export const isSecretFact = (text: string): boolean => /비밀번호|인증\s*�
 /** 13~19자리(공백·`-` 허용)이고 Luhn 이 맞는 번호를 가린다. */
 export function maskCardNumbers(text: string): string {
   return text.replace(/\d(?:[ -]?\d){12,18}/g, (m) => (luhn(m.replace(/[ -]/g, '')) ? '[가림]' : m));
-}
-
-/** 카드 번호의 검사 숫자. `digits` 는 숫자만이다. */
-export function luhn(digits: string): boolean {
-  let sum = 0;
-  for (let i = 0; i < digits.length; i++) {
-    let d = Number(digits[digits.length - 1 - i]);
-    if (i % 2 === 1) d = d * 2 > 9 ? d * 2 - 9 : d * 2;
-    sum += d;
-  }
-  return sum % 10 === 0;
 }
 
 // --- API(명세 §11). 시각은 ISO 8601 이다. ---

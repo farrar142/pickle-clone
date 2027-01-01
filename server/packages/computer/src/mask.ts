@@ -1,6 +1,6 @@
 /** 채팅에 보내는 화면 사진에서 카드 번호·비밀번호·인증번호가 보이는 칸을 가린다(명세 21 §16.18). */
 import type { Page } from 'playwright-core';
-import { luhn } from '@pickle/protocol';
+import { luhn } from '@pickle/protocol/luhn';
 
 export interface MaskCandidate {
   tag: string;

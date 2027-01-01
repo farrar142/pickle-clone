@@ -1,4 +1,4 @@
-import { luhn } from '@pickle/protocol';
+import { luhn } from '@pickle/protocol/luhn';
 
 // 밖으로 나가는 글에서 값을 가린다(명세 §6). 순수하다: 어느 칸에 지금 무엇이 있는지와 지금 사이트는 부르는 쪽이 준다.
 
