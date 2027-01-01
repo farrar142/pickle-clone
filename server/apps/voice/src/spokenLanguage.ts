@@ -1,10 +1,10 @@
 // 대신 거는 전화는 사용자의 언어로 말한다(명세 21 §16.8). 서버의 정해 둔 말은 한국어라 소리를 만들기 전에 옮긴다.
 // 기록에는 서버의 말이 그대로 남고, 화면이 옮겨 보인다.
 import { logErrorKind, phoneSpokenLine, type ModelRouter } from '@pickle/agent';
-import type { Locale } from '@pickle/protocol';
+import { EDGE_LANGUAGE_VOICES, type Locale, type Translated } from '@pickle/protocol';
 import type { TextToSpeech } from '@pickle/voice';
 
-const VOICES = { en: 'en-US-AriaNeural', ja: 'ja-JP-NanamiNeural' } as const;
+const VOICES = { en: 'en-US-AriaNeural', ja: 'ja-JP-NanamiNeural', ...EDGE_LANGUAGE_VOICES } as Record<Translated, string>;
 const HANGUL = /[가-힣]/;
 
 export function ttsIn(tts: TextToSpeech, router: () => ModelRouter, locale: Locale): TextToSpeech {

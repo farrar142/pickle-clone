@@ -21,6 +21,14 @@ describe('통화에서 말하는 언어', () => {
 
   it('한국어 사용자는 그대로다', () => expect(ttsIn(tts, noRouter, 'ko')).toBe(tts));
 
+  it('번체 중국어와 튀르키예어도 그 말의 목소리로 읽는다', async () => {
+    spoken.length = 0;
+    await drain(ttsIn(tts, noRouter, 'zh-Hant').synth('你好', null, new AbortController().signal));
+    await drain(ttsIn(tts, noRouter, 'tr').synth('Merhaba', null, new AbortController().signal));
+    expect(spoken).toEqual([['你好', 'zh-TW-HsiaoChenNeural'], ['Merhaba', 'tr-TR-EmelNeural']]);
+    spoken.length = 0;
+  });
+
   it('한글이 없는 말은 옮기지 않고 그 언어의 목소리로 읽는다. 옮기지 못하면 원문이다', async () => {
     const ja = ttsIn(tts, noRouter, 'ja');
     await drain(ja.synth('こんにちは', null, new AbortController().signal));

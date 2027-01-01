@@ -1,7 +1,7 @@
 import { PRESS_SECRET, pressSecretTool } from './realPhoneTalk.js';
 import { SPOKEN, speakLine } from './spokenLine.js';
 import { rule } from './schedule.js';
-import { PHONE_PERIODS, type Translated } from '@pickle/protocol';
+import { PHONE_PERIODS, type Locale, type Translated } from '@pickle/protocol';
 import { generateText, jsonSchema, Output, tool, type ModelMessage, type ToolSet } from 'ai';
 import { withModelPurpose } from './modelCall.js';
 import type { ModelRouter } from './router.js';
@@ -320,7 +320,7 @@ export async function phonePurposeShown(router: ModelRouter, purpose: string, to
 }
 
 /** 통화에서 말할 한국어 문장을 사용자의 언어로 옮긴다. */
-export async function phoneSpokenLine(router: ModelRouter, line: string, to: 'en' | 'ja'): Promise<string> {
+export async function phoneSpokenLine(router: ModelRouter, line: string, to: Translated): Promise<string> {
   const r = await withModelPurpose('phone_check', () =>
     generateText({
       model: router.model('light'),
@@ -376,7 +376,7 @@ export function phoneTalkToolSet(o: { secrets?: boolean } = {}): ToolSet {
 
 export interface PhoneContextInput {
   /** 사용자의 언어. */
-  locale?: 'ko' | 'en' | 'ja';
+  locale?: Locale;
   pickleName: string;
   ownerName: string;
   label: string;
