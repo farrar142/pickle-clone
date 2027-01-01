@@ -243,6 +243,11 @@ export class PcHub {
     if (request.kind === 'cancel') return this.cancel(request.userId, request.pcId, request.callId);
     if (request.kind === 'release') return this.release(request.userId, request.pcId, request.taskId);
     if (request.kind === 'revoke') return void this.track(this.revoke(request.userId, request.pcId));
+    if (request.kind === 'disconnect') {
+      const c = this.connections.get(request.pcId);
+      if (c?.userId === request.userId) c.socket.close(CLOSE.unauthorized, 'suspended');
+      return;
+    }
     const { userId, pcId, call, timeoutMs } = request;
     const c = this.connections.get(pcId);
     if (c?.userId !== userId) return this.reply(call.id, { status: 'offline' });
