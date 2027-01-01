@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { request } from 'node:http';
 import type { Readable } from 'node:stream';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { artifacts, messages, uploadReservations, users } from '@pickle/db';
 import { postMessage, sweepAttachments } from '@pickle/events';
@@ -257,6 +257,20 @@ describe('message.send 의 첨부', () => {
     const list = (await h.app.inject({ method: 'GET', url: '/v1/artifacts', headers: bearer(s) })).json() as { items: unknown[] };
     expect(list.items).toHaveLength(2);
     expect(await h.waitJobs(s.user.id, 1)).toHaveLength(1);
+  });
+
+  it('검사한 첨부는 말에 검사 결과를 담는다', async () => {
+    const s = await user();
+    const c = await connect(s);
+    vi.stubEnv('FILE_SCANNER_PROVIDER', 'stub');
+    try {
+      const a = await uploaded(s);
+      const ack = await send(c, { clientId: randomUUID(), attachments: [a.id] });
+      const [m] = await h.t.db.select().from(messages).where(eq(messages.id, ack.payload.messageId!));
+      expect((m!.body as { attachments: Array<{ scan?: string }> }).attachments[0]!.scan).toBe('clean');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('남의 첨부·없는 첨부·이미 다른 말에 붙은 첨부는 attachment_missing 이고 말이 남지 않는다', async () => {

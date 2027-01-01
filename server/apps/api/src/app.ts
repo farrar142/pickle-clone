@@ -66,6 +66,8 @@ import { registerVaultRoutes } from './routes/vault.js';
 import { registerWalletRoutes } from './routes/wallet.js';
 import { registerWsRoutes } from './routes/ws.js';
 import { registerAttachmentRoutes } from './routes/attachments.js';
+import { registerProfileRoutes } from './routes/profiles.js';
+import { registerStaffRoutes } from './routes/staff.js';
 import { registerDictationRoutes, type DictationDeps } from './routes/dictation.js';
 import { previewFetcher, type PreviewFetch } from './linkPreview.js';
 import { registerLinkPreviewRoutes } from './routes/linkPreview.js';
@@ -333,6 +335,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerReportRoutes(app, ctx);
   registerArtifactRoutes(app, ctx);
   registerAttachmentRoutes(app, ctx);
+  registerProfileRoutes(app, ctx);
+  registerStaffRoutes(app, ctx);
   registerDictationRoutes(app, ctx);
   registerLinkPreviewRoutes(app, ctx);
   registerPhonebookRoutes(app, ctx);

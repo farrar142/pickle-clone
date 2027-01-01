@@ -77,6 +77,7 @@ import app.pickleclone.ui.proactive.PhoneCalendarPlatform
 import app.pickleclone.protocol.ChatEvent
 import app.pickleclone.protocol.ConnectFlow
 import app.pickleclone.protocol.ContactLink
+import app.pickleclone.protocol.ProfileLink
 import app.pickleclone.protocol.JoinLink
 import app.pickleclone.protocol.Device
 import app.pickleclone.protocol.DictationServer
@@ -249,6 +250,14 @@ class AppController(
 
     /** 링크로 받은 피클 ID. 채팅에 들어와 있으면 연락처 탭이 「추가 확인」을 띄우고 [contactLinkShown] 으로 비운다. */
     val pendingContact: StateFlow<String?> = _pendingContact
+
+    /** 프로필 링크로 열 남의 프로필(공개 값). 가입 전에 받았으면 대화 화면에 오면 뜬다. */
+    private val _openProfile = MutableStateFlow<String?>(null)
+    val openProfile: StateFlow<String?> = _openProfile
+
+    fun closeProfile() {
+        _openProfile.value = null
+    }
 
     /** 친구 알림을 눌렀다: 연락처 목록을 연다. 빈 ID 는 「추가 확인」 없이 목록이다. 기다리는 추가 링크는 덮지 않는다. */
     fun showContacts() {
@@ -858,6 +867,7 @@ class AppController(
             null -> Unit
         }
         ContactLink.parse(url, serverBaseUrl)?.let { return setPendingContact(it) }
+        ProfileLink.parse(url, serverBaseUrl)?.let { _openProfile.value = it; return }
         JoinLink.parse(url, serverBaseUrl)?.let { return onJoinLink(it) }
         when (val link = AuthLink.parse(url, serverBaseUrl)) {
             AuthLinkResult.NotAuthLink -> Unit

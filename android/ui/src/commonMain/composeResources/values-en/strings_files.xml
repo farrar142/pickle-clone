@@ -18,4 +18,8 @@
     <string name="archive_make_web_say">I want to make a web page</string>
     <string name="archive_make_other">Write your own</string>
     <string name="archive_make_send">Ask to make it</string>
+    <string name="video_save">Save video</string>
+    <string name="video_saved">Video saved</string>
+    <string name="video_save_failed">Couldn’t process the video</string>
+    <string name="video_load_failed">Couldn’t load the video</string>
 </resources>

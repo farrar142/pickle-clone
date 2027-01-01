@@ -1,5 +1,6 @@
+import { lt } from 'drizzle-orm';
 import { joinPeerApps, peerPhoneData } from '@pickle/core/peer/phoneData.js';
-import { createDb, databaseUrlFromEnv, isPcTask } from '@pickle/db';
+import { createDb, databaseUrlFromEnv, isPcTask, staffAccessLogs } from '@pickle/db';
 import { checkLlmBaseUrl, checkLlmConfig, createModelRouter, loadLlmConfig, loadModelProviders } from '@pickle/agent';
 import { createPeerTasks, createRedis, WsPcDirectory, NO_PEER_TASKS, type PeerDeps, openStagingModels, smsSenderDaysLeft, sweepAttachments, sweepPhonebook, sweepPhoneRecords } from '@pickle/events';
 import { createQueues } from '@pickle/queues';
@@ -184,6 +185,8 @@ const requeuer = setInterval(() => {
   void workers.sweepPc().catch((e) => console.error('[worker] PC 정리 실패', e));
   if (loginStates) void sweepLoginStates({ db: handle.db, store: loginStates }).catch((e) => console.error('[worker] 만료된 로그인 상태 지우기 실패', (e as Error).name));
   if (vault) void discardOneTime(handle.db, vault).catch((e) => console.error('[worker] 맡긴 값 거두기 실패', (e as Error).name));
+  // 직원 열람 기록은 1년 둔다(명세 21 §16.24).
+  void handle.db.delete(staffAccessLogs).where(lt(staffAccessLogs.createdAt, new Date(Date.now() - 365 * 24 * 60 * 60_000))).catch((e) => console.error('[worker] 열람 기록 정리 실패', (e as Error).name));
   if (store) void sweepAttachments({ db: handle.db, redis, store }, new Date()).catch((e) => console.error('[worker] 첨부 정리 실패', (e as Error).name));
 }, 60_000);
 requeuer.unref();

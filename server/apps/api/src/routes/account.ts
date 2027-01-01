@@ -1,7 +1,7 @@
 // 계정의 값 바꾸기 `PATCH /v1/me`(명세 16 §6).
-import { and, eq, inArray, ne } from 'drizzle-orm';
+import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { pickles, users } from '@pickle/db';
+import { accountProfiles, pickles, users } from '@pickle/db';
 import { bumpShareVersion } from '@pickle/events';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -70,6 +70,8 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: AppContext): vo
         if (pickleName !== undefined || pickleId !== undefined) await tx.update(pickles).set(nextPickle).where(eq(pickles.id, p!.id));
         // 앞 이름으로 만들던 말이 나가지 않게 한다.
         if (renamed || (pickleName !== undefined && pickleName !== p!.name)) await bumpShareVersion(tx, userId);
+        // 프로필 화면이 앞 이름으로 덮지 않게 한다(저장 충돌).
+        if (renamed) await tx.update(accountProfiles).set({ version: sql`${accountProfiles.version} + 1` }).where(eq(accountProfiles.userId, userId));
         return {
           name: nextName,
           birthDate,

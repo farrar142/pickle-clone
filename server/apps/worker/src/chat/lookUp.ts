@@ -161,7 +161,7 @@ export const lookUpFeature: WorkerFeature = {
     if (!readable) return null;
     return {
       tools: toolsFor(readable),
-      guides: guidesFor(readable),
+      guides: guidesFor(readable), plain: true,
       connected: readable.have,
       runsInTask: [LOOK_UP],
       // 차례마다 한 번. 「찾아볼게요」가 이 차례의 답이다.
@@ -192,7 +192,7 @@ export const lookUpFeature: WorkerFeature = {
     if (!readable) return null;
     return {
       tools: toolsFor(readable),
-      guides: guidesFor(readable),
+      guides: guidesFor(readable), plain: true,
       connected: readable.have,
       ownsTime: [LOOK_UP],
       run: async (call: AgentCall) => {

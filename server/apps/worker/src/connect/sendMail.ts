@@ -619,7 +619,7 @@ export const sendMailFeature: WorkerFeature = {
     if (ctx.call || (await mailConnections(deps, ctx.userId)).length === 0) return null;
     return {
       tools: proposeMailToolSet(),
-      guides: [GUIDE],
+      guides: [GUIDE], plain: true,
       connected: { mail: true },
       runsInTask: [PROPOSE_MAIL],
       run: async (calls: AgentCall[]) => {
@@ -650,7 +650,7 @@ export const sendMailFeature: WorkerFeature = {
     let calls = 0;
     return {
       tools: proposeMailToolSet(),
-      guides: [GUIDE],
+      guides: [GUIDE], plain: true,
       connected: { mail: true },
       run: async (call: AgentCall) => {
         const made = await proposeOne(deps, { userId: ctx.userId, taskId: ctx.taskId, said: await saidForTask(deps, ctx.userId, ctx.taskId), input: call.input, seed: `${ctx.taskId}:${calls++}` });

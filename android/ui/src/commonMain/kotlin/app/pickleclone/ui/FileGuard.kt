@@ -1,5 +1,10 @@
 package app.pickleclone.ui
 
+import org.jetbrains.compose.resources.StringResource
+import app.pickleclone.ui.resources.video_saved
+import app.pickleclone.ui.resources.video_save_failed
+import app.pickleclone.ui.resources.artifact_saved
+import app.pickleclone.ui.resources.artifact_save_failed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,4 +66,10 @@ internal fun SaveDeniedDialog(onOpenSettings: () -> Unit, onDismiss: () -> Unit)
         onConfirm = { onDismiss(); onOpenSettings() },
         onDismiss = onDismiss,
     )
+}
+
+/** 저장이 끝난 뒤 알리는 말. 동영상은 동영상이라고 말한다. */
+fun savedNotice(a: Artifact, ok: Boolean): StringResource = when {
+    a.mime.startsWith("video/") -> if (ok) Res.string.video_saved else Res.string.video_save_failed
+    else -> if (ok) Res.string.artifact_saved else Res.string.artifact_save_failed
 }

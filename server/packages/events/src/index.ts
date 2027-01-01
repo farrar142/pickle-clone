@@ -3,6 +3,7 @@ export * from './friendRequests.js';
 export * from './friends.js';
 export * from './locale.js';
 export * from './messages.js';
+export * from './improvement.js';
 export * from './never.js';
 export * from './subscriber.js';
 export * from './cards.js';

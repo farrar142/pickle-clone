@@ -99,6 +99,11 @@
                     android:scheme="${serverScheme}"
                     android:host="${serverHost}"
                     android:pathPrefix="/join/" />
+                <!-- 프로필 링크(명세 21 §16.7). -->
+                <data
+                    android:scheme="${serverScheme}"
+                    android:host="${serverHost}"
+                    android:pathPrefix="/u/" />
             </intent-filter>
             <!-- `pickle://` 로 통화·채팅·계정·초안을 연다(명세 21 §16.30). -->
             <intent-filter>

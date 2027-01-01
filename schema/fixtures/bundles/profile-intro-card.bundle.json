@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "name": "profile-intro-card",
+  "version": 1,
+  "root": {
+    "type": "Card",
+    "children": [
+      {
+        "type": "Text",
+        "text": "{{ state.lightIntro }}",
+        "style": "title"
+      },
+      {
+        "type": "Text",
+        "text": "{{ state.bio }}"
+      },
+      {
+        "type": "Text",
+        "text": "{{ state.statusText }}",
+        "style": "caption",
+        "visible": "state.statusText != null"
+      },
+      {
+        "type": "Text",
+        "text": "앱을 업데이트해 주세요",
+        "style": "caption",
+        "visible": "state.status == 'open'"
+      }
+    ]
+  }
+}

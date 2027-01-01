@@ -360,7 +360,7 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
       if (tools) return tools.chatTools(deps, ctx, inCall);
       return {
         tools: phoneCallToolSet({ phonebook: !!phonebookKey }),
-        guides: [GUIDE],
+        guides: [GUIDE], plain: true,
         connected: { phone: true },
         run: async (requests: AgentCall[]) => {
           const out: ChatToolResult[] = [];
