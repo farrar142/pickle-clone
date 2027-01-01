@@ -62,7 +62,7 @@ const line = (v: unknown, max: number): string | null => {
 const record = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
 
 /** 이름만으로 「하지 않는 쪽」인 단추. 「취소하기」처럼 그 일 자체일 수 있는 이름은 넣지 않는다. */
-const STOP_LABEL = /^(?:그만두기|그만둘래요|하지 않기|안 하기|안 할래요|not now|never ?mind|don['’]t do it|やめる|やめておく|しない|不用了|先不要|vazgeç)$/i;
+const STOP_LABEL = /^(?:그만두기|그만둘래요|하지 않기|안 하기|안 할래요|not now|never ?mind|don['’]t do it|やめる|やめておく|しない|不用了|先不要|vazgeç|아니요|아니오|no|いいえ|不要|hay[ıi]r)$/i;
 
 /** 모델이 어느 선택지에도 표시를 달지 않으면 이름으로 가린다. */
 const marked = (labels: string[], declines: boolean[]): PermissionInput['options'] =>

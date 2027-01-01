@@ -281,11 +281,16 @@ describe('티켓 구매(스텁 스토어)', () => {
 describe('앱 스토어 구매 확인', () => {
   let h: Harness;
   // 영수증이 곧 주문 id 인 가짜 스토어.
+  // 환불 목록. 환불돼도 결제 조회는 계속 paid 로 답한다.
+  const voids = new Set<string>();
   const play: AppTicketStore = {
     platform: 'android',
     productOf: (kind) => `ticket_${kind}`,
-    check: async ({ receipt }) => ({ store: 'play', ref: `ref-${receipt}`, orderId: receipt, kind: null, state: 'paid' }),
-    notified: () => null,
+    check: async ({ receipt, voided }) => {
+      if (voided) return voids.has(receipt) ? { store: 'play', ref: receipt, orderId: null, kind: null, state: 'refunded' } : null;
+      return { store: 'play', ref: `ref-${receipt}`, orderId: receipt, kind: null, state: 'paid' };
+    },
+    notified: (body) => (body as { voided?: string }).voided ? [{ receipt: (body as { voided: string }).voided, voided: true }] : null,
   };
   beforeAll(async () => {
     h = await createHarness({}, { appStores: [play] });
@@ -303,6 +308,19 @@ describe('앱 스토어 구매 확인', () => {
     expect(await confirm(a)).toEqual({ status: 'paid' });
     expect((await call(a, 'GET', '/v1/usage')).json()).toMatchObject({ tickets: 1 });
     expect((await call(b, 'GET', '/v1/usage')).json()).toMatchObject({ tickets: 0 });
+  });
+
+  it('환불 알림이 영수증보다 먼저 와도 티켓을 주지 않는다', async () => {
+    const s = await newSession(h);
+    const call = (method: 'GET' | 'POST', url: string, payload?: object) => h.app.inject({ method, url, headers: bearer(s), ...(payload ? { payload } : {}) });
+    const order = (await call('POST', '/v1/usage/purchases', { kind: 'full', platform: 'android' })).json();
+    expect((await h.app.inject({ method: 'POST', url: '/v1/usage/purchases/notify', payload: { voided: `ref-${order.id}` } })).statusCode).toBe(200);
+    const confirm = () => call('POST', '/v1/usage/purchases/receipt', { platform: 'android', receipt: order.id, productId: 'ticket_full' });
+    // 환불 목록에 아직 없으면 다시 확인하게 둔다.
+    expect((await confirm()).statusCode).toBe(503);
+    voids.add(`ref-${order.id}`);
+    expect((await confirm()).json()).toEqual({ status: 'refunded' });
+    expect((await call('GET', '/v1/usage')).json()).toMatchObject({ tickets: 0 });
   });
 });
 

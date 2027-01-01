@@ -2278,4 +2278,16 @@ describe('이 번호로 연락할 수 없는 통화', () => {
     expect(await c.said()).not.toContain(`pickle:${READ_BACK}`);
     expect((await c.read()).result).toMatchObject({ agreed: 'unclear' });
   });
+
+  it('옮기지 못한 문장은 말했다고 남기지 않는다', async () => {
+    const c = await setup({ terms: { ...BOOK, language: 'en' }, blocks: (text) => text.startsWith('[English] 비밀'), model: (last) => textReply(last.includes('몇 명') ? '비밀번호는 알려 드릴 수 없어요.' : OPENING) });
+    const { running } = await c.greeted('Hello?');
+    await c.say('네');
+    await c.waitLine(OPENING);
+    await c.say('몇 명이세요?');
+    await c.waitLine(UNSPOKEN.en);
+    expect((await c.said()).join('\n')).not.toContain('비밀번호는');
+    c.leave();
+    await running;
+  });
 });
