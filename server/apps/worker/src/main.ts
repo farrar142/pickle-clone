@@ -47,6 +47,7 @@ import { mcpSettings } from '@pickle/core/mcp/tools.js';
 import { financeProvider } from '@pickle/core/finance/index.js';
 import { peerFinance } from '@pickle/core/finance/peer.js';
 import { revokeFinance } from '@pickle/core/finance/token.js';
+import { listedServers } from '@pickle/core/mcp/listed.js';
 import { peerMcpApps } from '@pickle/core/mcp/peer.js';
 import { peerPhoneContacts } from '@pickle/core/peer/phoneContacts.js';
 import type { VaultRecord } from '@pickle/vault';
@@ -213,7 +214,7 @@ const mcpUserFetch = guardedFetch(mcpSettings.user);
 const revokeMcp = vault
   ? async (row: Parameters<NonNullable<DeletionDeps['revokeMcp']>>[0]) => {
       const added = isUserServerId(row.serverId) ? await findUserServer(handle.db, row.userId, row.serverId) : null;
-      const server = added ? userServerConfig(added) : mcpSettings.servers.find((s) => s.id === row.serverId);
+      const server = added ? userServerConfig(added) : (await listedServers(handle.db, mcpSettings, [row.serverId])).find((s) => s.id === row.serverId);
       await releaseRecord(vault, { userId: row.userId, record: row.keyRecord as VaultRecord, server, fetch: added ? mcpUserFetch : mcpFetch, revoke: true, context: '계정 삭제', env: mcpSettings.env }).catch((e: unknown) => {
         throw e instanceof McpClosed && e.reason === 'locked' ? new RevokeLocked() : e;
       });

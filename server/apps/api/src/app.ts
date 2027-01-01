@@ -6,6 +6,7 @@ import type { Db } from '@pickle/db';
 import { type SmsSender, Subscriber, subscriberConnection, type PeerDeps, type StagingModels } from '@pickle/events';
 import { loadCallSettings, loadConnectSettings, type CallSettings, type ReaderModel, type ConnectSettings, type MediaRelay, localeOf, localizeDeep } from '@pickle/protocol';
 import type { TextToSpeech } from '@pickle/voice';
+import { GatewayTts } from '@pickle/voice';
 import { EdgeTextToSpeech } from '@pickle/voice/edge';
 import type { NoticeMailJob, Queues } from '@pickle/queues';
 import type { ObjectStore } from '@pickle/storage';
@@ -71,6 +72,7 @@ import { registerWsRoutes } from './routes/ws.js';
 import { registerAttachmentRoutes } from './routes/attachments.js';
 import { registerProfileRoutes } from './routes/profiles.js';
 import { registerStaffRoutes } from './routes/staff.js';
+import { registerPartnerRoutes } from './routes/partners.js';
 import { registerDictationRoutes, type DictationDeps } from './routes/dictation.js';
 import { previewFetcher, type PreviewFetch } from './linkPreview.js';
 import { registerLinkPreviewRoutes } from './routes/linkPreview.js';
@@ -236,6 +238,10 @@ export interface AppContext {
 
 const LOCALIZED_ROUTES = /^\/v1\/(explore|automations|schedules|connections|finance|mcp|phone-calls|phone-inbound|tasks|history)\b/;
 
+/** 목소리 목록과 미리 듣기는 통화가 쓰는 합성 어댑터를 따른다. */
+const defaultTts = ({ ttsProvider, gateway }: CallSettings): TextToSpeech =>
+  ttsProvider === 'mac' && gateway ? new GatewayTts({ ...gateway, session: 'preview' }) : new EdgeTextToSpeech();
+
 export function buildApp(deps: AppDeps): FastifyInstance {
   // 프록시(NPMplus)가 붙인 X-Forwarded-For 만 믿는다. 오른쪽부터 믿는 주소를 건너뛰어 처음 나오는 믿지 않는 주소가 클라이언트라서,
   // 클라이언트가 왼쪽에 적은 값으로는 `req.ip` 를 바꿀 수 없다.
@@ -269,7 +275,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     calls: deps.calls ?? loadCallSettings(process.env),
     phoneContent: deps.phoneContent ?? (async () => Promise.reject(new Error('전화 내용 분류가 없다'))),
     phoneKorean: deps.phoneKorean ?? (async () => Promise.reject(new Error('전화 답을 옮길 수 없다'))),
-    previewTts: deps.previewTts ?? new EdgeTextToSpeech(),
+    previewTts: deps.previewTts ?? defaultTts(deps.calls ?? loadCallSettings(process.env)),
     rooms: deps.rooms ?? null,
     voiceGateway: deps.voiceGateway ?? null,
     dictation: deps.dictation ?? null,
@@ -346,6 +352,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerAttachmentRoutes(app, ctx);
   registerProfileRoutes(app, ctx);
   registerStaffRoutes(app, ctx);
+  registerPartnerRoutes(app, ctx);
   registerDictationRoutes(app, ctx);
   registerLinkPreviewRoutes(app, ctx);
   registerPhonebookRoutes(app, ctx);

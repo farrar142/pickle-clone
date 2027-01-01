@@ -23,12 +23,12 @@ export interface CallVoice {
 export interface PickleVoices {
   voices: CallVoice[];
   voice: string | null;
+  /** 고른 목소리가 없어져 이번 조회에서 기본 목소리로 되돌렸다. */
+  reset?: true;
 }
 
-/** 「목소리」 줄에 내는 목록. 둘 미만이면 비운다. mac 의 한국어 목소리는 하나다. */
-export function selectableVoices(settings: { enabled: boolean; ttsProvider: 'edge' | 'mac' }): CallVoice[] {
-  return settings.enabled && settings.ttsProvider === 'edge' && EDGE_VOICES.length > 1 ? [...EDGE_VOICES] : [];
-}
+/** 「목소리」 줄에 내는 목록: 합성 어댑터가 준 것. 고를 것이 둘 미만이면 비운다. */
+export const selectableVoices = (voices: readonly CallVoice[]): CallVoice[] => (voices.length > 1 ? [...voices] : []);
 
 export interface LiveKitSettings {
   /** 앱이 붙는 주소. */
