@@ -250,16 +250,7 @@ internal fun NaverConnect(vault: Vault, request: ConnectRequest, onConnected: ()
         }
         Dock {
             error?.takeIf { !loginFailed }?.let { ErrorBox(stringResource(it)) }
-            if (accessOff) {
-                ErrorBox(stringResource(Res.string.connect_access_off))
-                PickleButton(
-                    stringResource(Res.string.connect_access_on),
-                    { run { vault.turnOn()?.let(::failed) ?: run { accessOff = false } } },
-                    Modifier.fillMaxWidth(),
-                    ButtonKind.Outline,
-                    !busy,
-                )
-            }
+            if (accessOff) AccessOff(!busy) { run { vault.turnOn()?.let(::failed) ?: run { accessOff = false } } }
             if (toInput && password.isEmpty() && error == null && !waiting && !accessOff) {
                 PickleButton(stringResource(Res.string.connect_naver_to_input), { scope.launch { toEnd() } }, Modifier.fillMaxWidth())
             } else {
