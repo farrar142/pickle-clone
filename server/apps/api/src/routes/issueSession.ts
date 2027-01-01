@@ -31,10 +31,10 @@ export async function issueSession(ctx: AppContext, userId: string, device: Devi
     if (owner?.deletingAt) throw new ApiError(409, ACCOUNT_DELETING, '계정을 지우는 중이에요.');
     const [existing] = await tx.select().from(devices).where(eq(devices.id, deviceId)).limit(1);
     if (!existing) {
-      await tx.insert(devices).values({ id: deviceId, userId, model, appVersion, lastSeenAt: at });
+      await tx.insert(devices).values({ id: deviceId, userId, model, appVersion, lastSeenAt: at, signedInAt: at });
     } else if (existing.userId !== userId) {
       // 같은 기기에 다른 사람이 로그인했다: 기기를 넘기고, 앞사람의 세션·푸시 토큰·휴대폰 캘린더는 버린다.
-      await tx.update(devices).set({ userId, model, appVersion, fcmToken: null, lastSeenAt: at }).where(eq(devices.id, deviceId));
+      await tx.update(devices).set({ userId, model, appVersion, fcmToken: null, lastSeenAt: at, signedInAt: at }).where(eq(devices.id, deviceId));
       closedCards = { userId: existing.userId, envs: await disableCalendarDevice(tx, existing.userId, deviceId) };
     } else {
       await tx.update(devices).set({ model, appVersion, lastSeenAt: at }).where(eq(devices.id, deviceId));
@@ -76,6 +76,10 @@ export async function issueSession(ctx: AppContext, userId: string, device: Devi
     await cutLive(db, ctx.redis, [userId]);
     await closeCutCalls(ctx, userId, { only: result.over });
     await clearTransfer(ctx.redis, userId);
+  }
+  // 번호만으로 들어온 새 로그인은 다른 기기에 알린다(명세 21 §16.27).
+  if (method === 'phone') {
+    await ctx.noticeQueue.add('login', { kind: 'new_login', userId }).catch((e: unknown) => console.error(JSON.stringify({ event: 'login_notice_enqueue_failed', error: (e as Error).name })));
   }
   await markFreshLogin(ctx.redis, result.sessionId, now());
   for (const owner of new Set(result.replaced.map((r) => r.userId))) await clearTransfer(ctx.redis, owner);

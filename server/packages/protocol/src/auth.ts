@@ -1,5 +1,5 @@
 /** 로그인 방식(명세 09 §3). `GET /v1/auth/methods` 가 켜진 것만 이 순서로 낸다. */
-export const LOGIN_METHODS = ['oidc', 'password'] as const;
+export const LOGIN_METHODS = ['oidc', 'password', 'phone'] as const;
 export type LoginMethod = (typeof LOGIN_METHODS)[number];
 
 /** 앱이 도는 곳(명세 13). `/auth/start?platform=` 과 연결 시작에 싣는다. 없으면 안드로이드다. */
@@ -14,7 +14,9 @@ export interface LoginButton {
 
 export type AuthMethodInfo =
   | { type: 'oidc'; buttons: LoginButton[] }
-  | { type: 'password'; signup: boolean; inviteRequired: boolean };
+  | { type: 'password'; signup: boolean; inviteRequired: boolean }
+  /** `countries` 는 문자를 받을 수 있는 국가 번호(`82`). */
+  | { type: 'phone'; countries: string[] };
 
 /** `GET /v1/auth/methods` 의 응답. 로그인 없이 부른다. */
 export interface AuthMethodsResponse {

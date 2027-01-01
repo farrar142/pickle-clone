@@ -44,6 +44,9 @@ sealed interface Screen {
     /** 이메일 가입·새 기기 확인(명세 09 §5). */
     data class Email(val inviteToken: String?, val step: EmailStep, val busy: Boolean = false, val error: EmailError? = null) : Screen
 
+    /** 전화번호 가입·로그인(명세 21 §16.27). `codeId` 가 있으면 코드를 넣는 단계다. */
+    data class Phone(val inviteToken: String?, val number: String = "", val country: String = "82", val codeId: String? = null, val busy: Boolean = false, val error: EmailError? = null) : Screen
+
     /** 2단계 인증(명세 21 §16.25). `denied` 는 다른 기기가 로그인 요청을 거절한 것이다. */
     data class Mfa(val inviteToken: String?, val challenge: MfaChallenge, val step: MfaStep, val busy: Boolean = false, val error: EmailError? = null, val denied: Boolean = false) : Screen
 

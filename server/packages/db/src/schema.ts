@@ -152,6 +152,8 @@ export const devices = pgTable(
     // 앱의 「작업 진행」 채널이 켜져 있다고 알린 기기.
     taskProgress: boolean('task_progress').notNull().default(false),
     lastSeenAt: ts('last_seen_at'),
+    /** 지금 계정이 이 기기에서 처음 로그인한 때. null 은 이 열이 생기기 전의 기기다. */
+    signedInAt: ts('signed_in_at'),
   },
   (t) => [index('devices_user_idx').on(t.userId)],
 );
@@ -170,7 +172,7 @@ export const sessions = pgTable(
     expiresAt: ts('expires_at').notNull(),
     revokedAt: ts('revoked_at'),
     /** 만든 로그인 방식(명세 09 §8). null 은 이 열이 생기기 전의 세션이다. */
-    method: text('method').$type<'oidc' | 'password' | 'passkey'>(),
+    method: text('method').$type<'oidc' | 'password' | 'phone' | 'passkey'>(),
     /** 본인이 로그아웃한 것이 아닐 때의 까닭(명세 21 §16.26). 그 기기의 갱신에 답할 때 쓴다. */
     endReason: text('end_reason').$type<'remote' | 'limit' | 'protection'>(),
   },

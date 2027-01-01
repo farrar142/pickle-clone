@@ -144,7 +144,7 @@ class IosApp(
     private val display = Display(FileDisplayStore(storage.file("display")), themeSelectable = true)
     private val lock = AppLock(FileDisplayStore(storage.file("lock")))
     private val review = StoreReview(FileDisplayStore(storage.file("review")), show = ::requestStoreReview)
-    private val api = PickleApi(baseUrl, platform = "ios")
+    private val api = PickleApi(baseUrl, platform = "ios", integrity = { "stub:ok" })
     // iCloud Keychain 은 유료 개발자 계정이 있는 빌드에서만 켠다. 비면 키는 이 기기에만 둔다.
     private val masterKeys: MasterKeyStore = IosMasterKeyStore(storage).let {
         if (keySync.isBlank()) it else BackedUpMasterKeyStore(it, ICloudBlockStore(), shared = true)
