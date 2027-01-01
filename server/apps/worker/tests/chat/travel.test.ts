@@ -1,11 +1,12 @@
 /** 날씨·길 찾기·교통(명세 21 §16.37): 전용 도구, 지도 말풍선, 출처와 조회 시각, 실패와 값 없음. 업체는 부르지 않는다. */
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { artifacts, messages, users } from '@pickle/db';
 import { loadChatTools, loadTaskTools, type Features } from '@pickle/core/base/feature.js';
 import { createTravelFeature, type Here } from '@pickle/core/travel/feature.js';
 import { googleRoute, googleWeather, loadTravel, stubMap, stubRoute, stubWeather, type RouteService, type TravelServices } from '@pickle/core/travel/services.js';
 import { koreaRoute, tmapRoute } from '@pickle/core/travel/tmap.js';
+import { sweepAttachments } from '@pickle/events';
 import { MemoryStore } from '@pickle/storage';
 import { seedTask } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
@@ -121,11 +122,11 @@ describe('날씨·길 찾기·교통', () => {
       sent.push({ url, key: (init.headers as Record<string, string>).appKey, body: init.body ? JSON.parse(init.body as string) : null });
       if (url.includes('/tmap/pois')) return url.includes('nowhere') ? new Response(null, { status: 204 }) : Response.json({ searchPoiInfo: { pois: { poi: [{ noorLat: '37.50', noorLon: '127.03' }] } } });
       if (url.includes('/transit/')) return Response.json({ metaData: { plan: { itineraries: [{ totalTime: 1900, totalDistance: 9000, legs: [{ mode: 'WALK' }, { mode: 'SUBWAY', route: '2호선', start: { name: '갑' }, end: { name: '을' }, passStopList: { stationList: [{}, {}, {}] } }] }] } } });
-      return Response.json({ features: [{ properties: { totalDistance: 1200, totalTime: 600 } }] });
+      return Response.json({ features: [{ properties: { totalDistance: 1200, totalTime: 600 }, geometry: { type: 'Point', coordinates: [-120.2, 38.5] } }, { geometry: { type: 'LineString', coordinates: [[-120.2, 38.5], [-120.95, 40.7], [-126.453, 43.252]] } }] });
     }) as typeof fetch;
     const tmap = tmapRoute('tk', send);
     const here = { lat: 37.56, lng: 126.97 };
-    expect(await tmap.route(here, '을역', 'drive', 'ko')).toMatchObject({ meters: 1200, seconds: 600, freeSeconds: null, line: null, ends: [here, { lat: 37.5, lng: 127.03 }] });
+    expect(await tmap.route(here, '을역', 'drive', 'ko')).toMatchObject({ meters: 1200, seconds: 600, freeSeconds: null, line: '_p~iF~ps|U_ulLnnqC_mqNvxq`@', temporary: true, ends: [here, { lat: 37.5, lng: 127.03 }] });
     expect(sent.at(-1)!.body).toEqual({ startX: 126.97, startY: 37.56, endX: 127.03, endY: 37.5, reqCoordType: 'WGS84GEO', resCoordType: 'WGS84GEO' });
     await tmap.route(here, here, 'walk', 'ko');
     expect(sent.at(-1)!.url).toContain('/tmap/routes/pedestrian');
@@ -153,3 +154,18 @@ describe('날씨·길 찾기·교통', () => {
   });
 });
 
+
+it('하루만 둘 수 있는 지도 그림은 하루 안에 지운다', async () => {
+  const userId = await newSettingUser(e);
+  const { taskId } = await seedTask(e, userId);
+  const kept: RouteService = { source: '국내', route: async (from, to, mode, lang) => ({ ...(await stubRoute().route(from, to, mode, lang))!, line: 'abc', temporary: true }) };
+  const { run } = await loadTaskTools(features({ ...stubs, route: kept }), { userId, taskId });
+  await run({ id: 'c1', name: 'find_route', input: { from: '갑', to: '을' } });
+  const left = async () => (await e.t.db.select().from(artifacts).where(and(eq(artifacts.userId, userId), isNull(artifacts.deletedAt)))).length;
+  const made = (await e.t.db.select().from(artifacts).where(eq(artifacts.userId, userId)))[0]!.createdAt.getTime();
+  const sweep = (hours: number) => sweepAttachments({ db: e.t.db, redis: e.redis, store }, new Date(made + hours * 60 * 60_000));
+  await sweep(22);
+  expect(await left()).toBe(1);
+  await sweep(23.5);
+  expect(await left()).toBe(0);
+});

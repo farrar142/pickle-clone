@@ -23,6 +23,7 @@ const NO_SOURCE = `고칠 그림을 찾지 못했다. fileId 는 이 대화에 �
 const LISTED = 20;
 /** 제공자에게 넘기는 원래 그림의 크기. */
 const SOURCE_BYTES = 20 * 1024 * 1024;
+const TOO_BIG = '그림이 20MB 를 넘어 고칠 수 없다. 그 까닭을 말한다.';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const FILE_NAME = { ko: '그림', en: 'image', ja: '画像', 'zh-Hant': '圖片', tr: 'resim' } as const;
@@ -49,7 +50,7 @@ const visible = (userId: string) =>
 async function sourceOf(db: FeatureDeps['db'], userId: string, id: unknown) {
   if (typeof id !== 'string' || !UUID.test(id)) return null;
   const [row] = await db.select().from(artifacts).where(and(eq(artifacts.id, id), visible(userId)));
-  return row && row.size <= SOURCE_BYTES ? row : null;
+  return row ?? null;
 }
 
 async function listImages(db: FeatureDeps['db'], userId: string, input: unknown): Promise<string> {
@@ -96,6 +97,7 @@ export function imageFeatureOf(env: NodeJS.ProcessEnv): WorkerFeature {
           const editing = call.name === EDIT_IMAGE;
           const source = editing ? await sourceOf(db, userId, input.fileId) : null;
           if (editing && !source) return done(false, NO_SOURCE);
+          if (source && source.size > SOURCE_BYTES) return done(false, TOO_BIG);
           let made;
           try {
             if (source) {

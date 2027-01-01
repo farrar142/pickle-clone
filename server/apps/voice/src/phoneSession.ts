@@ -22,6 +22,7 @@ import { PracticeLine, userIdentity, type DialRequest, type DialResult, type Pho
 import { peerMemories } from '@pickle/core/peer/memories.js';
 import { createOutboundGuard } from '@pickle/core/peer/speaker.js';
 import { Conversation, PHRASES, type Clock, type TurnRequest } from './conversation.js';
+import { callTimers } from './callTimers.js';
 import { runRealCall } from './realCall.js';
 import { resultOf } from '@pickle/core/phone/phoneResult.js';
 import { ttsIn } from './spokenLanguage.js';
@@ -109,12 +110,14 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
   const keypad = phone.secrets;
 
   const [[owner], [pickle], [contact], known, spoken] = await Promise.all([
-    db.select({ name: users.name }).from(users).where(eq(users.id, userId)),
+    db.select({ name: users.name, country: users.country }).from(users).where(eq(users.id, userId)),
     db.select({ name: pickles.name }).from(pickles).where(eq(pickles.userId, userId)),
     phone.contactId ? db.select({ peer: contacts.peerUserId, level: contacts.level, note: contacts.note }).from(contacts).where(and(eq(contacts.id, phone.contactId), eq(contacts.userId, userId))) : Promise.resolve([]),
     db.select({ text: facts.text, minLevel: facts.minLevel }).from(facts).where(eq(facts.userId, userId)).orderBy(asc(facts.createdAt)),
     db.select({ seq: phoneLines.seq, speaker: phoneLines.speaker, text: phoneLines.text }).from(phoneLines).where(eq(phoneLines.phoneCallId, phoneCallId)).orderBy(asc(phoneLines.seq)),
   ]);
+  // 말을 듣는 쪽(연락처면 그 사람)이 사는 나라. 모르면 주인의 나라.
+  const [hearer] = contact?.peer ? await db.select({ country: users.country }).from(users).where(eq(users.id, contact.peer)) : [];
   const never = await neverTexts(db, userId, contact?.peer);
   const level = (contact?.level ?? 'stranger') as ContactLevel;
   const ownerName = owner?.name || '주인';
@@ -122,6 +125,7 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
   const context = {
     pickleName: pickle?.name ?? '피클',
     ownerName,
+    country: hearer?.country ?? owner?.country,
     label: phone.label,
     purpose: phone.purpose,
     terms: termsText,
@@ -156,18 +160,7 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
   let over = false;
   let settle!: () => void;
   const finished = new Promise<void>((resolve) => (settle = resolve));
-  const timers = new Set<() => void>();
-  const after = (ms: number, fn: () => void) => {
-    const cancel = clock.after(Math.max(0, ms), () => {
-      timers.delete(cancel);
-      if (!over) fn();
-    });
-    timers.add(cancel);
-    return () => {
-      cancel();
-      timers.delete(cancel);
-    };
-  };
+  const { after, cancelAll } = callTimers(clock, () => over);
 
   let session: SttSession | null = null;
   let hear: ((pcm: Int16Array) => Promise<string | null>) | null = null;
@@ -356,8 +349,7 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
     if (over) return;
     over = true;
     ended.abort();
-    for (const cancel of timers) cancel();
-    timers.clear();
+    cancelAll();
     openGate();
     try {
       await conversation.stop(how.kind === 'external' ? how.phrase : undefined);

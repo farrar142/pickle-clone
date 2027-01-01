@@ -84,7 +84,7 @@ suspend fun PickleApi.connectUserMcp(accessToken: String, serverId: String, appC
         appChallenge?.let { put("appChallenge", it) }
         token?.let { put("token", it) }
     }
-    return post("v1/mcp/$serverId/connect", body.toString(), accessToken) { WireJson.decodeFromString<McpUserConnect>(it) }
+    return postWaiting("v1/mcp/$serverId/connect", body.toString(), accessToken) { WireJson.decodeFromString<McpUserConnect>(it) }
 }
 
 suspend fun PickleApi.completeMcp(accessToken: String, ticket: String, appVerifier: String): ApiResult<Unit> {
@@ -102,7 +102,7 @@ suspend fun PickleApi.addUserMcp(accessToken: String, actionId: String, appChall
         appChallenge?.let { put("appChallenge", it) }
         token?.let { put("token", it) }
     }
-    return post("v1/mcp/user-servers", body.toString(), accessToken) { WireJson.decodeFromString<McpUserConnect>(it) }
+    return postWaiting("v1/mcp/user-servers", body.toString(), accessToken) { WireJson.decodeFromString<McpUserConnect>(it) }
 }
 
 suspend fun PickleApi.setMcpAllowed(accessToken: String, serverId: String, tools: List<McpAllowedTool>): ApiResult<Unit> =

@@ -95,6 +95,7 @@ export async function askInput(deps: { db: Db; redis: Redis }, limits: Permissio
   const cardSite = form === 'card_site' ? { recordId, chain, purchase: purchase ?? null } : form === 'item_site' ? { recordId, chain } : {};
   const vault: VaultRequestData = { form, site, label, once, result: null, ...(itemId ? { itemId } : {}), ...cardSite };
   return openWait(deps, limits, a, {
+    waitingLimit: inputWaitingLimitText(limits.maxWaiting),
     request: { kind: 'vault', vault, emoji: '🔐', title, rows: [], options: [STOP_OPTION] },
     createCard: async (tx, requestId) => {
       const state: VaultCardState = { requestId, taskCardId: a.taskCardId, form, site, label, once, status: 'open', doneText: null, ...(cardLast4 ? { cardLast4 } : {}), ...(reason ? { reason } : {}), ...(username ? { username } : {}), ...(channel ? { channel } : {}), ...(topHost && topHost !== site ? { topHost } : {}), ...(icon ? { icon } : {}), ...cardSite };

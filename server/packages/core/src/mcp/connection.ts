@@ -1,5 +1,4 @@
 // 사용자의 MCP 연결(명세 18 §9). 토큰은 비밀 보관의 기록 하나에 봉하고, 여는 것은 worker 만 한다(api 는 봉하기만 한다).
-import { randomInt } from 'node:crypto';
 import { isIP } from 'node:net';
 import { InvalidGrantError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import { and, eq } from 'drizzle-orm';
@@ -11,11 +10,10 @@ import { refreshSecret, revokeSecret, type McpSecret } from './oauth.js';
 import type { McpServerConfig } from './servers.js';
 import { mcpDefinitions, nodeMcpFetch, revokeNodeRecord, type NodeMcpRecord } from './node.js';
 import { McpClosed, type McpClosedReason } from './closed.js';
+import { recordName } from '../base/recordName.js';
 
 /** 만료가 이만큼 남으면 미리 갱신한다. */
 const EARLY_MS = 60_000;
-const NAME_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-const recordName = (): string => `CONN_${Array.from({ length: 8 }, () => NAME_CHARS[randomInt(NAME_CHARS.length)]).join('')}`;
 
 /** 기록의 `sites`. IP 나 점이 없는 호스트(시험 서버)는 사이트가 될 수 없어 고정 이름을 쓴다. */
 const siteOf = (server: Pick<McpServerConfig, 'url'>): string => {

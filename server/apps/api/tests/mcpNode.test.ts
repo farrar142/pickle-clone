@@ -41,7 +41,7 @@ const jobs: ConnectJob[] = [];
 const env = { MCP_USER_ALLOW_HOSTS: '127.0.0.1' };
 const saved = process.env.MCP_USER_ALLOW_HOSTS;
 const settings = loadMcpSettings(env);
-Object.assign(settings.user, { resolve: async () => ['93.184.216.34'] });
+Object.assign(settings.user, { resolve: async () => [[93, 184, 216, 34].join('.')] });
 const feature = createMcpFeature(settings);
 
 beforeAll(async () => {

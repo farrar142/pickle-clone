@@ -16,11 +16,15 @@ import platform.Foundation.NSData
 import platform.Foundation.NSString
 import platform.Foundation.NSURL
 import platform.Foundation.URLQueryAllowedCharacterSet
+import platform.Foundation.characterSetWithCharactersInString
 import platform.Foundation.create
 import platform.Foundation.stringByAddingPercentEncodingWithAllowedCharacters
 import platform.UIKit.UIApplication
+import platform.UIKit.UIApplicationOpenURLOptionUniversalLinksOnly
 import platform.UIKit.UIImage
 import platform.UIKit.UIPasteboard
+
+private const val UNRESERVED = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
 
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
 private val out = object : ShareOut {
@@ -37,6 +41,17 @@ private val out = object : ShareOut {
             }
         }
         presentShareAll(listOfNotNull(image, message))
+    }
+
+    override val apps = InviteApp.entries
+
+    override fun send(app: InviteApp, message: String) {
+        // 카카오톡은 SDK 없이 글을 담아 바로 여는 공식 방법이 없어 공유 창이다.
+        if (app != InviteApp.Line) return share(message)
+        val text = (message as NSString).stringByAddingPercentEncodingWithAllowedCharacters(NSCharacterSet.characterSetWithCharactersInString(UNRESERVED)) ?: return share(message)
+        val url = NSURL.URLWithString("https://line.me/R/share?text=$text") ?: return share(message)
+        // 앱이 없으면 웹을 열지 않고 공유 창으로 간다.
+        UIApplication.sharedApplication.openURL(url, mapOf<Any?, Any>(UIApplicationOpenURLOptionUniversalLinksOnly to true)) { opened -> if (!opened) share(message) }
     }
 
     override fun sms(message: String) {

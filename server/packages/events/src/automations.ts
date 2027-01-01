@@ -145,6 +145,8 @@ export interface NewAutomation {
   outsideAt?: number | null;
   /** 끝나는 때. 기간은 만드는 때부터 센다. */
   period?: AutomationPeriod;
+  /** 이 자동화로 바꾸며 지우는 것. 지우기와 만들기는 함께 되거나 함께 안 된다. */
+  replaces?: string[];
 }
 
 export const PAST_PERIOD_TEXT = '끝나는 때가 이미 지났어요. 언제까지 볼지 다시 말해 주세요.';
@@ -178,6 +180,8 @@ export async function createAutomation(db: Db, redis: Redis, input: NewAutomatio
   const row = await db.transaction(async (tx) => {
     const user = await lockScheduleOwner(tx, input.userId);
     if (!user) throw new ScheduleError('not_found');
+    // 바꿔 만들기: 만들지 못하면 옛것도 지우지 않는다.
+    for (const id of input.replaces ?? []) await removeTx(tx, input.userId, id, now);
     await assertOnRoom(tx, input.userId, { cyclePerDay: cycleRunsPerDay(input.trigger), schedule: false });
     const [made] = await tx
       .insert(automations)
@@ -196,7 +200,7 @@ export async function createAutomation(db: Db, redis: Redis, input: NewAutomatio
       .returning();
     return made!;
   });
-  await publishEvent(db, redis, input.userId, 'schedule.updated', { scheduleId: row.id });
+  for (const id of [...(input.replaces ?? []), row.id]) await publishEvent(db, redis, input.userId, 'schedule.updated', { scheduleId: id });
   return row;
 }
 
@@ -383,17 +387,19 @@ export async function updateAutomation(db: Db, redis: Redis, o: AutomationUpdate
   return saved;
 }
 
+async function removeTx(tx: DbExecutor, userId: string, id: string, now: Date): Promise<void> {
+  const { row } = await lockMine(tx, userId, id);
+  await tx
+    .update(automations)
+    .set({ deletedAt: now, instruction: '', trigger: { type: triggerOf(row).type }, watchState: null, nextCheckAt: null, version: row.version + 1 })
+    .where(eq(automations.id, row.id));
+  await cancelAutomationRunsTx(tx, row.id, now, { running: true });
+  await tx.delete(automationEvents).where(eq(automationEvents.automationId, row.id));
+}
+
 /** 지운다. 신호와 값은 바로 지우고, 도는 실행까지 취소한다. */
 export async function removeAutomation(db: Db, redis: Redis, o: { userId: string; id: string }, now: Date): Promise<void> {
-  await db.transaction(async (tx) => {
-    const { row } = await lockMine(tx, o.userId, o.id);
-    await tx
-      .update(automations)
-      .set({ deletedAt: now, instruction: '', trigger: { type: triggerOf(row).type }, watchState: null, nextCheckAt: null, version: row.version + 1 })
-      .where(eq(automations.id, row.id));
-    await cancelAutomationRunsTx(tx, row.id, now, { running: true });
-    await tx.delete(automationEvents).where(eq(automationEvents.automationId, row.id));
-  });
+  await db.transaction((tx) => removeTx(tx, o.userId, o.id, now));
   await publishEvent(db, redis, o.userId, 'schedule.updated', { scheduleId: o.id });
 }
 

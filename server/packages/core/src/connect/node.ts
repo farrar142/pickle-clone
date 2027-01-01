@@ -10,6 +10,9 @@ import { ConnectionClosed } from './closed.js';
 import { markReconnect } from './reconnect.js';
 
 const TIMEOUT_MS = 20_000;
+/** 첨부·파일을 실은 요청. 노드가 한 덩어리 답에 허용하는 가장 긴 시간이다. */
+const LARGE_BODY_BYTES = 1024 * 1024;
+const LARGE_TIMEOUT_MS = 120_000;
 
 export const GOOGLE_PROVIDER = 'google_workspace';
 /** 노드가 교환하는 연결 흐름의 표시. PKCE 를 노드가 들어 흐름 행에 verifier 가 없다. */
@@ -77,7 +80,7 @@ export function nodeFetch(
   return async (url, init = {}) => {
     const call = { userId: o.userId, definitions: node.definitions, context: o.context };
     const body = typeof init.body === 'string' ? Buffer.from(init.body) : init.body instanceof Uint8Array ? init.body : new Uint8Array();
-    const send = () => node.connected.forward({ ...call, record, method: init.method ?? 'GET', url: String(url), headers: [...new Headers(init.headers)], body, timeoutMs: TIMEOUT_MS });
+    const send = () => node.connected.forward({ ...call, record, method: init.method ?? 'GET', url: String(url), headers: [...new Headers(init.headers)], body, timeoutMs: body.byteLength > LARGE_BODY_BYTES ? LARGE_TIMEOUT_MS : TIMEOUT_MS });
     try {
       let answer = await send();
       if (answer.status === 401) {

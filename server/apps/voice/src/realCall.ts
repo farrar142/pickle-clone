@@ -107,6 +107,7 @@ import { bufferedSound, hasSwitched } from './tts.js';
 import { END_SILENCE_MS } from './vad.js';
 import { answerHeard } from '@pickle/core/phone/realPhoneResult.js';
 import { transcriber } from './transcriber.js';
+import { callTimers } from './callTimers.js';
 
 /** 실제 전화의 첫 문장(명세 14 §8.2). */
 export const realGreeting = (ownerName: string) => `안녕하세요, ${ownerName} 님 대신 전화드린 AI 비서예요. 통화 내용은 글로 남아요.`;
@@ -203,7 +204,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
 
   const [contact] = phone.contactId ? await db.select({ peer: contacts.peerUserId, note: contacts.note }).from(contacts).where(and(eq(contacts.id, phone.contactId), eq(contacts.userId, userId))) : [];
   const [[owner], [pickle], never, spoken, [usage]] = await Promise.all([
-    db.select({ name: users.name, timezone: users.timezone }).from(users).where(eq(users.id, userId)),
+    db.select({ name: users.name, timezone: users.timezone, country: users.country }).from(users).where(eq(users.id, userId)),
     db.select({ name: pickles.name }).from(pickles).where(eq(pickles.userId, userId)),
     // 그 연락처에게 거는 전화면 그 사람에게만 말하지 않는 것도 든다.
     neverTexts(db, userId, contact?.peer),
@@ -260,18 +261,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   let wrapping = false;
   let settle!: () => void;
   const finished = new Promise<void>((resolve) => (settle = resolve));
-  const timers = new Set<() => void>();
-  const after = (ms: number, fn: () => void) => {
-    const cancel = clock.after(Math.max(0, ms), () => {
-      timers.delete(cancel);
-      if (!over) fn();
-    });
-    timers.add(cancel);
-    return () => {
-      cancel();
-      timers.delete(cancel);
-    };
-  };
+  const { after, cancelAll } = callTimers(clock, () => over);
 
   let ticks = 0;
   const tick = () => ++ticks;
@@ -529,6 +519,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   const context = (lines: typeof transcript, instruction?: string) =>
     buildRealPhoneContext({
       locale,
+      country: owner?.country,
       ...(keypad.length > 0 ? { keypad: keypad.map((k) => ({ name: k.label, pressed: !!k.pressedAt })) } : {}),
       pickleName: pickle?.name ?? '피클',
       ownerName,
@@ -1702,8 +1693,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
       ended.abort();
       turn = null;
       made.clear();
-      for (const cancel of timers) cancel();
-      timers.clear();
+      cancelAll();
       ear.wake();
       // 우리가 건 전화를 우리가 끊는다. 오간 말·번호·이름은 적지 않는다.
       if (dialedHere && !gone && how.kind !== 'unanswered') {

@@ -1,5 +1,6 @@
 package app.pickleclone.protocol
 
+import io.ktor.client.plugins.timeout
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
 import io.ktor.client.request.url
@@ -243,6 +244,7 @@ class PickleApi(
         token: String?,
         json: String? = null,
         headers: Map<String, String> = emptyMap(),
+        socketTimeout: Long? = null,
         parse: (String) -> T,
     ): ApiResult<T> = http.apiRequest({
         this.method = method
@@ -251,12 +253,17 @@ class PickleApi(
         headers.forEach { (k, v) -> header(k, v) }
         if (integrity != null && ("/v1/auth/" in url.encodedPath || url.encodedPath.endsWith("/v1/waitlist"))) header("x-pickle-integrity", integrity.invoke())
         json?.let { jsonBody(it) }
+        socketTimeout?.let { timeout { socketTimeoutMillis = it } }
     }) { it.toResult(parse) }
 
     internal suspend fun <T> get(path: String, token: String, parse: (String) -> T) = call(HttpMethod.Get, endpoint(path), token, parse = parse)
 
+    /** 바깥 서버를 기다렸다 답하는 요청. */
+    internal suspend fun <T> postWaiting(path: String, json: String, token: String, parse: (String) -> T) =
+        call(HttpMethod.Post, endpoint(path), token, json, socketTimeout = OUTSIDE_TIMEOUT_MILLIS, parse = parse)
+
     internal suspend fun <T> post(path: String, json: String, token: String? = null, headers: Map<String, String> = emptyMap(), parse: (String) -> T) =
-        call(HttpMethod.Post, endpoint(path), token, json, headers, parse)
+        call(HttpMethod.Post, endpoint(path), token, json, headers, parse = parse)
 
     internal suspend fun <T> put(path: String, json: String, token: String, parse: (String) -> T) = call(HttpMethod.Put, endpoint(path), token, json, parse = parse)
 
@@ -264,6 +271,9 @@ class PickleApi(
 
     internal suspend fun <T> delete(path: String, token: String, parse: (String) -> T) = call(HttpMethod.Delete, endpoint(path), token, parse = parse)
 }
+
+/** 서버가 바깥 서버에 여러 번 묻는다(한 번에 30초). */
+private const val OUTSIDE_TIMEOUT_MILLIS = 100_000L
 
 sealed interface BundleFetch {
     data object NotModified : BundleFetch

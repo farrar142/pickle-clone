@@ -1,7 +1,7 @@
 // 「함께한 추억」(명세 21 §16.20): 모델에 넣는 최근 대화에서 밀려난 앞부분을 일기로 쓰고, 답할 때 관련 있는 일기를 기억으로 넣는다.
 // 대화로 기억을 고치거나 잊게 하는 도구도 여기 있다.
 import { jsonSchema, tool } from 'ai';
-import { and, asc, desc, eq, gt, isNull, lt, max } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, max } from 'drizzle-orm';
 import { inLocale, pickRouter, runAgentStep, SYSTEM_BODY_FLAG, withModelPurpose, withoutUsage, type AgentCall } from '@pickle/agent';
 import { diaries, facts, memories, messages, notRewound, users, type Db } from '@pickle/db';
 import { appendEvent } from '@pickle/db';
@@ -91,6 +91,10 @@ export async function writeDiary(deps: FeatureDeps, userId: string, every = diar
   return db.transaction(async (tx) => {
     const [locked] = await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('no key update');
     if (!locked || (await writtenUpTo(tx, userId)) !== after) return false;
+    // 쓰는 사이에 되돌린 말이 재료에 있으면 버리고 다음에 남은 말로 쓴다.
+    // rewound-ok: 되돌린 것이 있는지 찾는다
+    const [gone] = await tx.select({ id: messages.id }).from(messages).where(and(inArray(messages.id, rows.map((r) => r.id)), isNotNull(messages.rewoundAt))).limit(1);
+    if (gone) return false;
     const day = (at: Date) => localDay(at.getTime(), u.timezone);
     // 쓸 말이 하나도 없던 구간은 지운 일기처럼 자리만 남긴다.
     await tx.insert(diaries).values({ userId, title: made?.title ?? '', body: made?.body ?? '', fromDate: day(rows[0]!.createdAt), toDate: day(rows.at(-1)!.createdAt), endSeq, ...markColumns(marks), ...(made ? {} : { deletedAt: deps.now() }) });
@@ -212,7 +216,7 @@ async function changeMemory(deps: FeatureDeps, userId: string, messageId: string
     const swap = (s: string, cap: number) => [...maskOutside(s.replaceAll(about, text))].slice(0, cap).join('');
     await db
       .update(diaries)
-      .set(forget ? { title: '', body: '', deletedAt: now() } : { title: swap(d!.title, DIARY_TITLE_MAX), body: swap(d!.body, DIARY_BODY_MAX) })
+      .set(forget ? { title: '', body: '', deletedAt: now() } : { title: swap(d!.title, DIARY_TITLE_MAX), body: swap(d!.body, DIARY_BODY_MAX), editedAt: now() })
       .where(eq(diaries.id, hit.id));
   } else if (hit.kind === 'fact') {
     await db.transaction(async (tx) => {
@@ -225,6 +229,8 @@ async function changeMemory(deps: FeatureDeps, userId: string, messageId: string
       .update(memories)
       .set(forget ? { deletedAt: now(), text: '', confirmedAt: null } : { text, textHash: textHash(text), confirmedAt: now() })
       .where(eq(memories.id, hit.id));
+    // 도는 피클끼리 대화 차례가 옛 기억을 내보내지 않게 한다.
+    await db.transaction((tx) => bumpShareVersion(tx, userId));
     const ev = await appendEvent(db, userId, 'memory.updated', {});
     await publishEnvelope(redis, userId, { id: ev.seq, type: ev.type, ts: ev.createdAt.toISOString(), payload: ev.payload } as Envelope);
   }

@@ -72,6 +72,8 @@ describe('그림 만들기', () => {
 
     const task = await loadTaskTools(features({ IMAGE_PROVIDER: 'stub', LAUNCHER_URL: 'http://launcher.test' }), { userId, taskId });
     for (const fileId of [note.id, theirs.id, 'x']) expect(await task.run({ id: 'n', name: 'edit_image', input: { fileId, prompt: '고쳐' } })).toMatchObject({ ok: false, label: '그림을 고치지 못했어요' });
+    const [big] = await e.t.db.insert(artifacts).values({ userId, name: '큰.jpg', mime: 'image/jpeg', size: 21 * 1024 * 1024, objectKey: photo.objectKey, clientId: randomUUID(), messageId: message.id }).returning();
+    expect((await task.run({ id: 'b', name: 'edit_image', input: { fileId: big!.id, prompt: '고쳐' } })).text).toContain('20MB');
     const edited = await task.run({ id: 'c1', name: 'edit_image', input: { fileId: photo.id, prompt: '배경 지워' } });
     expect(edited).toMatchObject({ ok: true, label: '그림을 고쳤어요' });
     expect(edited.text).toContain('고쳐지지 않았다');

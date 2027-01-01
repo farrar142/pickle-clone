@@ -162,7 +162,8 @@ function cardOf(deps: FeatureDeps, connection: ConnectionRow, { mail, automation
     const body = secret?.provider === 'google' && deps.connect.google ? (await gmailSource(deps.connect.google.gmailUrl, secret.call).message(mail.id))?.body : await mail.body();
     const [line] = mailLines([{ ...mail, body: body ?? '', fromMe: false, threadKey: mail.thread, replyTo: [] }], timeZone);
     if (!(await proposeFromNewMail(deps, { userId, asked: automation.instruction, line: line!, sender: mail.from, timeZone }))) throw new Error('no_event');
-    await deps.push.sendNotice?.(userId, { type: 'schedule', scheduleId: automation.id, title: CARD_PUSH_TITLE });
+    // 카드는 이미 올렸다. 푸시만 실패한 것을 알림 말풍선으로 다시 알리지 않는다.
+    await deps.push.sendNotice?.(userId, { type: 'schedule', scheduleId: automation.id, title: CARD_PUSH_TITLE })?.catch((e: unknown) => console.warn('[worker] 일정 카드 푸시 실패', { error: (e as Error).name }));
   };
 }
 

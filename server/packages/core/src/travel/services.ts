@@ -36,6 +36,8 @@ export interface Route {
   rides: string[];
   /** 지도 업체가 읽는 경로선. */
   line: string | null;
+  /** 업체 조건으로 하루 안에 지워야 하는 결과. */
+  temporary?: boolean;
   /** 어댑터의 `source` 와 다른 업체가 답했을 때 그 이름. */
   source?: string;
 }
@@ -61,7 +63,7 @@ export interface MapService {
   draw(drawing: MapDrawing, lang: Lang): Promise<{ bytes: Uint8Array; mime: string }>;
 }
 
-/** `area` 는 동네 정도의 대략의 장소, `address` 는 주소. */
+/** `area` 는 시·구까지의 대략의 장소, `address` 는 주소. */
 export type PlacePrecision = 'area' | 'address';
 
 export interface PlaceService {
@@ -283,7 +285,7 @@ export function googlePlace(key: string, send: Send = fetch): PlaceService {
     source: 'Google',
     async name(at, precision, lang) {
       const q = new URLSearchParams({ latlng: `${at.lat},${at.lng}`, language: googleLang(lang), key });
-      if (precision === 'area') q.set('result_type', 'sublocality|locality');
+      if (precision === 'area') q.set('result_type', 'sublocality_level_1|locality');
       const found = (await json<Geocoded>(send, `https://maps.googleapis.com/maps/api/geocode/json?${q}`)).results?.[0];
       return found?.formatted_address ?? null;
     },

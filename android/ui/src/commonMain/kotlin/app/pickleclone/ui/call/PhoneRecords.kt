@@ -202,8 +202,22 @@ internal fun LazyListScope.phoneRows(list: PhoneList, showArchived: Boolean, onT
 @Composable
 internal fun PhoneRecordsPage(onBack: () -> Unit) {
     val phones = rememberPhoneList()
-    var openPhone by rememberSaveable { mutableStateOf<String?>(null) }
     var showArchived by rememberSaveable { mutableStateOf(false) }
+    OrPhoneRecord(phones) { open ->
+        PeerPage(stringResource(Res.string.phone_records_title), onBack) {
+            when {
+                phones == null || (phones.calls == null && !phones.failed) -> LoadingOrFailed(null, phones?.reload ?: {})
+                !phones.failed && phones.calls.isNullOrEmpty() -> EmptyView(stringResource(Res.string.phone_records_empty))
+                else -> LazyColumn(Modifier.fillMaxSize()) { phoneRows(phones, showArchived, { showArchived = !showArchived }, open) }
+            }
+        }
+    }
+}
+
+/** 전화 하나를 열면 그 기록을, 아니면 [list] 를 그린다. */
+@Composable
+internal fun OrPhoneRecord(phones: PhoneList?, list: @Composable (open: (String) -> Unit) -> Unit) {
+    var openPhone by rememberSaveable { mutableStateOf<String?>(null) }
     openPhone?.let { id ->
         // 이름·넣어두기는 서버가 이벤트를 안 보내므로 돌아올 때 다시 읽는다.
         val close = {
@@ -215,13 +229,7 @@ internal fun PhoneRecordsPage(onBack: () -> Unit) {
         PhoneRecordScreen(id, close)
         return
     }
-    PeerPage(stringResource(Res.string.phone_records_title), onBack) {
-        when {
-            phones == null || (phones.calls == null && !phones.failed) -> LoadingOrFailed(null, phones?.reload ?: {})
-            !phones.failed && phones.calls.isNullOrEmpty() -> EmptyView(stringResource(Res.string.phone_records_empty))
-            else -> LazyColumn(Modifier.fillMaxSize()) { phoneRows(phones, showArchived, { showArchived = !showArchived }) { openPhone = it } }
-        }
-    }
+    list { openPhone = it }
 }
 
 @Composable

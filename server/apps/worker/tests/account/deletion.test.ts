@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { accountDeletions, calls, connections, contacts, financeConnections, friendRequests, invites, mcpConnections, messages, pcs, peerErrands, peerProposals, permissionRequests, tasks, users, vaultKeys } from '@pickle/db';
-import { NO_PEER_TASKS, openErrand, PC_REQUEST_CHANNEL, peerNameOf, sessionCutChannel, transferKey } from '@pickle/events';
-import { LIVE_KILL_CHANNEL } from '@pickle/protocol';
+import { NO_PEER_TASKS, openErrand, contactNames, PC_REQUEST_CHANNEL, peerNameOf, sessionCutChannel, transferKey } from '@pickle/events';
+import { DELETED_USER_NAME, LIVE_KILL_CHANNEL } from '@pickle/protocol';
 import { QUEUE_COMPUTER } from '@pickle/queues';
 import { MemoryStore } from '@pickle/storage';
 import { checkDeletion } from '../../src/account/checkDeletion.js';
@@ -255,6 +255,9 @@ describe('계정 삭제 job', () => {
     await e.t.db.insert(contacts).values({ userId: friend, peerUserId: tomb!.id, alias: '지은이' });
     expect((await e.t.db.select().from(peerProposals).where(eq(peerProposals.id, agreed!.id)))[0]!.status).toBe('agreed');
     expect((await e.t.db.select().from(contacts).where(eq(contacts.userId, friend)))[0]).toMatchObject({ alias: '지은이', peerUserId: tomb!.id });
+    // 내가 붙인 별명이 있어도 대화와 용건에서는 「탈퇴한 사용자」다.
+    expect(await peerNameOf(e.t.db, friend, tomb!.id)).toBe(DELETED_USER_NAME);
+    expect([...(await contactNames(e.t.db, friend)).values()].map((c) => c.label)).toEqual([DELETED_USER_NAME]);
     expect((await e.t.db.select().from(messages).where(eq(messages.userId, friend))).map((m) => (m.body as { text?: string }).text)).toContain(PEER_GONE_TEXT);
 
     // 남은 상대도 지우면 양쪽이 묘비인 용건과 묘비가 사라진다.

@@ -2,7 +2,7 @@
 import { and, eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { devices, phoneDataDevices, phoneShares, sessions, users } from '@pickle/db';
-import { bumpShareVersion, disablePhoneData } from '@pickle/events';
+import { bumpShareVersion, disablePhoneData, signedInPhone } from '@pickle/events';
 import { reportLocation, watchesLocation } from '@pickle/core/location/report.js';
 import { LOCATION_EVENTS, PHONE_KINDS, PHONE_SHARE_KINDS, parsePhoneLocation, type PhoneDataView, type PhoneKind, type PhoneShareKind } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
@@ -25,7 +25,7 @@ export function registerPhoneDataRoutes(app: FastifyInstance, ctx: AppContext): 
       .select({ id: devices.id, model: devices.model, kind: phoneDataDevices.kind })
       .from(phoneDataDevices)
       .innerJoin(devices, eq(devices.id, phoneDataDevices.deviceId))
-      .where(eq(phoneDataDevices.userId, userId))
+      .where(and(eq(phoneDataDevices.userId, userId), signedInPhone(db)))
       .orderBy(phoneDataDevices.createdAt);
     const found = new Map<string, PhoneDataView['devices'][number]>();
     for (const r of rows) {

@@ -302,6 +302,13 @@ describe('done·dismiss', () => {
 });
 
 describe('로그인이 끊길 때', () => {
+  it('정지된 계정은 먼저 받은 토큰을 바꾸지 못한다', async () => {
+    const t = await takeover();
+    const token = tokenOf(await view(t.s, t.requestId));
+    await h.t.db.update(users).set({ suspendedAt: new Date() }).where(eq(users.id, t.s.user.id));
+    expect((await exchange(token)).statusCode).toBe(410);
+  });
+
   it('로그아웃하면 live 를 끊고, 먼저 받은 토큰은 거절한다', async () => {
     const t = await takeover();
     const token = tokenOf(await view(t.s, t.requestId));

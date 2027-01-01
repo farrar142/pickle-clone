@@ -4,7 +4,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { automations, connections, events, messages, users } from '@pickle/db';
-import { toWireAutomation, updateAutomation } from '@pickle/events';
+import { toWireAutomation, updateAutomation, ON_LIMIT_TEXT, SCHEDULE_LIMITS } from '@pickle/events';
 import { loadConnectSettings } from '@pickle/protocol';
 import type { Watcher } from '@pickle/core/base/automationContract.js';
 import { runAutomationJob, sweepAutomations } from '@pickle/core/automation/engine.js';
@@ -203,6 +203,17 @@ describe('자동화의 끝나는 때', () => {
     expect(said).toHaveLength(3);
     expect(said[2]).toContain('까지라 끝냈어요.');
     expect((await only(userId)).state).toBe('ended');
+  });
+
+  it('바꿔 만들기가 켜기 한도에 걸리면 옛 자동화가 그대로 남는다', async () => {
+    const { userId } = await connected();
+    const old = await only(userId);
+    await e.t.db.update(automations).set({ trigger: { type: 'mail', from: [], about: '결제 관련 메일' } }).where(eq(automations.id, old.id));
+    const others = Array.from({ length: SCHEDULE_LIMITS.on }, (_, k) => ({ userId, title: `다른 일 ${k}`, instruction: '할 일', trigger: { type: 'mail' as const, from: [`a${k}@example.com`] }, action: 'notify' as const, options: { repeat: 'every' as const, ringAtNight: false } }));
+    await e.t.db.insert(automations).values(others);
+    expect(await call(userId, SAID, 'create_automation', ASKED)).toMatchObject({ text: expect.stringContaining(ON_LIMIT_TEXT) });
+    const [kept] = await e.t.db.select().from(automations).where(eq(automations.id, old.id));
+    expect(kept).toMatchObject({ deletedAt: null, state: 'on', instruction: old.instruction });
   });
 
   it('메일 내용이 있어야 하는 일과 금액 기준을 버린 글 지켜보기는 만들지 않는다', async () => {

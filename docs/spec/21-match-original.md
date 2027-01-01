@@ -940,3 +940,82 @@ flowchart TD
 
 - 날씨·경로·교통은 전용 조회로 답하고 앱 안 지도에 보인다.
 - 조회·지도 업체는 어댑터로 두고 키가 없으면 웹 검색으로 답한다. 시험은 스텁을 쓴다.
+
+## 17. 환경값
+
+| 키 | 비우면 | 뜻 | 절 |
+|---|---|---|---|
+| `PRIVACY_EMAIL` | 줄을 숨긴다 | 열람·정정·삭제 요청 메일 | §16.23 |
+| `PRIVACY_POLICY_URL` | 줄을 숨긴다 | 개인정보 처리방침 https 주소 | §16.23 |
+| `STAFF_ACCESS_KEYS` | 길이 열리지 않는다 | 직원 열람 `이름:키의 SHA-256`(쉼표) | §16.24 |
+| `MIN_APP_VERSION_ANDROID` | 끈다 | 이보다 낮은 안드로이드 앱에 업데이트를 요구 | §16.22 |
+| `MIN_APP_VERSION_IOS` | 끈다 | 이보다 낮은 iOS 앱에 업데이트를 요구 | §16.22 |
+| `IOS_APP_DOWNLOAD_URL` | 단추가 없다 | iOS 앱을 업데이트하는 곳 | §16.22 |
+| `STORE_REVIEW_PROMPT` | 끈다 | `1` 이면 통화 뒤 앱 장터 평가 창 요청 | §16.8 |
+| `MAX_DEVICES` | 10 | 계정 하나의 동시 로그인 기기 수 | §16.26 |
+| `UNLOCK_CHECK_DAYS` | 30 | 앱이 본인 확인을 다시 묻는 주기(일) | §16.26 |
+| `PHONE_LOGIN_DORMANT_DAYS` | 90 | 이 일수만큼 쉰 계정은 번호 로그인에서 한 번 더 확인 | §16.27 |
+| `PASSKEY_ORIGINS` | 패스키를 끈다 | 받아 줄 출처(쉼표) | §16.25 |
+| `PASSKEY_RP_ID` | `PUBLIC_BASE_URL` 의 호스트 | 패스키의 도메인 | §16.25 |
+| `SEAT_WATCH_SECONDS` | 300 | 취소표 확인 간격(초, 글만 받는 확인) | §16.18 |
+| `SEAT_WATCH_COMPUTER_SECONDS` | 900 | 취소표 확인 간격(초, 작업 컴퓨터) | §16.18 |
+| `TAKEOVER_MAX_CONCURRENT` | 2 | 동시에 하는 직접 조작 수 | §16.17 |
+| `GOOGLE_DRIVE_ENABLED` | 끈다 | `1` 이면 새 동의에 드라이브 권한 포함 | §16.35 |
+| `DRIVE_API_URL` | 제공사 기본 주소 | 드라이브 API 주소 | §16.35 |
+| `MICROSOFT_CLIENT_ID` | 연결 목록에 없다 | Microsoft 앱 등록 ID | §16.34 |
+| `MICROSOFT_CLIENT_SECRET` | — | Microsoft 앱 등록 비밀값 | §16.34 |
+| `MICROSOFT_AUTH_URL` | 제공사 기본 주소 | 로그인 주소 | §16.34 |
+| `MICROSOFT_TOKEN_URL` | 제공사 기본 주소 | 토큰 주소 | §16.34 |
+| `GRAPH_API_URL` | 제공사 기본 주소 | Graph API 주소 | §16.34 |
+| `NAVER_SMTP_HOST` | 기본 SMTP 호스트 | 메일 보내기 호스트 | §7 |
+| `NAVER_SMTP_PORT` | 465 | 메일 보내기 포트 | §7 |
+| `NAVER_SETUP_ENABLED` | 끈다 | `1` 이면 「피클에게 설정 맡기기」 | §7 |
+| `CONNECT_READ_INBOX` | 2000 | 연결할 때 읽는 받은 메일 수 | §16.10 |
+| `CONNECT_READ_SENT` | 500 | 연결할 때 읽는 보낸 메일 수 | §16.10 |
+| `CONNECT_READ_EVENTS` | 2000 | 연결할 때 읽는 일정 수 | §16.10 |
+| `CONNECT_READ_CATCHUP` | 500 | 따라잡을 때 읽는 건수 | §16.10 |
+| `CONNECT_READ_CALLS` | 400 | 처음 읽기의 모델 호출 상한 | §16.10 |
+| `CONNECT_READ_CATCHUP_CALLS` | 60 | 따라잡기의 모델 호출 상한 | §16.10 |
+| `CONNECT_LOOKUP_MAILS` | 30 | 찾아보기의 메일 수 | §16.10 |
+| `CONNECT_LOOKUP_EVENTS` | 200 | 찾아보기의 일정 수 | §16.10 |
+| `DICTATION_MAX_SECONDS` | 300 | 받아쓰기 한 번의 최대 초(1~600) | §16.2 |
+| `SMS_COUNTRIES` | 82 | 문자를 받는 국가 번호(쉼표) | §16.27 |
+| `SIGNUP_COUNTRIES` | 가리지 않는다 | 가입을 받는 지역(ISO 3166-1, 쉼표) | §16.28 |
+| `WAITLIST_KEEP_DAYS` | 180 | 가입 대기 신청을 두는 날 수 | §16.28 |
+| `INTEGRITY_CHECK` | 끈다 | 로그인 때 기기·설치 확인 | §16.27 |
+| `MCP_NOTION` | 끈다 | `1` 이면 Notion 을 기본 목록에 올림 | §10 |
+| `SLACK_MCP_CLIENT_ID` | 줄이 없다 | Slack 에 등록한 앱 ID | §10 |
+| `SLACK_MCP_CLIENT_SECRET` | 줄이 없다 | Slack 에 등록한 앱 비밀값 | §10 |
+| `MS365_MCP_CLIENT_ID` | 줄이 없다 | Microsoft 365 에 등록한 앱 ID | §10 |
+| `MS365_MCP_CLIENT_SECRET` | 줄이 없다 | Microsoft 365 에 등록한 앱 비밀값 | §10 |
+| `GITHUB_MCP_CLIENT_ID` | 줄이 없다 | GitHub 에 등록한 앱 ID | §10 |
+| `GITHUB_MCP_CLIENT_SECRET` | 줄이 없다 | GitHub 에 등록한 앱 비밀값 | §10 |
+| `X_MCP_CLIENT_ID` | 줄이 없다 | X 에 등록한 앱 ID | §10 |
+| `X_MCP_CLIENT_SECRET` | 줄이 없다 | X 에 등록한 앱 비밀값 | §10 |
+| `PARTNER_TRAVEL_URL` | 끈다 | 여행 파트너 어댑터 주소 | §16.11 |
+| `PARTNER_TRAVEL_KEY` | 끈다 | 여행 파트너 어댑터 키 | §16.11 |
+| `PARTNER_TRAVEL_NAME` | 이름 없이 보인다 | 목록에 보일 이름 | §16.11 |
+| `PARTNER_STUB_ALLOW` | 끈다 | `1` 이면 파트너 stub 허용(개발·시험) | §16.11 |
+| `STUB_ALLOW` | 끈다 | `1` 이면 배포 이미지에서 stub 허용 | §16.37 |
+| `WEATHER_PROVIDER` | 끈다 | 날씨 업체(`stub`·`google`) | §16.37 |
+| `ROUTE_PROVIDER` | 끈다 | 길 찾기 업체(`stub`·`google`·`tmap`) | §16.37 |
+| `MAP_PROVIDER` | 끈다 | 지도 그림 업체 | §16.37 |
+| `PLACE_PROVIDER` | 끈다 | 장소 업체 | §16.37 |
+| `GOOGLE_MAPS_API_KEY` | `google` 이 꺼진다 | 지도 API 키 | §16.37 |
+| `TMAP_APP_KEY` | 국내 길 찾기를 끈다 | TMAP 앱 키 | §16.37 |
+| `FILE_SCANNER_PROVIDER` | 검사하지 않는다 | 첨부 파일 검사 업체 | §16.5 |
+| `FINANCE_PROVIDER` | 끄고 화면에도 없다 | 금융 계좌 읽기 업체 | §16.36 |
+| `USAGE_DAILY_UNITS` | 10000000 (`0` 은 끈다) | 하루 사용량 한도 | §3 |
+| `USAGE_MODEL_WEIGHTS` | `haiku=1,sonnet=3,opus=5` | 모델 가중치 | §3 |
+| `USAGE_CALL_MINUTE_UNITS` | 50000 | 앱 안 통화 1분의 양 | §3 |
+| `USAGE_WEEKLY_UNITS` | 없다 | 주 한도 | §16.33 |
+| `USAGE_MONTHLY_UNITS` | 없다 | 월 한도 | §16.33 |
+| `USAGE_YEARLY_UNITS` | 없다 | 년 한도 | §16.33 |
+| `USAGE_EVENT_ID` | 행사 없음 | 기간 행사 ID | §16.33 |
+| `USAGE_EVENT_FROM` | 행사 없음 | 행사 시작(ISO 8601) | §16.33 |
+| `USAGE_EVENT_UNTIL` | 행사 없음 | 행사 끝(ISO 8601) | §16.33 |
+| `USAGE_EVENT_TICKETS` | 1 | 행사 티켓 수 | §16.33 |
+| `TICKET_PRICE_HALF` | 2300 | 절반 티켓 값(원) | §16.33 |
+| `TICKET_PRICE_FULL` | 4600 | 티켓 값(원) | §16.33 |
+| `DIARY_EVERY` | 모델에 넣는 대화 길이 | 일기 한 편을 쓰는 밀려난 말 수 | §16.20 |
+| `PHONE_PHOTO_LIMIT` | 5 | 휴대폰 사진을 한 번에 올리는 장 수 | §16.31 |

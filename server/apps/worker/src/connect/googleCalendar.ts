@@ -1,4 +1,5 @@
 // 구글 기본 캘린더에 쓰기(명세 21 §7). 넣기·고치기·지우기·초대 응답과 그 반대 동작.
+import { instantOf } from '@pickle/protocol';
 import type { AuthedFetch } from '@pickle/core/connect/authed.js';
 
 const TIMEOUT_MS = 20_000;
@@ -39,6 +40,26 @@ export interface GoogleEventFull {
 /** 앞서 본 일정이 그 사이에 바뀌었거나 없어졌다. */
 export class EventChanged extends Error {}
 
+const momentKey = (t: GoogleTime | undefined): string | number | undefined => {
+  if (!t) return undefined;
+  if (t.date) return t.date;
+  const local = t.dateTime!;
+  return (/(Z|[+-]\d\d:?\d\d)$/.test(local) ? new Date(local) : instantOf(new Date(`${local}Z`), t.timeZone ?? 'UTC')).getTime();
+};
+
+/** 고치려는 값이 이미 그대로인가. 앞선 시도의 답을 잃고 다시 할 때 남이 바꾼 것과 가른다. */
+export function alreadyPatched(current: GoogleEventFull, want: GoogleBody): boolean {
+  const { summary, location, start, end, ...rest } = want;
+  // 견줄 수 없는 칸이 있으면 같다고 하지 않는다.
+  if (Object.keys(rest).length) return false;
+  return (
+    (summary === undefined || (current.summary ?? '') === summary) &&
+    (location === undefined || (current.location ?? '') === (location ?? '')) &&
+    (start === undefined || momentKey(current.start) === momentKey(start)) &&
+    (end === undefined || momentKey(current.end) === momentKey(end))
+  );
+}
+
 export function googleCalendarWriter(baseUrl: string, authed: AuthedFetch) {
   const api = `${baseUrl.replace(/\/+$/, '')}/calendars/primary/events`;
   const call = async (method: string, path: string, o: { body?: object; etag?: string; notify?: boolean; ok?: number[] } = {}): Promise<GoogleEventFull | null> => {
@@ -65,10 +86,17 @@ export function googleCalendarWriter(baseUrl: string, authed: AuthedFetch) {
         case 'insert': {
           // 이벤트 id 가 요청 id 라 두 번 넣어도 한 건이다(409 는 성공).
           const made = await call('POST', '', { body: { id: change.eventId, ...change.body }, notify: change.notify, ok: [409] });
+          // 그 사이에 지운 일정의 id 도 409 다.
+          if (!made && (await get(change.eventId)).status === 'cancelled') throw new EventChanged();
           return { op: 'remove', eventId: change.eventId, etag: made?.etag, notify: change.notify };
         }
         case 'patch': {
-          const made = await call('PATCH', path, { body: change.body, etag: change.etag, notify: change.notify });
+          const made = await call('PATCH', path, { body: change.body, etag: change.etag, notify: change.notify }).catch(async (e: unknown) => {
+            if (!(e instanceof EventChanged)) throw e;
+            const now = await get(change.eventId);
+            if (!alreadyPatched(now, change.body)) throw e;
+            return now;
+          });
           return change.back && { op: 'patch', eventId: change.eventId, body: change.back, back: null, etag: made?.etag, notify: change.notify };
         }
         case 'remove':
