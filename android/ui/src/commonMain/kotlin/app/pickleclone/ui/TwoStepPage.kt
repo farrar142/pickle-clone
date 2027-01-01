@@ -37,7 +37,6 @@ import app.pickleclone.designsystem.SwitchRow
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.device_phone
 import app.pickleclone.ui.resources.account_sign_in_again
-import app.pickleclone.ui.resources.email_codes_warning
 import app.pickleclone.ui.resources.email_saved
 import app.pickleclone.ui.resources.error_network
 import app.pickleclone.ui.resources.invite_confirm
@@ -50,6 +49,7 @@ import app.pickleclone.ui.resources.passkey_delete
 import app.pickleclone.ui.resources.passkey_title
 import app.pickleclone.ui.resources.two_step_app
 import app.pickleclone.ui.resources.two_step_code
+import app.pickleclone.ui.resources.two_step_codes_warning
 import app.pickleclone.ui.resources.two_step_default
 import app.pickleclone.ui.resources.two_step_new_codes
 import app.pickleclone.ui.resources.two_step_open_app
@@ -83,7 +83,7 @@ internal fun TwoStepSection(ui: TwoStepUi) {
         if (codes != null) {
             CaptureBlock()
             Body {
-                Text(stringResource(Res.string.email_codes_warning), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(Res.string.two_step_codes_warning), style = MaterialTheme.typography.bodyMedium)
                 RecoveryCodes(codes)
                 PickleButton(stringResource(Res.string.email_saved), two::close, Modifier.fillMaxWidth())
             }

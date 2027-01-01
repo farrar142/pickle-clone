@@ -1368,6 +1368,7 @@
     <string name="mfa_use_backup">Use a recovery code</string>
     <string name="mfa_use_approval">Approve on another device</string>
     <string name="two_step_title">Two-step verification</string>
+    <string name="two_step_codes_warning">Shown only this once. Use these when you can\'t get a verification code.</string>
     <string name="two_step_app">Authenticator app</string>
     <string name="two_step_sms">Text message code</string>
     <string name="two_step_default">Default method</string>
