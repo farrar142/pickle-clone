@@ -89,9 +89,8 @@ export function tmapRoute(key: string, send: typeof fetch = fetch): RouteService
   };
 }
 
-/** 한국의 좌표인지. 바다 건너 가까운 대마도는 뺀다. */
-export const inKorea = ({ lat, lng }: LatLng): boolean =>
-  lat >= 33 && lat <= 38.7 && lng >= 124.5 && lng <= 132 && !(lat >= 34 && lat <= 34.75 && lng >= 129.1 && lng <= 129.55);
+/** 한국의 좌표인지. 남해 건너의 대마도·규슈·혼슈 서쪽 끝은 뺀다. */
+export const inKorea = ({ lat, lng }: LatLng): boolean => lat >= 33 && lat <= 38.7 && lng >= 124.5 && lng <= 132 && !(lat < 34.95 && lng > 129);
 
 /** 두 곳이 한국이면 `domestic`, 아니거나 거기서 못 찾으면 `other`. `locate` 는 장소 이름의 좌표를 읽는다. */
 export function koreaRoute(domestic: RouteService, other: RouteService, locate: (spot: string) => Promise<LatLng | null>): RouteService {
@@ -99,9 +98,10 @@ export function koreaRoute(domestic: RouteService, other: RouteService, locate: 
     source: other.source,
     async route(from, to, mode, lang) {
       const at = await Promise.all([from, to].map((s) => (typeof s === 'string' ? locate(s).catch(() => null) : s)));
-      const known = at.filter((p) => p !== null);
-      if (known.length && known.every(inKorea)) {
-        const found = await domestic.route(at[0] ?? from, at[1] ?? to, mode, lang).catch(() => null);
+      const [a, b] = at;
+      // 한쪽이라도 어디인지 모르면 국내 검색이 다른 곳을 잡을 수 있어 보내지 않는다.
+      if (a && b && inKorea(a) && inKorea(b)) {
+        const found = await domestic.route(a, b, mode, lang).catch(() => null);
         if (found) return { ...found, source: domestic.source };
       }
       return other.route(from, to, mode, lang);

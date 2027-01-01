@@ -136,7 +136,7 @@ describe('날씨·길 찾기·교통', () => {
 
   it('한국 안의 길만 국내 업체로 찾고, 밖이거나 국내에서 못 찾으면 다른 업체로 찾는다', async () => {
     const named = (source: string, found = true): RouteService => ({ source, route: async (from, to, mode, lang) => (found ? stubRoute().route(from, to, mode, lang) : null) });
-    const places: Record<string, { lat: number; lng: number }> = { 서울역: { lat: 37.55, lng: 126.97 }, 도쿄역: { lat: 35.68, lng: 139.76 }, 이즈하라: { lat: 34.2, lng: 129.29 } };
+    const places: Record<string, { lat: number; lng: number }> = { 서울역: { lat: 37.55, lng: 126.97 }, 도쿄역: { lat: 35.68, lng: 139.76 }, 이즈하라: { lat: 34.2, lng: 129.29 }, 하카타역: { lat: 33.59, lng: 130.42 } };
     const by = (domestic: RouteService) => koreaRoute(domestic, named('밖'), async (name) => places[name] ?? null);
     const source = async (route: RouteService, from: string, to: string) => {
       const found = await route.route(from, to, 'drive', 'ko');
@@ -145,7 +145,11 @@ describe('날씨·길 찾기·교통', () => {
     expect(await source(by(named('국내')), '서울역', '서울역')).toBe('국내');
     expect(await source(by(named('국내')), '서울역', '도쿄역')).toBe('밖');
     expect(await source(by(named('국내')), '이즈하라', '이즈하라')).toBe('밖');
+    expect(await source(by(named('국내')), '하카타역', '하카타역')).toBe('밖');
+    expect(await source(by(named('국내')), '서울역', '모르는 곳')).toBe('밖');
     expect(await source(by(named('국내', false)), '서울역', '서울역')).toBe('밖');
+    expect(loadTravel({ ROUTE_PROVIDER: 'tmap', TMAP_APP_KEY: 'k' }).route?.source).toBe('TMAP');
+    expect(loadTravel({ ROUTE_PROVIDER: 'tmap' }).route).toBeNull();
   });
 });
 

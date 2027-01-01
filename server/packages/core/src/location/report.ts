@@ -1,5 +1,5 @@
 // 백그라운드 위치를 켠 휴대폰이 알리는 도착·출발·먼 이동(명세 21 §16.29).
-// 서버에는 가장 최근 위치와 마지막으로 말을 건 곳만 둔다. 좌표는 로그에 남기지 않는다.
+// 서버에는 가장 최근 위치와 기준점(마지막으로 말을 건 곳, 아직 없으면 처음 받은 곳)만 둔다. 좌표는 로그에 남기지 않는다.
 import { and, eq } from 'drizzle-orm';
 import { phoneDataDevices, userLocations, type Db } from '@pickle/db';
 import { PHONE_LOCATION, PHONE_LOCATION_BACKGROUND, type LocationEvent, type PhoneLocation } from '@pickle/protocol';
@@ -30,10 +30,13 @@ export async function watchesLocation(db: Db, userId: string, deviceId: string):
 export async function reportLocation(db: Db, userId: string, deviceId: string, now: Date, where: PhoneLocation, event: LocationEvent): Promise<LocationEvent | null> {
   const [before] = await db.select().from(userLocations).where(eq(userLocations.userId, userId)).limit(1);
   await saveLocation(db, userId, deviceId, now, where);
-  // 먼 이동은 바로 앞에 받은 곳에서 잰다.
-  if (event === 'move' && (!before || metersBetween(before, where) < FAR_METERS)) return null;
-  const spoken = before?.spokenAt && before.spokenLat !== null && before.spokenLng !== null ? { lat: before.spokenLat, lng: before.spokenLng, at: before.spokenAt } : null;
-  if (spoken && now.getTime() - spoken.at.getTime() < SAME_PLACE_MS && metersBetween(spoken, where) < SAME_PLACE_METERS) return null;
+  // 먼 이동은 기준점에서 잰다. 조금씩 옮겨 가도 쌓인다.
+  const anchor = before && before.spokenLat !== null && before.spokenLng !== null ? { lat: before.spokenLat, lng: before.spokenLng, at: before.spokenAt } : { lat: (before ?? where).lat, lng: (before ?? where).lng, at: null };
+  if (event === 'move' && metersBetween(anchor, where) < FAR_METERS) {
+    await db.update(userLocations).set({ spokenLat: anchor.lat, spokenLng: anchor.lng }).where(eq(userLocations.userId, userId));
+    return null;
+  }
+  if (anchor.at && now.getTime() - anchor.at.getTime() < SAME_PLACE_MS && metersBetween(anchor, where) < SAME_PLACE_METERS) return null;
   await db.update(userLocations).set({ spokenLat: where.lat, spokenLng: where.lng, spokenAt: now }).where(eq(userLocations.userId, userId));
   return event;
 }
