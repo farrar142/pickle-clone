@@ -38,7 +38,6 @@ import app.pickleclone.ui.resources.display_bubble_default
 import app.pickleclone.ui.resources.display_bubble_lavender
 import app.pickleclone.ui.resources.display_bubble_pink
 import app.pickleclone.ui.resources.display_bubble_teal
-import app.pickleclone.ui.resources.display_language_system
 import app.pickleclone.ui.resources.display_photo
 import app.pickleclone.ui.resources.display_photo_hidden
 import app.pickleclone.ui.resources.display_photo_large
@@ -130,18 +129,13 @@ fun LanguagePage(display: Display) {
             }
             return@Column
         }
-        for (value in AppLanguage.entries) {
-            // 언어 이름은 그 언어로 적어 번역하지 않는다.
-            val name = when (value) {
-                AppLanguage.System -> stringResource(Res.string.display_language_system)
-                AppLanguage.Korean -> "한국어"
-                AppLanguage.English -> "English"
-                AppLanguage.Japanese -> "日本語"
-            }
+        // 고른 적이 없으면 휴대폰 언어를 따르고, 지금 쓰는 언어에 표시한다. 언어 이름은 번역하지 않는다.
+        for ((value, name) in listOf(AppLanguage.Korean to "한국어", AppLanguage.Japanese to "日本語", AppLanguage.English to "English")) {
+            val selected = value.tag == display.shownLanguage
             ListRow(
                 name,
-                Modifier.selectable(value == display.language, role = Role.RadioButton) { display.chooseLanguage(value) },
-                leading = { RadioButton(value == display.language, onClick = null) },
+                Modifier.selectable(selected, role = Role.RadioButton) { display.chooseLanguage(value) },
+                leading = { RadioButton(selected, onClick = null) },
             )
         }
     }

@@ -47,10 +47,20 @@ class LanguageTest {
         val display = Display(store, applyLanguage = { it.tag ?: "ko" })
         rule.setContent { DisplayTheme(display) { LanguagePage(display) } }
 
-        rule.onNodeWithText("휴대폰 설정").performScrollTo().assertIsSelected()
+        rule.onNodeWithText("휴대폰 설정").assertDoesNotExist()
+        rule.onNodeWithText("한국어").performScrollTo().assertIsSelected()
         rule.onNodeWithText("日本語").performScrollTo().performClick()
 
         rule.runOnIdle { assertEquals(AppLanguage.Japanese, Display(store, applyLanguage = { it.tag ?: "ko" }).language) }
+    }
+
+    /** 고른 적이 없으면(예전에 휴대폰 설정으로 둔 것도) 휴대폰 언어에 표시한다. */
+    @Test
+    fun `고른 적이 없으면 휴대폰 언어에 표시한다`() {
+        val display = Display(MemoryStore(mutableMapOf("language" to "System")), applyLanguage = { it.tag ?: "ja" })
+        rule.setContent { DisplayTheme(display) { LanguagePage(display) } }
+
+        rule.onNodeWithText("日本語").performScrollTo().assertIsSelected()
     }
 
     @Test

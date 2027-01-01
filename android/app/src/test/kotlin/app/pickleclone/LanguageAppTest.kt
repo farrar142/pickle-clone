@@ -74,26 +74,24 @@ class LanguageAppTest {
 
         rule.tab("マイPickle")
         rule.onNodeWithText("言語").performScrollTo().performClick()
-        click("English")
+        rule.onNodeWithText("日本語").performScrollTo().assertIsSelected()
+
+        // 고르기 전에는 휴대폰 언어가 바뀌면 화면을 다시 만들지 않고 따라간다.
+        RuntimeEnvironment.setQualifiers("+en-rUS")
+        app.onConfigurationChanged(app.resources.configuration)
+        activity.configurationChange(app.resources.configuration)
         rule.onNodeWithText("Language").assertExists()
+        rule.onNodeWithText("English").performScrollTo().assertIsSelected()
+        assertSame(screen, activity.get())
         await { app.languages("/v1/ws").last() == "en" }
 
         click("한국어")
         rule.onNodeWithText("언어").assertExists()
         await { app.languages("/v1/ws").last() == "ko" }
 
-        click("휴대폰 설정")
+        click("日本語")
         rule.onNodeWithText("言語").assertExists()
         await { app.languages("/v1/ws").last() == "ja" }
-
-        // 휴대폰 언어가 바뀌어도 화면을 다시 만들지 않고 따라간다.
-        RuntimeEnvironment.setQualifiers("+en-rUS")
-        app.onConfigurationChanged(app.resources.configuration)
-        activity.configurationChange(app.resources.configuration)
-        rule.onNodeWithText("Language").assertExists()
-        rule.onNodeWithText("Phone setting").performScrollTo().assertIsSelected()
-        assertSame(screen, activity.get())
-        await { app.languages("/v1/ws").last() == "en" }
     }
 
     /** 휴대폰은 Activity 를 띄울 때 프로세스 기본 언어를 앱 설정으로 되돌린다. Robolectric 은 하지 않아 여기서 되돌린다. */
@@ -105,7 +103,7 @@ class LanguageAppTest {
     }
 
     private fun assertLanguagePage(words: Words, case: String) {
-        for (text in listOf(words.title, words.phoneSetting)) {
+        for (text in listOf(words.title)) {
             assertEquals("$case: $text", 1, rule.onAllNodesWithText(text).fetchSemanticsNodes().size)
         }
     }
@@ -117,25 +115,25 @@ class LanguageAppTest {
         rule.onNodeWithText(words.title).performScrollTo().performClick()
     }
 
-    private data class Words(val myTab: String, val title: String, val phoneSetting: String)
+    private data class Words(val myTab: String, val title: String)
 
     @Test
     fun `휴대폰 언어와 고른 언어의 모든 조합이 고른 직후와 다시 켠 뒤에 맞다`() {
         val words = mapOf(
-            "ko" to Words("나의 피클", "언어", "휴대폰 설정"),
-            "en" to Words("My Pickle", "Language", "Phone setting"),
-            "ja" to Words("マイPickle", "言語", "端末の設定"),
+            "ko" to Words("나의 피클", "언어"),
+            "en" to Words("My Pickle", "Language"),
+            "ja" to Words("マイPickle", "言語"),
         )
         for ((phone, qualifiers) in listOf("ko" to "+ko-rKR", "en" to "+en-rUS", "ja" to "+ja-rJP")) {
             RuntimeEnvironment.setQualifiers(qualifiers)
             app.onConfigurationChanged(app.resources.configuration)
-            for (choice in listOf("Korean" to "한국어", "English" to "English", "Japanese" to "日本語", "System" to null)) {
+            for (choice in listOf("Korean" to "한국어", "English" to "English", "Japanese" to "日本語")) {
                 val before = words.getValue(app.display.shownLanguage!!)
-                val expected = words.getValue(mapOf("Korean" to "ko", "English" to "en", "Japanese" to "ja")[choice.first] ?: phone)
+                val expected = words.getValue(mapOf("Korean" to "ko", "English" to "en", "Japanese" to "ja").getValue(choice.first))
                 val case = "휴대폰 $phone, 고른 언어 ${choice.first}"
                 var activity = launch()
                 openLanguagePage(before)
-                click(choice.second ?: words.getValue(app.display.shownLanguage!!).phoneSetting)
+                click(choice.second)
                 assertLanguagePage(expected, "$case, 고른 직후")
 
                 // 다른 화면에 갔다 돌아온다.
