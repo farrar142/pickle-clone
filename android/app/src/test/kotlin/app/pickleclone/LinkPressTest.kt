@@ -70,7 +70,8 @@ class LinkPressTest {
         show("pickle", "intent://pay")
         press("intent://pay")
         rule.onNodeWithText("열 수 없는 링크").assertExists()
-        rule.onNodeWithText("출처를 믿을 때만", substring = true).assertExists()
+        rule.onNodeWithText("이 형식의 링크는 열 수 없어요.", substring = true).assertExists()
+        rule.onNodeWithText("출처", substring = true).assertDoesNotExist()
         rule.onNodeWithText("열기").assertDoesNotExist()
     }
 
@@ -81,6 +82,14 @@ class LinkPressTest {
         rule.onNodeWithText("문자를 보낼까요?").assertExists()
         rule.onNodeWithText("문자 보내기").performClick()
         assertEquals(listOf("sms:01012345678"), opened)
+    }
+
+    @Test
+    fun 전화_링크는_전화_앱을_연다() {
+        show("pickle", "tel:010-1234-5678")
+        press("tel:010-1234-5678")
+        rule.onNodeWithText("전화 앱 열기").performClick()
+        assertEquals(listOf("tel:01012345678"), opened)
     }
 
     @Test

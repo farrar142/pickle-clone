@@ -20,6 +20,7 @@
     <string name="invite_messenger">通訊軟體</string>
     <string name="invite_kakao">KakaoTalk</string>
     <string name="invite_line">LINE</string>
+    <string name="invite_threads">Threads</string>
     <string name="invite_sms">簡訊</string>
     <string name="invite_copy_link">複製連結</string>
     <string name="invite_copied">已複製</string>

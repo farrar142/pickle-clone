@@ -21,7 +21,10 @@ import androidx.compose.ui.text.style.TextDecoration
 sealed interface LinkTarget {
     /** [address] 는 실제로 닿는 주소다. [suspicious] 면 보이는 것과 닿는 곳이 다를 수 있다. */
     data class Web(val url: String, val address: String, val suspicious: Boolean) : LinkTarget
+    /** 글 속의 번호와 `sms:`. 문자를 쓴다. */
     data class Phone(val number: String) : LinkTarget
+    /** `tel:`. 전화 앱에 번호를 넣어 연다. */
+    data class Call(val number: String) : LinkTarget
     data class Mail(val address: String) : LinkTarget
     data class Unsupported(val url: String) : LinkTarget
 }
@@ -67,7 +70,8 @@ fun linkTarget(raw: String): LinkTarget {
         scheme == "http" || scheme == "https" -> web(raw)
         raw.startsWith("www.", ignoreCase = true) -> web("https://$raw")
         scheme == "mailto" -> LinkTarget.Mail(raw.substringAfter(':').substringBefore('?'))
-        scheme == "tel" || scheme == "sms" -> LinkTarget.Phone(raw.substringAfter(':').substringBefore('?').dialable())
+        scheme == "tel" -> LinkTarget.Call(raw.substringAfter(':').substringBefore('?').dialable())
+        scheme == "sms" -> LinkTarget.Phone(raw.substringAfter(':').substringBefore('?').dialable())
         scheme != null -> LinkTarget.Unsupported(raw)
         '@' in raw -> LinkTarget.Mail(raw)
         else -> LinkTarget.Phone(raw.dialable())

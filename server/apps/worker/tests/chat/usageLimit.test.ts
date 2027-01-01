@@ -2,7 +2,7 @@
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withUsageCharge } from '@pickle/agent';
-import { messages, usageWindows, users } from '@pickle/db';
+import { messages, usageTickets, usageWindows, users } from '@pickle/db';
 import { chargeUsage, postMessage, usageSettings } from '@pickle/events';
 import { quotableText, UNANSWERED_MARK } from '@pickle/protocol';
 import { createTurnRunner } from '@pickle/core/chat/turn.js';
@@ -43,5 +43,16 @@ describe('사용량 소진 중의 채팅', () => {
     await say('안녕');
     expect(scripted.seen.at(-1)!.json).toContain(UNANSWERED_MARK);
     expect((await bodies()).at(-1)!.text).toBe('응');
+  });
+
+  it('자동 사용을 켰으면 한 장을 쓰고 채팅에 알린 뒤 답한다', async () => {
+    const userId = await newSettingUser(e);
+    await e.t.db.update(users).set({ onboardingStep: 'done', ticketAuto: true }).where(eq(users.id, userId));
+    await e.t.db.insert(usageTickets).values({ userId, reason: 'onboarding', seq: 0 });
+    await chargeUsage(e.t.db, e.redis, userId, usageSettings().dailyUnits, now);
+    const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: '안녕' } });
+    await withUsageCharge(async () => {}, () => run({ db: e.t.db, redis: e.redis }, userId, message.id));
+    const texts = (await e.t.db.select({ body: messages.body }).from(messages).where(eq(messages.userId, userId)).orderBy(asc(messages.seq))).map((m) => (m.body as { text: string }).text);
+    expect(texts).toEqual(['안녕', '티켓 1장을 자동으로 사용했어요', '응']);
   });
 });

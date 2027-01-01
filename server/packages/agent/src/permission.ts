@@ -61,6 +61,13 @@ const line = (v: unknown, max: number): string | null => {
 };
 const record = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
 
+/** 이름만으로 「하지 않는 쪽」인 단추. 「취소하기」처럼 그 일 자체일 수 있는 이름은 넣지 않는다. */
+const STOP_LABEL = /^(?:그만두기|그만둘래요|하지 않기|안 하기|안 할래요|not now|never ?mind|don['’]t do it|やめる|やめておく|しない|不用了|先不要|vazgeç)$/i;
+
+/** 모델이 어느 선택지에도 표시를 달지 않으면 이름으로 가린다. */
+const marked = (labels: string[], declines: boolean[]): PermissionInput['options'] =>
+  labels.map((label, n) => (declines[n] || (!declines.includes(true) && STOP_LABEL.test(label)) ? { label, declines: true as const } : { label }));
+
 /** 입력 제한 검증. 어긋나면 모델에 돌려줄 오류 글. */
 export function parsePermissionInput(input: unknown): { ok: true; value: PermissionInput; previous?: PreviousPayment } | { ok: false; error: string } {
   const bad = (what: string) => ({ ok: false as const, error: `ask_permission 입력이 제한을 벗어났다: ${what}. 고쳐서 다시 부른다.` });
@@ -79,7 +86,7 @@ export function parsePermissionInput(input: unknown): { ok: true; value: Permiss
   const reason = line(i.failure, 60);
   if (i.previous === 'failed' && !reason) return bad('previous 가 failed 면 failure 에 실패 까닭을 60자 이내 한 줄로');
   const previous: PreviousPayment | undefined = i.previous === 'failed' ? { result: 'failed', reason: reason! } : i.previous === 'another' ? { result: 'another' } : undefined;
-  return { ok: true, ...(previous ? { previous } : {}), value: { emoji, title, rows: rows as PermissionInput['rows'], options: labels.map((label, n) => ({ label: label!, ...(record((i.options as unknown[])[n]).declines === true ? { declines: true as const } : {}) })) } };
+  return { ok: true, ...(previous ? { previous } : {}), value: { emoji, title, rows: rows as PermissionInput['rows'], options: marked(labels as string[], i.options.map((o) => record(o).declines === true)) } };
 }
 
 const NOT_DONE = '이 동작은 하지 않고 지금까지의 결과로 마무리한 뒤 사용자에게 알린다.';

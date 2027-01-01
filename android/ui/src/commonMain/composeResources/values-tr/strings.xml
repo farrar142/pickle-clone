@@ -533,8 +533,8 @@
     <string name="invite_link_none">Kullanılabilir davet bağlantısı yok</string>
     <string name="errand_agreed_at">%1$s · %2$s</string>
     <string name="level_stranger_detail">Yalnızca herkese açık profil</string>
-    <string name="level_acquaintance_detail">Hobilere kadar; program için yalnızca önerilen saatin uyup uymadığı</string>
-    <string name="level_close_detail">Güncel haberler, hobiler ve boş zamanlar; konum ve etkinlik içeriği hariç</string>
+    <string name="level_acquaintance_detail">Tercihlere kadar; program için yalnızca önerilen saatin uyup uymadığı</string>
+    <string name="level_close_detail">Güncel haberler, tercihler ve boş zamanlar; konum ve etkinlik içeriği hariç</string>
     <string name="level_all_detail">Şu an nerede ne yaptığım, sağlık, para gibi şeyler de</string>
     <string name="fact_detail">%1$s · %2$s</string>
     <string name="fact_edit_title">Bilinenleri düzenle</string>
