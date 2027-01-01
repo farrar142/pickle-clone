@@ -11,7 +11,7 @@ import kotlinx.serialization.json.put
 @Serializable
 data class PickleLook(val kind: String, val color: String, val shape: String? = null, val material: String? = null)
 
-val LOOK_COLORS = listOf("green", "blue", "purple", "pink", "red", "orange", "yellow", "gray", "brown", "indigo", "teal", "olive")
+val LOOK_COLORS = listOf("green", "blue", "purple", "pink", "red", "orange", "yellow", "gray", "brown", "indigo", "teal", "olive", "sky", "mint", "beige", "lavender", "lightpink", "lightblue", "grass")
 val LOOK_CONSONANTS = listOf("ㄱ", "ㄴ", "ㄷ", "ㄹ", "ㅁ", "ㅂ", "ㅅ", "ㅇ", "ㅈ", "ㅊ", "ㅋ", "ㅌ", "ㅍ", "ㅎ")
 val LOOK_FIGURES = listOf("round", "drop", "bean", "cloud", "star", "heart", "square", "flower")
 val LOOK_MATERIALS = listOf("matte", "jelly", "knit", "dots", "clay", "metal", "fuzz", "wool", "balloon", "glow", "ice", "gem")

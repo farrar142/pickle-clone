@@ -1,6 +1,7 @@
 package app.pickleclone.ui
 
 import app.pickleclone.ui.resources.sign_out
+import app.pickleclone.ui.resources.phonebook_open_settings
 import app.pickleclone.ui.resources.check_title
 import app.pickleclone.ui.resources.check_prompt
 import app.pickleclone.ui.resources.check_need_lock
@@ -88,6 +89,7 @@ private fun LockCover(lock: AppLock, onLeaveApp: () -> Unit, aboveShown: Boolean
     // 앱 잠금으로 잠긴 것이 아니면 본인 확인(명세 21 §16.26)이다.
     val checking = !lock.appLockLocked
     val needsLock = lock.needsScreenLock
+    val lockSettings = LocalDeviceUnlock.current.lockSettings()
     val title = stringResource(if (checking) Res.string.check_prompt else Res.string.lock_prompt)
     val covered by rememberUpdatedState(aboveShown)
     key(layer) {
@@ -109,8 +111,12 @@ private fun LockCover(lock: AppLock, onLeaveApp: () -> Unit, aboveShown: Boolean
                     CenteredState(
                         stringResource(if (needsLock) Res.string.check_need_lock else if (checking) Res.string.check_title else Res.string.lock_title),
                         Modifier.weight(1f),
-                        action = if (needsLock) null else stringResource(if (checking) Res.string.check_confirm else Res.string.lock_unlock),
-                        onAction = { asking = true },
+                        action = when {
+                            needsLock -> lockSettings?.let { stringResource(Res.string.phonebook_open_settings) }
+                            checking -> stringResource(Res.string.check_confirm)
+                            else -> stringResource(Res.string.lock_unlock)
+                        },
+                        onAction = { if (needsLock) lockSettings?.invoke() else asking = true },
                     )
                     if (checking) PickleButton(stringResource(Res.string.sign_out), onSignOut, Modifier.padding(PickleTheme.spacing.lg), kind = ButtonKind.Text)
                 }

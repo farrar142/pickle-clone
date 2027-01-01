@@ -24,6 +24,13 @@
     <string name="look_color_indigo">インディゴ</string>
     <string name="look_color_teal">ティール</string>
     <string name="look_color_olive">オリーブ</string>
+    <string name="look_color_sky">水色</string>
+    <string name="look_color_mint">ミント</string>
+    <string name="look_color_beige">ベージュ</string>
+    <string name="look_color_lavender">ラベンダー</string>
+    <string name="look_color_lightpink">薄いピンク</string>
+    <string name="look_color_lightblue">薄い青</string>
+    <string name="look_color_grass">草色</string>
     <string name="look_figure_round">まる</string>
     <string name="look_figure_drop">しずく</string>
     <string name="look_figure_bean">豆</string>

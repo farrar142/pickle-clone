@@ -1,5 +1,7 @@
 package app.pickleclone.ui.basics
 
+import app.pickleclone.ui.BirthLockConfirm
+import app.pickleclone.ui.deviceRegion
 import app.pickleclone.ui.resources.save_unknown
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.ui.resources.account_share_profile_link
@@ -165,7 +167,7 @@ internal fun AccountEditor(field: String, onDone: () -> Unit) {
             AccountField.Name -> TextEditor(values.name.orEmpty(), Res.string.account_name, 40, busy) { save(AccountPatch(name = it)) }
             AccountField.PickleName -> TextEditor(values.pickleName.orEmpty(), Res.string.pickle_profile_name, 40, busy) { save(AccountPatch(pickleName = it)) }
             AccountField.PickleId -> IdEditor(rememberPickleId(), busy) { save(AccountPatch(pickleId = it)) }
-            AccountField.BirthDate -> BirthEditor(values.birthDate, busy) { save(AccountPatch(birthDate = it)) }
+            AccountField.BirthDate -> BirthEditor(values.birthDate, values.country ?: deviceRegion(), busy) { save(AccountPatch(birthDate = it)) }
             AccountField.Country -> CountryEditor(values.country, busy) { save(AccountPatch(country = it)) }
         }
     }
@@ -209,7 +211,7 @@ private fun IdEditor(current: String?, busy: Boolean, onSave: (String) -> Unit) 
 }
 
 @Composable
-private fun BirthEditor(initial: String?, busy: Boolean, onSave: (String) -> Unit) {
+private fun BirthEditor(initial: String?, country: String?, busy: Boolean, onSave: (String) -> Unit) {
     val parts = initial?.split('-')?.takeIf { it.size == 3 }
     var year by rememberSaveable { mutableStateOf(parts?.get(0).orEmpty()) }
     var month by rememberSaveable { mutableStateOf(parts?.get(1).orEmpty()) }
@@ -224,7 +226,14 @@ private fun BirthEditor(initial: String?, busy: Boolean, onSave: (String) -> Uni
     BirthDateInput.issue(year, month, day, today)?.let {
         ErrorBox(stringResource(if (it == BirthIssue.Future) Res.string.error_birth_future else Res.string.error_birth_invalid))
     }
-    SaveButton(!busy && iso != null && iso != initial) { iso?.let(onSave) }
+    var confirming by rememberSaveable { mutableStateOf(false) }
+    if (confirming && iso != null) {
+        BirthLockConfirm(iso, onConfirm = {
+            confirming = false
+            onSave(iso)
+        }, onDismiss = { confirming = false })
+    }
+    SaveButton(!busy && iso != null && iso != initial) { iso?.let { if (BirthDateInput.locks(it, country, today)) confirming = true else onSave(it) } }
 }
 
 @Composable

@@ -70,9 +70,9 @@ private val ITEMS = listOf(
     Res.string.data_logs_title to Res.string.data_logs_detail,
 )
 
-/** 「데이터와 개인 정보」: 개선 참여 스위치, 종류별로 읽는 것과 두는 기간, 요청 메일과 정책 주소. */
+/** 「데이터와 개인 정보」: 개선 참여 스위치, 종류별로 읽는 것과 두는 기간, 요청 메일과 정책 주소, 끝에 [documents]. */
 @Composable
-fun DataPrivacyScreen() {
+fun DataPrivacyScreen(documents: @Composable () -> Unit = {}) {
     val server = LocalProactive.current.server
     val uris = LocalUriHandler.current
     val scope = rememberCoroutineScope()
@@ -127,5 +127,6 @@ fun DataPrivacyScreen() {
         info?.policyUrl?.let { url ->
             ListRow(stringResource(Res.string.data_policy_web), detail = url, onClick = { runCatching { uris.openUri(url) } })
         }
+        documents()
     }
 }

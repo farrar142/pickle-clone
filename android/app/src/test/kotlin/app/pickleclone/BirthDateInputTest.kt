@@ -1,5 +1,7 @@
 package app.pickleclone
 
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import kotlinx.datetime.LocalDate
 import app.pickleclone.ui.BirthDateInput
 import app.pickleclone.ui.BirthIssue
@@ -44,5 +46,13 @@ class BirthDateInputTest {
     fun 숫자만_받고_길이를_자른다() {
         assertEquals("1990", BirthDateInput.digits("19a90-1", BirthDateInput.YEAR_LENGTH))
         assertEquals("12", BirthDateInput.digits("123", BirthDateInput.PART_LENGTH))
+    }
+
+    @Test
+    fun `한국의 만 19세 미만만 저장 전에 확인받는다`() {
+        val today = kotlinx.datetime.LocalDate(2027, 1, 2)
+        assertTrue(BirthDateInput.locks("2008-01-03", "KR", today))
+        assertFalse(BirthDateInput.locks("2008-01-02", "KR", today))
+        assertFalse(BirthDateInput.locks("2010-01-01", "JP", today))
     }
 }

@@ -16,6 +16,10 @@ interface DeviceUnlock {
     /** 지금 기기 잠금이 걸려 있는지 묻는 함수를 준다. */
     @Composable
     fun secureCheck(): () -> Boolean = { true }
+
+    /** 화면 잠금을 켜러 휴대폰 설정을 여는 함수. 열 수 없으면 null. */
+    @Composable
+    fun lockSettings(): (() -> Unit)? = null
 }
 
 /** [LocalDeviceUnlock] 을 갈아 끼우지 않았을 때의 잠금. */

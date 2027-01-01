@@ -40,8 +40,8 @@
     <string name="choice_more">その他の選択肢</string>
     <string name="choice_less">選択肢を隠す</string>
     <string name="draft_insert">本文に入れる</string>
-    <string name="ask_about">この項目について聞く</string>
-    <string name="ask_about_message">「%1$s」について教えて</string>
+    <string name="ask_about">この項目で話す</string>
+    <string name="ask_about_message">「%1$s」についてもっと教えて。</string>
     <string name="link_open_title">リンクを開きますか？</string>
     <string name="link_open">開く</string>
     <string name="link_warning">見た目と違う場所につながるおそれがあるアドレスです。実際のアドレスを確認してください。</string>

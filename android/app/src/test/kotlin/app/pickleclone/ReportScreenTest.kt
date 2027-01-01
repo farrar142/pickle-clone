@@ -100,7 +100,7 @@ class ReportScreenTest {
         rule.onNodeWithText("짧다 그리고 이어서 더 적은 설명", substring = false).assertExists()
         answer = ApiResult.Ok(Unit)
         tap("보내기")
-        rule.onNodeWithText("보내 주셔서 고마워요").assertExists()
+        rule.onNodeWithText("보냈어요. 보내 주셔서 고마워요").assertExists()
         assertEquals("other", sent.last().kind)
         assertEquals(null, sent.last().messageText)
     }
@@ -128,7 +128,7 @@ class ReportScreenTest {
         write("답이 오지 않아요 계속")
         for ((field, value) in listOf("재현" to "두 번 보냄", "기대" to "답", "실제" to "없음")) rule.onNodeWithContentDescription(field).performScrollTo().performTextInput(value)
         tap("보내기")
-        rule.onNodeWithText("보내 주셔서 고마워요").assertExists()
+        rule.onNodeWithText("보냈어요. 보내 주셔서 고마워요").assertExists()
         assertEquals("문제\n답이 오지 않아요 계속\n\n재현\n두 번 보냄\n\n기대\n답\n\n실제\n없음", sent.single().body)
         assertTrue(opened.single().startsWith("mailto:help@example.com?subject="))
     }

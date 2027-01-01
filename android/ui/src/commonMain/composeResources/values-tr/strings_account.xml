@@ -17,4 +17,8 @@
     <string name="pickle_profile_name">Ad</string>
     <string name="error_underage">Kullanmak için en az %1$d yaşında olmalısın</string>
     <string name="error_offensive">Bu ifade kullanılamaz.</string>
+    <string name="birth_confirm_title">Doğum tarihini kontrol et</string>
+    <string name="birth_confirm_message">%1$s kaydedilsin mi? 19 yaşından küçüksen kaydettikten sonra doğum tarihini ve ülkeni değiştiremezsin.</string>
+    <string name="birth_confirm_save">Kaydet</string>
+    <string name="birth_confirm_back">Tekrar kontrol et</string>
 </resources>
