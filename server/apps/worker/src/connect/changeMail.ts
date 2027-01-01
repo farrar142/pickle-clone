@@ -182,7 +182,8 @@ async function insertMailCard(
     };
     return (await insertCard(tx, { userId: o.userId, actionId: action!.id, bundleRef: MAIL_CHANGE_CARD_REF, state })).envs;
   });
-  for (const env of envs) await publishEnvelope(deps.redis, o.userId, env);
+  // 카드는 이미 남았다. 알리지 못해도 다음에 읽을 때 보인다.
+  for (const env of envs) await publishEnvelope(deps.redis, o.userId, env).catch((e: unknown) => console.warn('[worker] 메일 카드 알림 실패', { error: (e as Error).name }));
 }
 
 /** 바꾼다. 되돌릴 때는 받은 편지함에 있던 것을 그리로도 돌려놓는다. */
@@ -207,20 +208,22 @@ async function direct(deps: FeatureDeps, userId: string, payload: MailChangePayl
   }
   const changed = payload.items.filter((i) => got.changed.includes(i.id));
   if (payload.action === 'label_create' ? !got.created : changed.length === 0) return { ok: false, text: ALREADY_TEXT, say: true };
-  await insertMailCard(deps, {
-    userId,
-    payload: {
-      connectionId: payload.connectionId,
-      action: words.reverse,
-      label: payload.label,
-      items: changed,
-      ...(payload.action === 'trash' && got.inbox.length ? { inbox: got.inbox } : {}),
-      undo: true,
-    },
-    title: words.done(changed.length),
-    approveLabel: UNDO_LABEL,
-    account,
-  });
+  const back: MailChangePayload = {
+    connectionId: payload.connectionId,
+    action: words.reverse,
+    label: payload.label,
+    items: changed,
+    ...(payload.action === 'trash' && got.inbox.length ? { inbox: got.inbox } : {}),
+    undo: true,
+  };
+  try {
+    await insertMailCard(deps, { userId, payload: back, title: words.done(changed.length), approveLabel: UNDO_LABEL, account });
+  } catch (e) {
+    // 「되돌리기」를 남기지 못하면 바꾼 것을 도로 돌려놓는다.
+    console.warn('[worker] 메일 되돌리기 카드 실패', { error: (e as Error).name });
+    await apply(deps, userId, back, '메일 바꾼 것 돌려놓기');
+    return { ok: false, text: FAILED_TEXT, say: true };
+  }
   return { ok: true, done: true };
 }
 

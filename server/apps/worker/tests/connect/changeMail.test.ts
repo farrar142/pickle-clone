@@ -1,6 +1,6 @@
 // 메일 바꾸기(명세 21 §7). 구글은 가짜 구글 서버, 모델은 목 모델.
 import { createHash } from 'node:crypto';
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { artifacts, cards, connectFlows, connections, messages, pendingActions, users, vaultKeys } from '@pickle/db';
 import { postMessage } from '@pickle/events';
@@ -154,6 +154,21 @@ describe('change_mail', () => {
     await sink.change(ids, 'trash', null);
     await approve(userId, card!.actionId);
     expect(await mailCards(userId)).toMatchObject([{ status: 'done', statusText: '이미 그렇게 돼 있어요.' }]);
+  });
+
+  it('바로 바꾼 뒤 되돌리기 카드를 남기지 못하면 도로 돌려놓고 못 했다고 한다', async () => {
+    const userId = await connected();
+    const before = await inbox(userId);
+    const word = before[0]!.subject.split(' ')[0]!;
+    await e.t.db.execute(sql.raw(`create function no_card() returns trigger language plpgsql as $$ begin if new.user_id = '${userId}' then raise exception 'no card'; end if; return new; end $$; create trigger no_card before insert on cards for each row execute function no_card()`));
+    try {
+      await say(userId, { quote: `${word} 메일 보관해`, action: 'archive', subject: word }, `${word} 메일 보관해 줘`);
+    } finally {
+      await e.t.db.execute(sql.raw('drop trigger no_card on cards; drop function no_card()'));
+    }
+    expect((await inbox(userId)).map((m) => m.id)).toEqual(before.map((m) => m.id));
+    expect(await actions(userId)).toEqual([]);
+    expect((await bubbles(userId)).at(-1)).toBe('하지 못했어요');
   });
 
   it('읽기만 허락한 연결은 읽기는 되고, 바꾸려면 다시 동의를 받는다', async () => {
