@@ -415,6 +415,7 @@ fun MyTab(
                 p == MyPage.Pcs && editing != null -> stringResource(Res.string.pc_settings)
                 p == MyPage.Account && editing != null -> accountFieldTitle(editing.orEmpty())
                 p == MyPage.ConnectedApps && editing == KEY_SEND -> stringResource(Res.string.vault_send)
+                p == MyPage.ConnectedApps && editing == PHONE_CONTACTS_PAGE -> stringResource(Res.string.phonebook_title)
                 p in VAULT_PAGES && editing == ACCESS_LOG -> stringResource(Res.string.vault_log_title)
                 p == MyPage.Payments && editing == NEW_ITEM -> stringResource(Res.string.vault_card_add)
                 p == MyPage.Secrets && editing == NEW_ITEM -> stringResource(Res.string.vault_secret_add)

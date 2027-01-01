@@ -37,6 +37,8 @@ export interface FeaturesResponse {
   vaultForgotId: boolean;
   /** 내 MCP 서버 직접 추가(명세 19 §4). */
   mcpUserServers: boolean;
+  /** 목록에 없는 서비스의 연결을 부탁받는다. */
+  connectRequests: boolean;
 }
 
 /** 연결에서 기억한 것을 상대에게 말할지(`PATCH /v1/connections/{id}`). */

@@ -14,7 +14,7 @@ data class ReplyQuote(val messageId: String, val seq: Long? = null, val text: St
 data class ReactionRequest(val emoji: String, val on: Boolean)
 
 @Serializable
-data class Features(val documents: Boolean = false, val imageGeneration: Boolean = false, val mediaReading: Boolean = false, val pickleLook: Boolean = false, val mcpUserServers: Boolean = false, val vaultForgotId: Boolean = false)
+data class Features(val documents: Boolean = false, val imageGeneration: Boolean = false, val mediaReading: Boolean = false, val pickleLook: Boolean = false, val mcpUserServers: Boolean = false, val vaultForgotId: Boolean = false, val connectRequests: Boolean = false)
 
 /** 직접 추가한 서버의 읽기 도구. */
 @Serializable
@@ -53,6 +53,10 @@ suspend fun PickleApi.rewind(accessToken: String, messageId: String): ApiResult<
 
 suspend fun PickleApi.voicePreview(accessToken: String, voice: String, lang: String): ApiResult<ByteArray> =
     getBytes("v1/pickle/voice/$voice/preview", accessToken, mapOf("lang" to lang))
+
+/** 목록에 없는 서비스의 연결을 부탁한다. */
+suspend fun PickleApi.requestConnection(accessToken: String, name: String): ApiResult<Unit> =
+    post("v1/connection-requests", buildJsonObject { put("name", name) }.toString(), accessToken) { }
 
 suspend fun PickleApi.setPeerShare(accessToken: String, connectionId: String, peerShare: String): ApiResult<Unit> =
     patch("v1/connections/$connectionId", buildJsonObject { put("peerShare", peerShare) }.toString(), accessToken) { }

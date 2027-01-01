@@ -4,4 +4,7 @@
     <string name="peer_share_hint">Only what was remembered from it, never the events or mail themselves</string>
     <string name="peer_share_label">Sharing with others</string>
     <string name="peer_share_hint_apps">Never shared with people you’ve just met</string>
+    <string name="connect_request">Request “%1$s”</string>
+    <string name="connect_requested">Requested “%1$s”</string>
+    <string name="phonebook_allow">Allow access</string>
 </resources>

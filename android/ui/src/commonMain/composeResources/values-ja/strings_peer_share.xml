@@ -4,4 +4,7 @@
     <string name="peer_share_hint">予定やメールの原文は伝えず、そこから覚えたことだけ</string>
     <string name="peer_share_label">相手に話す</string>
     <string name="peer_share_hint_apps">初対面の相手には話しません</string>
+    <string name="connect_request">「%1$s」の接続をリクエスト</string>
+    <string name="connect_requested">「%1$s」の接続をリクエストしました</string>
+    <string name="phonebook_allow">アクセスを許可</string>
 </resources>

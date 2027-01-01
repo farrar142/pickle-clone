@@ -19,7 +19,10 @@ import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
+import app.pickleclone.protocol.requestConnection
 import app.pickleclone.protocol.setPeerShare
+import app.pickleclone.ui.resources.connect_request
+import app.pickleclone.ui.resources.connect_requested
 import app.pickleclone.ui.resources.peer_share_by_level
 import app.pickleclone.ui.resources.peer_share_hint
 import app.pickleclone.ui.resources.peer_share_label
@@ -139,14 +142,18 @@ fun ConnectSection(vault: Vault, naverReady: Boolean = NAVER_CONNECT_READY, othe
         accessOff = data?.connections?.isNotEmpty() == true && vault.accessOff()
     }
     var userServers by remember { mutableStateOf(false) }
+    var requests by remember { mutableStateOf(false) }
     var mcp by remember { mutableStateOf<List<McpServer>>(emptyList()) }
     LaunchedEffect(server) {
-        (server.sessions.authorized { server.api.features(it) } as? ApiResult.Ok)?.let { userServers = it.value.mcpUserServers }
+        (server.sessions.authorized { server.api.features(it) } as? ApiResult.Ok)?.let {
+            userServers = it.value.mcpUserServers
+            requests = it.value.connectRequests
+        }
     }
     LaunchedEffect(userServers, attempt) {
         if (userServers) (server.sessions.authorized { server.api.mcpServers(it) } as? ApiResult.Ok)?.let { mcp = it.value.servers }
     }
-    val shown = data?.takeIf { it.available.isNotEmpty() || it.connections.isNotEmpty() || userServers } ?: return
+    val shown = data?.takeIf { it.available.isNotEmpty() || it.connections.isNotEmpty() || userServers || requests } ?: return
 
     val scope = rememberCoroutineScope()
     var turningOn by remember { mutableStateOf(false) }
@@ -178,7 +185,7 @@ fun ConnectSection(vault: Vault, naverReady: Boolean = NAVER_CONNECT_READY, othe
             ConnectionRow(server, connection, shown.connections.filter { it.provider == connection.provider }.map { it.id }, naverReady, onReconnect = { onOpen(consentPage(connection.provider, connection.id, connection.accountEmail)) }) { attempt++ }
         }
         val addable = shown.available.filter { it == ConnectRequest.GOOGLE || (naverReady && it == ConnectRequest.NAVER) }
-        if (addable.isNotEmpty() || userServers) AddConnection(vault, addable, shown.connections, mcp.takeIf { userServers }, { attempt++ }) { onOpen(consentPage(it)) }
+        if (addable.isNotEmpty() || userServers || requests) AddConnection(vault, addable, shown.connections, mcp.takeIf { userServers }, requests, { attempt++ }) { onOpen(consentPage(it)) }
     }
 }
 
@@ -187,20 +194,27 @@ fun ConnectSection(vault: Vault, naverReady: Boolean = NAVER_CONNECT_READY, othe
  * 이름으로 찾고, 없으면 채팅에 연결하고 싶다고 말한다(명세 19 §4).
  */
 @Composable
-private fun AddConnection(vault: Vault, providers: List<String>, connected: List<Connection>, mcp: List<McpServer>?, onMcpChanged: () -> Unit, onPick: (String) -> Unit) {
+private fun AddConnection(vault: Vault, providers: List<String>, connected: List<Connection>, mcp: List<McpServer>?, requests: Boolean, onMcpChanged: () -> Unit, onPick: (String) -> Unit) {
+    val server = LocalProactive.current.server
+    val scope = rememberCoroutineScope()
+    // 이번에 부탁을 남긴 이름. 실패했으면 [failed].
+    var asked by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     val say = LocalSayInChat.current
     Box(Modifier.fillMaxWidth()) {
         AddButton(stringResource(Res.string.connect_add), {
             query = ""
-            providers.singleOrNull()?.takeIf { mcp == null }?.let(onPick) ?: run { choosing = true }
+            asked = null
+            failed = false
+            providers.singleOrNull()?.takeIf { mcp == null && !requests }?.let(onPick) ?: run { choosing = true }
         })
     }
     if (choosing) {
         PickleSheet(stringResource(Res.string.connect_add), { choosing = false }) {
             val wanted = query.trim()
-            if (mcp != null) {
+            if (mcp != null || requests) {
                 PickleField(query, { query = it }, stringResource(Res.string.mcp_user_search), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal))
             }
             var found = false
@@ -239,6 +253,19 @@ private fun AddConnection(vault: Vault, providers: List<String>, connected: List
                     choosing = false
                     say(words)
                 })
+            }
+            if (requests && server != null && !found && !address && wanted.isNotEmpty()) {
+                if (asked == wanted) {
+                    Note(stringResource(Res.string.connect_requested, wanted), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal))
+                } else {
+                    ListRow(stringResource(Res.string.connect_request, wanted), onClick = {
+                        scope.launch {
+                            failed = server.sessions.authorized { server.api.requestConnection(it, wanted) } !is ApiResult.Ok
+                            if (!failed) asked = wanted
+                        }
+                    })
+                }
+                if (failed) ErrorBox(stringResource(Res.string.connect_change_failed), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal))
             }
         }
     }

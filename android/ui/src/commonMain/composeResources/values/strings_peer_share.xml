@@ -4,4 +4,7 @@
     <string name="peer_share_hint">일정·메일 원문은 전하지 않고, 거기서 기억한 것만</string>
     <string name="peer_share_label">상대에게 말하기</string>
     <string name="peer_share_hint_apps">처음 보는 사이에는 말하지 않음</string>
+    <string name="connect_request">「%1$s」 연결 부탁하기</string>
+    <string name="connect_requested">「%1$s」 연결을 부탁했어요</string>
+    <string name="phonebook_allow">접근 허용</string>
 </resources>

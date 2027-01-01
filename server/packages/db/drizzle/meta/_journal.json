@@ -596,6 +596,13 @@
       "when": 1798785360215,
       "tag": "0084_peer_share_apps",
       "breakpoints": true
+    },
+    {
+      "idx": 85,
+      "version": "7",
+      "when": 1798785533919,
+      "tag": "0085_connection_requests",
+      "breakpoints": true
     }
   ]
 }

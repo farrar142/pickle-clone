@@ -28,6 +28,7 @@ import { registerMemoryRoutes } from './routes/memories.js';
 import { registerDiaryRoutes } from './routes/diaries.js';
 import { registerRuleRoutes } from './routes/rules.js';
 import { registerFeatureRoutes } from './routes/features.js';
+import { registerConnectionRequestRoutes } from './routes/connectionRequests.js';
 import { registerUsageRoutes } from './routes/usage.js';
 import { registerRewindRoutes } from './routes/rewind.js';
 import { registerMcpRoutes } from './routes/mcp.js';
@@ -311,6 +312,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerPickleRoutes(app, ctx);
   registerMessageRoutes(app, ctx);
   registerFeatureRoutes(app, ctx);
+  registerConnectionRequestRoutes(app, ctx);
   registerUsageRoutes(app, ctx);
   registerRewindRoutes(app, ctx);
   registerMcpRoutes(app, ctx);

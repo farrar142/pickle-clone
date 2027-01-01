@@ -1845,3 +1845,10 @@ export const seenUrls = pgTable(
   { userId: userRef('user_id'), urlHash: text('url_hash').notNull() },
   (t) => [primaryKey({ columns: [t.userId, t.urlHash] })],
 );
+
+/** 연결 목록에 없어 연결을 부탁받은 서비스의 이름(명세 21 §16.10). */
+export const connectionRequests = pgTable(
+  'connection_requests',
+  { userId: userRef('user_id'), name: text('name').notNull(), createdAt: createdAt() },
+  (t) => [primaryKey({ columns: [t.userId, t.name] }), check('connection_requests_name_check', sql`length(${t.name}) BETWEEN 1 AND 50`)],
+);

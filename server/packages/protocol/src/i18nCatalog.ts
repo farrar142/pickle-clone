@@ -222,6 +222,7 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['피클 이름이 달라요.', 'The Pickle name doesn’t match.', 'Pickleの名前が違います。'],
   ['대본을 이미 골랐어요', 'A script is already chosen', '台本はすでに選んでいます'],
   ['없는 기기예요', 'No such device', '端末がありません'],
+  ['더 부탁할 수 없어요.', 'You can’t request any more.', 'これ以上リクエストできません。'],
   ['요청이 올바르지 않아요', 'The request is not valid', 'リクエストが正しくありません'],
   ['없는 요청이에요', 'No such request', 'リクエストがありません'],
   ['이미 지난 요청이에요', 'This request has expired', '期限が過ぎたリクエストです'],
