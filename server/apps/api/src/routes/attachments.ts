@@ -7,7 +7,7 @@ import { pipeline } from 'node:stream/promises';
 import { and, eq, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { artifacts, uploadReservations } from '@pickle/db';
-import { deleteArtifact, RESERVATION_BEAT_MS, RESERVATION_STALE_MS, toWireArtifact } from '@pickle/events';
+import { deleteArtifact, fileScanner, scanFile, RESERVATION_BEAT_MS, RESERVATION_STALE_MS, toWireArtifact } from '@pickle/events';
 import type { ObjectStore } from '@pickle/storage';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -157,12 +157,15 @@ export function registerAttachmentRoutes(app: FastifyInstance, ctx: AppContext):
       if (body.destroyed || (e as { code?: string }).code === 'ERR_STREAM_PREMATURE_CLOSE') throw broken();
       throw e;
     }
+    const scanner = fileScanner();
+    const stored = scanner ? await store.get(reservation.objectKey) : null;
+    const scan = stored ? await scanFile(stored, name, scanner) : null;
     const row = await db.transaction(async (tx) => {
       const [held] = await tx.delete(uploadReservations).where(eq(uploadReservations.id, reservation.id)).returning({ id: uploadReservations.id });
       if (!held) return null;
       const [created] = await tx
         .insert(artifacts)
-        .values({ userId, clientId, name, mime: found.mime, size, objectKey: reservation.objectKey })
+        .values({ userId, clientId, name, mime: found.mime, size, objectKey: reservation.objectKey, scan })
         .onConflictDoNothing()
         .returning();
       return created ?? null;

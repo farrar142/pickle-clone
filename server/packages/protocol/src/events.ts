@@ -33,6 +33,8 @@ export interface WireArtifact {
   createdAt: string;
   /** 보관함 목록에만: 「채팅에서 보기」가 여는 말의 번호. */
   messageSeq?: number;
+  /** 파일 검사 결과. 없으면 검사하지 않은 파일이다(명세 21 §16.5). */
+  scan?: 'clean' | 'flagged';
 }
 
 export interface PatchOp {

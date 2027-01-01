@@ -449,6 +449,8 @@ export const artifacts = pgTable(
     reportId: uuid('report_id').references(() => reports.id, { onDelete: 'set null' }),
     /** 피클이 만든 문서의 `content`(명세 18 §3). */
     document: jsonb('document'),
+    /** 파일 검사 결과(명세 21 §16.5). 비었으면 검사하지 않았다. */
+    scan: text('scan', { enum: ['clean', 'flagged'] }),
     createdAt: createdAt(),
   },
   (t) => [
