@@ -84,7 +84,7 @@ export function tmapRoute(key: string, send: typeof fetch = fetch): RouteService
     const lng = num(found?.noorLon);
     return lat === null || lng === null ? null : { lat, lng };
   };
-  const path = async (a: LatLng, b: LatLng, mode: RouteMode): Promise<Pick<Route, 'meters' | 'seconds' | 'rides'> | null> => {
+  const path = async (a: LatLng, b: LatLng, mode: RouteMode): Promise<Pick<Route, 'meters' | 'seconds' | 'rides' | 'line'> | null> => {
     const ends = { startX: a.lng, startY: a.lat, endX: b.lng, endY: b.lat };
     if (mode === 'transit') {
       const best = (await call<Transit>('/transit/routes', { ...ends, count: 1, format: 'json' }))?.metaData?.plan?.itineraries?.[0];
