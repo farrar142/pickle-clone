@@ -40,8 +40,7 @@ import { type Envelope,
   publishEvent,
   readMyPhoneNumber,
   settlePhoneUsage,
-  neverTexts,
-} from '@pickle/events';
+  neverTexts, userLocale } from '@pickle/events';
 import { SHARE_NUMBER_LABEL, NUMBER_ASKED_TEXT, isBookingKind,
   asksForSecret,
   isSecretFact,
@@ -102,6 +101,7 @@ import { callbackWords, asksForNumber,
   acceptsCancel,
 } from '@pickle/core/phone/realRules.js';
 import type { PhoneSessionDeps } from './phoneSession.js';
+import { ttsIn } from './spokenLanguage.js';
 import { BLOCKED_TEXT, cleanQuestion, heardPart, SaySentences, SentenceBuffer, WAKE_BYE_TEXT, wakeText } from './text.js';
 import { bufferedSound, hasSwitched } from './tts.js';
 import { END_SILENCE_MS } from './vad.js';
@@ -188,7 +188,7 @@ const callOf = (calls: Calls, name: string) => calls.find((c) => c.name === name
 const inputOf = (calls: Calls, name: string) => (callOf(calls, name)?.input ?? {}) as Record<string, unknown>;
 
 export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string; callId: string }, room: RoomSession, stop?: AbortSignal): Promise<void> {
-  const { db, redis, clock, tts } = deps;
+  const { db, redis, clock } = deps;
   const { userId, callId } = call;
   const [phone] = await db.select().from(phoneCalls).where(and(eq(phoneCalls.callId, callId), eq(phoneCalls.userId, userId)));
   if (!phone) return;
@@ -222,10 +222,12 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   /** 검사에 「주인이 한 것」으로 주는 글. 상대의 말은 넣지 않는다. */
   const ownerSaid = [phone.purpose, spokenTerms(terms), existingText, ...disclose, myNumber ?? ''].filter(Boolean);
   const guard = deps.guard ?? createOutboundGuard(deps.router);
+  const locale = await userLocale(db, userId);
   const router = () => {
     const { provider } = pickRouter(deps.router, userId);
     return deps.router.use?.(provider, userId, { noOverflow: true }) ?? deps.router;
   };
+  const tts = ttsIn(deps.tts, router, locale);
 
   const transcript: Array<{ speaker: 'pickle' | 'other'; text: string }> = spoken.map((l) => ({ speaker: l.speaker as 'pickle' | 'other', text: l.text }));
   let seq = spoken.at(-1)?.seq ?? 0;
@@ -281,7 +283,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     now: () => clock.now(),
     // 되읽은 값은 모델·기록·질문 카드에 가기 전에 가린다.
     transcribe: async (pcm) => {
-      const heard = await (transcribe ??= transcriber(deps.stt.open('ko').then((s) => (session = s)), clock))(pcm);
+      const heard = await (transcribe ??= transcriber(deps.stt.open(locale).then((s) => (session = s)), clock))(pcm);
       return heard === null ? null : maskPressed(heard, pressedValues);
     },
     tick,
@@ -525,6 +527,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
 
   const context = (lines: typeof transcript, instruction?: string) =>
     buildRealPhoneContext({
+      locale,
       ...(keypad.length > 0 ? { keypad: keypad.map((k) => ({ name: k.label, pressed: !!k.pressedAt })) } : {}),
       pickleName: pickle?.name ?? '피클',
       ownerName,
