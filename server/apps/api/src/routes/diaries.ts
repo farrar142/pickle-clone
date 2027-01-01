@@ -31,7 +31,7 @@ export function registerDiaryRoutes(app: FastifyInstance, ctx: AppContext): void
     if (!title || !body || title.length > DIARY_TITLE_MAX || body.length > DIARY_BODY_MAX) return sendError(reply, invalid);
     if (isSecretFact(`${title}\n${body}`)) return sendError(reply, secret);
     const rows = UUID.test(id)
-      ? await db.update(diaries).set({ title: maskOutside(title), body: maskOutside(body) }).where(and(live(req.auth!.userId), eq(diaries.id, id))).returning({ id: diaries.id })
+      ? await db.update(diaries).set({ title: maskOutside(title), body: maskOutside(body), editedAt: new Date(now()) }).where(and(live(req.auth!.userId), eq(diaries.id, id))).returning({ id: diaries.id })
       : [];
     return rows.length > 0 ? reply.status(204).send() : sendError(reply, notFound);
   });
