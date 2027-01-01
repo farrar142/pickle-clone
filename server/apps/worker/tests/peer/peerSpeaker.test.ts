@@ -55,7 +55,7 @@ describe('말하는 쪽', () => {
   it('공개 범위에 든 연결만 읽게 하고, 만드는 동안 규칙이 바뀌면 보내려던 말을 멈춘다', async () => {
     const { b, id } = await errand();
     await turn(id, speaker(() => reply('저녁 돼?')));
-    await e.t.db.update(contacts).set({ level: 'close' }).where(eq(contacts.userId, b));
+    await e.t.db.update(contacts).set({ level: 'all' }).where(eq(contacts.userId, b));
     const [c] = await e.t.db
       .insert(connections)
       .values({ userId: b, provider: 'google', accountEmail: 'a@example.test', accountKey: crypto.randomUUID(), status: 'connected', peerShare: 'by_level', mailOn: true, calendarOn: true })
@@ -112,6 +112,24 @@ describe('말하는 쪽', () => {
     expect(s.seen[1]!.json).toContain('[상대 피클] 저녁 되세요?');
     expect(s.seen[1]!.json).not.toContain('[주인의 부탁]');
     expect((await e.t.db.select().from(peerMessages).where(eq(peerMessages.errandId, id))).length).toBe(2);
+  });
+
+  it('단계 밖의 것은 당부가 분명히 허락한 것만 들어간다(명세 21 §16.15)', async () => {
+    const { b, id } = await errand();
+    await e.t.db.update(contacts).set({ note: '병원 다니는 것은 말해도 돼' }).where(eq(contacts.userId, b));
+    await e.t.db.insert(facts).values([
+      { userId: b, text: '병원에 다녀', category: 'health', minLevel: 'all' },
+      { userId: b, text: '빚이 있어', category: 'money', minLevel: 'all' },
+    ]);
+    const s = speaker(
+      () => reply('네'),
+      (prompt) => (prompt.includes('당부를 읽습니다') ? JSON.stringify({ allowed: [0] }) : JSON.stringify({ blocked: 'none' })),
+    );
+    await turn(id, s);
+    s.seen.length = 0;
+    await s.speaker.speak((await beginTurn(deps, id))!, now);
+    expect(s.seen[0]!.system).toContain('병원에 다녀');
+    expect(s.seen[0]!.system).not.toContain('빚이 있어');
   });
 
   it('연결에서 안 것은 「공개 범위에 따라」인 연결의 확인·분류된 기억만 단계대로 들어간다', async () => {

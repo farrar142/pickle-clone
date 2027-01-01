@@ -3,7 +3,7 @@ import { and, asc, desc, eq } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { inLocale, material, nowLine, ReaderError, readerProviders, runReader, type ModelRouter } from '@pickle/agent';
 import { blocks, contacts, peerErrands, peerMessages, peerProposals, type Db } from '@pickle/db';
-import { isGone, peerNameOf, postMessage, proposalRows, userLocale } from '@pickle/events';
+import { contactNames, isGone, peerNameOf, postMessage, proposalRows, userLocale } from '@pickle/events';
 import type { Locale } from '@pickle/protocol';
 import { maskKeepingValues } from '../connect/mask.js';
 
@@ -112,13 +112,23 @@ export async function readPeer(deps: PeerReaderDeps, o: { userId: string; system
   }
 }
 
+/** 용건의 상대. 연락처에 있을 때만 말풍선에 실려 「이 사람에게 말하지 않기」가 된다. */
+async function bubblePeer(db: Db, userId: string, errandId: string): Promise<{ contactId: string; name: string } | null> {
+  const [e] = await db.select({ requesterId: peerErrands.requesterId, responderId: peerErrands.responderId }).from(peerErrands).where(eq(peerErrands.id, errandId));
+  if (!e) return null;
+  const other = e.requesterId === userId ? e.responderId : e.requesterId;
+  const found = [...(await contactNames(db, userId))].find(([, c]) => c.peerUserId === other);
+  return found ? { contactId: found[0], name: found[1].label } : null;
+}
+
 /** 용건 말풍선. [external] 이면 일하는 모델에는 [PEER_RECORD] 만 간다. */
 export async function postPeerBubble(deps: Pick<PeerReaderDeps, 'db' | 'redis'>, o: { userId: string; errandId: string; clientId: string; text: string; external: boolean }): Promise<void> {
+  const peer = await bubblePeer(deps.db, o.userId, o.errandId);
   await postMessage(deps.db, deps.redis, {
     userId: o.userId,
     role: 'pickle',
     kind: 'text',
-    body: { text: o.text, errandId: o.errandId, ...(o.external ? { external: true, record: PEER_RECORD } : {}) },
+    body: { text: o.text, errandId: o.errandId, ...(peer ? { peer } : {}), ...(o.external ? { external: true, record: PEER_RECORD } : {}) },
     clientId: o.clientId,
   });
 }

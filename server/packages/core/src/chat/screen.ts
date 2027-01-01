@@ -1,9 +1,9 @@
 // 화면 카드(명세 16 §3). 작업·용건에 딸리지 않는 카드라 사용자에게만 속한다.
 import { and, desc, eq } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { openableScreens, SCREEN_LABELS, type AgentCall } from '@pickle/agent';
+import { openableScreens, SCREEN_LABELS, sharingCardText, type AgentCall } from '@pickle/agent';
 import { contacts, devices, type Db } from '@pickle/db';
-import { insertCard, publishEnvelope } from '@pickle/events';
+import { contactNames, insertCard, publishEnvelope } from '@pickle/events';
 import { parseFeedbackEmail, phoneIdentityOn, SCREEN_CARD_REF, type ScreenCardState } from '@pickle/protocol';
 import type { SettingResult } from '../base/settings.js';
 
@@ -34,7 +34,7 @@ export async function runScreenTools(c: { db: Db; redis: Redis; userId: string; 
   const out: SettingResult[] = [];
   const shown = new Set<string>();
   for (const call of calls) {
-    const input = (call.input ?? {}) as { target?: unknown; query?: unknown; contactId?: unknown };
+    const input = (call.input ?? {}) as { target?: unknown; query?: unknown; contactId?: unknown; about?: unknown };
     const target = openableScreens(screenOptions()).find((t) => t === input.target);
     if (!target) {
       out.push({ call, ok: false, text: '열 수 없는 화면이다. 열었다고 말하지 않는다.' });
@@ -53,7 +53,7 @@ export async function runScreenTools(c: { db: Db; redis: Redis; userId: string; 
     if (!shown.has(key)) {
       shown.add(key);
       const query = typeof input.query === 'string' ? input.query.trim().slice(0, MAX_QUERY) : '';
-      const state: ScreenCardState = { target, text: SCREEN_LABELS[target].text, buttonLabel: SCREEN_LABELS[target].button, ...(query ? { query } : {}), ...(contactId ? { contactId } : {}) };
+      const state: ScreenCardState = { target, text: contactId && input.about === 'sharing' ? sharingCardText((await contactNames(c.db, c.userId)).get(contactId)?.label ?? '') : SCREEN_LABELS[target].text, buttonLabel: SCREEN_LABELS[target].button, ...(query ? { query } : {}), ...(contactId ? { contactId } : {}) };
       const { envs } = await c.db.transaction((tx) => insertCard(tx, { userId: c.userId, bundleRef: SCREEN_CARD_REF, state }));
       for (const env of envs) await publishEnvelope(c.redis, c.userId, env);
     }

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="never_anyone">아무에게도 말하지 않기</string>
+    <string name="never_person">%1$s에게 말하지 않기</string>
+    <string name="never_added">말하지 않는 것에 넣었어요</string>
+    <string name="note_save">저장</string>
+    <string name="note_unsaved">당부를 저장하지 않았어요</string>
+    <string name="note_pickle">피클</string>
+    <string name="sharing_add">추가하기</string>
+    <string name="sharing_add_title">%1$s에 추가</string>
+    <string name="sharing_limits">공개 범위는 AI 제공사의 처리와 팀의 열람을 끄지 않아요.</string>
+    <string name="never_someone">특정 사람에게 말하지 않기</string>
+</resources>

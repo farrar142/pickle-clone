@@ -80,6 +80,9 @@ const reply = (text: string): SpeakerAction => ({ kind: 'reply', text });
 const propose: SpeakerAction = { kind: 'propose', startsAt: '2026-12-26T19:00', place: '강남역' };
 const proposalOf = async (id: string) => (await env.t.db.select().from(peerProposals).where(eq(peerProposals.errandId, id)))[0]!;
 
+/** 용건 말풍선에 실리는 상대. */
+const peerOf = (name: string) => ({ contactId: expect.any(String), name });
+
 describe('대화 차례', () => {
   it('묻기 → 약속 → 둘 다 승인: 카드·결과 카드·알림이 따라가고, 취소는 상대에게 알린다', async () => {
     const { a, b } = await pair();
@@ -229,7 +232,7 @@ describe('대화 차례', () => {
     // 다시 돌아도 보낸 사람이 받는 안내는 하루에 하나다.
     now = new Date((await errand(id)).retryAt!.getTime() - 1);
     await turn(id, b, new Error('부르면 안 된다'));
-    expect(await bubbles(a)).toEqual([{ text: expect.stringContaining('오늘은 더 받을 수 없어요'), errandId: id }]);
+    expect(await bubbles(a)).toEqual([{ text: expect.stringContaining('오늘은 더 받을 수 없어요'), errandId: id, peer: peerOf('민수') }]);
   });
 
   it('미추가·삭제는 요청자에게 같게 보이고, 24시간 무답은 한 번 알리고, 연결을 기다리는 용건은 끝나지 않는다', async () => {
@@ -306,8 +309,8 @@ describe('끝난 용건의 답', () => {
     // 링크는 읽는 모델에게도 가린다. 상대가 건 쪽에는 그 주인의 부탁한 말을 싣지 않는다.
     expect(scripted.seen[0]!.json).not.toContain('example.com');
     expect(scripted.seen[1]!.json).not.toContain('저녁 되는 날 물어봐');
-    expect(await bubbles(a)).toEqual([{ text: '민수님 답: 토요일 저녁에 된대요 (링크)', errandId: id, external: true, record: PEER_RECORD }]);
-    expect(await bubbles(b)).toEqual([{ text: '지은님이 전한 말: 토요일 저녁에 된대요 (링크)', errandId: id, external: true, record: PEER_RECORD }]);
+    expect(await bubbles(a)).toEqual([{ text: '민수님 답: 토요일 저녁에 된대요 (링크)', errandId: id, peer: peerOf('민수'), external: true, record: PEER_RECORD }]);
+    expect(await bubbles(b)).toEqual([{ text: '지은님이 전한 말: 토요일 저녁에 된대요 (링크)', errandId: id, peer: peerOf('지은'), external: true, record: PEER_RECORD }]);
     const rows = await env.t.db.select().from(messages).where(eq(messages.userId, a)).orderBy(asc(messages.seq));
     const [asked] = rows.filter((r) => r.kind === 'text');
     const { message } = await postMessage(env.t.db, env.redis, { userId: a, role: 'user', kind: 'text', body: { text: '그게 뭐야' }, replyTo: asked!.id, clientId: `re-${id}` });
@@ -322,7 +325,7 @@ describe('끝난 용건의 답', () => {
     const closed = await done();
     scripted.seen.length = 0;
     await report(closed.id, { personalDataProviders: [] });
-    expect(await bubbles(closed.a)).toEqual([{ text: '민수님 답이 왔어요', errandId: closed.id }]);
+    expect(await bubbles(closed.a)).toEqual([{ text: '민수님 답이 왔어요', errandId: closed.id, peer: peerOf('민수') }]);
 
     const gone = await done();
     await env.t.db.delete(contacts).where(and(eq(contacts.userId, gone.a), eq(contacts.peerUserId, gone.b)));

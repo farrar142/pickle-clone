@@ -1,7 +1,5 @@
 <resources>
     <string name="sharing_group">%1$s %2$d명</string>
-    <string name="sharing_move">옮기기</string>
-    <string name="sharing_move_title">옮길 단계</string>
     <plurals name="sharing_wider">
         <item quantity="other">%1$d명에게 더 많이 알려 줘요</item>
     </plurals>

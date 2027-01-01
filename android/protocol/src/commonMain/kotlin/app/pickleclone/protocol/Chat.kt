@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import kotlinx.serialization.json.longOrNull
@@ -60,6 +61,9 @@ sealed class ServerEvent(val id: Long?) {
     class PermissionReceived(val requestId: String) : ServerEvent(null)
 
     class StatusChanged(val text: String?) : ServerEvent(null)
+
+    /** 내 말의 전달(`delivered`)·읽음(`read`). 번호가 없다(명세 21 §16.2). */
+    class MessageReceipt(val messageIds: List<String>, val state: String) : ServerEvent(null)
 
     /** FCM 없이 띄운 서버의 알림. FCM 데이터 메시지와 같은 값이고 번호가 없다. */
     class Push(val data: Map<String, String>) : ServerEvent(null)
@@ -114,6 +118,7 @@ fun parseServerEvent(text: String): ServerEvent? = try {
         "message.ack" -> ServerEvent.MessageAck(p["clientId"]!!.jsonPrimitive.content, p["messageId"]!!.jsonPrimitive.content)
         "error" -> ServerEvent.Error(p["code"]?.jsonPrimitive?.content.orEmpty(), p["clientId"].asStringOrNull(), p["requestId"].asStringOrNull())
         "permission.received" -> ServerEvent.PermissionReceived(p["requestId"]!!.jsonPrimitive.content)
+        "message.receipt" -> ServerEvent.MessageReceipt(p["messageIds"]!!.jsonArray.map { it.jsonPrimitive.content }, p["state"]!!.jsonPrimitive.content)
         "status.changed" -> ServerEvent.StatusChanged(p["text"].asStringOrNull())
         "pickle.ready" -> ServerEvent.PickleReady(id)
         "push" -> ServerEvent.Push((p["data"] as JsonObject).mapValues { it.value.jsonPrimitive.content })

@@ -49,7 +49,8 @@ export function closeAfterReply(o: { first: boolean; close: boolean; modelMessag
   return o.modelMessages >= PEER_LIMITS.modelMessages ? 'limit' : null;
 }
 
-export type OpenRefusal = 'concurrent' | 'daily' | 'daily_total';
+/** `unavailable` 은 보낼 수 없는 상대다. 차단과 그 밖의 상대 쪽 사정을 가르지 않는다. */
+export type OpenRefusal = 'concurrent' | 'daily' | 'daily_total' | 'unavailable';
 
 export function openRefusal(o: { openWithPeer: number; todayWithPeer: number; todayTotal: number; accountAgeMs: number }): OpenRefusal | null {
   if (o.openWithPeer >= PEER_LIMITS.openPerPeer) return 'concurrent';

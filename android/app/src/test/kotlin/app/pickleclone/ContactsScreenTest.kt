@@ -41,6 +41,8 @@ import app.pickleclone.protocol.Fact
 import app.pickleclone.protocol.NeverItem
 import app.pickleclone.protocol.PhonebookAsk
 import app.pickleclone.protocol.SharingDefaults
+import app.pickleclone.ui.BubbleActions
+import app.pickleclone.ui.LocalBubbleActions
 import app.pickleclone.ui.ChatHomeScreen
 import app.pickleclone.ui.peer.ContactsUi
 import app.pickleclone.ui.peer.LocalContacts
@@ -88,7 +90,10 @@ internal class FakeContacts(var list: List<Contact> = emptyList(), val missing: 
     var facts = emptyList<Fact>()
     var never = listOf<NeverItem>()
     override suspend fun neverItems() = read(never)
-    override suspend fun addNever(text: String) = done("never $text").also { never = never + NeverItem("n2", text) }
+    override suspend fun addNever(text: String, contactId: String?) =
+        done(listOfNotNull("never", contactId, text).joinToString(" ")).also { if (contactId == null) never = never + NeverItem("n2", text) }
+    var contactNever = listOf<NeverItem>()
+    override suspend fun contactNever(contactId: String) = read(contactNever)
     override suspend fun deleteNever(id: String) = done("deleteNever $id").also { never = never.filterNot { it.id == id } }
     override suspend fun facts() = read(facts)
     override suspend fun updateFact(id: String, text: String, category: String, minLevel: String) = done("fact $id")
@@ -120,7 +125,8 @@ class ContactsScreenTest {
     private fun show(service: ContactsService, chat: ChatState = ChatState()) {
         val ui = ContactsUi(service, "https://pickle.example.test", pendingContact = pending, onContactLinkShown = { pending.value = null })
         rule.setContent {
-            PickleTheme { CompositionLocalProvider(LocalContacts provides ui) { ChatHomeScreen("삐뺘", chat, {}, { _, _ -> }, {}) } }
+            // 말풍선 메뉴는 앱 화면이 주는 동작이 있어야 열린다.
+            PickleTheme { CompositionLocalProvider(LocalContacts provides ui, LocalBubbleActions provides BubbleActions()) { ChatHomeScreen("삐뺘", chat, {}, { _, _ -> }, {}) } }
         }
     }
 
@@ -146,17 +152,16 @@ class ContactsScreenTest {
         rule.tab("나의 피클")
         rule.onNodeWithText("정보 공개 범위 설정").performScrollTo().performClick()
         rule.onNodeWithText("처음 보는 사이 1명").assertExists()
-        tap("옮기기")
+        // 단계마다의 「추가하기」 중 친한 사이의 것.
+        rule.onAllNodesWithText("추가하기")[2].performScrollTo().performClick()
+        rule.onNodeWithText("지은").assertDoesNotExist()
         tap("민수")
-        // 빈 묶음의 줄이 더해져 화면 아래에 있다.
-        rule.onNodeWithText("지은").performScrollTo().performClick()
-        rule.onNodeWithText("옮기기").performScrollTo().performClick()
-        tap("친한 사이")
+        tap("추가하기")
         rule.onNodeWithText("1명에게 더 많이 알려 줘요").assertExists()
         assertTrue(service.calls.none { it.startsWith("move") })
         tap("확인")
         rule.waitForIdle()
-        assertEquals("move c1,c2 close", service.calls.last { it.startsWith("move") })
+        assertEquals("move c1 close", service.calls.last { it.startsWith("move") })
         rule.onNodeWithText("친한 사이 2명").assertExists()
     }
 
@@ -248,6 +253,24 @@ class ContactsScreenTest {
     }
 
     @Test
+    fun 말풍선에서_그_상대나_고른_사람에게_말하지_않기를_정한다() {
+        val service = FakeContacts(listOf(Contact("c1", "민수", "close")))
+        val peer = JsonObject(mapOf("contactId" to JsonPrimitive("c1"), "name" to JsonPrimitive("민수")))
+        val errand = JsonObject(mapOf("text" to JsonPrimitive("민수님 답이 왔어요"), "errandId" to JsonPrimitive("e1"), "peer" to peer))
+        val plain = JsonObject(mapOf("text" to JsonPrimitive("이직 준비 중이야")))
+        show(service, ChatState(items = listOf(ChatItem("m:1", "1", null, "pickle", "text", errand, 1), ChatItem("m:2", "2", null, "user", "text", plain, 2))))
+        rule.onNodeWithText("민수님 답이 왔어요").performSemanticsAction(SemanticsActions.OnLongClick)
+        tap("민수에게 말하지 않기")
+        rule.onNodeWithText("말하지 않는 것에 넣었어요").assertExists()
+        tap("확인")
+        rule.onNodeWithText("이직 준비 중이야").performSemanticsAction(SemanticsActions.OnLongClick)
+        tap("특정 사람에게 말하지 않기")
+        tap("민수")
+        rule.waitForIdle()
+        assertEquals(listOf("never c1 민수님 답이 왔어요", "never c1 이직 준비 중이야"), service.calls)
+    }
+
+    @Test
     fun 링크로_오면_추가_확인을_띄우고_추가한다() {
         val service = FakeContacts()
         show(service)
@@ -328,19 +351,35 @@ class ContactsScreenTest {
         val service = FakeContacts(two)
         openDetail(service)
         type("별명", "민지 언니")
-        rule.onNodeWithText("저장").assertDoesNotExist()
+        rule.onNodeWithText("저장").assertIsNotEnabled()
         back()
         rule.onNodeWithText("민지 언니").assertExists()
         assertEquals(listOf("update c1 민지 언니"), service.calls)
     }
 
     @Test
-    fun 탭을_옮겨도_당부_문구가_저장된다() {
+    fun 당부_문구는_저장을_눌러야_저장된다() {
         val service = FakeContacts(two)
         openDetail(service)
-        type("당부 문구", "존댓말")
+        type("삐뺘에게 별도의 당부 사항", "존댓말")
         rule.tab("나의 피클")
+        rule.onNodeWithText("당부를 저장하지 않았어요").assertExists()
+        assertEquals(emptyList<String>(), service.calls)
+        tap("고치기")
+        rule.onNodeWithText("저장").performScrollTo().performClick()
+        rule.waitForIdle()
         assertEquals(listOf("update c1 존댓말"), service.calls)
+    }
+
+    @Test
+    fun 연락처_상세에_그_사람에게만_말하지_않는_것이_보이고_지운다() {
+        val service = FakeContacts(two).apply { contactNever = listOf(NeverItem("n7", "이직 준비")) }
+        openDetail(service)
+        rule.onNodeWithText("이직 준비").performScrollTo().assertExists()
+        // 첫 「삭제」가 이 줄의 것이고 아래의 것은 연락처 삭제다.
+        rule.onAllNodesWithText("삭제")[0].performScrollTo().performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("deleteNever n7"), service.calls)
     }
 
     @Test
@@ -401,7 +440,7 @@ class ContactsScreenTest {
     fun 단계마다_무엇까지_말하는지_보이고_알림은_저장한_끄기의_반대다() {
         val service = FakeContacts(listOf(Contact("c1", "민지", "stranger", muted = true)))
         openDetail(service)
-        for (line in listOf("내 이름과 피클 이름", "이름, 일반·취미", "이름, 일반·취미, 일정·장소", "위의 것과 건강·돈·관계·신념·그 밖")) {
+        for (line in listOf("내 이름과 피클 이름", "취미까지, 일정은 제안한 시간이 되는지만", "근황·취미·비는 시간까지, 위치와 일정 내용은 빼고", "지금 어디서 무엇을 하는지까지, 건강·돈 같은 것도")) {
             rule.onNodeWithText(line).assertExists()
         }
         rule.onNodeWithText("알림").performScrollTo().assertIsOff().performClick()
