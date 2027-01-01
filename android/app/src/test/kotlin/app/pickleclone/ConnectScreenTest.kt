@@ -182,6 +182,7 @@ class ConnectScreenTest {
     @Test
     fun 네이버_비밀번호는_암호화_기록으로만_나간다() {
         runBlocking { assertNull(vault.createKey()) }
+        server.on("GET", "/v1/connections", """{"available":["naver"],"connections":[]}""")
         server.on("POST", "/v1/connections/naver", "{}", 202)
         flow.open(ConnectRequest(ConnectRequest.NAVER))
         show { ConnectOverlay(vault) }
@@ -205,6 +206,7 @@ class ConnectScreenTest {
     @Test
     fun 네이버_로그인에_실패하면_주소를_남기고_비밀번호를_비운_채_남는다() {
         runBlocking { assertNull(vault.createKey()) }
+        server.on("GET", "/v1/connections", """{"available":["naver"],"connections":[]}""")
         server.on("POST", "/v1/connections/naver", "{}", 202)
         flow.open(ConnectRequest(ConnectRequest.NAVER))
         show { ConnectOverlay(vault) }

@@ -83,7 +83,7 @@ export async function openMcpAccess(deps: McpAccessDeps, o: { userId: string; se
     if (key?.keyId !== record.key_id) return reconnect();
     const secret = await openSecret(vault, { userId: o.userId, record, server: o.server, context: o.context });
     // 노드가 들 수 있는 OAuth 연결을 여기 저장한 것은 옮기지 않고 다시 연결하게 한다(명세 03 §11).
-    if (o.server.auth === 'oauth' && secret.oauth && !secret.sealed && vault.connected && mcpDefinitions(o.server, secret.oauth)) return reconnect();
+    if (o.server.auth === 'oauth' && secret.oauth && !secret.sealed && vault.connected && mcpDefinitions(o.server, secret.oauth, vault.connected)) return reconnect();
     const stale = secret.expiresAt !== undefined && secret.expiresAt - EARLY_MS <= deps.now().getTime();
     if (!stale && !o.force) return { token: secret.access };
     if (!secret.refresh || !secret.oauth) return reconnect();

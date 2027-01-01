@@ -54,6 +54,7 @@ import app.pickleclone.designsystem.PickleIcons
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.Text
 import app.pickleclone.protocol.ChatItem
+import app.pickleclone.protocol.ChatMemory
 import app.pickleclone.protocol.ChatState
 import app.pickleclone.protocol.OlderHistory
 import app.pickleclone.protocol.awaitingReply
@@ -93,6 +94,7 @@ internal fun ChatList(
     modifier: Modifier,
     /** 말풍선 글 아래에 붙는 것(초대 링크·예약). */
     bubbleExtras: @Composable (ChatItem) -> Unit,
+    memory: ChatMemory = object : ChatMemory {},
     /** 손가락으로 끌기 시작하면 부른다. 키보드를 내렸으면 true. */
     onDrag: () -> Boolean = { false },
 ) {
@@ -199,6 +201,7 @@ internal fun ChatList(
     val calls = remember(state.items) { callHeads(state.items) }
     val now = rememberChatNow(state.items.lastOrNull { !it.pending }?.createdAt, state.clockOffsetMs)
     val days = remember(state.items) { dayMarks(state.items, thisYear()) }
+    val unread = rememberUnread(state, listState, memory)
 
     Box(modifier) {
         LazyColumn(
@@ -224,6 +227,7 @@ internal fun ChatList(
                     Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
                         CompositionLocalProvider(LocalListScroll provides scroll, LocalChatNow provides now) {
                             days[item.key]?.let { DaySeparator(it) }
+                            if (item.key == unread) UnreadDivider()
                             if (item.key in calls) CallHead(calls[item.key])
                             MessageRow(item, state, cards, onChoose, onRetry, bubbleExtras)
                         }
@@ -244,6 +248,7 @@ internal fun ChatList(
         away?.takeIf { !it.second }?.let { (id, _) ->
             Box(Modifier.align(Alignment.BottomCenter)) { WaitingCard(up = false) { jump(id) } }
         }
+        if (away == null) JumpToLatest(listState, Modifier.align(Alignment.BottomEnd))
     }
 }
 

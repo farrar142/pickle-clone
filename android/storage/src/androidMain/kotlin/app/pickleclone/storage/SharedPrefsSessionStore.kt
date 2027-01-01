@@ -45,7 +45,7 @@ class SharedPrefsSessionStore(
 
     override fun clear() {
         if (prefs.contains(ACCESS)) prefs.edit().putBoolean(SIGNED_IN, true).apply()
-        prefs.edit().remove(ACCESS).remove(REFRESH).remove(USER).remove(READY).remove(ARCHIVE).remove(CHAT).remove(LOOK).apply()
+        prefs.edit().remove(ACCESS).remove(REFRESH).remove(USER).remove(READY).remove(ARCHIVE).remove(CHAT).remove(LOOK).remove(DRAFT).remove(READ_SEQ).apply()
     }
 
     override fun wipe() {
@@ -108,6 +108,18 @@ class SharedPrefsSessionStore(
         prefs.edit().apply { if (json == null) remove(CHAT) else write(CHAT, json) }.apply()
     }
 
+    override fun chatDraft(): String? = read(DRAFT)
+
+    override fun setChatDraft(text: String?) {
+        prefs.edit().apply { if (text == null) remove(DRAFT) else write(DRAFT, text) }.apply()
+    }
+
+    override fun chatReadSeq(): String? = read(READ_SEQ)
+
+    override fun setChatReadSeq(seq: String?) {
+        prefs.edit().apply { if (seq == null) remove(READ_SEQ) else write(READ_SEQ, seq) }.apply()
+    }
+
     override fun bundleCache(): String? = read(BUNDLES)
 
     override fun setBundleCache(json: String?) {
@@ -131,6 +143,8 @@ class SharedPrefsSessionStore(
         private const val ARCHIVE = "archive_cache"
         private const val CHAT = "chat_cache"
         private const val BUNDLES = "bundle_cache"
+        private const val DRAFT = "chat_draft"
+        private const val READ_SEQ = "chat_read_seq"
         private const val CONTACT = "pending_contact"
         private const val INVITE = "pending_invite"
     }

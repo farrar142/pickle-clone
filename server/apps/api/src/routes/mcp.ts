@@ -216,7 +216,7 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
   /** 노드가 토큰을 들 수 있는 앱이면 노드에서 동의를 시작한다. 아니면 null. */
   const beginNode = async (userId: string, keyId: string, server: McpServerConfig, oauth: McpOAuth): Promise<{ url: string; state: string } | null> => {
     const node = ctx.vault!.secrets.connected;
-    const definitions = node && mcpDefinitions(server, oauth);
+    const definitions = node && mcpDefinitions(server, oauth, node);
     if (!node || !definitions) return null;
     try {
       const begun = await node.oauthBegin({ userId, keyId, definitions, provider: MCP_NODE_PROVIDER, client: { clientId: oauth.client.client_id, redirectUri }, params: {}, operatorState: randomToken() });
@@ -231,7 +231,7 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
   /** 노드가 승인 코드를 바꿔 토큰을 든다. 도구 목록은 worker 가 읽는다. */
   const completeNode = async (userId: string, server: McpServerConfig, oauth: McpOAuth, flow: { state: string; code: string }) => {
     const node = ctx.vault!.secrets.connected!;
-    const definitions = mcpDefinitions(server, oauth)!;
+    const definitions = mcpDefinitions(server, oauth, node)!;
     const done = await node.oauthComplete({ userId, definitions, state: flow.state, code: flow.code, context: `${server.name} 연결`, client: { clientId: oauth.client.client_id, clientSecret: oauth.client.client_secret ?? '', redirectUri } });
     const record: NodeMcpRecord = {
       ...done.record,

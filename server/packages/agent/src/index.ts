@@ -19,6 +19,7 @@ export * from './phone.js';
 export * from './reader.js';
 export * from './settings.js';
 export * from './now.js';
+export * from './drafts.js';
 export * from './internalMarks.js';
 export * from './toolTalk.js';
 export * from './memoryClaim.js';

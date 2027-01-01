@@ -298,6 +298,17 @@ class IosApp(
         SoundAction.of(key)?.let { sounds?.handle(it) }
     }
 
+    /** iOS 가 백그라운드 새로 고침으로 깨웠다. 끝나면 [done]. */
+    fun refreshInBackground(done: () -> Unit) {
+        scope.launch {
+            try {
+                vault.onBackground()
+            } finally {
+                done()
+            }
+        }
+    }
+
     private fun keepVault() {
         controller.launch { vault.onForeground() }
         takeShared(shareInbox)?.let { lock.afterUnlock { controller.receive(it) } }

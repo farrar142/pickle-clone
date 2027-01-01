@@ -27,4 +27,19 @@
     <string name="send_returned">メッセージを送れませんでした。文章は入力欄にあります。</string>
     <string name="send_sent">送信済み</string>
     <string name="send_unconfirmed">❗ 確認が必要 · タップして再試行</string>
+    <string name="answer_continue">続きを回答</string>
+    <string name="answer_continue_message">続きを回答して</string>
+    <string name="answer_interrupted">回答が中断されました</string>
+    <string name="jump_latest">最新のメッセージへ</string>
+    <string name="suggest_dinner">今日の夕食のメニューを提案して</string>
+    <string name="suggest_news">今日の主なニュースを要約して</string>
+    <string name="suggest_schedule">明日の朝9時に予定を知らせて</string>
+    <string name="unread_divider">ここから未読</string>
+    <string name="save_unknown">保存されたか分かりません。もう一度試して確認してください。</string>
+    <string name="list_fold">閉じる</string>
+    <string name="choice_more">その他の選択肢</string>
+    <string name="choice_less">選択肢を隠す</string>
+    <string name="draft_insert">本文に入れる</string>
+    <string name="ask_about">この項目について聞く</string>
+    <string name="ask_about_message">「%1$s」について教えて</string>
 </resources>

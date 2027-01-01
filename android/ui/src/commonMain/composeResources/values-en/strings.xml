@@ -149,9 +149,6 @@
     <string name="vault_log_title">Access log</string>
     <string name="vault_log_protected">Encrypted when saved</string>
     <string name="vault_log_week">Last 7 days</string>
-    <string name="vault_log_login">Logins</string>
-    <string name="vault_log_card">Cards</string>
-    <string name="vault_log_secret">Secrets</string>
     <string name="vault_log_at_least">%1$d or more</string>
     <string name="vault_log_state">Loaded sign-in state</string>
     <string name="vault_log_state_stored">Saved sign-in state</string>
@@ -179,10 +176,9 @@
     <string name="vault_log_check">Tamper check</string>
     <string name="vault_log_deleted_item">Since deleted</string>
     <string name="vault_log_verified">Unchanged since it was recorded</string>
-    <string name="vault_log_unverified">Some records could not be verified</string>
     <string name="vault_log_row_unverified">This record could not be verified</string>
     <string name="vault_log_failed">Could not load the records</string>
-    <string name="vault_log_incomplete">The server’s records may be incomplete</string>
+    <string name="vault_log_incomplete">Records on 1 server are incomplete</string>
     <string name="vault_log_check_card">Check your card statement for payments you don’t recognize.</string>
     <string name="vault_log_settings">Settings</string>
     <string name="vault_access_period">Access period</string>
@@ -1285,4 +1281,18 @@
     <string name="update_required">Update to the latest version to keep using Pickle.</string>
     <string name="update_required_action">Update</string>
     <string name="account_suspended">This account has been suspended.</string>
+    <string name="vault_log_action_read">Reads</string>
+    <string name="vault_log_action_send">Sends</string>
+    <string name="vault_log_action_delete">Deletes</string>
+    <string name="vault_log_action_change">Changes</string>
+    <string name="vault_log_all_verified">All records verified</string>
+    <string name="vault_log_missing">Records missing: %1$d</string>
+    <string name="vault_log_unverified_count">Records that could not be verified: %1$d</string>
+    <string name="vault_log_times">%1$d times</string>
+    <string name="vault_log_request">Request sent</string>
+    <string name="vault_log_requests">Requests sent</string>
+    <string name="vault_log_no_request">The server took the value out to send it, so the request itself isn’t recorded</string>
+    <string name="vault_log_account_connected">Connected %1$s</string>
+    <string name="vault_log_account_disconnected">Disconnected %1$s</string>
+    <string name="vault_log_account_signed_in">Renewed %1$s sign-in</string>
 </resources>

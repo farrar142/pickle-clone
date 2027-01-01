@@ -1,5 +1,7 @@
 package app.pickleclone.ui.basics
 
+import app.pickleclone.ui.MoreButtons
+import app.pickleclone.ui.Fold
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -126,6 +128,8 @@ internal fun SearchScreen(
         }
     }
 
+    val fold = remember(found?.word) { Fold() }
+
     // 열자마자 입력할 수 있게 한다. 찾은 낱말이 있으면 결과를 가리지 않는다.
     val input = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (word.isBlank()) input.requestFocus() }
@@ -153,9 +157,9 @@ internal fun SearchScreen(
             now.hits.isEmpty() && now.failed -> LoadFailed(stringResource(Res.string.search_failed), { attempt++ })
             now.hits.isEmpty() -> EmptyView(stringResource(Res.string.search_empty))
             else -> LazyColumn(Modifier.fillMaxSize()) {
-                items(now.hits) { hit -> HitRow(hit, pickle, peerOpens, phoneOpens) { onHit(SearchWalk(now.word, now.hits, now.next, hit)) } }
+                items(fold.shown(now.hits)) { hit -> HitRow(hit, pickle, peerOpens, phoneOpens) { onHit(SearchWalk(now.word, now.hits, now.next, hit)) } }
                 if (now.failed) item { LoadFailed(stringResource(Res.string.search_failed), { found = now.copy(failed = false, loading = false); more() }) }
-                else if (now.next != null) item { PickleButton(stringResource(Res.string.search_more), { more() }, kind = ButtonKind.Text, enabled = !now.loading) }
+                else item { MoreButtons(fold, now.hits.size, now.next != null, stringResource(Res.string.search_more), { more() }, enabled = !now.loading) }
             }
         }
     }

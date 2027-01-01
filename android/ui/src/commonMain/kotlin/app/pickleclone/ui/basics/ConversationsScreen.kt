@@ -1,5 +1,7 @@
 package app.pickleclone.ui.basics
 
+import app.pickleclone.ui.MoreButtons
+import app.pickleclone.ui.Fold
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
@@ -99,6 +101,7 @@ internal fun ConversationsSection(talks: ContactTalks, covered: Boolean, onErran
     var next by remember(archived) { mutableStateOf<String?>(null) }
     var failed by remember(archived) { mutableStateOf(false) }
     var changeFailed by remember { mutableStateOf(false) }
+    val fold = remember(archived) { Fold() }
     var picked by remember { mutableStateOf<Conversation?>(null) }
     var renaming by remember { mutableStateOf<Pair<Conversation, String>?>(null) }
     var deleting by remember { mutableStateOf<Conversation?>(null) }
@@ -136,7 +139,7 @@ internal fun ConversationsSection(talks: ContactTalks, covered: Boolean, onErran
             list == null -> Box(state, Alignment.Center) { Progress() }
             list.isEmpty() -> EmptyView(stringResource(if (archived) Res.string.conversations_archived_empty else Res.string.conversations_empty), state)
             else -> {
-                for (item in list) {
+                for (item in fold.shown(list)) {
                     val open = if (item.kind == "phone") onPhone else onErrand
                     val inbound = if (item.inbound) stringResource(Res.string.conversations_inbound) else null
                     val result = outcomeText(item)?.let { stringResource(it) }
@@ -146,10 +149,13 @@ internal fun ConversationsSection(talks: ContactTalks, covered: Boolean, onErran
                         detail = listOfNotNull(inbound ?: item.title.takeIf { it.isNotBlank() }, result, localOf(item.at)?.monthDayTime()).joinToString(" · "),
                     )
                 }
-                next?.let { cursor ->
-                    PickleButton(
-                        stringResource(Res.string.conversations_more),
-                        {
+                MoreButtons(
+                    fold,
+                    list.size,
+                    next != null,
+                    stringResource(Res.string.conversations_more),
+                    {
+                        next?.let { cursor ->
                             scope.launch {
                                 val r = talks.conversations(archived, cursor)
                                 if (r is ApiResult.Ok) {
@@ -159,11 +165,10 @@ internal fun ConversationsSection(talks: ContactTalks, covered: Boolean, onErran
                                     changeFailed = true
                                 }
                             }
-                        },
-                        Modifier.fillMaxWidth(),
-                        ButtonKind.Text,
-                    )
-                }
+                        }
+                    },
+                    Modifier.fillMaxWidth(),
+                )
             }
         }
     }

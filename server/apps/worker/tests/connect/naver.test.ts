@@ -9,6 +9,7 @@ import { fakeRecord, FakeConnectedVault, FakeSecretVault } from '@pickle/vault/t
 import { DEV_IMAP_ACCOUNT, startDevImap, type DevImap } from '../../../api/src/dev/devImap.js';
 import { imapLogin, openNaverMail, openNodeNaver } from '@pickle/core/connect/imap.js';
 import { linkFeature } from '@pickle/core/automation/link.js';
+import { watchSecret } from '../../src/automation/secrets.js';
 import { openMailSource } from '../../src/connect/sources.js';
 import { runSync } from '../../src/connect/sync.js';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
@@ -176,6 +177,20 @@ describe('노드를 거치는 네이버', () => {
     const again = await openNaverMail(nodeDeps, { userId, connectionId: row!.id, context: '시험' });
     await expect(again.list('inbox')).rejects.toMatchObject({ reason: 'reconnect' });
     expect((await rows(userId))[0]).toMatchObject({ status: 'reconnect', keyRecord: null });
+  });
+
+  it('옛 앱이 만든 연결은 비밀번호를 들고 있지 않고 확인마다 꺼낸다', async () => {
+    await e.t.db.delete(connections);
+    const userId = await submitted();
+    const [row] = await rows(userId);
+    const record = row!.keyRecord as { id: string };
+    await e.t.db.update(connections).set({ keyRecord: { ...record, release: true } }).where(eq(connections.id, row!.id));
+    await e.t.db.update(vaultKeys).set({ accessUntil: new Date(Date.now() + 3_600_000) }).where(eq(vaultKeys.userId, userId));
+    node.put(userId, record.id, 'value', 'fake-app-password');
+    const check = () => watchSecret(nodeDeps, { id: row!.id, userId });
+    expect(await check()).toMatchObject({ provider: 'naver', password: 'fake-app-password' });
+    await check();
+    expect(node.calls.filter((c) => c.method === 'release')).toHaveLength(2);
   });
 
   it('노드를 거치기 전에 저장한 연결은 다시 연결하게 한다', async () => {
