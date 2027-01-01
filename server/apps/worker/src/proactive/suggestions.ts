@@ -38,8 +38,10 @@ export interface SuggestionPayload {
 }
 
 const hash = (value: string) => createHash('sha256').update(value).digest('base64url');
-/** 같은 대상: 같은 메일 대화, 또는 같은 때의 같은 이름. */
-const targetsOf = (connectionId: string, f: Found) => [hash(`mail:${connectionId}:${f.mail.thread}`), hash(`event:${f.event.start}:${f.event.title.replace(/\s+/g, '').toLowerCase()}`)];
+const addressOf = (from: string) => (/<([^<>]+)>\s*$/.exec(from)?.[1] ?? from).trim().toLowerCase();
+
+/** 같은 대상: 같은 메일 대화, 또는 같은 사람이 보낸 같은 때의 약속. 모델이 쓴 이름은 부를 때마다 달라 보지 않는다. */
+const targetsOf = (connectionId: string, f: Found) => [hash(`mail:${connectionId}:${f.mail.thread}`), hash(`event:${addressOf(f.mail.from)}:${f.event.start}`)];
 
 /** 같은 대상과 하루 상한을 거르고 적는다. 상한을 넘은 것은 적지 않는다. */
 export async function saveSuggestions(tx: DbExecutor, o: { userId: string; connectionId: string; found: readonly Found[]; timeZone: string; now: Date }): Promise<void> {

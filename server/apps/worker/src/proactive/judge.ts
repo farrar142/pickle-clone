@@ -6,6 +6,7 @@ import { DEFAULT_TIME_ZONE, wallTime } from '@pickle/protocol';
 import { JUDGE_BATCH, JUDGE_CALLS, JUDGED_MAILS_PER_DAY } from '../base/judgeLimits.js';
 import { takeUsage } from '../base/automationUsage.js';
 import { parseEvent, TITLE_MAX, type ProposedEvent } from '../connect/calendarCard.js';
+import { mailShare } from '../connect/lookUp.js';
 import type { WatchedMail } from '../connect/mailWatch.js';
 import { blockedForReader, WINDOW_MS } from './policy.js';
 
@@ -62,12 +63,15 @@ export async function judgeMails(deps: FeatureDeps, o: { userId: string; mails: 
   for (let at = 0; at < allowed.length; at += JUDGE_BATCH) {
     if (!(await takeUsage(deps.db, { userId: o.userId, automationId: null, kind: 'suggest_judge', max, now }))) break;
     const batch = allowed.slice(at, at + JUDGE_BATCH);
+    // 메일 읽기 도구와 같은 길이의 본문을 넣는다. 본문을 못 받으면 미리보기로 본다.
+    const each = mailShare(batch.length);
+    const bodies = await Promise.all(batch.map((m) => m.body().catch(() => '')));
     const { text } = await withoutUsage('proactive', () => runReader({
       router: deps.router,
       userId: o.userId,
       allowed: deps.connect.personalDataProviders,
       system: `${SUGGEST_SYSTEM}\n\n${nowLine(now)}${o.timeZone === DEFAULT_TIME_ZONE ? '' : `\n자료의 시각은 ${o.timeZone} 기준이다.`}`,
-      prompt: `[메일]\n${batch.map((m, n) => `${n + 1}. ${material(`보낸이: ${outsideLine(m.from, 120)}\n제목: ${outsideLine(m.subject, 200)}\n받은 때: ${wall(m.date, o.timeZone)}\n${maskOutside(m.snippet)}`)}`).join('\n')}`,
+      prompt: `[메일]\n${batch.map((m, n) => `${n + 1}. ${material(`보낸이: ${outsideLine(m.from, 120)}\n제목: ${outsideLine(m.subject, 200)}\n받은 때: ${wall(m.date, o.timeZone)}\n${maskOutside(bodies[n] || m.snippet).slice(0, each)}`)}`).join('\n')}`,
       priority: 'back',
     }));
     const got = shape(jsonReply(text), batch, { now, timeZone: o.timeZone });

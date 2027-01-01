@@ -18,6 +18,8 @@ import { DEV_LLM_API_KEY, startDevLlm } from '../../../api/src/dev/devLlm.js';
 import { automationFeature } from '../../src/automation/feature.js';
 import { mailWatchFeature, mailWatcher } from '../../src/automation/mail.js';
 import { proactiveFeature } from '../../src/proactive/feature.js';
+import { judgeMails, type Found } from '../../src/proactive/judge.js';
+import { saveSuggestions } from '../../src/proactive/suggestions.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 
 let e: Env;
@@ -98,6 +100,14 @@ const calendarCards = () => e.t.db.select().from(cards).where(and(eq(cards.userI
 const suggestions = () => e.t.db.select().from(pendingActions).where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'suggestion')));
 
 describe('먼저 말하기: 약속 메일', { timeout: 30_000 }, () => {
+  it('약속이 본문 뒤쪽에 있어도 찾는다', async () => {
+    const other = await judgeMails(deps, {
+      userId, timeZone: 'Asia/Seoul', retry: true,
+      mails: [{ id: 'late', from: '강태오 <taeo@example.com>', subject: '미팅 요청', snippet: '새해 인사', date: clock, skip: false, bulk: false, thread: 'late', body: async () => `${'새해 인사드립니다. '.repeat(40)}12월 30일 오후 4시에 미팅 부탁드립니다.` }],
+    });
+    expect(other).toMatchObject([{ event: { start: expect.stringContaining('T16:00') } }]);
+  });
+
   it('인증번호·결제·광고 메일은 말이 없다', async () => {
     await mail('서비스 <no-reply@example.com>', '회의 인증번호', '인증번호 482913 을 입력해 주세요.');
     await mail('은행 <bank@example.com>', '이번 달 결제 안내', '회의비 결제 내역입니다.');
@@ -134,6 +144,19 @@ describe('먼저 말하기: 약속 메일', { timeout: 30_000 }, () => {
     clock = seoulAt(9, 1);
     await automationNoticeFeature.sweep!(deps);
     expect(pushed).toEqual([{ type: 'suggestion', title: '밤사이 알려 드릴 일이 2건 있어요' }]);
+  });
+
+  it('같은 약속은 모델이 이름을 달리 써도 하나다', async () => {
+    const owner = await newSettingUser(e);
+    const found = (thread: string, title: string): Found => ({
+      mail: { id: thread, from: '김하늘 <haneul@example.com>', subject: '점심', snippet: '', date: clock, skip: false, bulk: false, thread, body: async () => '' },
+      event: { title, start: '2026-12-30T15:00', end: '2026-12-30T16:00', place: null },
+    });
+    const save = (f: Found) => e.t.db.transaction((tx) => saveSuggestions(tx, { userId: owner, connectionId: 'c', found: [f], timeZone: 'Asia/Seoul', now: clock }));
+    await save(found('t1', '김하늘과 점심'));
+    await save(found('t1', '점심 약속 (김하늘)'));
+    await save(found('t2', 'Lunch with 하늘'));
+    expect(await e.t.db.select().from(pendingActions).where(and(eq(pendingActions.userId, owner), eq(pendingActions.kind, 'suggestion')))).toHaveLength(1);
   });
 
   it('하루 상한을 넘으면 더 말하지 않는다', async () => {
