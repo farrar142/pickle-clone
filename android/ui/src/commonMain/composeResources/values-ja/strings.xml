@@ -668,10 +668,10 @@
     <string name="error_access_denied">ログインがキャンセルされました。</string>
     <string name="error_login_expired">ログインの時間が切れました。もう一度お試しください。</string>
     <string name="error_login_failed">ログインを完了できませんでした。もう一度お試しください。</string>
-    <string name="terms_body">第1条（目的）本規約は、Pickle Cloneサービスの利用条件と手続き、利用者と運営者の権利と義務を定めます。\n\n第2条（個人情報）サービスは会話を手助けするために必要な最小限の情報のみを収集・保管します。</string>
+    <string name="terms_body">第1条（目的）本規約は、Pickle Cloneサービスの利用条件と手続き、利用者と運営者の権利と義務を定めます。\n\n第2条（個人情報）サービスは会話を手助けするために必要な最小限の情報のみを収集・保管します。\n\n第3条（AI処理）AIが回答し作業できるように、会話、記憶、連携したアカウントや端末から読んだ内容は、運営者が選んだAI提供会社で処理します。会話・記憶・コンテンツは販売せず、広告にも使いません。</string>
     <string name="my_terms">利用規約</string>
     <string name="privacy_title">プライバシーポリシー</string>
-    <string name="privacy_body">サービスは会話を手助けするために必要な最小限の情報のみを収集・保管します。\n\nGoogleやNaverを連携すると、同意した範囲のメールと予定を読み、会話の回答、予定の追加、朝のブリーフィング、予約、記憶など画面に表示される機能にのみ使います。広告、販売、汎用モデルの学習には使いません。\n\n運営者はユーザーの同意なしに内容を開きません。連携トークンと内容は転送時と保存時に暗号化します。\n\nGoogle APIで受け取った情報の利用と転送は、Limited Use要件を含むGoogle API Services User Data Policyに従います。</string>
+    <string name="privacy_body">サービスは会話を手助けするために必要な最小限の情報のみを収集・保管します。\n\nGoogleやNaverを連携すると、同意した範囲のメールと予定を読み、会話の回答、予定の追加、朝のブリーフィング、予約、記憶など画面に表示される機能にのみ使います。広告、販売、汎用モデルの学習には使いません。\n\nAIが回答し作業できるように、会話、記憶、連携したアカウントや端末から読んだ内容は、運営者が選んだAI提供会社で処理します。会話・記憶・コンテンツは販売せず、広告にも使いません。\n\n運営者はユーザーの同意なしに内容を開きません。連携トークンと内容は転送時と保存時に暗号化します。\n\nGoogle APIで受け取った情報の利用と転送は、Limited Use要件を含むGoogle API Services User Data Policyに従います。</string>
     <string name="error_invalid_profile">名前と生年月日を確認してください。</string>
     <string name="error_invalid_pickle_name">Pickleの名前は20文字以内で入力してください。</string>
     <string name="tab_chat">チャット</string>

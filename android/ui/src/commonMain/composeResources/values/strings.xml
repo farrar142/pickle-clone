@@ -668,10 +668,10 @@
     <string name="error_access_denied">로그인이 취소됐어요.</string>
     <string name="error_login_expired">로그인 시간이 지났어요. 다시 시도해 주세요.</string>
     <string name="error_login_failed">로그인을 마치지 못했어요. 다시 시도해 주세요.</string>
-    <string name="terms_body">제1조 (목적) 이 약관은 피클 클론 서비스의 이용 조건과 절차, 이용자와 운영자의 권리와 의무를 정합니다.\n\n제2조 (개인정보) 서비스는 대화를 돕기 위해 필요한 최소한의 정보만 수집하고 보관합니다.</string>
+    <string name="terms_body">제1조 (목적) 이 약관은 피클 클론 서비스의 이용 조건과 절차, 이용자와 운영자의 권리와 의무를 정합니다.\n\n제2조 (개인정보) 서비스는 대화를 돕기 위해 필요한 최소한의 정보만 수집하고 보관합니다.\n\n제3조 (AI 처리) AI 가 답하고 일을 하도록 대화, 기억, 연결한 계정과 휴대폰에서 읽은 내용은 서비스 운영자가 정한 AI 제공사에서 처리합니다. 대화·기억·콘텐츠는 판매하지 않고 광고에 쓰지 않습니다.</string>
     <string name="my_terms">이용약관</string>
     <string name="privacy_title">개인정보 처리방침</string>
-    <string name="privacy_body">서비스는 대화를 돕기 위해 필요한 최소한의 정보만 수집하고 보관합니다.\n\n구글·네이버를 연결하면 동의한 범위의 메일과 일정을 읽어 대화 답변, 일정 추가, 아침 브리핑, 예약, 기억처럼 화면에 보이는 기능에만 씁니다. 광고, 판매, 범용 모델 학습에는 쓰지 않습니다.\n\n운영자는 사용자의 동의 없이 내용을 열어 보지 않습니다. 연결 토큰과 내용은 전송과 저장에서 암호화합니다.\n\nGoogle API 로 받은 정보의 사용과 전달은 Limited Use 요건을 포함한 Google API Services User Data Policy 를 지킵니다.</string>
+    <string name="privacy_body">서비스는 대화를 돕기 위해 필요한 최소한의 정보만 수집하고 보관합니다.\n\n구글·네이버를 연결하면 동의한 범위의 메일과 일정을 읽어 대화 답변, 일정 추가, 아침 브리핑, 예약, 기억처럼 화면에 보이는 기능에만 씁니다. 광고, 판매, 범용 모델 학습에는 쓰지 않습니다.\n\nAI 가 답하고 일을 하도록 대화, 기억, 연결한 계정과 휴대폰에서 읽은 내용은 서비스 운영자가 정한 AI 제공사에서 처리합니다. 대화·기억·콘텐츠는 판매하지 않고 광고에 쓰지 않습니다.\n\n운영자는 사용자의 동의 없이 내용을 열어 보지 않습니다. 연결 토큰과 내용은 전송과 저장에서 암호화합니다.\n\nGoogle API 로 받은 정보의 사용과 전달은 Limited Use 요건을 포함한 Google API Services User Data Policy 를 지킵니다.</string>
     <string name="error_invalid_profile">이름과 생년월일을 확인해 주세요.</string>
     <string name="error_invalid_pickle_name">피클 이름을 20자 이내로 입력해 주세요.</string>
     <string name="tab_chat">채팅</string>
