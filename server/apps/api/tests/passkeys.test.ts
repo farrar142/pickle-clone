@@ -6,11 +6,15 @@ import { bearer, createHarness, newSession, TEST_ENV, type Harness } from './hel
 const ORIGIN = 'android:apk-key-hash:test';
 const config = loadConfig({ ...TEST_ENV, PASSKEY_ORIGINS: ORIGIN });
 let h: Harness;
+/** 패스키를 설정하지 않은 서버. */
+let off: Harness;
 
 beforeAll(async () => {
-  h = await createHarness({ passkey: config.passkey });
+  [h, off] = await Promise.all([createHarness({ passkey: config.passkey }), createHarness()]);
 });
-afterAll(() => h.close());
+afterAll(async () => {
+  await Promise.all([h.close(), off.close()]);
+});
 
 const ip = () => `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}`;
 const post = (url: string, payload: unknown, headers: Record<string, string> = {}) => h.app.inject({ method: 'POST', url, payload: payload as object, headers, remoteAddress: ip() });
@@ -95,9 +99,7 @@ describe('패스키', () => {
   });
 
   it('설정하지 않은 서버에는 길이 없다', async () => {
-    const off = await createHarness();
     expect((await off.app.inject({ method: 'GET', url: '/v1/auth/methods' })).json()).not.toHaveProperty('passkey');
     expect((await off.app.inject({ method: 'POST', url: '/v1/auth/passkey/options' })).statusCode).toBe(404);
-    await off.close();
   });
 });
