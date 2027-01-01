@@ -20,6 +20,8 @@ import app.pickleclone.protocol.SessionManager
 import app.pickleclone.protocol.StoredSession
 import app.pickleclone.ui.ChatHomeScreen
 import app.pickleclone.ui.LocalUsage
+import app.pickleclone.ui.StoreBought
+import app.pickleclone.ui.StoreCheckout
 import app.pickleclone.ui.UsageUi
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.SocketPolicy
@@ -98,6 +100,19 @@ class UsageScreenTest {
         UsageUi(server).buy("full") {}
         val sent = fake.requests.filter { it.path == "/v1/usage/purchases" }.map { it.body.clone().readUtf8() }
         org.junit.Assert.assertEquals(1, sent.distinct().size)
+    }
+
+    @Test
+    fun 결제_라이브러리가_답을_두_번_줘도_구매_복원은_한_번만_이어간다() = kotlinx.coroutines.runBlocking {
+        val api = PickleApi(fake.baseUrl)
+        val sessions = SessionManager(api, InMemorySessionStore().apply { save(StoredSession("a", "r", "u1")) })
+        val twice = object : StoreCheckout {
+            override val platform = "android"
+            override fun buy(productId: String, orderId: String, done: (StoreBought?) -> Unit) = Unit
+            override fun unfinished(done: (List<StoreBought>) -> Unit) = repeat(2) { done(emptyList()) }
+            override fun finish(receipt: String) = Unit
+        }
+        UsageUi(ProactiveServer(api, sessions, MutableSharedFlow<ServerEvent.Proactive>()), twice).restorePurchases()
     }
 
     @Test

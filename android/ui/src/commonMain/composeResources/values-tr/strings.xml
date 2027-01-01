@@ -887,7 +887,7 @@
     <string name="call_muted_state">Açık · sesin duyulmuyor</string>
     <string name="call_close">Kapat</string>
     <string name="call_busy">Tüm hatlar dolu. Biraz sonra tekrar ara</string>
-    <string name="call_practice_active">Alıştırma araması sırasında arama yapamazsın</string>
+    <string name="call_practice_active">Zaten bir aramadasın</string>
     <string name="call_rate_limited">Biraz sonra tekrar ara</string>
     <string name="call_mic_denied">Arama için mikrofona izin ver</string>
     <string name="call_open_settings">Ayarları aç</string>

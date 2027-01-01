@@ -886,7 +886,7 @@
     <string name="call_muted_state">開啟中 · 對方聽不到你</string>
     <string name="call_close">關閉</string>
     <string name="call_busy">目前通話線路已滿。請稍後再撥</string>
-    <string name="call_practice_active">練習通話中無法通話</string>
+    <string name="call_practice_active">目前已在通話中</string>
     <string name="call_rate_limited">請稍後再撥</string>
     <string name="call_mic_denied">要允許麥克風才能通話</string>
     <string name="call_open_settings">開啟設定</string>
