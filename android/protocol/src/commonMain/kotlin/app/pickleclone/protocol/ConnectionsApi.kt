@@ -34,6 +34,13 @@ data class Connection(
 )
 
 /** 연결 기능이 꺼져 있으면 둘 다 빈 목록이다. [reader] 는 원문을 읽는 모델(`stub`·`local`·`gemini`·`anthropic`·`bridge`)이고, 알리지 않는 서버에서는 null. */
+/** [publicKey] 가 보낸 것과 다르면 앞서 부탁한 휴대폰이 받는다. */
+@Serializable
+data class NaverSetupStarted(val taskId: String, val publicKey: String)
+
+@Serializable
+data class NaverSetupSealed(val email: String? = null, val enc: String, val ct: String, val connectionId: String? = null)
+
 @Serializable
 data class Connections(val available: List<String> = emptyList(), val connections: List<Connection> = emptyList(), val reader: String? = null, val phoneActions: Map<String, String>? = null, val naverNode: Boolean = false, val naverSetup: NaverSetupState? = null)
 
@@ -63,21 +70,33 @@ suspend fun PickleApi.completeConnect(accessToken: String, provider: String, tic
     return post("v1/connections/$provider/complete", body.toString(), accessToken) { }
 }
 
-suspend fun PickleApi.connectNaver(accessToken: String, email: String, record: JsonObject, bind: String, connectionId: String?, actionId: String?): ApiResult<Unit> {
+suspend fun PickleApi.connectNaver(accessToken: String, email: String, record: JsonObject, bind: String, connectionId: String?, actionId: String?, setupTaskId: String? = null): ApiResult<Unit> {
     val body = buildJsonObject {
         put("email", email)
         put("record", record)
         put("bind", bind)
         connectionId?.let { put("connectionId", it) }
         actionId?.let { put("actionId", it) }
+        setupTaskId?.let { put("setupTaskId", it) }
     }
     return post("v1/connections/naver", body.toString(), accessToken) { }
 }
 
-suspend fun PickleApi.startNaverSetup(accessToken: String, actionId: String?): ApiResult<NaverSetupState> {
-    val body = buildJsonObject { actionId?.let { put("actionId", it) } }
-    return post("v1/connections/naver/setup", body.toString(), accessToken) { WireJson.decodeFromString<NaverSetupState>(it) }
+/** [publicKey] 는 앱 비밀번호를 받을 이 휴대폰의 한 번 쓰는 키. */
+suspend fun PickleApi.startNaverSetup(accessToken: String, publicKey: String, actionId: String?): ApiResult<NaverSetupStarted> {
+    val body = buildJsonObject {
+        put("publicKey", publicKey)
+        actionId?.let { put("actionId", it) }
+    }
+    return post("v1/connections/naver/setup", body.toString(), accessToken) { WireJson.decodeFromString<NaverSetupStarted>(it) }
 }
+
+/** 잠긴 앱 비밀번호. 아직 없거나 지워졌으면 404. */
+suspend fun PickleApi.naverSetupSealed(accessToken: String, taskId: String): ApiResult<NaverSetupSealed> =
+    call(HttpMethod.Get, endpoint("v1/connections/naver/setup/$taskId"), accessToken) { WireJson.decodeFromString<NaverSetupSealed>(it) }
+
+suspend fun PickleApi.dropNaverSetup(accessToken: String, taskId: String): ApiResult<Unit> =
+    call(HttpMethod.Delete, endpoint("v1/connections/naver/setup/$taskId"), accessToken) { }
 
 suspend fun PickleApi.switchConnection(accessToken: String, id: String, mailOn: Boolean? = null, calendarOn: Boolean? = null, driveOn: Boolean? = null): ApiResult<Unit> {
     val body = buildJsonObject {

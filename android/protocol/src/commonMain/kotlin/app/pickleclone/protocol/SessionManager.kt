@@ -38,6 +38,11 @@ interface SessionStore {
 
     fun setConnectVerifier(verifier: String?) {}
 
+    /** 네이버 설정 맡기기에서 앱 비밀번호를 받을 때까지 두는 것(명세 21 §10). 로그아웃에 지운다. */
+    fun naverSetup(): String? = null
+
+    fun setNaverSetup(value: String?) {}
+
     /** 로그인 전에 누른 초대 링크의 코드. 가입을 마칠 때까지 갖고 있는다. */
     fun pendingInvite(): String? = null
 
@@ -107,6 +112,13 @@ class InMemorySessionStore(private val deviceId: String = "00000000-0000-4000-80
     private var session: StoredSession? = null
     private var pending: String? = null
     private var connect: String? = null
+    private var naver: String? = null
+
+    override fun naverSetup() = naver
+
+    override fun setNaverSetup(value: String?) {
+        naver = value
+    }
 
     override fun connectVerifier() = connect
 
@@ -135,6 +147,7 @@ class InMemorySessionStore(private val deviceId: String = "00000000-0000-4000-80
     override fun clear() {
         if (session != null) before = true
         session = null
+        naver = null
         ready = null
         archive = null
         chat = null

@@ -194,11 +194,19 @@ class HttpContractTest {
 
     @Test
     fun 네이버_설정_맡기기를_부탁하고_진행_중인_작업을_읽는다() = runBlocking {
-        server.handle = { call, _ -> call.json("""{"taskId":"t1"}""") }
-        assertEquals("t1", assertIs<ApiResult.Ok<NaverSetupState>>(api().startNaverSetup("tok", "a1")).value.taskId)
+        server.handle = { call, _ -> call.json("""{"taskId":"t1","publicKey":"pk"}""") }
+        assertEquals(NaverSetupStarted("t1", "pk"), assertIs<ApiResult.Ok<NaverSetupStarted>>(api().startNaverSetup("tok", "pk", "a1")).value)
         val post = server.next()
         assertEquals("/v1/connections/naver/setup", post.uri)
-        assertEquals("""{"actionId":"a1"}""", post.body)
+        assertEquals("""{"publicKey":"pk","actionId":"a1"}""", post.body)
+
+        server.handle = { call, _ -> call.json("""{"email":null,"enc":"e","ct":"c","connectionId":null}""") }
+        assertEquals(NaverSetupSealed(enc = "e", ct = "c"), assertIs<ApiResult.Ok<NaverSetupSealed>>(api().naverSetupSealed("tok", "t1")).value)
+        assertEquals("/v1/connections/naver/setup/t1", server.next().uri)
+
+        server.handle = { call, _ -> call.json("{}") }
+        assertIs<ApiResult.Ok<Unit>>(api().dropNaverSetup("tok", "t1"))
+        assertEquals("/v1/connections/naver/setup/t1", server.next().uri)
 
         server.handle = { call, _ -> call.json("""{"naverSetup":{"taskId":"t1"}}""") }
         assertEquals("t1", assertIs<ApiResult.Ok<Connections>>(api().connections("tok")).value.naverSetup?.taskId)

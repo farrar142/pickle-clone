@@ -687,6 +687,13 @@
       "when": 1798804380071,
       "tag": "0097_friend_discovery",
       "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1798805198741,
+      "tag": "0098_drop_server_sealed",
+      "breakpoints": true
     }
   ]
 }
