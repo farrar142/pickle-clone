@@ -2,7 +2,7 @@
 import { eq } from 'drizzle-orm';
 import { Redis } from 'ioredis';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { devices, messages, phoneDataDevices, userLocations, users } from '@pickle/db';
+import { devices, messages, phoneDataDevices, sessions, userLocations, users } from '@pickle/db';
 import { answerDeviceRequest, disablePhoneData, eventChannel } from '@pickle/events';
 import { loadConnectSettings } from '@pickle/protocol';
 import { loadChatTools, type FeatureDeps, type Features } from '@pickle/core/base/feature.js';
@@ -51,6 +51,7 @@ async function user(on: boolean): Promise<{ userId: string; deviceId: string }> 
   const userId = await newSettingUser(e);
   const deviceId = crypto.randomUUID();
   await e.t.db.insert(devices).values({ id: deviceId, userId });
+  await e.t.db.insert(sessions).values({ userId, deviceId, refreshHash: deviceId, expiresAt: new Date(Date.now() + 86_400_000) });
   if (on) await e.t.db.insert(phoneDataDevices).values({ deviceId, userId, kind: 'location' });
   return { userId, deviceId };
 }
