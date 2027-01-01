@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="safety_title">Safety rules</string>
+    <string name="safety_body">Pickle can be wrong. Check important things again.\n\nWhen a confirmation card appears, read it before you tap. A sent mail, a placed call or a payment is hard to undo.\n\nDon’t type passwords, card numbers or verification codes in chat. Use “Other secrets” and “Connected payment methods”.\n\nIn an emergency, don’t wait for Pickle. Call your emergency number right away.\n\nDon’t use it to deceive or harass people, or to pretend to be someone else.\n\nBlock people who bother you and report problems.</string>
+    <string name="data_title">Data and privacy</string>
+    <string name="improve_title">Help improve Pickle</string>
+    <string name="improve_detail">Collects only text you type yourself as improvement samples. Turning it off deletes unused samples.</string>
+    <string name="improve_failed">Could not change it</string>
+    <string name="privacy_load_failed">Couldn’t load the settings</string>
+    <string name="data_chat_title">Chats and attachments</string>
+    <string name="data_chat_detail">Read to answer and do tasks. Kept until you delete them or your account.</string>
+    <string name="data_memory_title">Memories</string>
+    <string name="data_memory_detail">Things learned from chats and connected accounts, used in answers. Kept until you delete them or your account.</string>
+    <string name="data_accounts_title">Connected accounts</string>
+    <string name="data_accounts_detail">Reads mail, calendar and more within what you allowed. Access is kept until you disconnect or delete your account.</string>
+    <string name="data_contacts_title">Contacts and address book</string>
+    <string name="data_contacts_detail">Read to find people you know and pass messages. Kept until you remove them, disconnect or delete your account.</string>
+    <string name="data_calls_title">Calls</string>
+    <string name="data_calls_detail">Call history and transcripts are kept until you delete them or your account. Records on the other phone and at carriers remain.</string>
+    <string name="data_reports_title">Problem reports</string>
+    <string name="data_reports_detail">What you write, plus app version and device model. Kept until you delete your account.</string>
+    <string name="data_access_title">Vault access records</string>
+    <string name="data_access_detail">When and what for, without the values. Kept for 365 days even after you delete your account.</string>
+    <string name="data_logs_title">Diagnostic logs</string>
+    <string name="data_logs_detail">Server logs are deleted within 30 days and backups within 35 days.</string>
+    <string name="data_no_sale">We don’t sell your chats or connected account data, or use them for ads.</string>
+    <string name="data_ai_provider">The AI provider that generates answers may keep what is sent for a short time to prevent abuse, under its own policy.</string>
+    <string name="data_deletion">Deleting your account revokes access at services that support it and removes contacts, groups and friendships. Names and numbers others wrote down themselves remain.</string>
+    <string name="data_request_mail">Request access, correction or deletion</string>
+    <string name="data_policy_web">Privacy policy (web)</string>
+</resources>

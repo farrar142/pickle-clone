@@ -51,6 +51,8 @@ export const users = pgTable('users', {
   notifyFriendAccept: boolean('notify_friend_accept').notNull().default(true),
   /** 피클과의 대화 알림(명세 21 §16.1). 끄면 대화에 올라온 글의 알림을 보내지 않는다. 허락·입력 요청은 간다. */
   notifyChat: boolean('notify_chat').notNull().default(true),
+  /** 「피클 개선에 함께하기」(명세 21 §16.23). 기본 꺼짐. */
+  improveOptIn: boolean('improve_opt_in').notNull().default(false),
   /** 조용한 시간(명세 21 §16.21). 사용자 시간대의 시(0~23). 끄면 밤에도 바로 알린다. */
   quietOn: boolean('quiet_on').notNull().default(true),
   quietFrom: integer('quiet_from').notNull().default(23),
@@ -1642,6 +1644,19 @@ export const reports = pgTable(
     index('reports_user_idx').on(t.userId, t.createdAt),
     check('reports_kind_check', sql`${t.kind} IN ('chat', 'voice', 'apps', 'friends', 'privacy', 'account', 'other')`),
   ],
+);
+
+/** 개선용 표본(명세 21 §16.23). 켠 사람이 직접 친 글만 담고, 끄면 아직 쓰지 않은 것을 지운다. */
+export const improvementSamples = pgTable(
+  'improvement_samples',
+  {
+    messageId: uuid('message_id').primaryKey().references(() => messages.id, { onDelete: 'cascade' }),
+    userId: userRef('user_id'),
+    text: text('text').notNull(),
+    usedAt: ts('used_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('improvement_samples_user_idx').on(t.userId)],
 );
 
 /** 삭제 장부(명세 16 §7). 사용자 행이 지워진 뒤에도 남아야 해 `users` 를 참조하지 않는다. */

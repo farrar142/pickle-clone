@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="safety_title">安全のルール</string>
+    <string name="safety_body">ピクルは間違えることがあります。大事なことはもう一度確認してください。\n\n確認カードが出たら、内容を読んでから押してください。送ったメール、かけた電話、支払いは取り消しにくいものです。\n\nパスワード・カード番号・認証番号はチャットに書かず、「追加の秘密情報」と「接続した支払い方法」に入れてください。\n\n緊急のときはピクルを待たず、すぐに119番や110番に電話してください。\n\n人をだます、嫌がらせをする、他人になりすますためには使わないでください。\n\n困る相手はブロックし、問題は報告してください。</string>
+    <string name="data_title">データと個人情報</string>
+    <string name="improve_title">ピクルの改善に協力する</string>
+    <string name="improve_detail">自分で入力した文章だけを改善用サンプルとして集めます。オフにすると未使用のサンプルを削除します。</string>
+    <string name="improve_failed">変更できませんでした</string>
+    <string name="privacy_load_failed">設定を読み込めませんでした</string>
+    <string name="data_chat_title">会話と添付</string>
+    <string name="data_chat_detail">返事や作業のために読みます。削除するか、アカウントを削除するまで保管します。</string>
+    <string name="data_memory_title">記憶</string>
+    <string name="data_memory_detail">会話や接続したアカウントから知ったことを返事に使います。削除するか、アカウントを削除するまで保管します。</string>
+    <string name="data_accounts_title">接続したアカウント</string>
+    <string name="data_accounts_detail">同意した範囲のメールや予定などを読みます。接続の権限は、接続を解除するかアカウントを削除するまで保管します。</string>
+    <string name="data_contacts_title">連絡先とアドレス帳</string>
+    <string name="data_contacts_detail">知り合いを探したり伝言したりするために読みます。削除、接続解除、アカウント削除まで保管します。</string>
+    <string name="data_calls_title">通話</string>
+    <string name="data_calls_detail">通話履歴と文字起こしは、削除するかアカウントを削除するまで保管します。相手の電話と通信事業者の記録は残ります。</string>
+    <string name="data_reports_title">問題の報告</string>
+    <string name="data_reports_detail">入力した内容とアプリのバージョン・端末の機種を受け取ります。アカウントを削除するまで保管します。</string>
+    <string name="data_access_title">保管庫の利用記録</string>
+    <string name="data_access_detail">いつ何に使ったかを値なしで記録します。アカウントを削除しても365日残ります。</string>
+    <string name="data_logs_title">診断ログ</string>
+    <string name="data_logs_detail">サーバーログは30日以内、バックアップは35日以内に削除されます。</string>
+    <string name="data_no_sale">会話や接続したアカウントのデータを販売したり広告に使ったりしません。</string>
+    <string name="data_ai_provider">返事を作るAI提供元は、悪用防止のため送られた文章を一時的に保管することがあります。期間は提供元の方針に従います。</string>
+    <string name="data_deletion">アカウントを削除すると、対応するサービスの権限を解除し、連絡先・グループ・友だち関係を削除します。他の人が自分で書いた連絡先の名前と番号は残ります。</string>
+    <string name="data_request_mail">開示・訂正・削除の依頼</string>
+    <string name="data_policy_web">プライバシーポリシー(ウェブ)</string>
+</resources>
