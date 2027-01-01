@@ -34,9 +34,13 @@ export const ARS_MENU_MAX = 3;
 const MENU = /\d\s*번|[일이삼사오육칠팔구영공]\s*번을|눌러\s*(?:주|라)|버튼을\s*눌|메시지를?\s*남겨|삐\s*(?:소리|하는)|음성\s*사서함|녹음/;
 const ANNOUNCE = /연결해\s*드리|상담원|안내\s*(?:방송|멘트|말씀)|고객\s*센터|소리샘|전화를\s*받을\s*수\s*(?:가\s*)?없|통화할\s*수\s*(?:가\s*)?없/;
 
+// 통화 언어가 한국어가 아닌 전화의 같은 말(영어·일본어·번체 중국어·튀르키예어).
+const MENU_OTHER = /\bpress (?:\d|one|two|three|star|pound)\b|leave (?:a|your) message|after the (?:beep|tone)|voice ?mail|[0-9０-９一二三]\s*(?:番)?を押し|(?:ピー|発信音)[^。]{0,12}(?:後|あと)|メッセージを(?:どうぞ|お残し|録音)|留守番電話|請按\s*[0-9０-９一二三]|(?:嗶|提示)聲後|請留言|語音信箱|\d\s*'?[a-zçğıöşü]{0,3} bas(?:ın|ınız)\b|sinyal sesinden sonra|mesaj bırak|telesekreter/i;
+const ANNOUNCE_OTHER = /is not available|cannot take your call|call has been forwarded|please (?:hold|stay on the line) while|customer (?:service|center)|現在(?:電話に)?出ることができ|おつなぎいたします|オペレーター|無人接聽|為您轉接|客服|ulaşılamıyor|cevap veremiyor|bağlanıyorsunuz|müşteri hizmetleri/i;
+
 /** 누르라는 말·녹음을 남기라는 말. 사람의 「바꿔 드릴게요」에는 없다. */
-export const hasMenuMarker = (text: string): boolean => MENU.test(text);
-export const hasAnnounceMarker = (text: string): boolean => MENU.test(text) || ANNOUNCE.test(text);
+export const hasMenuMarker = (text: string): boolean => MENU.test(text) || MENU_OTHER.test(text);
+export const hasAnnounceMarker = (text: string): boolean => hasMenuMarker(text) || ANNOUNCE.test(text) || ANNOUNCE_OTHER.test(text);
 
 // 모델 없이 처리하는 말은 말 전체가 아래 꼴일 때뿐이다. 그 밖의 말은 모두 모델이 본다.
 /** 문장 부호를 지우고 낱말 사이를 한 칸으로. */
@@ -67,8 +71,10 @@ const AGREEING = /^(?:(?:네|예|넵|아|음|어|응|맞아요|맞습니다|맞�
 export const isAgreeing = (text: string): boolean => AGREEING.test(plain(text).replace(/(네|예)(?=네|예)/g, '$1 '));
 
 const CLEAR_YES = /^(?:(?:네|예|넵|아|그럼요?|그때|그 시간|그 시간에|예약) )*(?:(?:가능(?:합니다|해요|하세요|하십니다|하죠)|됩니다|돼요|되세요|되십니다|해 ?드릴게요)(?: |$))(?:(?:네|예)(?: |$))*$/;
+const YES_OTHER = '(?:yes|yeah|sure|ok|okay|that works|that(?: is|\'s) (?:fine|ok|okay|possible)|it(?: is|\'s) (?:fine|possible|available)|we can do that|no problem|はい|ええ|大丈夫です|できます|可能です|空いています|承知しました|可以(?:的)?|沒問題|好的|有位子|evet|tamam|olur|uygun|mümkün|tabii|peki)';
+const CLEAR_YES_OTHER = new RegExp(`^${YES_OTHER}(?: ?${YES_OTHER})*$`, 'i');
 /** 물은 그대로 된다는 답. 다른 말이 섞이면 아니다. */
-export const isClearYes = (text: string): boolean => CLEAR_YES.test(plain(text));
+export const isClearYes = (text: string): boolean => CLEAR_YES.test(plain(text)) || CLEAR_YES_OTHER.test(plain(text));
 
 const VAGUE = /^(?:(?:네|예|넵|아|음|어|응|맞아|맞아요|맞습니다|그래요|그렇습니다|그럼요)(?: |$))+$/;
 /** 맞장구·맞다는 말뿐이라 물은 것의 답인지 알 수 없는 말. */
@@ -126,13 +132,16 @@ function replaceName(said: string, label: string): string {
   return said;
 }
 
+const GREET_OTHER = '(?:yes|yeah|hello|hi|good (?:morning|afternoon|evening)|thank you for calling|speaking|how (?:can|may) i help you|もしもし|はい|お電話ありがとうございます|こんにちは|喂|你好|您好|alo|merhaba|buyurun|efendim|günaydın|iyi günler)';
+const HELLO_OTHER = new RegExp(`^${GREET_OTHER}(?: ?${GREET_OTHER})*$`, 'i');
+
 /** 「네」「여보세요」「네, ○○치과입니다」 같은 짧은 인사. [label] 은 전화한 곳의 이름이다. */
 export function isHello(text: string, label = ''): boolean {
   const heard = plain(text);
   if (heard.length > HEARD_MAX) return false;
   // 전화한 곳의 이름을 댄 말은 업종 낱말이 없어도 인사다.
   const said = replaceName(heard, label);
-  return said.length <= HELLO_MAX && HELLO.test(said);
+  return said.length <= HELLO_MAX && (HELLO.test(said) || HELLO_OTHER.test(said));
 }
 
 export interface ConfirmValues {

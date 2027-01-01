@@ -49,3 +49,24 @@ export function ttsIn(tts: TextToSpeech, router: () => ModelRouter, locale: Loca
     },
   };
 }
+
+/**
+ * 통화 언어와 사용자의 언어가 다를 때 옮기는 곳. `forOwner` 는 기록·결과·묻는 카드에 보일 글(옮길 것이 없거나 옮기지 못하면 null),
+ * `forThem` 은 사용자의 글을 상대에게 그대로 말해야 할 때의 글(옮기지 못하면 null — 말하지 않는다).
+ */
+export function callWords(router: () => ModelRouter, call: Locale, owner: Locale) {
+  const into = async (text: string, to: Locale): Promise<string | null> => {
+    try {
+      return await phoneSpokenLine(router(), text, to);
+    } catch (e) {
+      logErrorKind('voice_phone_untranslated', {}, e);
+      return null;
+    }
+  };
+  /** 한국어 글은 한국어를 쓰는 쪽에 그대로 간다. */
+  const readable = (text: string, by: Locale) => call === owner || (by === 'ko' && HANGUL.test(text));
+  return {
+    forOwner: async (text: string): Promise<string | null> => (readable(text, owner) ? null : into(text, owner)),
+    forThem: async (text: string): Promise<string | null> => (readable(text, call) ? text : into(text, call)),
+  };
+}

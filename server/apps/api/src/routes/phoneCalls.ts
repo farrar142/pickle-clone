@@ -169,7 +169,7 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
     }
     const phone = await own(db, userId, id);
     const lines = await db.select().from(phoneLines).where(eq(phoneLines.phoneCallId, phone.id)).orderBy(asc(phoneLines.seq));
-    return { phoneCall: toWire(phone, localeOf(req.headers['accept-language'])), lines: lines.map((l) => ({ seq: l.seq, speaker: l.speaker, text: l.text, createdAt: l.createdAt.toISOString() })), rows: detailRows(phone), redialBlocked: await redialRefusal(phone) };
+    return { phoneCall: toWire(phone, localeOf(req.headers['accept-language'])), lines: lines.map((l) => ({ seq: l.seq, speaker: l.speaker, text: l.shown ?? l.text, createdAt: l.createdAt.toISOString() })), rows: detailRows(phone), redialBlocked: await redialRefusal(phone) };
   });
 
   route('PATCH', '/v1/phone-calls/:id', async (req, _reply, userId, id) => {

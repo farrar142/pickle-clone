@@ -17,6 +17,7 @@ import { BLOCKED_TEXT } from '../src/text.js';
 import { FallbackTextToSpeech } from '../src/tts.js';
 import { textReply, toolReply } from '../../worker/tests/computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../../worker/tests/helpers.js';
+import type { Locale } from '@pickle/protocol';
 import { aside, OPENING, router, streamedSay, tool } from '../../worker/tests/realPhoneHelpers.js';
 import { loudness, ManualClock, quiet, tone } from './voiceHelpers.js';
 
@@ -67,10 +68,10 @@ class RingingLine implements PhoneLine {
   }
 }
 
-async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?: (last: string) => unknown; kind?: PhoneCallKind; terms?: PhoneTerms; reserved?: number; opening?: string; prepared?: boolean; tts?: StubTextToSpeech; router?: ModelRouter; delay?: () => Promise<void>; check?: (text: string) => Promise<void>; blocks?: (text: string) => boolean; never?: string; contact?: { note: string; never: string }; checked?: Array<{ never: string[]; note?: string }>; secrets?: FakeSecretVault } = {}) {
+async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?: (last: string) => unknown; kind?: PhoneCallKind; terms?: PhoneTerms; reserved?: number; opening?: string; prepared?: boolean; tts?: StubTextToSpeech; router?: ModelRouter; delay?: () => Promise<void>; check?: (text: string) => Promise<void>; blocks?: (text: string) => boolean; never?: string; contact?: { note: string; never: string }; checked?: Array<{ never: string[]; note?: string }>; secrets?: FakeSecretVault; locale?: Locale } = {}) {
   const userId = await newSettingUser(e);
   if (o.never) await e.t.db.insert(neverItems).values({ userId, text: o.never });
-  await e.t.db.update(users).set({ name: '민지' }).where(eq(users.id, userId));
+  await e.t.db.update(users).set({ name: '민지', ...(o.locale ? { locale: o.locale } : {}) }).where(eq(users.id, userId));
   const [call] = await e.t.db.insert(calls).values({ userId, kind: 'phone', createdAt: NOW }).returning();
   const callId = call!.id;
   let contactId: string | undefined;
@@ -162,7 +163,7 @@ async function setup(o: { row?: Partial<typeof phoneCalls.$inferInsert>; model?:
     await publishEvent(e.t.db, e.redis, userId, 'phone.changed', { phoneCallId, status: 'cancelled' });
   };
   const join = async () => (peer = await transport.join(callId, 'sip-peer'));
-  return { deps, join, userId, callId, phoneCallId, line, clock, tts, seen: mock.seen, read, said, waitLine: line_, answer, say, elapse, greeted, leave, usage, run, cancel };
+  return { deps, join, userId, callId, phoneCallId, line, clock, stt, tts, seen: mock.seen, read, said, waitLine: line_, answer, say, elapse, greeted, leave, usage, run, cancel };
 }
 
 describe('발신', () => {
@@ -415,6 +416,33 @@ describe('ARS·사서함·거절', () => {
     expect(await e.t.db.select().from(phoneBlocks).where(eq(phoneBlocks.numberHash, 'wake-hash'))).toHaveLength(0);
     const chat = await e.t.db.select({ body: messages.body }).from(messages).where(eq(messages.userId, c.userId));
     expect(chat.map((m) => (m.body as { text?: string }).text)).toContain('전화를 그만 걸라고 하셔서 끊었어요. 예약해 둔 전화를 끌까요?');
+  });
+});
+
+describe('통화 언어', () => {
+  it('영어 사용자의 국내 전화는 한국어로 듣고 말하고, 기록은 영어로 보인다', async () => {
+    const c = await setup({ locale: 'en', prepared: true });
+    const { running } = await c.greeted();
+    await c.leave();
+    await running;
+    expect(c.stt.opened).toEqual(['ko']);
+    expect(c.tts.spoken).toContain(GREETING);
+    const lines = await e.t.db.select().from(phoneLines).where(eq(phoneLines.phoneCallId, c.phoneCallId)).orderBy(asc(phoneLines.seq));
+    expect(lines.find((l) => l.text === GREETING)?.shown).toBe(`[English] ${GREETING}`);
+  });
+
+  it('영어로 말해 달라고 한 전화는 영어로 듣고 말하고, 기록은 한국어 사용자의 말로 보인다', async () => {
+    const terms: PhoneTerms = { ...BOOK, language: 'en' };
+    const c = await setup({ terms });
+    const { running } = await c.answer();
+    await c.say('Hello?');
+    await c.waitLine(GREETING);
+    await c.leave();
+    await running;
+    expect(c.stt.opened).toEqual(['en']);
+    expect(c.tts.spoken).toContain(`[English] ${GREETING}`);
+    const heard = (await e.t.db.select().from(phoneLines).where(eq(phoneLines.phoneCallId, c.phoneCallId))).find((l) => l.speaker === 'other');
+    expect(heard).toMatchObject({ text: 'Hello?', shown: '[한국어] Hello?' });
   });
 });
 

@@ -50,7 +50,7 @@ import { SHARE_NUMBER_LABEL, NUMBER_ASKED_TEXT, isBookingKind,
   formatPhoneNumber,
   type PhoneResult,
   type PhoneTerms,
-  termsOn, sttLanguage } from '@pickle/protocol';
+  termsOn, sttLanguage, type Locale } from '@pickle/protocol';
 import { SipLine, type DialResult, type PhoneLine, type RoomSession, type SttSession } from '@pickle/voice';
 import { createOutboundGuard } from '@pickle/core/peer/speaker.js';
 import { openAnywhere } from '@pickle/core/purchase/vaultAnywhere.js';
@@ -100,7 +100,7 @@ import { callbackWords, asksForNumber, mentionsContact,
   acceptsCancel,
 } from '@pickle/core/phone/realRules.js';
 import type { PhoneSessionDeps } from './phoneSession.js';
-import { ttsIn } from './spokenLanguage.js';
+import { callWords, ttsIn } from './spokenLanguage.js';
 import { BLOCKED_TEXT, cleanQuestion, heardPart, SaySentences, SentenceBuffer, WAKE_BYE_TEXT, WAKE_OFF_TEXT, wakeText } from './text.js';
 import { bufferedSound, hasSwitched } from './tts.js';
 import { END_SILENCE_MS } from './vad.js';
@@ -222,11 +222,14 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   /** 검사에 「주인이 한 것」으로 주는 글. 상대의 말은 넣지 않는다. */
   const ownerSaid = [phone.purpose, spokenTerms(terms), existingText, ...disclose, myNumber ?? ''].filter(Boolean);
   const guard = deps.guard ?? createOutboundGuard(deps.router);
-  const locale = await userLocale(db, userId);
+  const ownerLocale = await userLocale(db, userId);
+  // 통화 언어는 상대의 말이다: 거는 번호의 나라말(국내 번호라 한국어), 사용자가 고른 말, 본인 전화는 사용자의 말(명세 21 §16.8).
+  const locale: Locale = terms.wake ? ownerLocale : (terms.language ?? 'ko');
   const router = () => {
     const { provider } = pickRouter(deps.router, userId);
     return deps.router.use?.(provider, userId, { noOverflow: true }) ?? deps.router;
   };
+  const { forOwner, forThem } = callWords(router, locale, ownerLocale);
   const tts = ttsIn(deps.tts, router, locale, async (said, from) => {
     // 옮긴 글도 상대에게 보내기 전에 검사한다.
     if (fixed.has(from)) return hitsNever(said, never) ? null : said;
@@ -249,9 +252,10 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   /** 기록 화면에 남기는 한 줄. 모델이 읽는 대화에는 넣지 않는다. */
   const save = (speaker: 'pickle' | 'other', text: string): void => {
     const n = ++seq;
+    const shown = forOwner(text);
     writes = writes
       .then(async () => {
-        await db.insert(phoneLines).values({ phoneCallId, seq: n, speaker, text });
+        await db.insert(phoneLines).values({ phoneCallId, seq: n, speaker, text, shown: await shown });
         await publishEvent(db, redis, userId, 'phone.line', { phoneCallId, seq: n });
       })
       .catch((e: unknown) => logErrorKind('voice_phone_line_save_failed', { phoneCallId }, e));
@@ -1488,7 +1492,10 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
         }
       } else if (spoken && !answer.blocked) await deliver(spoken);
       // 모델이 말로 옮기지 못하면 받은 답을 그대로 말한다. 시키는 말은 상대에게 그대로 하지 않는다.
-      else if (!answer.cut && !a.agreed && !callOf(answer.calls, CONFIRM_BACK) && !ORDERS.test(a.told) && (await speak(a.told))) await deliver(a.told);
+      else if (!answer.cut && !a.agreed && !callOf(answer.calls, CONFIRM_BACK) && !ORDERS.test(a.told)) {
+        const told = await forThem(a.told);
+        if (told && (await speak(told))) await deliver(told);
+      }
     }
     // 방금 전한 답의 물음을 같은 차례에 다시 올리지 않는다.
     await tools({ calls: a.delivered ? answer.calls.filter((c) => c.name !== ASK_OWNER) : answer.calls, spoke: answer.spoke }, false);
@@ -1533,14 +1540,16 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     const changed = offersAgree(kind, text, terms, existing, proposed ?? {});
     const shown = changed ? `${text}\n${AGREE_ANSWER}: ${spokenTerms(merged)}` : text;
     // 동의하면 바로 되읽을 수 있게 미리 만든다.
+    // 묻는 카드는 사용자의 말로 보인다.
+    const inOwnerWords = (await forOwner(shown)) ?? shown;
     const then = changed ? cardValues(kind, merged, existing) : null;
     if (then) void voice(readBackText(kind, then)).catch((e: unknown) => logErrorKind('voice_phone_prepare_failed', { phoneCallId }, e));
     const id = randomUUID();
     const envs = await db.transaction(async (tx) => {
       const [row] = await tx.update(phoneCalls).set({ status: 'waiting_owner' }).where(and(eq(phoneCalls.id, phoneCallId), eq(phoneCalls.status, 'active'))).returning({ id: phoneCalls.id });
       if (!row) return null;
-      await tx.insert(phoneQuestions).values({ id, phoneCallId, question: shown, createdAt: deps.now() });
-      return insertPhoneQuestionCard(tx, { userId, phoneCallId, questionId: id, question: shown, real: { name: phone!.label, answerBy: new Date(deps.now().getTime() + REAL_PHONE_LIMITS.ownerAnswerMs).toISOString() }, ...(changed ? { proposed: merged } : {}) });
+      await tx.insert(phoneQuestions).values({ id, phoneCallId, question: inOwnerWords, createdAt: deps.now() });
+      return insertPhoneQuestionCard(tx, { userId, phoneCallId, questionId: id, question: inOwnerWords, real: { name: phone!.label, answerBy: new Date(deps.now().getTime() + REAL_PHONE_LIMITS.ownerAnswerMs).toISOString() }, ...(changed ? { proposed: merged } : {}) });
     });
     if (!envs) return;
     const asking: Question = { id, answered: false, proposed: changed ? merged : null };
@@ -1759,6 +1768,13 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
           }
         }
         if (unheard) result.unanswered = true;
+        // 결과에 남는 상대의 말은 사용자의 말로 보인다.
+        if (result.heard) {
+          const within = !!result.callback && result.heard.includes(result.callback);
+          result.heard = (await forOwner(result.heard)) ?? result.heard;
+          if (within) result.callback = result.heard;
+        }
+        if (result.callback && result.callback !== result.heard) result.callback = (await forOwner(result.callback)) ?? result.callback;
         const [row] = await db
           .update(phoneCalls)
           .set({
