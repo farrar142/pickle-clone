@@ -23,6 +23,6 @@ describe('연결 부탁(명세 21 §16.10)', () => {
     expect(await ask('하나 더')).toBe(429);
 
     await h.t.db.delete(connectionRequests).where(eq(connectionRequests.name, '서비스 1'));
-    expect((await Promise.all([ask('가'), ask('나'), ask('다'), ask('라')])).sort()).toEqual([204, 429, 429, 429]);
+    expect((await Promise.all(Array.from({ length: 20 }, (_, i) => ask(`동시 ${i}`)))).filter((code) => code === 204)).toHaveLength(1);
   });
 });
