@@ -224,7 +224,7 @@ async function prepareWait(d: Desk, s: State, call: AgentCall): Promise<{ error:
   // 누구의 부탁인지는 서버가 첫 줄에 적는다. 모델이 바꾸지 못한다.
   const input = peer ? { ...sited, rows: [{ label: '부탁', value: task.title ?? '부탁' }, ...sited.rows.filter((r) => r.label.trim() !== '부탁')] } : sited;
   if (peer) s.askedHosts[call.id] = await currentHost(d, s);
-  const offered = !peer && paysFor(payLabels(value)) ? await withWallet(d, value) : value;
+  const offered = !peer && paysFor(payLabels(value)) ? await withWallet(d, input) : input;
   return {
     open: async (conn, base) => {
       // 통화에서 시작한 작업은 카드에도 실제로 쓴 수준을 남긴다.
