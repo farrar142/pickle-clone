@@ -8,7 +8,7 @@ import type { ConnectJob } from '@pickle/queues';
 import type { FeatureDeps, WorkerFeature } from '../../base/feature.js';
 import { emit } from '../events.js';
 import { ConnectionClosed } from '../google.js';
-import { last4 } from './read.js';
+import { last4, safe } from './read.js';
 import { openFinanceToken } from './token.js';
 import type { FinanceLink } from '../../base/financeContract.js';
 
@@ -38,9 +38,9 @@ async function link(deps: FeatureDeps, job: Extract<ConnectJob, { kind: 'finance
     if (!key) throw new Error('key_required');
     const { record } = await deps.vault.store({ userId: job.userId, keyId: key.keyId, name: recordName(), sites: [provider.site], value: linked.token, context: '금융 계좌 연결' });
     const values = {
-      institution: linked.institution,
+      institution: safe(linked.institution),
       keyRecord: record,
-      accounts: linked.accounts.map((a) => ({ id: a.id, name: a.name, kind: a.kind, last4: last4(a.number) })),
+      accounts: linked.accounts.map((a) => ({ id: a.id, name: safe(a.name), kind: a.kind, last4: last4(a.number) })),
       status: 'connected' as const,
     };
     const [row] = await deps.db
@@ -75,8 +75,8 @@ async function unlink(deps: FeatureDeps, job: Extract<ConnectJob, { kind: 'finan
     try {
       token = await openFinanceToken(deps.vault, deps.finance, row, '금융 계좌 끊기');
     } catch (e) {
-      // 접근이 켜지면 다시 한다. 키가 바뀌어 열 수 없는 기록은 버린다.
-      if (e instanceof ConnectionClosed && e.reason === 'locked') return;
+      // 접근이 켜지거나 금고에 닿으면 다시 한다. 키가 바뀌어 열 수 없는 기록만 버린다.
+      if (!(e instanceof ConnectionClosed && e.reason === 'gone')) return;
     }
     if (token) {
       try {

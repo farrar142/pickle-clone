@@ -1,8 +1,9 @@
 // 금융 계좌 읽기(명세 21 §16.36). 업체는 스텁이다.
 import { and, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { financeConnections, financeFlows, messages, sessions, vaultKeys } from '@pickle/db';
 import { loadConnectSettings } from '@pickle/protocol';
+import { VaultError } from '@pickle/vault';
 import { FakeSecretVault } from '@pickle/vault/testing';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { financeFeature, FINANCE_FAILED_TEXT } from '@pickle/core/connect/finance/feature.js';
@@ -60,6 +61,13 @@ describe('금융 계좌', () => {
     expect(await lookUpFeature.chatTools!(deps, { userId, messageId: 'm', userText: '' })).not.toBeNull();
   });
 
+  it('일부 계좌를 못 읽으면 답할 줄에 적는다', async () => {
+    const userId = await connect();
+    await connect('stub:other', userId);
+    vi.spyOn(provider, 'accounts').mockRejectedValueOnce(new Error('down'));
+    expect((await searchConnections(deps, userId, { kind: 'balances' }, 'Asia/Seoul')).at(-1)).toBe('(「데모 은행」 은 읽지 못했다)');
+  });
+
   it('남에게는 주인이 「공개 범위에 따라」로 두어야 읽힌다', async () => {
     const userId = await connect();
     const peer = peerFinance(deps);
@@ -87,6 +95,10 @@ describe('금융 계좌', () => {
     await financeFeature.connectJobs!.finance_unlink!(deps, job);
     expect(await rows(userId)).toHaveLength(1);
     vault.off.delete(userId);
+    // 금고에 닿지 않으면 토큰을 버리지 않는다.
+    vi.spyOn(vault, 'release').mockRejectedValueOnce(new VaultError('unreachable'));
+    await financeFeature.connectJobs!.finance_unlink!(deps, job);
+    expect(await rows(userId)).toHaveLength(1);
     await financeFeature.connectJobs!.finance_unlink!(deps, job);
     expect(provider.revoked).toHaveLength(before + 1);
     expect(await rows(userId)).toEqual([]);

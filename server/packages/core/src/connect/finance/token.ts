@@ -3,12 +3,16 @@ import { VaultError, type SecretVault, type VaultRecord } from '@pickle/vault';
 import { ConnectionClosed } from '../google.js';
 import type { FinanceProvider } from '../../base/financeContract.js';
 
+/** 다시 해도 열 수 없는 기록. */
+const UNOPENABLE: ReadonlySet<string> = new Set(['record_invalid', 'open_failed', 'key_mismatch']);
+
 export async function openFinanceToken(vault: SecretVault | undefined, provider: FinanceProvider, row: { userId: string; keyRecord: unknown }, context: string): Promise<string> {
   if (!vault) throw new ConnectionClosed('error');
   try {
     return (await vault.release({ userId: row.userId, source: { record: row.keyRecord as VaultRecord }, field: 'value', origin: `https://${provider.site}`, context })).value;
   } catch (e) {
-    throw new ConnectionClosed(e instanceof VaultError && e.code === 'delegation_absent' ? 'locked' : 'error');
+    const code = e instanceof VaultError ? e.code : null;
+    throw new ConnectionClosed(code === 'delegation_absent' ? 'locked' : code && UNOPENABLE.has(code) ? 'gone' : 'error');
   }
 }
 

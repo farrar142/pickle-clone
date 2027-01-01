@@ -1,8 +1,8 @@
 // 잔액·거래·반복 결제를 업체에서 읽어 읽는 모델에 줄 줄로 만든다. 받은 것은 저장하지 않는다.
 import { and, asc, eq } from 'drizzle-orm';
-import { financeConnections } from '@pickle/db';
+import { financeConnections, users } from '@pickle/db';
 import { material } from '@pickle/agent';
-import type { FinanceLookKind } from '@pickle/protocol';
+import { DEFAULT_TIME_ZONE, wallTime, type FinanceLookKind } from '@pickle/protocol';
 import type { FeatureDeps } from '../../base/feature.js';
 import { emit } from '../events.js';
 import { ConnectionClosed } from '../google.js';
@@ -19,7 +19,7 @@ const EVERY_NAMES = { week: '매주', month: '매달', year: '매년' } as const
 export const last4 = (number: string): string => number.replace(/\D/g, '').slice(-4);
 
 /** 업체가 준 글. 계좌·카드 번호 꼴은 끝 네 자리만 남긴다. */
-const safe = (text: string): string => outsideLine(text.replace(/\d(?:[ -]?\d){5,}/g, (m) => `••••${last4(m)}`), 100);
+export const safe = (text: string): string => outsideLine(text.replace(/\d(?:[ -]?\d){5,}/g, (m) => `••••${last4(m)}`), 100);
 
 const money = (amount: number, currency: string): string =>
   `${new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(amount)} ${/^[A-Z]{3}$/.test(currency) ? currency : ''}`.trim();
@@ -46,10 +46,13 @@ export async function financeLines(deps: FeatureDeps, userId: string, args: Fina
     : [];
   const live = rows.filter((r) => r.status === 'connected');
   if (!provider || live.length === 0) throw new ConnectionClosed(rows.some((r) => r.status === 'reconnect') ? 'reconnect' : 'gone');
-  const today = deps.now().toISOString().slice(0, 10);
-  const range = { from: args.from ?? new Date(deps.now().getTime() - DEFAULT_DAYS * DAY).toISOString().slice(0, 10), to: args.to ?? today };
+  const [user] = await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId));
+  // 거래 날짜는 주인이 사는 곳의 날짜다.
+  const day = (back: number) => wallTime(new Date(deps.now().getTime() - back * DAY), user?.timezone ?? DEFAULT_TIME_ZONE).toISOString().slice(0, 10);
+  const range = { from: args.from ?? day(DEFAULT_DAYS), to: args.to ?? day(0) };
   const lines: string[] = [];
   const dated: Array<{ date: string; line: string }> = [];
+  const missed: string[] = [];
   let closed: ConnectionClosed | undefined;
   let opened = 0;
   for (const row of live) {
@@ -80,10 +83,11 @@ export async function financeLines(deps: FeatureDeps, userId: string, args: Fina
       } else {
         closed = e instanceof ConnectionClosed ? e : new ConnectionClosed('error');
       }
+      missed.push(`(${material(safe(row.institution))} 은 읽지 못했다${closed.reason === 'reconnect' ? ': 다시 연결해야 한다' : ''})`);
     }
   }
   if (opened === 0) throw closed!;
-  if (args.kind !== 'transactions') return lines;
+  if (args.kind !== 'transactions') return [...lines, ...missed];
   const newest = dated.sort((a, b) => b.date.localeCompare(a.date)).map((d) => d.line);
-  return newest.length > LINE_LIMIT ? [...newest.slice(0, LINE_LIMIT), '(거래가 많아 최근 것만 봤다)'] : newest;
+  return [...(newest.length > LINE_LIMIT ? [...newest.slice(0, LINE_LIMIT), '(거래가 많아 최근 것만 봤다)'] : newest), ...missed];
 }

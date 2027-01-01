@@ -32,7 +32,7 @@ export interface FinanceRecurring {
 
 export interface FinanceLink {
   token: string;
-  /** 업체에서 이 연결을 가리키는 값. 같은 사용자가 다시 연결하면 같다. */
+  /** 업체에서 이 연결을 가리키는 값. 같은 사용자가 다시 연결하면 같고, 새 `token` 이 옛 것을 대신한다. */
   itemId: string;
   institution: string;
   accounts: FinanceAccount[];
