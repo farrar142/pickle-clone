@@ -1,5 +1,7 @@
 package app.pickleclone
 
+import app.pickleclone.protocol.ticketShop
+import app.pickleclone.protocol.ApiResult
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -100,6 +102,13 @@ class UsageScreenTest {
         UsageUi(server).buy("full") {}
         val sent = fake.requests.filter { it.path == "/v1/usage/purchases" }.map { it.body.clone().readUtf8() }
         org.junit.Assert.assertEquals(1, sent.distinct().size)
+    }
+
+    @Test
+    fun 스토어가_있는_앱도_값_목록을_받는다() = kotlinx.coroutines.runBlocking {
+        fake.on("GET", "/v1/usage/shop?platform=ios", """{"currency":"KRW","items":[{"kind":"full","price":4600}]}""")
+        val got = PickleApi(fake.baseUrl).ticketShop("a", "ios")
+        org.junit.Assert.assertEquals(listOf("full"), (got as ApiResult.Ok).value.items.map { it.kind })
     }
 
     @Test

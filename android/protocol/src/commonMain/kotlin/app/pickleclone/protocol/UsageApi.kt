@@ -1,5 +1,6 @@
 package app.pickleclone.protocol
 
+import io.ktor.http.HttpMethod
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 
@@ -72,8 +73,11 @@ suspend fun PickleApi.setTicketAuto(accessToken: String, auto: Boolean): ApiResu
     put("v1/usage/auto", WireJson.encodeToString(TicketAutoRequest(auto)), accessToken) { WireJson.decodeFromString<UsageState>(it) }
 
 /** 스토어 결제가 없는 서버는 404 다. */
-suspend fun PickleApi.ticketShop(accessToken: String, platform: String? = null): ApiResult<TicketShop> =
-    get("v1/usage/shop${if (platform == null) "" else "?platform=$platform"}", accessToken) { WireJson.decodeFromString<TicketShop>(it) }
+suspend fun PickleApi.ticketShop(accessToken: String, platform: String? = null): ApiResult<TicketShop> {
+    // 경로에 `?` 를 붙이면 경로의 글자로 부호화돼 404 가 된다.
+    val url = endpoint("v1/usage/shop", query = if (platform == null) emptyMap() else mapOf("platform" to platform))
+    return call(HttpMethod.Get, url, accessToken) { WireJson.decodeFromString<TicketShop>(it) }
+}
 
 /** 같은 [key] 로는 주문이 하나다. */
 suspend fun PickleApi.buyTicket(accessToken: String, kind: String, key: String, platform: String? = null): ApiResult<TicketPurchase> =
