@@ -33,6 +33,14 @@ describe('조용한 시간', () => {
     expect([seoul('08:00:00'), seoul('08:09:59'), seoul('08:10:00')].map((t) => inBriefingWindow(t, SEOUL))).toEqual([true, true, false]);
   });
 
+  it('설정한 시간을 따르고(자정을 넘지 않는 구간 포함), 끄면 조용하지 않다', () => {
+    const noon = { quietOn: true, quietFrom: 12, quietTo: 14 };
+    expect([seoul('11:59:59'), seoul('12:00:00'), seoul('13:59:59'), seoul('14:00:00')].map((t) => isQuiet(t, SEOUL, noon))).toEqual([false, true, true, false]);
+    expect(quietEnd(seoul('12:30:00'), SEOUL, noon)).toEqual(seoul('14:00:00'));
+    expect([seoul('14:00:00'), seoul('08:00:00')].map((t) => inBriefingWindow(t, SEOUL, noon))).toEqual([true, false]);
+    expect(isQuiet(seoul('02:00:00'), SEOUL, { quietOn: false, quietFrom: 23, quietTo: 8 })).toBe(false);
+  });
+
   it('판정은 그때의 시간대다', () => {
     const t = seoul('03:00:00');
     expect([isQuiet(t, SEOUL), isQuiet(t, 'America/New_York')]).toEqual([true, false]);
@@ -109,6 +117,25 @@ describe('알림 관문·모음·묶기', () => {
     await Promise.all([sweep(), sweep()]);
     await sweep();
     expect(sent).toEqual([{ how: 'schedule', userId, title: '밤사이 알려 드릴 일이 3건 있어요', scheduleId: id }]);
+  });
+
+  it('조용한 시간을 끄면 밤에도 바로 알리고, 바꾸면 그 끝에 모아 알린다', async () => {
+    const off = await user();
+    await e.t.db.update(users).set({ quietOn: false }).where(eq(users.id, off));
+    await notice(off, await automation(off));
+    expect(sent).toMatchObject([{ userId: off, title: '알림' }]);
+
+    sent = [];
+    const late = await user();
+    await e.t.db.update(users).set({ quietFrom: 1, quietTo: 10 }).where(eq(users.id, late));
+    const id = await automation(late);
+    await notice(late, id);
+    clock = seoul('08:00:00');
+    await sweep();
+    expect(sent).toEqual([]);
+    clock = seoul('10:00:00');
+    await sweep();
+    expect(sent).toMatchObject([{ userId: late, title: '밤사이 알려 드릴 일이 1건 있어요' }]);
   });
 
   it('그새 사용자 시간대가 낮이 되면 다음 정리에서 보낸다', async () => {

@@ -1,5 +1,5 @@
 {
-  "id": "01d5bf7c-a80c-48ce-9df7-7627f518a505",
+  "id": "1dd8b660-42d2-4fa7-87a0-82e4526f6ee8",
   "prevId": "a7bd4556-5427-4acc-b3f6-93bfa0902a24",
   "version": "7",
   "dialect": "postgresql",
@@ -3388,13 +3388,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "peer_share": {
-          "name": "peer_share",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'never'"
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -3435,10 +3428,6 @@
         "mcp_connections_status_check": {
           "name": "mcp_connections_status_check",
           "value": "\"mcp_connections\".\"status\" IN ('connected', 'reconnect')"
-        },
-        "mcp_connections_peer_share_check": {
-          "name": "mcp_connections_peer_share_check",
-          "value": "\"mcp_connections\".\"peer_share\" IN ('never', 'by_level')"
         }
       },
       "isRLSEnabled": false
@@ -9901,6 +9890,27 @@
           "notNull": true,
           "default": true
         },
+        "quiet_on": {
+          "name": "quiet_on",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "quiet_from": {
+          "name": "quiet_from",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 23
+        },
+        "quiet_to": {
+          "name": "quiet_to",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 8
+        },
         "notify_progress": {
           "name": "notify_progress",
           "type": "boolean",
@@ -10005,13 +10015,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'stranger'"
-        },
-        "phone_contacts_share": {
-          "name": "phone_contacts_share",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'never'"
         }
       },
       "indexes": {},
@@ -10020,10 +10023,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "users_phone_contacts_share_check": {
-          "name": "users_phone_contacts_share_check",
-          "value": "\"users\".\"phone_contacts_share\" IN ('never', 'by_level')"
-        },
         "users_default_level_check": {
           "name": "users_default_level_check",
           "value": "\"users\".\"invite_level\" IN ('stranger', 'acquaintance', 'close', 'all') AND \"users\".\"phonebook_level\" IN ('stranger', 'acquaintance', 'close', 'all')"

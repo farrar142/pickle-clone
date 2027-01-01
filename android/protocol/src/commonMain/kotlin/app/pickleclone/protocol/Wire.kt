@@ -66,7 +66,7 @@ data class MePickle(val name: String? = null, val autonomy: String? = null, val 
 
 @Serializable
 /** `notifyAll` 이 null 이면 전체 끄기와 문제 신고가 없는 옛 서버다. */
-data class MeSettings(val notifyTaskDone: Boolean = true, val notifyPeer: Boolean? = null, val notifyAll: Boolean? = null, val notifyProgress: Boolean? = null, val notifyFriendRequest: Boolean? = null, val notifyFriendAccept: Boolean? = null, val notifyChat: Boolean? = null)
+data class MeSettings(val notifyTaskDone: Boolean = true, val notifyPeer: Boolean? = null, val notifyAll: Boolean? = null, val notifyProgress: Boolean? = null, val notifyFriendRequest: Boolean? = null, val notifyFriendAccept: Boolean? = null, val notifyChat: Boolean? = null, val notifyQuiet: Boolean? = null, val quietFrom: Int? = null, val quietTo: Int? = null)
 
 @Serializable
 data class MeResponse(val user: MeUser, val pickle: MePickle? = null, val onboardingStep: String, val settings: MeSettings = MeSettings(), val feedbackEmail: String? = null, val accountDeletion: Boolean = false, val storeReview: Boolean = false)
@@ -80,7 +80,14 @@ data class AppVersionPolicy(val minVersion: String? = null, val updateUrl: Strin
 data class AccountSuspension(val suspended: Boolean = false, val reason: String? = null, val accountDeletion: Boolean = false)
 
 @Serializable
-data class NotificationSettings(val taskDone: Boolean? = null, val peer: Boolean? = null, val all: Boolean? = null, val progress: Boolean? = null, val friendRequest: Boolean? = null, val friendAccept: Boolean? = null, val chat: Boolean? = null)
+data class NotificationSettings(val taskDone: Boolean? = null, val peer: Boolean? = null, val all: Boolean? = null, val progress: Boolean? = null, val friendRequest: Boolean? = null, val friendAccept: Boolean? = null, val chat: Boolean? = null, val quiet: Boolean? = null, val quietFrom: Int? = null, val quietTo: Int? = null)
+
+/** 알림에서 보낸 답장(`POST /v1/messages`). */
+@Serializable
+data class ReplyRequest(val text: String, val clientId: String)
+
+/** 조용한 시간(사용자 시간대의 시, 0~23). */
+data class QuietHours(val on: Boolean, val from: Int, val to: Int)
 
 /** `POST /v1/reports`. `messageText` 는 말풍선에서 열고 체크한 때만 채운다. */
 @Serializable

@@ -12,5 +12,5 @@ internal fun scheduleNotice(context: Context, data: Map<String, String>): Notice
     if (data["type"] != "schedule") return null
     val scheduleId = data["scheduleId"]?.takeIf { it.isNotBlank() } ?: return null
     val title = data["title"]?.takeIf { it.isNotBlank() } ?: return null
-    return Notice(scheduleId, SCHEDULE_ID, SCHEDULE_CHANNEL_ID, R.string.schedules_channel, title)
+    return Notice(scheduleId, SCHEDULE_ID, SCHEDULE_CHANNEL_ID, R.string.schedules_channel, title, replies = true)
 }

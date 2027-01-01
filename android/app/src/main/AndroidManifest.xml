@@ -192,6 +192,9 @@
         </service>
         <!-- 작업 진행 알림을 밀어서 지운 것을 적는다. -->
         <receiver
+            android:name=".push.ReplyReceiver"
+            android:exported="false" />
+        <receiver
             android:name=".push.TaskProgressDismissReceiver"
             android:exported="false" />
         <!-- md 공유: 캐시의 shared/ 파일만 다른 앱에 읽기로 건넨다 -->
