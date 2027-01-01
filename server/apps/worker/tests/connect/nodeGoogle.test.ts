@@ -2,7 +2,7 @@
 import { desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectFlows, connections, events, vaultKeys } from '@pickle/db';
-import { GOOGLE_CALENDAR_SCOPE, GOOGLE_MAIL_SCOPE, GOOGLE_SCOPES, loadConnectSettings } from '@pickle/protocol';
+import { GOOGLE_SCOPES, loadConnectSettings } from '@pickle/protocol';
 import { FakeConnectedVault } from '@pickle/vault/testing';
 import { linkFeature } from '@pickle/core/automation/link.js';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';

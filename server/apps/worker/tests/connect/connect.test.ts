@@ -4,7 +4,7 @@ import { and, desc, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cards, connectFlows, connections, events, facts, memories, memorySources, messages, pendingActions, schedules, syncJobs, vaultKeys } from '@pickle/db';
 import { createAutomation, listAutomations, postMessage, updateAutomation } from '@pickle/events';
-import { GOOGLE_CALENDAR_SCOPE, loadConnectSettings, type AutomationTrigger } from '@pickle/protocol';
+import { loadConnectSettings, type AutomationTrigger } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
 import { startDevGoogle } from '../../../api/src/dev/devGoogle/index.js';
 import { automationChatTools } from '@pickle/core/automation/tools.js';
