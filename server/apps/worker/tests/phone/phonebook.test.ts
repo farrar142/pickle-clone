@@ -43,7 +43,7 @@ const scripted = scriptedRouter(
 
 beforeAll(async () => {
   e = await createEnv();
-  deps = { db: e.t.db, redis: e.redis, now: () => clock, router: scripted.router, queues: e.queues as never, connect: undefined as never, push: {} as never };
+  deps = { db: e.t.db, redis: e.redis, now: () => clock, router: scripted.router, queues: e.queues as never, connect: { personalDataProviders: [] } as never, push: {} as never };
   const phone = phoneFeature({ settings: loadCallSettings(env), queues: { phone: {}, voice: {} } as never, computer: true, gateway: new StubVoiceGateway(), phonebookKey: KEY });
   features = { list: [phonebookFeature(KEY), phone], deps };
 });

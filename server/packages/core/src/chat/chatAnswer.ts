@@ -177,7 +177,8 @@ async function runCardCall(deps: Deps, t: CardTurn, c: CardCall, reply: Reply | 
     const card = cardOf(c.card);
     if (!card) return invalid(UNKNOWN_ID);
     if (card.input) return invalid('입력 카드는 채팅 말로 승인되지 않는다. 사용자가 카드에서 입력해야 한다.');
-    const yes = card.options.filter((o) => !o.declines);
+    // 간편결제는 콕 집어 말해야 고른다. 그냥 「응」은 원래의 선택지다.
+    const yes = card.options.filter((o) => !o.declines && !o.wallet);
     const option = c.optionId ? card.options.find((o) => o.id === c.optionId) : yes.length === 1 || card.choice ? yes[0] : undefined;
     if (!option) return invalid(`고른 선택지가 분명하지 않아 승인하지 않았다. option_id 는 ${card.options.map((o) => o.id).join('|')} 가운데 하나다. 모르면 되묻는다.`);
     if (option.declines) return closable([card.requestId], true) ? cancelCard(card) : { result: 'refused' };
@@ -261,7 +262,7 @@ export async function approveAtOnce(deps: Deps, t: CardTurn): Promise<boolean> {
   const [card] = t.open;
   if (!card || t.open.length !== 1 || t.running.length > 0 || card.input || card.seq == null || card.seq >= t.firstSeq) return false;
   if ((t.said && t.said.seq > card.seq) || hasRuleTalk(t.text)) return false;
-  const yes = card.options.filter((o) => !o.declines);
+  const yes = card.options.filter((o) => !o.declines && !o.wallet);
   if (yes.length !== 1 || !canApprove(t.text, card, t.open, false)) return false;
   const startedAt = Date.now();
   const ok = await confirm(deps, t, { card, optionId: yes[0]!.id, kind: 'approve' });
