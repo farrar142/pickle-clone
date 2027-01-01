@@ -1,6 +1,6 @@
 import { screenStyleOf } from '@pickle/agent';
-import { maskNamedLoginCode, typedLoginCode, type DictatedSpan } from '@pickle/protocol';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { LOGIN_CODE_MASK, maskNamedLoginCode, typedLoginCode, type DictatedSpan } from '@pickle/protocol';
+import { and, eq, gt, inArray, or, sql } from 'drizzle-orm';
 import { historyMarks, NO_MARKS } from '@pickle/core/base/marks.js';
 import { appendEvent, artifacts, messages, notRewound, permissionRequests, pickles, users } from '@pickle/db';
 import { keepSample, markPending, postMessage, postMessageTx, publishEnvelope, toWireArtifact, type Envelope } from '@pickle/events';
@@ -42,8 +42,12 @@ export async function sendUserMessage(ctx: AppContext, userId: string, body: { t
   }
   // 로그인 인증번호는 모델·대화 기록·표본에 가린 글만 남긴다(명세 21 §16.9). 저장하기 전에 가린다.
   const typed = typedLoginCode(body.text);
-  const forCard = typed !== null && (await waitingForCode(ctx, userId));
-  const text = forCard ? typed.masked : maskNamedLoginCode(body.text);
+  // 앱이 맡기지 못하고 가린 글만 보낸 것도 열린 카드가 있으면 같은 안내를 한다.
+  const card = typed !== null || body.text.includes(LOGIN_CODE_MASK) ? await codeCard(ctx, userId) : undefined;
+  const forCard = card === 'open';
+  // 카드가 막 닫힌 뒤에 번호만 적은 것도 남기지 않는다.
+  const late = card === 'recent' && typed?.masked === LOGIN_CODE_MASK;
+  const text = typed && (forCard || late) ? typed.masked : maskNamedLoginCode(body.text);
   if (text !== body.text) body = { text, ...(body.fromExplore ? { fromExplore: true as const } : {}) };
   const reply = { ...(replyTo === undefined ? {} : { replyTo }), ...(marks.tainted ? { tainted: true, outsideAt: marks.outsideAt } : {}) };
   // 말투 화면에서 고른 말은 모델에 기대지 않고 바로 저장한다. 말풍선이 앱에 돌아가기 전에 저장한다.
@@ -67,13 +71,16 @@ export async function sendUserMessage(ctx: AppContext, userId: string, body: { t
   return { ok: true, messageId: posted.message.id, enqueue: async () => void (posted.created && (await ctx.chatQueue.enqueueTurn(userId, posted.message.id))) };
 }
 
-async function waitingForCode(ctx: AppContext, userId: string): Promise<boolean> {
-  const [card] = await ctx.db
-    .select({ id: permissionRequests.id })
+/** 카드가 뜬 뒤 이만큼은 닫혔어도 번호만 적은 글을 가린다. */
+const LATE_CODE_MS = 15 * 60_000;
+
+/** 답을 기다리는 인증번호 카드(`open`), 없으면 방금 떴던 것(`recent`). */
+async function codeCard(ctx: AppContext, userId: string): Promise<'open' | 'recent' | undefined> {
+  const cards = await ctx.db
+    .select({ status: permissionRequests.status })
     .from(permissionRequests)
-    .where(and(eq(permissionRequests.userId, userId), eq(permissionRequests.kind, 'vault'), eq(permissionRequests.status, 'open'), sql`${permissionRequests.vault}->>'form' = 'code'`))
-    .limit(1);
-  return card !== undefined;
+    .where(and(eq(permissionRequests.userId, userId), eq(permissionRequests.kind, 'vault'), sql`${permissionRequests.vault}->>'form' = 'code'`, or(eq(permissionRequests.status, 'open'), gt(permissionRequests.createdAt, new Date(Date.now() - LATE_CODE_MS)))));
+  return cards.some((c) => c.status === 'open') ? 'open' : cards.length > 0 ? 'recent' : undefined;
 }
 
 class Missing extends Error {}
