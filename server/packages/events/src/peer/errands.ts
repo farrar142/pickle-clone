@@ -113,10 +113,12 @@ export async function openErrand(deps: PeerDeps, o: { requesterId: string; respo
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'peer-open:' + o.requesterId}))`);
     // 상대가 나를 추가·삭제하는 것과 겹쳐도 커밋된 연결을 읽는다.
     await lockPeerPair(tx, o.requesterId, o.responderId);
-    // 지우는 중이거나 탈퇴한 사람과는 새 용건을 열지 않는다(명세 16 §7).
-    if ((await isGone(tx, o.requesterId)) || (await isGone(tx, o.responderId))) return { ok: false, reason: 'not_contact' };
+    if (await isGone(tx, o.requesterId)) return { ok: false, reason: 'not_contact' };
     const [contact] = await tx.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.userId, o.requesterId), eq(contacts.peerUserId, o.responderId)));
     if (!contact) return { ok: false, reason: 'not_contact' };
+    // 상대가 나를 차단했거나 지우는 중·탈퇴했으면 보낼 수 없다. 어느 쪽인지는 알리지 않는다.
+    const [blocked] = await tx.select({ id: blocks.id }).from(blocks).where(and(eq(blocks.userId, o.responderId), eq(blocks.peerUserId, o.requesterId)));
+    if (blocked || (await isGone(tx, o.responderId))) return { ok: false, reason: 'unavailable' };
 
     const mine = eq(peerErrands.requesterId, o.requesterId);
     const withPeer = eq(peerErrands.responderId, o.responderId);
@@ -132,10 +134,9 @@ export async function openErrand(deps: PeerDeps, o: { requesterId: string; respo
     if (refusal) return { ok: false, reason: refusal };
 
     const connected = await isConnected(tx, o.requesterId, o.responderId);
-    const [blocked] = await tx.select({ id: blocks.id }).from(blocks).where(and(eq(blocks.userId, o.responderId), eq(blocks.peerUserId, o.requesterId)));
     const [e] = await tx
       .insert(peerErrands)
-      .values({ requesterId: o.requesterId, responderId: o.responderId, quote: o.quote, state: connected ? 'active' : 'held', turnUserId: o.requesterId, noRedeliver: !!blocked, createdAt: now, followsErrandId: o.followsErrandId ?? null })
+      .values({ requesterId: o.requesterId, responderId: o.responderId, quote: o.quote, state: connected ? 'active' : 'held', turnUserId: o.requesterId, createdAt: now, followsErrandId: o.followsErrandId ?? null })
       .returning();
     await enqueue(w, e!.id);
     w.changed({ errandId: e!.id, userIds: [o.requesterId], kind: 'opened' });

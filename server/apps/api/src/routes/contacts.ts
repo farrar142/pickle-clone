@@ -3,7 +3,7 @@ import { randomInt } from 'node:crypto';
 import { and, asc, count, desc, eq, inArray, isNull, ne, notExists, or, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { blocks, contactGroupMembers, contactGroups, contacts, invites, neverItems, peerErrands, peerMessages, pickles, users, type DbExecutor } from '@pickle/db';
-import { addBuiltinNever, isBuiltinNever, neverList, answerPhonebookAsk, bumpShareVersion, forgetUnlinked, linkedPhonebook, lockPhonebook, phonebookAsks, publishEnvelope, unlinkPeer, isGone, lockPeerPair, onConnected, onDisconnected, peerAlias, publishEvent, runPeer, type ContactFinder, declineFriendRequest, noteDirectAdd, pendingFriendRequests, type FriendNotice, type PeerWork } from '@pickle/events';
+import { addBuiltinNever, isBuiltinNever, neverList, contactNeverList, answerPhonebookAsk, bumpShareVersion, forgetUnlinked, linkedPhonebook, lockPhonebook, phonebookAsks, publishEnvelope, unlinkPeer, isGone, lockPeerPair, onConnected, onDisconnected, peerAlias, publishEvent, runPeer, type ContactFinder, declineFriendRequest, noteDirectAdd, pendingFriendRequests, type FriendNotice, type PeerWork } from '@pickle/events';
 import { DELETED_USER_NAME,
   CONTACT_LEVELS,
   GROUPS_MAX,
@@ -48,7 +48,8 @@ export { peerAlias };
 const LOOKUP_MAX = 20;
 const LOOKUP_WINDOW_MS = 60 * 60 * 1000;
 const NEVER_MAX = 30;
-const NEVER_LENGTH = 100;
+/** 말풍선에서 바로 지정한 말이 그대로 들어간다. 직접 적는 칸의 길이는 앱이 더 짧게 둔다. */
+const NEVER_LENGTH = 500;
 const NOTE_MAX = 500;
 const INBOX_MAX = 20;
 const BULK_MAX = 500;
@@ -213,9 +214,14 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
   route('GET', '/v1/peer/inbox', async (_req, _reply, userId) => ({ items: await inbox(userId) }));
 
   route('GET', '/v1/contacts', async (_req, _reply, userId): Promise<ContactsResponse> => {
-    const found = await db.select({ ...contactCols, peerId: contacts.peerUserId }).from(contacts).where(eq(contacts.userId, userId)).orderBy(asc(contacts.alias), asc(contacts.id));
+    const found = await db
+      .select({ ...contactCols, peerId: contacts.peerUserId, deletedAt: users.deletedAt })
+      .from(contacts)
+      .innerJoin(users, eq(users.id, contacts.peerUserId))
+      .where(eq(contacts.userId, userId))
+      .orderBy(asc(contacts.alias), asc(contacts.id));
     const looks = await looksFor(userId, found.map((r) => r.peerId));
-    const rows = found.map(({ peerId, ...r }) => ({ ...r, ...(looks.get(peerId) ? { look: looks.get(peerId)! } : {}) }));
+    const rows = found.map(({ peerId, deletedAt, ...r }) => ({ ...r, ...(deletedAt ? { alias: DELETED_USER_NAME } : {}), ...(looks.get(peerId) ? { look: looks.get(peerId)! } : {}) }));
     const inboxCount = (await inbox(userId)).length;
     if (!identity) return { contacts: rows, inboxCount };
     const linked = await linkedPhonebook(db, identity.secret, userId);
@@ -487,19 +493,29 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
 
   route('GET', '/v1/peer/never', async (req, _reply, userId) => ({ items: await neverList(db, userId, localeOf(req.headers['accept-language'])) }));
 
+  route('GET', '/v1/contacts/:id/never', async (req, _reply, userId) => ({ items: await contactNeverList(db, userId, uuid((req.params as { id: string }).id)) }));
+
   route('POST', '/v1/peer/never', async (req, reply, userId) => {
     const raw = body(req).text;
     const text = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
     if (!text || text.length > NEVER_LENGTH) throw invalid();
+    const contactId = body(req).contactId === undefined ? undefined : uuid(body(req).contactId);
     const item = await db.transaction(async (tx) => {
       // 사용자 행 갱신이 먼저라 같은 사람의 추가가 줄 서고, 줄 수를 넘기지 않는다.
       await bumpShareVersion(tx, userId);
+      if (contactId) {
+        const [own] = await tx.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.id, contactId), eq(contacts.userId, userId))).for('share');
+        if (!own) throw notFound();
+        if ((await contactNeverList(tx, userId, contactId)).length >= NEVER_MAX) throw new ApiError(409, 'never_full', `${NEVER_MAX}줄까지 적을 수 있어요.`);
+        const [row] = await tx.insert(neverItems).values({ userId, contactId, text }).returning({ id: neverItems.id, text: neverItems.text });
+        return row!;
+      }
       if (isBuiltinNever(text)) {
         await addBuiltinNever(tx, userId);
         const [builtin] = await tx.select({ id: neverItems.id }).from(neverItems).where(and(eq(neverItems.userId, userId), eq(neverItems.builtin, true)));
         return { id: builtin!.id, text };
       }
-      const [{ n }] = (await tx.select({ n: count() }).from(neverItems).where(and(eq(neverItems.userId, userId), eq(neverItems.builtin, false)))) as [{ n: number }];
+      const [{ n }] = (await tx.select({ n: count() }).from(neverItems).where(and(eq(neverItems.userId, userId), eq(neverItems.builtin, false), isNull(neverItems.contactId)))) as [{ n: number }];
       if (n >= NEVER_MAX) throw new ApiError(409, 'never_full', `${NEVER_MAX}줄까지 적을 수 있어요.`);
       const [row] = await tx.insert(neverItems).values({ userId, text }).returning({ id: neverItems.id, text: neverItems.text });
       return row!;

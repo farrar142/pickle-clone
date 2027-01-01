@@ -760,7 +760,15 @@ export const facts = pgTable(
 export const neverItems = pgTable(
   'never_items',
   /** `builtin` 은 기본 줄(명세 21 §5). 사람마다 하나이고 지우면 다시 넣지 않는다. */
-  { id: id(), userId: userRef('user_id'), text: text('text').notNull(), builtin: boolean('builtin').notNull().default(false), createdAt: createdAt() },
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    text: text('text').notNull(),
+    builtin: boolean('builtin').notNull().default(false),
+    /** 이 사람에게만 말하지 않는 줄(명세 21 §16.15). null 이면 누구에게도. 연락처를 지우면 함께 지워진다. */
+    contactId: uuid('contact_id').references((): AnyPgColumn => contacts.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
   (t) => [index('never_items_user_idx').on(t.userId), uniqueIndex('never_items_builtin_idx').on(t.userId).where(sql`${t.builtin}`)],
 );
 
