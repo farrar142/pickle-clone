@@ -5,7 +5,7 @@ import { connections, users, type pendingActions } from '@pickle/db';
 import { postMessage, requestDevice } from '@pickle/events';
 import { actionModes, CALENDAR_WRITE, type ActionKey, type ActionModes, type CalendarWriteParams, type CalendarWriteValues, type PendingActionState } from '@pickle/protocol';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
-import { openGoogleAccess, ConnectionClosed } from '@pickle/core/connect/google.js';
+import { openGoogle, ConnectionClosed } from '@pickle/core/connect/google.js';
 import { insertCalendarCard, READONLY_TEXT, type CalendarAddPayload, type CalendarKind, type PhoneTarget } from './calendarCard.js';
 import { DEVICE_NO_ANSWER_TEXT, DeviceCalendarSource, deviceDeps, sameEvent } from './deviceCalendar.js';
 import { googleCalendarWriter, type GoogleChange } from './googleCalendar.js';
@@ -34,8 +34,8 @@ export interface Outcome {
 
 export async function openWriter(deps: FeatureDeps, userId: string, connectionId: string, context: string) {
   if (!deps.connect.google) throw new ConnectionClosed('error');
-  const token = await openGoogleAccess(deps, { userId, connectionId, context });
-  return googleCalendarWriter(deps.connect.google.calendarUrl, token);
+  const call = await openGoogle(deps, { userId, connectionId, context });
+  return googleCalendarWriter(deps.connect.google.calendarUrl, call);
 }
 
 /** 휴대폰에 쓰라고 시킨다. 답이 없으면 다시 누를 수 있고, 앱은 [actionId] 로 두 번 쓰지 않는다. */
