@@ -3,7 +3,8 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { authIdentities, hashInviteCode, mfaBackupCodes, sessions, signupWaitlist, users, verifiedPhones, consumeInvite, invites } from '@pickle/db';
-import { phoneMatchHash, sealVerifiedNumber } from '@pickle/events';
+import { phoneMatchHash, sealVerifiedNumber, sweepPhoneRecords } from '@pickle/events';
+import { mobileNumberOf } from '@pickle/protocol';
 import { loadConfig } from '../src/config.js';
 import { admitWaitlist } from '../src/waitlist.js';
 import { GUARDED } from '../src/login/integrity.js';
@@ -299,6 +300,22 @@ describe('가입 대기 신청', () => {
     expect(await rows()).toHaveLength(before);
   });
 
+  it('다른 초대로 가입해 남은 신청은 그 번호로 들어올 때 지우고, 오래된 신청은 기간이 지나면 지운다', async () => {
+    const before = (await rows()).length;
+    const member = mobile();
+    await phoneLogin(member, device(), { invited: true });
+    await h.t.db.insert(signupWaitlist).values({ numberHash: phoneMatchHash(h.config.phonebookKey!, mobileNumberOf(member, '82')!), record: 'x', locale: 'ko' });
+    await phoneLogin(member);
+    expect(await rows()).toHaveLength(before);
+
+    await apply(mobile());
+    const day = 86_400_000;
+    await sweepPhoneRecords(h.t.db, new Date(h.clock.now + 179 * day));
+    expect(await rows()).toHaveLength(before + 1);
+    await sweepPhoneRecords(h.t.db, new Date(h.clock.now + 181 * day));
+    expect(await rows()).toHaveLength(0);
+  });
+
   it('동의한 광고성 정보 수신은 설정에서 거둔다', async () => {
     const s = (await phoneLogin(mobile(), device(), { invited: true })).json();
     expect((await post('/v1/onboarding/terms', { termsVersion: TERMS_VERSION, marketing: true }, bearer(s))).statusCode).toBe(200);
@@ -311,7 +328,7 @@ describe('가입 대기 신청', () => {
 
   it('지원하는 지역과 대기 신청 받음을 로그인 전에 알린다', async () => {
     const res = await h.app.inject({ method: 'GET', url: '/v1/auth/methods' });
-    expect(res.json()).toMatchObject({ waitlist: true });
+    expect(res.json()).toMatchObject({ waitlist: true, waitlistDays: 180 });
     // 지역을 정하지 않은 서버는 나라를 가리지 않는다.
     expect(res.json()).not.toHaveProperty('signupCountries');
   });

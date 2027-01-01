@@ -2,7 +2,7 @@
 import { asc, eq, isNull, sql } from 'drizzle-orm';
 import { hashInviteCode, invites, issueInvites, signupWaitlist, type Db } from '@pickle/db';
 import { openVerifiedNumber, sendSms, type SmsSender } from '@pickle/events';
-import { localize, type Locale } from '@pickle/protocol';
+import { localize } from '@pickle/protocol';
 
 const admitText = (url: string) => `[Pickle] 이제 시작할 수 있어요. ${url}`;
 
@@ -13,7 +13,7 @@ export async function admitWaitlist(o: { db: Db; send: SmsSender; secret: string
   for (const row of rows) {
     const [code] = await issueInvites(o.db, 1, 'waitlist');
     const number = openVerifiedNumber({ secret: o.secret, userId: row.numberHash, sealed: row.record });
-    const result = await sendSms(o.send, number, localize(row.locale as Locale, admitText(`${o.publicBaseUrl}/join/${code}`)));
+    const result = await sendSms(o.send, number, localize(row.locale, admitText(`${o.publicBaseUrl}/join/${code}`)));
     const mine = eq(invites.codeHash, hashInviteCode(code!));
     if (!result.ok) {
       await o.db.delete(invites).where(mine);

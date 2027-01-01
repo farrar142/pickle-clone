@@ -22,6 +22,7 @@ sealed interface LoginWays {
         val waitlist: Boolean = false,
         /** 가입을 받는 나라. 비면 가리지 않는다. */
         val signupCountries: List<String> = emptyList(),
+        val waitlistDays: Int? = null,
     ) : LoginWays
 
     companion object {
@@ -34,6 +35,7 @@ sealed interface LoginWays {
             phone = response.methods.firstOrNull { it.type == "phone" }?.countries.orEmpty(),
             waitlist = response.waitlist,
             signupCountries = response.signupCountries,
+            waitlistDays = response.waitlistDays,
         )
     }
 }

@@ -4,6 +4,7 @@ import {
   bigint,
   boolean,
   check,
+  customType,
   date,
   index,
   integer,
@@ -17,6 +18,12 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+
+/** 저장한 화면 언어. 이 서버가 모르는 값(더 새 서버가 적은 것)은 영어로 읽는다(명세 21 §10). */
+const screenLocale = customType<{ data: 'ko' | 'en' | 'ja'; driverData: string }>({
+  dataType: () => 'text',
+  fromDriver: (value) => (value === 'ko' || value === 'ja' ? value : 'en'),
+});
 
 /** 바깥 글 번호(명세 08 §10). `next_outside()` 가 쓴다(함수는 0023 마이그레이션). */
 export const outsideSeq = pgSequence('outside_seq');
@@ -66,7 +73,7 @@ export const users = pgTable('users', {
   /** 앱이 `X-Time-Zone` 으로 알려 주는 시간대(명세 06 §11). */
   timezone: text('timezone').notNull().default('Asia/Seoul'),
   /** 앱이 `Accept-Language` 로 알려 주는 화면 언어. 서버가 만드는 글을 이 언어로 낸다(명세 16 §10). */
-  locale: text('locale').$type<'ko' | 'en' | 'ja'>().notNull().default('ko'),
+  locale: screenLocale('locale').notNull().default('ko'),
   briefingState: text('briefing_state').$type<'due' | 'offered' | 'created' | 'removed'>(),
   /** 「티켓 자동 사용」(명세 21 §3). */
   ticketAuto: boolean('ticket_auto').notNull().default(false),
@@ -1794,7 +1801,7 @@ export const signupWaitlist = pgTable('signup_waitlist', {
   numberHash: text('number_hash').primaryKey(),
   /** 봉인한 번호. 들어올 수 있게 됐다고 알릴 때만 연다. */
   record: text('record').notNull(),
-  locale: text('locale').notNull(),
+  locale: screenLocale('locale').notNull(),
   createdAt: createdAt(),
   /** 초대를 보낸 때. */
   invitedAt: ts('invited_at'),

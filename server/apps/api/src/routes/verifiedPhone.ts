@@ -203,6 +203,8 @@ export function registerVerifiedPhoneRoutes(app: FastifyInstance, ctx: AppContex
       }
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`pickle:phone-number:${row.numberHash}`}))`);
       await tx.update(phoneCodes).set({ usedAt: now }).where(eq(phoneCodes.id, row.id));
+      // 번호가 확인됐으면 대기 신청은 더 두지 않는다.
+      await tx.delete(signupWaitlist).where(eq(signupWaitlist.numberHash, row.numberHash));
       const [owner] = await tx
         .select({ userId: verifiedPhones.userId, deletingAt: users.deletingAt, deletedAt: users.deletedAt })
         .from(verifiedPhones)
@@ -214,7 +216,6 @@ export function registerVerifiedPhoneRoutes(app: FastifyInstance, ctx: AppContex
       }
       // 번호를 바꿔도 「번호로 나를 찾게 하기」는 그대로다.
       const value = { numberHash: row.numberHash, record: row.record, verifiedAt: now };
-      await tx.delete(signupWaitlist).where(eq(signupWaitlist.numberHash, row.numberHash));
       await tx.insert(verifiedPhones).values({ userId, discoverable: row.discoverable, ...value }).onConflictDoUpdate({ target: verifiedPhones.userId, set: value });
       await tx.update(smsSends).set({ outcome: 'verified' }).where(and(eq(smsSends.userId, userId), eq(smsSends.numberHash, row.numberHash), inArray(smsSends.outcome, ['sent', 'unconfirmed'])));
       await tx.update(phoneCodes).set({ expiresAt: now }).where(and(eq(phoneCodes.userId, userId), gte(phoneCodes.expiresAt, now)));

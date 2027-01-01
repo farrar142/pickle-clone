@@ -1399,6 +1399,7 @@
     <string name="invite_enter_code">招待コードを入力</string>
     <string name="waitlist_apply">順番待ちに申し込む</string>
     <string name="waitlist_applied">順番待ちに申し込み済みです。利用できるようになったらSMSでお知らせします。時期はわかりません。</string>
+    <string name="waitlist_retention">申し込んだ番号は%1$d日後に削除します</string>
     <string name="waitlist_cancel">申し込みを取り消す</string>
     <string name="welcome_inviter">%1$sさんを友だちに追加しました</string>
     <string name="welcome_contacts_title">連絡先へのアクセスを許可</string>

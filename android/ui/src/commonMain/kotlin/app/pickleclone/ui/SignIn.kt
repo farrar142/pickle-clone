@@ -121,7 +121,7 @@ fun SignIn(screen: Screen, ways: LoginWays, actions: SignInActions, waitlisted: 
             onSubmit = actions.submitInvite,
             onHaveAccount = actions.haveAccount,
             linkCode = invite?.code,
-            waitlist = if (known?.waitlist == true && known.phone.isNotEmpty()) WaitlistUi(waitlisted, actions.startWaitlist, actions.leaveWaitlist) else null,
+            waitlist = if (known?.waitlist == true && known.phone.isNotEmpty()) WaitlistUi(waitlisted, actions.startWaitlist, actions.leaveWaitlist, known.waitlistDays) else null,
             regionSupported = actions.regionSupported(known?.signupCountries.orEmpty()),
         )
         SignInView.Login -> if (known?.password == true) EmailLoginScreen(

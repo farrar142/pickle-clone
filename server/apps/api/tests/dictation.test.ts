@@ -1,4 +1,8 @@
 import { chargeUsage, usageSettings } from '@pickle/events';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { WebSocketServer } from 'ws';
+import { GatewayStt, HttpVoiceGateway } from '@pickle/voice';
 import { randomUUID } from 'node:crypto';
 import { StubVoiceGateway } from '@pickle/voice/testing';
 import type { SttSession } from '@pickle/voice';
@@ -228,5 +232,39 @@ describe('받아쓴 구간', () => {
     const [row] = await h.t.db.select().from(messages).where(eq(messages.userId, s.user.id));
     expect(row!.body).toEqual({ text: '내일 치과 가야 해', dictated: [{ start: 0, end: 5 }, { start: 6, end: 10 }] });
     c.ws.close();
+  });
+});
+
+// 운영은 서버가 먼저 바뀌고 음성 게이트웨이는 나중에 다시 켠다.
+describe('지난 음성 게이트웨이에 붙은 새 서버', () => {
+  it('길게 받거나 이어 올리라고 하지 않고 지금 길로 받아 적는다', async () => {
+    const asked: string[] = [];
+    // 지난 게이트웨이: health 에 dictationStream 이 없고 partial 을 모른다.
+    const server = createServer((req, res) => res.end(JSON.stringify(req.url === '/v1/health' ? { models: { stt: 'loaded' }, maxSessions: 4, sessions: 0 } : {})));
+    const wss = new WebSocketServer({ server });
+    wss.on('connection', (ws, req) => {
+      asked.push(req.url!);
+      ws.send(JSON.stringify({ type: 'ready' }));
+      ws.on('message', (_data, binary) => {
+        if (!binary) ws.send(JSON.stringify({ type: 'final', text: stt.text }));
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const config = { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, token: 't' };
+    const old = await createHarness({}, { dictation: { gateway: new HttpVoiceGateway(config), stt: (session, partial) => new GatewayStt({ ...config, session, partial }) } });
+    try {
+      const s = await newSession(old);
+      const way = await old.app.inject({ method: 'POST', url: '/v1/dictation/session', headers: bearer(s), payload: { lang: 'ko' } });
+      expect(way.json()).toEqual({ mode: 'server', maxSeconds: 60, loading: false });
+      const r = await old.app.inject({ method: 'POST', url: '/v1/dictation?lang=ko', headers: { ...bearer(s), 'content-type': 'application/octet-stream' }, payload: Buffer.from(pcm.buffer) });
+      expect(r.json()).toEqual({ text: stt.text });
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).not.toContain('partial');
+    } finally {
+      wss.close();
+      server.closeAllConnections();
+      server.close();
+      await old.close();
+    }
   });
 });

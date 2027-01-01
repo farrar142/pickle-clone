@@ -96,7 +96,6 @@ export function registerPhoneLoginRoutes(app: FastifyInstance, ctx: AppContext, 
       const lineSecret = ctx.calls.phoneLine === 'sip' ? ctx.calls.phoneSip?.numberHashKey : undefined;
       if (lineSecret) await saveMyPhoneNumber(tx, { userId, secret: lineSecret, now: new Date(now()), number });
       if (!(await consumeInvite(tx, inviteId, userId, new Date(now())))) throw inviteRequired();
-      await tx.delete(signupWaitlist).where(eq(signupWaitlist.numberHash, numberHash));
       return userId;
     });
   }
@@ -124,7 +123,8 @@ export function registerPhoneLoginRoutes(app: FastifyInstance, ctx: AppContext, 
     const b = (req.body ?? {}) as Record<string, unknown>;
     const number = numberIn(b);
     const numberHash = await verifyCode(b, number);
-    if (!(await ownerOf(numberHash))) {
+    if (await ownerOf(numberHash)) await db.delete(signupWaitlist).where(eq(signupWaitlist.numberHash, numberHash));
+    else {
       await db
         .insert(signupWaitlist)
         .values({ numberHash, record: sealVerifiedNumber({ secret, userId: numberHash, number }), locale: localeOf(req.headers['accept-language']), createdAt: new Date(now()) })
@@ -159,6 +159,7 @@ export function registerPhoneLoginRoutes(app: FastifyInstance, ctx: AppContext, 
       // 잠그는 사이에 번호를 바꾸거나 지웠으면 이 번호로는 들어가지 않는다.
       const [still] = await tx.select({ userId: verifiedPhones.userId }).from(verifiedPhones).where(and(eq(verifiedPhones.userId, found), eq(verifiedPhones.numberHash, numberHash)));
       if (!still) throw expired();
+      await tx.delete(signupWaitlist).where(eq(signupWaitlist.numberHash, numberHash));
       const required = await needsSecondStep(ctx, tx, found, device.id);
       return signIn({ ...ctx, db: tx as unknown as Db }, found, device, 'phone', b.mfa === true, required);
     });

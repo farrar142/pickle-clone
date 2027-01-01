@@ -1401,6 +1401,7 @@
     <string name="invite_enter_code">Enter invite code</string>
     <string name="waitlist_apply">Join the waitlist</string>
     <string name="waitlist_applied">You're on the waitlist. We'll text you when you can get in. We don't know how long it will take.</string>
+    <string name="waitlist_retention">Your number is deleted after %1$d days</string>
     <string name="waitlist_cancel">Leave the waitlist</string>
     <string name="welcome_inviter">Added %1$s to your friends</string>
     <string name="welcome_contacts_title">Allow access to contacts</string>
