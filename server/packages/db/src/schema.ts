@@ -1965,7 +1965,8 @@ export const ticketPurchases = pgTable(
   'ticket_purchases',
   {
     id: id(),
-    userId: userRef('user_id').notNull(),
+    /** 계정을 지우면 비운다. 결제한 기록은 회계·법적 의무로 남긴다. */
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
     kind: text('kind').$type<'full' | 'half'>().notNull(),
     price: integer('price').notNull(),
     status: text('status').$type<'pending' | 'paid' | 'refunded'>().notNull().default('pending'),

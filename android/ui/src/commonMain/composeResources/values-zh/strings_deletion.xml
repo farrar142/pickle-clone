@@ -16,7 +16,7 @@
 · PC 上收到的檔案和安裝的程式
 · 存取紀錄（滿 1 年前無法刪除，只能用我的金鑰開啟）、不再連線的裝置上的金鑰、未同步的金鑰備份
 · 傳給模型供應商的文字（依供應商的保存政策）
-· 伺服器日誌（30 天內）、備份（35 天內）</string>
+· 伺服器日誌（30 天內）、備份（35 天內）\n· 付款紀錄(依會計與法律義務保留,不含帳號資訊)</string>
     <string name="deletion_running_title">進行中</string>
     <string name="deletion_running">任務 %1$d · 預約 %2$d · 通話 %3$d</string>
     <string name="deletion_revoke_title">解除權限</string>

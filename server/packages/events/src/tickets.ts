@@ -150,6 +150,8 @@ export async function settlePurchase(db: Db, redis: Redis, orderId: string, type
       const [same] = await tx.select({ status: ticketPurchases.status }).from(ticketPurchases).where(eq(ticketPurchases.id, orderId));
       return { status: same?.status ?? null };
     }
+    // 계정을 지운 구매는 기록만 바꾼다. 티켓은 계정과 함께 지워졌다.
+    if (!row.userId) return { status: type };
     if (type === 'paid') await grant(tx, row.userId, 'purchase', 1, orderId, row.kind);
     else await tx.delete(usageTickets).where(and(eq(usageTickets.userId, row.userId), eq(usageTickets.reason, 'purchase'), eq(usageTickets.source, orderId), isNull(usageTickets.usedAt)));
     return { status: type, userId: row.userId };
