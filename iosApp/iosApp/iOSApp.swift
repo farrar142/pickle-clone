@@ -28,6 +28,8 @@ struct iOSApp: App {
             liveUrl: setting("PickleLiveURL"),
             vaultNodeTrust: setting("PickleVaultNodeTrust"),
             keySync: setting("PickleKeySync"),
+            otherServerUrl: setting("PickleOtherServerURL"),
+            testBuild: isDebug || isDeviceTest,
             alarms: PickleAlarms(),
             push: push,
             checkout: StoreKitCheckout()

@@ -101,6 +101,7 @@ fun PickleRoot(controller: AppController, notifier: Notifier, vault: Vault? = nu
         ) {
             SideEffect { lock?.onLeaveLocked = controller.widgetRequests::clear }
             CompositionLocalProvider(LocalLookEditor provides remember(controller) { LookEditorUi(controller::lookEnabled, controller::saveLook) }, LocalPickleLook provides controller.look.collectAsState().value, LocalWidgetRequests provides controller.widgetRequests, LocalIncoming provides remember(controller) { IncomingUi(controller.incoming, controller::consumed) }, LocalWidgetPin provides controller.widgetPin, LocalAppLock provides lock, LocalFileKind provides { mime, name -> fileKind(mime, name) }, LocalStoreReview provides review, LocalPasskeys provides passkeys) { Screens(controller, notifier, vault, contacts, onLeaveApp, calls, pcs) }
+            controller.otherBuildLink.collectAsState().value?.let { OtherBuildDialog(it, controller::closeOtherBuildLink) }
         }
     }
 

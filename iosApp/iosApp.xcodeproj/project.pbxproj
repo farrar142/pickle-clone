@@ -485,6 +485,7 @@
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				PICKLE_APP_SCHEME = "pickleclone-dev";
 				PICKLE_LIVE_URL = "";
+				PICKLE_OTHER_SERVER_URL = "";
 				PICKLE_SERVER_URL = "https://pickle.example.com";
 				OTHER_LDFLAGS = "$(inherited) -framework PickleShared -licucore";
 				PRODUCT_BUNDLE_IDENTIFIER = "$(PICKLE_BUNDLE_ID)$(PICKLE_BUNDLE_SUFFIX)";
@@ -512,6 +513,7 @@
 				INFOPLIST_PREPROCESS = YES;
 				PICKLE_APP_SCHEME = "";
 				PICKLE_LIVE_URL = "";
+				PICKLE_OTHER_SERVER_URL = "";
 				PICKLE_SERVER_URL = "https://pickle.example.com";
 				OTHER_LDFLAGS = "$(inherited) -framework PickleShared -licucore";
 				CODE_SIGN_ENTITLEMENTS = "$(PICKLE_SIGN_$(PICKLE_USE_PUSH))";

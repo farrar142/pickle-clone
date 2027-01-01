@@ -31,6 +31,8 @@ import app.pickleclone.protocol.LinkPreview
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.cancel
 import app.pickleclone.ui.resources.link_blocked_body
+import app.pickleclone.ui.resources.link_build_production
+import app.pickleclone.ui.resources.link_build_staging
 import app.pickleclone.ui.resources.link_blocked_title
 import app.pickleclone.ui.resources.link_call
 import app.pickleclone.ui.resources.link_call_title
@@ -41,6 +43,8 @@ import app.pickleclone.ui.resources.link_open_title
 import app.pickleclone.ui.resources.link_sms
 import app.pickleclone.ui.resources.link_sms_title
 import app.pickleclone.ui.resources.link_warning
+import app.pickleclone.protocol.OtherBuild
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 val LocalLinkPreviews = staticCompositionLocalOf<(suspend (messageId: String, url: String) -> LinkPreview?)?> { null }
@@ -70,6 +74,16 @@ internal fun rememberLinkPress(): (LinkTarget) -> Unit {
     }
     return remember { { pressed = it } }
 }
+
+/** 다른 빌드의 링크를 열었다(앱 링크·QR). 열 수 없는 링크와 같은 창으로 알린다. */
+@Composable
+internal fun OtherBuildDialog(other: OtherBuild, onDismiss: () -> Unit) {
+    PickleConfirmDialog(stringResource(Res.string.link_blocked_title), confirm = null, onConfirm = {}, onDismiss = onDismiss, message = stringResource(other.linkNotice))
+}
+
+/** 「… 빌드의 링크예요」. */
+internal val OtherBuild.linkNotice: StringResource
+    get() = if (staging) Res.string.link_build_staging else Res.string.link_build_production
 
 /** 글의 첫 웹 링크에 붙는 카드. 수상한 주소는 붙이지 않는다. */
 @Composable

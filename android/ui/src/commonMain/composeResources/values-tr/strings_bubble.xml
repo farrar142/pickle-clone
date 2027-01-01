@@ -48,6 +48,8 @@
     <string name="link_warning">Bu adres göründüğünden başka bir yere götürebilir. Gerçek adresi kontrol et.</string>
     <string name="link_blocked_title">Açılamayan bağlantı</string>
     <string name="link_blocked_body">Bu tür bağlantı burada açılamaz.</string>
+    <string name="link_build_staging">Bu bağlantı Pickle staging (test) sürümüne ait.</string>
+    <string name="link_build_production">Bu bağlantı Pickle’ın yayın sürümüne ait.</string>
     <string name="link_call_title">Telefon uygulaması açılsın mı?</string>
     <string name="link_call">Telefonu aç</string>
     <string name="link_sms_title">SMS gönderilsin mi?</string>

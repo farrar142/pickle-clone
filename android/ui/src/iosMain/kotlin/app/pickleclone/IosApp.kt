@@ -21,6 +21,7 @@ import app.pickleclone.ui.call.CallEntry
 import app.pickleclone.call.iosCallTransport
 import app.pickleclone.live.Takeovers
 import app.pickleclone.designsystem.FollowSystemTextSize
+import app.pickleclone.protocol.OtherBuild
 import app.pickleclone.protocol.PHONE_LOCATION_BACKGROUND
 import app.pickleclone.protocol.reportLocation
 import app.pickleclone.protocol.ApiResult
@@ -129,6 +130,7 @@ private val NOT_YET = emptySet<NotYet>()
  *
  * [phoneKey] 는 Secure Enclave 가 없는 개발 빌드의 대체 키다. 없으면 Secure Enclave 를 쓴다.
  * [liveUrl] 은 직접 조작 화면(live)의 주소다. 비어 있으면 화면을 열지 않는다.
+ * [otherServerUrl] 은 다른 빌드(운영 ↔ 시험)의 서버다. 비어 있으면 그 링크를 가려내지 않는다. [testBuild] 는 이 앱이 시험 빌드인가다.
  * [newCallEngine] 은 Swift 의 LiveKit 구현이다. 통화마다 새로 만든다.
  * 위젯 확장에 넘기는 길은 빌드 구성이 고른다: [widgetGroup](App Group id) 또는 [widgetKeychainGroup](키체인 공유 그룹) 하나만 값이 있다.
  * 위젯을 뺀 빌드는 둘 다 빈 값이다. [widgetReloader] 는 Swift 의 WidgetKit 새로 그리기다.
@@ -149,6 +151,8 @@ class IosApp(
     liveUrl: String,
     vaultNodeTrust: String,
     keySync: String,
+    otherServerUrl: String,
+    testBuild: Boolean,
     alarms: AlarmBridge? = null,
     private val push: PushBridge? = null,
     private val checkout: StoreCheckout? = null,
@@ -167,6 +171,7 @@ class IosApp(
 
     private val baseUrl = serverUrl(serverUrl, allowLocalHttp, allowRemoteHttp)
     private val live = if (liveUrl.isBlank()) "" else serverUrl(liveUrl, allowLocalHttp, allowRemoteHttp)
+    private val otherBuild = OtherBuild(otherServerUrl, staging = !testBuild)
     private val storage = AppStorage()
     private val store = IosSessionStore(storage)
     private val display = Display(FileDisplayStore(storage.file("display")), themeSelectable = true)
@@ -231,6 +236,7 @@ class IosApp(
         store = store,
         install = InstallInfo(store.deviceId(), model, appVersion),
         serverBaseUrl = baseUrl,
+        otherBuild = otherBuild,
         scope = scope,
         takeovers = Takeovers(api, sessions, scope, live, ::elapsedMillis),
         phoneCalendar = IosPhoneCalendar(),
@@ -267,6 +273,7 @@ class IosApp(
         onContactLinkShown = controller::contactLinkShown,
         scanner = scanner,
         phonebook = PhonebookUi(PhonebookApi(baseUrl, sessions), IosPhonebook()),
+        otherBuild = otherBuild,
     )
 
     private val pcs by lazy {

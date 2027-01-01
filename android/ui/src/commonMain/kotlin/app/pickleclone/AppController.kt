@@ -5,6 +5,7 @@ import app.pickleclone.protocol.PHONE_LOCATION
 import app.pickleclone.protocol.AccountSecurity
 import app.pickleclone.protocol.QuietHours
 import app.pickleclone.protocol.DeepLink
+import app.pickleclone.protocol.OtherBuild
 import app.pickleclone.designsystem.pickleLookPng
 import app.pickleclone.protocol.PickleLook
 import app.pickleclone.protocol.WireJson
@@ -144,6 +145,8 @@ class AppController(
     private val renderLook: (PickleLook) -> ByteArray = { pickleLookPng(it) },
     /** 기기의 나라. 가입을 받는 지역인지 본다(시험은 바꿔 끼운다). */
     private val region: () -> String? = { deviceRegion() },
+    /** 다른 빌드의 링크를 가려낸다. */
+    private val otherBuild: OtherBuild? = null,
 ) {
     val appVersion: String get() = install.appVersion
 
@@ -260,6 +263,15 @@ class AppController(
     val pendingContact: StateFlow<String?> = _pendingContact
 
     /** 프로필 링크로 열 남의 프로필(공개 값). 가입 전에 받았으면 대화 화면에 오면 뜬다. */
+    private val _otherBuildLink = MutableStateFlow<OtherBuild?>(null)
+
+    /** 다른 빌드의 링크를 열었다: 그렇다고 알린다. */
+    val otherBuildLink: StateFlow<OtherBuild?> = _otherBuildLink
+
+    fun closeOtherBuildLink() {
+        _otherBuildLink.value = null
+    }
+
     private val _openProfile = MutableStateFlow<String?>(null)
     val openProfile: StateFlow<String?> = _openProfile
 
@@ -927,8 +939,10 @@ class AppController(
         _effects.trySend(Effect.OpenUrl(api.startUrl(provider, AppVerifier.challenge(verifier), cur.inviteToken)))
     }
 
-    /** App Link 로 돌아왔을 때(또는 `/app/ticket` 페이지의 「앱에서 열기」). 로그인 복귀 주소가 아니면 무시한다. */
+    /** App Link 로 돌아왔을 때(또는 `/app/ticket` 페이지의 「앱에서 열기」). 아는 주소가 아니면 무시한다. */
     suspend fun onLink(url: String?) {
+        // 다른 빌드의 로그인·연결 복귀 주소가 이 빌드의 흐름을 건드리지 않게 맨 먼저 본다.
+        otherBuild?.takeIf { it.owns(url, serverBaseUrl) }?.let { _otherBuildLink.value = it; return }
         if (proactive.connect.onLink(url)) return
         when (val link = DeepLink.parse(url)) {
             DeepLink.Chat -> return receive(Incoming.Chat)

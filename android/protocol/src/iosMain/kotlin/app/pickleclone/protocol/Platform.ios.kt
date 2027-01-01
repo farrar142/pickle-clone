@@ -8,7 +8,7 @@ internal actual fun parseUri(url: String): LinkUri? {
     if (url.any { it <= ' ' || it == '\\' || it.code == 0x7f || (it.code > 0x7f && (it.isWhitespace() || it.isISOControl())) }) return null
     // `java.net.URI` 는 비 ASCII 글자를 받고, 퍼센트 인코딩이 든 호스트는 호스트로 보지 않는다.
     val parts = NSURLComponents.componentsWithString(encodeNonAscii(url), encodingInvalidCharacters = false) ?: return null
-    return LinkUri(parts.percentEncodedHost?.takeUnless { '%' in it }, parts.path, parts.percentEncodedQuery)
+    return LinkUri(parts.percentEncodedHost?.takeUnless { '%' in it }, parts.path, parts.percentEncodedQuery, parts.port?.intValue ?: -1)
 }
 
 private fun encodeNonAscii(url: String): String = buildString {
