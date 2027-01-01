@@ -40,6 +40,8 @@ import {
 import { peerMemories } from './memories.js';
 import type { ConnectedRead } from '../connect/read.js';
 import type { PeerApp, PeerApps } from '../mcp/peer.js';
+import { isPhoneShared } from './phoneData.js';
+import { hasCalendarDevice } from '@pickle/events';
 import type { PeerContacts } from './phoneContacts.js';
 
 /** 검사에 두 번 막혔을 때 주인에게 묻는 고정 문구. */
@@ -169,6 +171,7 @@ async function loadContext(deps: SpeakerDeps, turn: TurnToken, now: Date): Promi
   const shared = deps.connected
     ? await db.select({ mail: connections.mailOn, calendar: connections.calendarOn }).from(connections).where(and(eq(connections.userId, userId), eq(connections.status, 'connected'), eq(connections.peerShare, 'by_level')))
     : [];
+  const phoneCalendar = !!deps.connected && (await isPhoneShared(db, userId, 'calendar')) && (await hasCalendarDevice(db, userId));
   const everything = [...known, ...(await peerMemories(db, userId, now))];
   // 단계 밖이어도 당부에 분명히 말해도 된다고 적은 것은 말한다(명세 21 §16.15).
   const outside = everything.filter((f) => !levelAtLeast(contact.level, f.minLevel) && !hitsNever(f.text, never)).map((f) => f.text);
@@ -178,9 +181,9 @@ async function loadContext(deps: SpeakerDeps, turn: TurnToken, now: Date): Promi
   const met = contact.level !== 'stranger';
   const apps = met
     ? [
-        ...(['mail', 'calendar'] as const).filter((k) => shared.some((c) => c[k])).map((k) => ({ key: k, category: k === 'mail' ? ('other' as const) : ('schedule' as const), label: k === 'mail' ? '연결한 메일의 내용' : '연결한 일정의 내용' })),
+        ...(['mail', 'calendar'] as const).filter((k) => shared.some((c) => c[k]) || (k === 'calendar' && phoneCalendar)).map((k) => ({ key: k, category: k === 'mail' ? ('other' as const) : ('schedule' as const), label: k === 'mail' ? '연결한 메일의 내용' : '연결한 일정의 내용' })),
         ...(contactsShared ? [{ key: 'contacts' as const, category: 'other' as const, label: '휴대폰 연락처의 내용' }] : []),
-        ...sharedApps.map((a) => ({ key: a, category: 'other' as const, label: `연결한 앱 「${a.name}」의 내용` })),
+        ...sharedApps.map((a) => ({ key: a, category: a.category ?? ('other' as const), label: `연결한 앱 「${a.name}」의 내용` })),
       ]
     : [];
   const byLevel = apps.filter((a) => levelAtLeast(contact.level, categoryMinLevel(a.category)));

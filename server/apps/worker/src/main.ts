@@ -1,3 +1,4 @@
+import { joinPeerApps, peerPhoneData } from '@pickle/core/peer/phoneData.js';
 import { createDb, databaseUrlFromEnv, isPcTask } from '@pickle/db';
 import { checkLlmBaseUrl, checkLlmConfig, createModelRouter, loadLlmConfig, loadModelProviders } from '@pickle/agent';
 import { createPeerTasks, createRedis, WsPcDirectory, NO_PEER_TASKS, type PeerDeps, openStagingModels, smsSenderDaysLeft, sweepAttachments, sweepPhonebook, sweepPhoneRecords } from '@pickle/events';
@@ -120,7 +121,7 @@ const workers = startWorkers({
     db: handle.db,
     redis,
     router,
-    ...(connect.enabled ? { connected: { providers: connect.personalDataProviders, read: (userId, args) => peerLookUp(features.deps, userId, args), apps: peerMcpApps(features.deps, mcpSettings), ...(phonebookKey ? { contacts: peerPhoneContacts(handle.db, phonebookKey) } : {}) } } : {}),
+    ...(connect.enabled ? { connected: { providers: connect.personalDataProviders, read: (userId, args) => peerLookUp(features.deps, userId, args), apps: joinPeerApps(peerMcpApps(features.deps, mcpSettings), peerPhoneData(features.deps)), ...(phonebookKey ? { contacts: peerPhoneContacts(handle.db, phonebookKey) } : {}) } } : {}),
   }),
   peerTasks,
   ...(phonebookKey && phoneIdentityOn(process.env) ? { phoneIdentityKey: phonebookKey } : {}),

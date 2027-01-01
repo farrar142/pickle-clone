@@ -71,6 +71,7 @@ import { registerLinkPreviewRoutes } from './routes/linkPreview.js';
 import { registerPhonebookRoutes } from './routes/phonebook.js';
 import { registerDeviceRequestRoutes } from './routes/deviceRequests.js';
 import { registerDeviceCalendarRoutes } from './routes/deviceCalendar.js';
+import { registerPhoneDataRoutes } from './routes/phoneData.js';
 import { registerTaskRoutes } from './routes/tasks.js';
 import { registerAccountRoutes } from './routes/account.js';
 import { registerDeletionRoutes } from './routes/deletion.js';
@@ -332,6 +333,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerPhonebookRoutes(app, ctx);
   registerDeviceRequestRoutes(app, ctx);
   registerDeviceCalendarRoutes(app, ctx);
+  registerPhoneDataRoutes(app, ctx);
   registerDeviceRoutes(app, ctx);
   registerSettingsRoutes(app, ctx);
   registerVerifiedPhoneRoutes(app, ctx, deps.smsSender);

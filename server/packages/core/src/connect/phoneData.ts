@@ -1,0 +1,35 @@
+// 켠 휴대폰에서 읽어 읽는 모델에 줄 줄로 만든다(명세 21 §16.31). 읽은 것은 저장하지 않는다.
+import { material } from '@pickle/agent';
+import { askPhoneDevices, type DeviceDeps } from '@pickle/events';
+import { PHONE_ITEM_LIMIT, PHONE_READ, parsePhoneItems, type PhoneItem, type PhoneReadKind } from '@pickle/protocol';
+import type { FeatureDeps } from '../base/feature.js';
+import { maskOutside, outsideLine } from './mask.js';
+
+export const deviceDeps = (deps: FeatureDeps): DeviceDeps => ({ db: deps.db, redis: deps.redis, now: () => deps.now().getTime(), waitMs: deps.connect.deviceWaitMs });
+
+export interface PhoneAsk {
+  query?: string;
+  /** `YYYY-MM-DD`. */
+  from?: string;
+  to?: string;
+}
+
+export type PhoneRead = { status: 'done'; items: PhoneItem[]; truncated: boolean } | { status: 'no_device' | 'no_answer' | 'failed' };
+
+export async function readPhone(deps: FeatureDeps, userId: string, kind: PhoneReadKind, ask: PhoneAsk): Promise<PhoneRead> {
+  const got = await askPhoneDevices(deviceDeps(deps), {
+    userId,
+    phoneKind: kind,
+    kind: PHONE_READ,
+    params: { kind, ...(ask.query ? { query: ask.query } : {}), ...(ask.from ? { from: ask.from } : {}), ...(ask.to ? { to: ask.to } : {}), limit: PHONE_ITEM_LIMIT },
+    retry: true,
+  });
+  if (got.status !== 'done') return { status: got.status };
+  const parsed = parsePhoneItems(got.result);
+  return parsed ? { status: 'done', ...parsed } : { status: 'failed' };
+}
+
+export const PHONE_KIND_NAMES: Record<PhoneReadKind, string> = { reminders: '미리 알림', photos: '사진', music: '음악', steps: '걸음 수', screen_time: '스크린 타임' };
+
+export const phoneLines = (kind: PhoneReadKind, items: PhoneItem[]): string[] =>
+  items.map((i) => `- [${PHONE_KIND_NAMES[kind]}]${i.at ? ` ${i.at}` : ''} ${material(maskOutside(`${outsideLine(i.title, 200)}${i.detail ? ` · ${outsideLine(i.detail, 200)}` : ''}`))}`);

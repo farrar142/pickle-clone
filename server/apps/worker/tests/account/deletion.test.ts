@@ -46,6 +46,8 @@ const FIXED: Record<string, Record<string, unknown>> = {
   peer_proposals: { kind: 'action', rows: [], status: 'open' },
   pending_actions: { kind: 'connect' },
   phonebook_links: { state: 'linked' },
+  phone_data_devices: { kind: 'alarm' },
+  phone_shares: { kind: 'calendar' },
   sms_sends: { outcome: 'sent' },
   permission_requests: { kind: 'permission' },
   phone_calls: { status: 'completed', number_source: 'user', kind: 'book' },
