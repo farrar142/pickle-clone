@@ -148,8 +148,11 @@ describe('허락 요청', () => {
     const { taskId } = await seedTask(e, userId, [ask('p1')]);
     await run(taskId);
     await press(taskId, '주문하기', false);
-    await resumeTask(deps(), taskId, (await requestsOf(taskId))[0]!.id);
+    const done: boolean[] = [];
+    await resumeTask({ ...deps(), push: { ...push, sendTaskDone: async (p) => void done.push(p.ok) } }, taskId, (await requestsOf(taskId))[0]!.id);
     expect((await cardsOf(taskId)).task).toMatchObject({ status: 'succeeded', declined: true, unable: true });
+    // 끝 알림의 상태는 말이 아니라 값으로 간다.
+    expect(done).toEqual([false]);
   });
 
   it('허락 카드가 뜨면 작업 제목이 첫 단계가 아니라 카드의 일을 말하고, 거절해 끝나도 그대로다(#245)', async () => {

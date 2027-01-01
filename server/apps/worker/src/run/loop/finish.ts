@@ -126,7 +126,7 @@ export async function finish(d: Desk, s: State): Promise<void> {
     { op: 'replace', path: '/status', value: 'succeeded' },
     { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() },
   ]);
-  if (closed) await d.notify(true, oneLine(declined ? `${unable ? UNABLE_TEXT : declinedText} · ${answer}` : answer), declined);
+  if (closed) await d.notify(!unable, oneLine(declined ? `${unable ? UNABLE_TEXT : declinedText} · ${answer}` : answer), declined);
 }
 
 /** `browser_read` 가 한 번이라도 페이지를 읽었는가. 읽은 결과의 첫 줄은 `제목 — 주소` 다. */
@@ -166,7 +166,7 @@ export async function fail(d: Desk, s: State, e: unknown): Promise<void> {
     if (!closed) return;
     if (env) await publishEnvelope(redis, userId, env);
     await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: START_STALLED_TEXT, [SYSTEM_BODY_FLAG]: true, taskCardId: d.card.id }, clientId: `task-failed:${taskId}` }).catch((pe) => console.error('[worker] 실패 안내 실패', { taskId }, pe));
-    await d.notify(true, `${UNABLE_TEXT} · ${START_STALLED_TEXT}`, true);
+    await d.notify(false, `${UNABLE_TEXT} · ${START_STALLED_TEXT}`, true);
     return;
   }
   const closed = await d.close('failed', { errorCode: code, finishedAt }, [
