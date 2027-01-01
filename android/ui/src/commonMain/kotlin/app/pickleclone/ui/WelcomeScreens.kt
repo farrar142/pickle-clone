@@ -20,6 +20,16 @@ import app.pickleclone.AppController
 import app.pickleclone.Screen
 import app.pickleclone.WelcomeStep
 import app.pickleclone.designsystem.ButtonKind
+import app.pickleclone.protocol.ApiResult
+import app.pickleclone.protocol.PHONE_LOCATION
+import app.pickleclone.protocol.enablePhoneData
+import app.pickleclone.protocol.phoneData
+import app.pickleclone.ui.proactive.PhoneDataPlatform
+import app.pickleclone.protocol.ProactiveServer
+import app.pickleclone.ui.resources.connect_change_failed
+import app.pickleclone.ui.resources.phone_data_allow
+import app.pickleclone.ui.resources.phone_data_notice_location
+import app.pickleclone.ui.resources.welcome_location_title
 import app.pickleclone.designsystem.ErrorBox
 import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.PickleDisc
@@ -77,6 +87,55 @@ internal fun WelcomeScreen(controller: AppController, s: Screen.Welcome, contact
                 }
             }
         }
+        WelcomeStep.Location -> {
+            val ui = controller.phoneDataUi
+            if (ui == null) LaunchedEffect(Unit) { done() } else LocationStep(controller.proactive, ui.platform, done)
+        }
+    }
+}
+
+/** 위치 접근. 건너뛸 수 있고, 허락하지 않아도 넘어간다. 백그라운드 위치는 여기서 묻지 않는다. */
+@Composable
+private fun LocationStep(server: ProactiveServer, platform: PhoneDataPlatform, done: () -> Unit) {
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val ask = platform.rememberAsk { kind ->
+        if (!platform.allowed(kind)) {
+            done()
+        } else {
+            scope.launch {
+                val view = (server.sessions.authorized { server.api.phoneData(it) } as? ApiResult.Ok)?.value
+                val device = view?.deviceId
+                val on = device != null && server.sessions.authorized { server.api.enablePhoneData(it, device, kind) } is ApiResult.Ok
+                if (on) {
+                    platform.enabled = platform.enabled + kind
+                    platform.started(kind)
+                }
+                // 휴대폰 데이터를 받지 않는 서버면 그냥 넘어간다.
+                if (on || (view != null && device == null)) done() else failed = true
+                busy = false
+            }
+        }
+    }
+    IntroScreen(
+        dock = {
+            PickleButton(
+                stringResource(Res.string.phone_data_allow),
+                {
+                    busy = true
+                    failed = false
+                    ask(PHONE_LOCATION)
+                },
+                Modifier.fillMaxWidth(),
+                enabled = !busy,
+            )
+            PickleButton(stringResource(Res.string.welcome_skip), done, Modifier.fillMaxWidth(), ButtonKind.Text)
+        },
+    ) {
+        Text(stringResource(Res.string.welcome_location_title), style = MaterialTheme.typography.headlineMedium)
+        Text(stringResource(Res.string.phone_data_notice_location), style = MaterialTheme.typography.bodyMedium)
+        if (failed) ErrorBox(stringResource(Res.string.connect_change_failed))
     }
 }
 

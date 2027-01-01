@@ -158,7 +158,7 @@ export function createTravelFeature(services: TravelServices, here: Here = devic
         const found = await services.route!.route(origin, to, mode, lang);
         if (!found) return failed(NOT_FOUND);
         text = call.name === GET_TRAFFIC ? trafficText(originName, to, found) : routeText(originName, to, mode, found);
-        source = services.route!.source;
+        source = found.source ?? services.route!.source;
         drawing = { markers: found.ends, line: found.line };
       }
     } catch (e) {

@@ -54,8 +54,9 @@ class LocationWatch(private val context: Context) {
             prefs.edit().putBoolean("arrived", value).apply()
         }
 
-    /** 켠 곳은 이미 머무는 곳이라 알리지 않는다. */
+    /** 켠 곳은 이미 머무는 곳이라 알리지 않는다. 앱을 열 때도 불러, 이미 친 울타리는 다시 친다. */
     suspend fun start(here: suspend () -> PhoneLocation?) {
+        if (anchor != null) return rearm()
         val where = here() ?: return
         arrived = true
         arm(where)

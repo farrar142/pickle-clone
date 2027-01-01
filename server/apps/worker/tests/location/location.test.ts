@@ -7,6 +7,7 @@ import { answerDeviceRequest, disablePhoneData, eventChannel } from '@pickle/eve
 import { loadConnectSettings } from '@pickle/protocol';
 import { loadChatTools, type FeatureDeps, type Features } from '@pickle/core/base/feature.js';
 import { currentLocation, LOCATION_FRESH_MS, LOCATION_STALE_MS } from '@pickle/core/location/current.js';
+import { reportLocation } from '@pickle/core/location/report.js';
 import { createTravelFeature } from '@pickle/core/travel/feature.js';
 import { stubMap, stubPlace, stubRoute, stubWeather } from '@pickle/core/travel/services.js';
 import { MemoryStore } from '@pickle/storage';
@@ -126,4 +127,14 @@ describe('장소에 따른 말', () => {
     expect(await said()).toHaveLength(2);
     expect(pushed).toEqual(['nearby']);
   });
+
+  it('먼 이동은 조금씩 옮겨 가도 처음 곳에서 30km 를 넘으면 한 번 말한다', async () => {
+    const { userId, deviceId } = await user(true);
+    const spoke: unknown[] = [];
+    for (const km of [0, 11, 22, 33, 44]) {
+      spoke.push(await reportLocation(e.t.db, userId, deviceId, new Date('2027-01-01T03:00:00Z'), { lat: 36 + km / 111, lng: 127 }, 'move'));
+    }
+    expect(spoke).toEqual([null, null, null, 'move', null]);
+  });
 });
+

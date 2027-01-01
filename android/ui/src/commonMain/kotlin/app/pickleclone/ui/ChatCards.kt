@@ -404,9 +404,9 @@ private const val PEER_CARD = "peer-card"
 private const val SCREEN_CARD = "screen-card"
 private const val PEER_RESULT = "peer-result"
 
-/** 날씨·길 찾기의 지도(명세 21 §16.37). 그림 아래에 출처와 조회 시각을 둔다. */
+/** 피클이 보인 그림: 만든 그림, 확인 화면 사진, 지도(명세 21 §16.37). 누르면 크게 열고, 그림 아래에 출처를 둔다. */
 @Composable
-private fun MapBubble(id: String, name: String, source: String?, library: AttachmentLibrary, onOpen: () -> Unit) {
+private fun PictureBubble(id: String, name: String, source: String?, library: AttachmentLibrary, onOpen: () -> Unit) {
     val image by produceState<ImageBitmap?>(null, id, library) { value = library.picture(id)?.let { decodeImage(it, MAP_SIDE) } }
     Column(
         Modifier
@@ -417,8 +417,9 @@ private fun MapBubble(id: String, name: String, source: String?, library: Attach
             .clickable(role = Role.Button, onClick = onOpen),
     ) {
         val shown = image
-        val frame = Modifier.fillMaxWidth().aspectRatio(shown?.let { it.width.toFloat() / it.height } ?: MAP_RATIO)
-        if (shown != null) Image(shown, contentDescription = name, frame, contentScale = ContentScale.Fit)
+        // 세로로 긴 그림은 말풍선에서 잘라 보이고, 열면 전부 보인다.
+        val frame = Modifier.fillMaxWidth().aspectRatio(shown?.let { maxOf(it.width.toFloat() / it.height, MIN_PICTURE_RATIO) } ?: MAP_RATIO)
+        if (shown != null) Image(shown, contentDescription = name, frame, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
         else Box(frame.semantics { contentDescription = name }, contentAlignment = Alignment.Center) { FileBadge("image/png") }
         if (source != null) Text(source, Modifier.padding(PickleTheme.spacing.cardPadding), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -426,8 +427,11 @@ private fun MapBubble(id: String, name: String, source: String?, library: Attach
 
 private const val MAP_SIDE = 1280
 private const val MAP_RATIO = 1.6f
+private const val MIN_PICTURE_RATIO = 0.75f
+/** 말풍선에서 바로 그리는 형식. 위험하다고 본 파일은 줄로 남긴다. */
+private val PICTURE_MIMES = setOf("image/png", "image/jpeg", "image/webp", "image/gif")
 
-/** 작업이 남긴 파일 말풍선(MD · 크기). 누르면 md 시트. */
+/** 작업이 남긴 파일 말풍선(MD · 크기). 누르면 md 시트. 그림은 그림 말풍선이다. */
 @Composable
 internal fun FileRow(item: ChatItem, onOpen: (String, String?) -> Unit) {
     val id = (item.body["artifactId"] as? JsonPrimitive)?.content ?: return
@@ -438,8 +442,9 @@ internal fun FileRow(item: ChatItem, onOpen: (String, String?) -> Unit) {
     val source = (item.body["source"] as? JsonPrimitive)?.content
     val deleted = (item.body["deleted"] as? JsonPrimitive)?.content == "true"
     val library = LocalAttachments.current?.library
-    if (!deleted && library != null && (item.body["map"] as? JsonPrimitive)?.content == "true") {
-        MapBubble(id, name, source, library) { onOpen(id, name) }
+    val picture = (item.body["map"] as? JsonPrimitive)?.content == "true" || (mime in PICTURE_MIMES && (item.body["scan"] as? JsonPrimitive)?.content != "flagged")
+    if (!deleted && library != null && picture) {
+        PictureBubble(id, name, source, library) { onOpen(id, name) }
         return
     }
     Row(
