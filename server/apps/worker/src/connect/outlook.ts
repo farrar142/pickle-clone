@@ -7,6 +7,7 @@ import { instantOf, type MailAction } from '@pickle/protocol';
 import type { CalendarWatch, WatchedEvent } from './calendarWatch.js';
 import { GoogleApiError, unescape } from './gmail.js';
 import { EventChanged, type GoogleBody, type GoogleChange, type GoogleEventFull, type GoogleTime } from './googleCalendar.js';
+import { sentNothing } from '@pickle/vault';
 import { MailNotSent, type CalendarEvent, type CalendarSource, type MailMessage, type MailQuery, type MailSink, type MailSource, type MailSummary, type OutgoingMail } from './mail.js';
 import type { MailWatch, WatchedMail } from './mailWatch.js';
 import { rfc822 } from './mime.js';
@@ -47,6 +48,13 @@ interface Graph {
 }
 
 /** 실패는 구글 어댑터와 같은 오류로 던진다. 부르는 쪽이 상태 코드만 본다. */
+/** 요청이 나가기 전에 거절됐다. */
+class NotSent extends GoogleApiError {
+  constructor() {
+    super(0);
+  }
+}
+
 function failed(status: number): GoogleApiError {
   if (status !== 404) console.warn('[worker] Microsoft API 실패', { status });
   return new GoogleApiError(status);
@@ -69,6 +77,7 @@ function graph(baseUrl: string, call: AuthedFetch): Graph {
       });
     } catch (e) {
       if (e instanceof ConnectionClosed) throw e;
+      if (sentNothing(e)) throw new NotSent();
       throw failed(0);
     }
   };
@@ -330,7 +339,10 @@ export function outlookSink(baseUrl: string, call: AuthedFetch): MailSink {
   };
   /** 4xx 는 받지 않은 것이다. */
   const deliver = async (path: string, o: Send): Promise<void> => {
-    const res = await g.raw(path, { ...o, method: 'POST', timeout: UPLOAD_TIMEOUT_MS });
+    const res = await g.raw(path, { ...o, method: 'POST', timeout: UPLOAD_TIMEOUT_MS }).catch((e: unknown) => {
+      if (e instanceof NotSent) throw new MailNotSent('microsoft not sent');
+      throw e;
+    });
     if (res.ok) return;
     const error = failed(res.status);
     if (res.status < 500 && res.status !== 408) throw new MailNotSent(`microsoft ${res.status}`);

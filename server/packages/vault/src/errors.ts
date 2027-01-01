@@ -40,6 +40,10 @@ const RETRYABLE: ReadonlySet<string> = new Set<VaultErrorCode>(['log_store_unava
 const GONE_GRANT: ReadonlySet<string> = new Set(['invalid_grant', 'invalid_refresh_token', 'token_revoked', 'token_expired']);
 export const grantGone = (e: VaultError): boolean => e.code === 'refresh_failed' && GONE_GRANT.has(e.providerError ?? '');
 
+/** 이 답은 요청이 제공자에게 나가기 전에만 온다(값을 쓴 뒤의 것은 `used`). */
+const SENT_NOTHING: ReadonlySet<string> = new Set<VaultErrorCode>(['invalid_request', 'not_allowed', 'too_large', 'account_limit', 'not_booted', 'closing', 'log_store_unavailable', 'capacity_unavailable', 'definitions_unknown', 'provider_unreachable']);
+export const sentNothing = (e: unknown): boolean => e instanceof VaultError && !e.used && SENT_NOTHING.has(e.code);
+
 /** 문구에 요청·응답 본문을 싣지 않는다. */
 export class VaultError extends Error {
   readonly retryable: boolean;
