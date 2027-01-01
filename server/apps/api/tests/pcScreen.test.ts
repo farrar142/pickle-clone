@@ -19,7 +19,7 @@ describe('화면 조작 API', () => {
   let directory: WsPcDirectory;
 
   beforeAll(async () => {
-    h = await createHarness({});
+    h = await createHarness({ pcEnabled: true });
     base = await h.app.listen({ port: 0, host: '127.0.0.1' });
     directory = new WsPcDirectory(h.t.db, h.redis);
   });

@@ -10,6 +10,18 @@ import { bearer, createHarness, newSession, type Harness, type Session } from '.
 
 const call = (over: Partial<PcCall> = {}): PcCall => ({ id: randomUUID(), taskId: randomUUID(), seq: 1, tool: 'pc_list', input: { path: '피클' }, level: 'ask_when_needed', tainted: false, ...over });
 
+describe('시험 앱', () => {
+  it('PC 를 청하지 않으면 PC 요청 채널을 듣지 않는다: 같은 Redis 를 쓰는 다른 시험의 PC 에 답하지 않는다', async () => {
+    const before = await createHarness({ pcEnabled: false });
+    const listeners = async () => Number((await before.redis.pubsub('NUMSUB', PC_REQUEST_CHANNEL))[1]);
+    const count = await listeners();
+    const plain = await createHarness();
+    expect(await listeners()).toBe(count);
+    await plain.close();
+    await before.close();
+  });
+});
+
 describe('PC_ENABLED=0 인 api', () => {
   let h: Harness;
   beforeAll(async () => {
@@ -31,7 +43,7 @@ describe('PC 등록과 접속', () => {
   let directory: WsPcDirectory;
 
   beforeAll(async () => {
-    h = await createHarness({}, { pcTimings: { graceMs: 1500, heartbeatMs: 5000 } });
+    h = await createHarness({ pcEnabled: true }, { pcTimings: { graceMs: 1500, heartbeatMs: 5000 } });
     base = await h.app.listen({ port: 0, host: '127.0.0.1' });
     directory = new WsPcDirectory(h.t.db, h.redis);
   });
