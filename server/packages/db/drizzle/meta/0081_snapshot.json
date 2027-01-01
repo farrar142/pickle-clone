@@ -1,5 +1,5 @@
 {
-  "id": "be0a93af-389b-48e6-9840-caa53c08ab24",
+  "id": "633dd21a-04fc-41c6-80cc-1a3ec198afaf",
   "prevId": "8c87ede7-756d-4ab3-91fa-6907bde8d1c7",
   "version": "7",
   "dialect": "postgresql",
@@ -2631,6 +2631,18 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "category": {
+          "name": "category",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "liked_at": {
+          "name": "liked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -9759,27 +9771,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": true
-        },
-        "quiet_on": {
-          "name": "quiet_on",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "quiet_from": {
-          "name": "quiet_from",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 23
-        },
-        "quiet_to": {
-          "name": "quiet_to",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 8
         },
         "notify_progress": {
           "name": "notify_progress",

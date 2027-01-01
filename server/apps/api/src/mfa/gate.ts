@@ -49,8 +49,11 @@ export async function signIn(
     id: token, userId, deviceId: device.id, model: device.model, appVersion: device.appVersion, method,
     createdAt: at, expiresAt: new Date(at.getTime() + CHALLENGE_TTL_MS),
   });
-  const methods: MfaMethod[] = [...(factors.totp ? (['totp'] as const) : []), ...(factors.sms ? (['sms'] as const) : [])];
-  return { status: 'mfa_required', mfa: { token, methods, defaultMethod: factors.defaultMethod } };
+  // 문자 코드로 들어왔으면 2단계에서 문자를 또 쓰지 않는다. 남는 수단이 없으면 복구 코드와 다른 기기 승인이다.
+  const sms = factors.sms && method !== 'phone';
+  const methods: MfaMethod[] = [...(factors.totp ? (['totp'] as const) : []), ...(sms ? (['sms'] as const) : [])];
+  const defaultMethod = methods.includes(factors.defaultMethod) ? factors.defaultMethod : (methods[0] ?? 'totp');
+  return { status: 'mfa_required', mfa: { token, methods, defaultMethod } };
 }
 
 /** 계정 복구: 새 로그인 수단(패스키)과 기다리던 로그인을 버린다. 2단계 설정은 남는다. */

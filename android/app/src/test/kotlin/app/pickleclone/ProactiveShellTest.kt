@@ -91,6 +91,20 @@ class ProactiveShellTest {
     }
 
     @Test
+    fun 프로필에서_한_일을_열고_작업_내역까지_간다() {
+        fake.on("GET", "/v1/history", """{"items":[{"kind":"task","id":"t1","title":"맛집 찾기","status":"done","at":"2026-01-01T03:00:00.000Z"}],"next":null}""")
+        fake.on("GET", "/v1/tasks/t1", """{"id":"t1","title":"맛집 찾기","status":"done","createdAt":"2026-01-01T03:00:00.000Z","steps":[{"label":"검색했어요","at":null}]}""")
+        home(all, server())
+        rule.onNodeWithText("삐뺘").performClick()
+        fun await(text: String) = rule.waitUntil(5_000) { rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+        await("한 일")
+        rule.onNodeWithText("한 일").performClick()
+        await("맛집 찾기")
+        rule.onNodeWithText("맛집 찾기").performClick()
+        await("검색했어요")
+    }
+
+    @Test
     fun 기능이_꺼진_서버에서는_프로필에_예약_줄이_없다() {
         fake.on("GET", "/v1/schedules", """{"schedules":[],"disabled":true}""")
         home(all, server())

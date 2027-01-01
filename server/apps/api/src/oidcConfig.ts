@@ -26,7 +26,7 @@ export interface OidcProvider {
 
 export const ENTRY_PLACEHOLDER = '{authorize_path}';
 const NAME_RE = /^[a-z0-9_]{1,32}$/;
-const RESERVED_SUBJECT_KEYS = ['self', 'password'];
+const RESERVED_SUBJECT_KEYS = ['self', 'password', 'phone'];
 const FIXED_PARAMS = ['client_id', 'redirect_uri', 'response_type', 'scope', 'state', 'nonce', 'code_challenge', 'code_challenge_method'];
 
 const split = (raw: string | undefined): string[] => (raw ?? '').split(',').map((s) => s.trim()).filter(Boolean);

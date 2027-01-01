@@ -1,5 +1,7 @@
 /** 둘러보기의 고정 표와 정해 둔 글(명세 06 §4). 남의 말·작업 제목·결과는 여기에 들어오지 않는다. */
 
+import type { ExploreCategory } from '@pickle/protocol';
+
 export interface FixedCard {
   /** `explore_cards.text_key`. */
   key: string;
@@ -51,6 +53,21 @@ export const STARTER_CARDS: readonly FixedCard[] = [
   card('starter:trip', '당일치기 여행', '일정 초안을 문서로 만들어요.', '당일치기 여행 일정 초안을 문서로 만들어 줘. 출발하는 곳을 먼저 물어봐 줘.'),
   card('starter:holiday', '쉬는 날 정리', '남은 공휴일과 연휴를 모아요.', '올해와 내년의 남은 공휴일과 연휴를 정리해 줘.'),
 ];
+
+/** 분류 탭의 정해 둔 카드. 지금 할 수 있는 일만 둔다. */
+export const CATEGORY_CARDS: Readonly<Record<ExploreCategory, readonly FixedCard[]>> = {
+  shopping: [
+    card('category:shopping:used', '중고 매물 찾기', '원하는 물건의 중고 매물을 모아 견줘요.', '중고로 살 물건의 매물을 찾아 비교해 줘. 무엇을 찾을지 먼저 물어봐 줘.'),
+    card('category:shopping:order', '최저가 주문', '가장 싼 곳을 찾아 주문까지 이어요.', '살 물건의 가장 싼 곳을 찾아 주문해 줘. 무엇을 살지 먼저 물어봐 줘.'),
+    card('category:shopping:parcel', '택배 조회', '택배가 어디쯤인지 알아봐요.', '택배 배송 상태를 조회해 줘. 택배사와 운송장 번호를 먼저 물어봐 줘.'),
+  ],
+  travel: [
+    card('category:travel:places', '갈 곳 지도 정리', '가고 싶은 곳을 지도 링크와 함께 문서로 모아요.', '가고 싶은 곳을 지도 링크와 함께 문서로 정리해 줘. 어떤 곳인지 먼저 물어봐 줘.'),
+    card('category:travel:fares', '항공권·숙소 비교', '날짜에 맞는 값을 견줘요.', '여행 항공권과 숙소를 비교해 줘. 가는 곳과 날짜를 먼저 물어봐 줘.'),
+  ],
+  family: [card('category:family:lunar', '음력 생일 챙기기', '음력 생일을 올해 날짜로 바꿔 캘린더에 넣어요.', '음력 생일을 올해 날짜로 바꿔 캘린더에 넣어 줘. 누구의 생일인지 먼저 물어봐 줘.')],
+  schedule: [card('category:schedule:dates', '날짜 캘린더에 넣기', '글·메일·캡처 속 날짜를 일정으로 만들어요.', '글이나 메일, 캡처 속 날짜를 캘린더에 넣어 줘. 어떤 자료인지 먼저 물어봐 줘.')],
+};
 
 export const STARTERS_PER_DAY = 3;
 

@@ -19,6 +19,22 @@ data class PasswordRequest(
     val mfa: Boolean? = null,
 )
 
+/** `POST /v1/auth/phone/codes`. */
+@Serializable
+data class PhoneLoginCodeRequest(val number: String, val country: String, val device: Device)
+
+/** `POST /v1/auth/phone/login`(명세 21 §16.27). 답은 [PasswordResponse] 꼴이다. */
+@Serializable
+data class PhoneLoginRequest(
+    val codeId: String,
+    val code: String,
+    val number: String,
+    val country: String,
+    val device: Device,
+    val inviteToken: String? = null,
+    val mfa: Boolean? = null,
+)
+
 /** 자체 로그인의 답. 길마다 채워지는 칸이 다르다. */
 @Serializable
 data class PasswordResponse(

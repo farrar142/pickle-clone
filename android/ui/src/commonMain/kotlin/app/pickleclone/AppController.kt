@@ -44,6 +44,8 @@ import app.pickleclone.ui.AccountSave
 import app.pickleclone.ui.AccountValues
 import app.pickleclone.ui.deviceRegion
 import app.pickleclone.protocol.PasswordRequest
+import app.pickleclone.protocol.PhoneLoginCodeRequest
+import app.pickleclone.protocol.PhoneLoginRequest
 import app.pickleclone.protocol.PasswordResponse
 import app.pickleclone.protocol.passkeyLoginOptions
 import app.pickleclone.protocol.passkeyLogin
@@ -465,6 +467,47 @@ class AppController(
         }
     }
 
+    fun startPhone() {
+        val cur = _screen.value as? Screen.Login ?: return
+        _screen.value = Screen.Phone(cur.inviteToken)
+    }
+
+    /** 단계의 「뒤로」: 코드 단계면 번호로, 번호 단계면 로그인 화면으로. */
+    fun leavePhone() {
+        val cur = _screen.value as? Screen.Phone ?: return
+        _screen.value = if (cur.codeId != null) cur.copy(codeId = null, busy = false, error = null) else Screen.Login(cur.inviteToken)
+    }
+
+    /** 코드를 보낸다(번호 단계와 「다시 보내기」). 서버는 번호가 등록돼 있지 않아도 같은 답을 준다. */
+    suspend fun sendPhoneLoginCode(number: String, country: String) {
+        val cur = _screen.value as? Screen.Phone ?: return
+        if (cur.busy) return
+        val busy = cur.copy(number = number.trim(), country = country, busy = true, error = null)
+        _screen.value = busy
+        val r = api.phoneLoginCode(PhoneLoginCodeRequest(busy.number, country, device()))
+        if (_screen.value != busy) return
+        val codeId = (r as? ApiResult.Ok)?.value?.codeId
+        _screen.value = if (codeId != null) busy.copy(codeId = codeId, busy = false) else busy.copy(busy = false, error = emailError(r))
+    }
+
+    suspend fun submitPhoneCode(code: String) {
+        val cur = _screen.value as? Screen.Phone ?: return
+        val codeId = cur.codeId ?: return
+        if (cur.busy) return
+        val busy = cur.copy(busy = true, error = null)
+        _screen.value = busy
+        val r = api.phoneLogin(PhoneLoginRequest(codeId, code.filterNot(Char::isWhitespace), cur.number, cur.country, device(), cur.inviteToken, mfa = true))
+        val body = (r as? ApiResult.Ok)?.value
+        val session = body?.session()
+        when {
+            session != null -> enter(session, null)
+            body?.mfa != null -> startMfa(cur.inviteToken, body.mfa!!)
+            // 이 번호의 계정이 없고 초대도 없다: 초대 코드부터 받는다.
+            (r as? ApiResult.Failure)?.error?.code == "invite_required" -> _screen.value = Screen.Invite(error = UiError.InviteRequired)
+            else -> _screen.value = busy.copy(busy = false, error = emailError(r))
+        }
+    }
+
     fun startSignup() {
         val cur = _screen.value as? Screen.Login ?: return
         _screen.value = Screen.Email(cur.inviteToken, EmailStep.Address)
@@ -567,7 +610,9 @@ class AppController(
     /** 2단계 화면. 기본 방식으로 열고, 문자면 코드를 바로 보낸다. */
     private suspend fun startMfa(inviteToken: String?, challenge: MfaChallenge) {
         val sms = challenge.defaultMethod == "sms"
-        _screen.value = Screen.Mfa(inviteToken, challenge, if (sms) MfaStep.Sms else MfaStep.Totp)
+        // 문자로 들어온 계정은 인증 앱이 없으면 2단계에서 고를 코드가 복구 코드뿐이다.
+        val step = if (sms) MfaStep.Sms else if ("totp" in challenge.methods) MfaStep.Totp else MfaStep.Backup
+        _screen.value = Screen.Mfa(inviteToken, challenge, step)
         if (sms) mfaSendSms()
     }
 
@@ -849,7 +894,15 @@ class AppController(
             is ApiResult.Failure -> {
                 store.setPendingVerifier(null)
                 val deleting = deletingUser
-                if (res.error?.code == ACCOUNT_DELETING && deleting != null) sessions.markDeleted(deleting) else failLogin(UiError.LoginExpired)
+                // 기기·설치 확인에 막힌 까닭은 서버의 글로 보인다.
+                val refused = res.error?.takeIf { it.code.startsWith("integrity_") }
+                if (res.error?.code == ACCOUNT_DELETING && deleting != null) {
+                    sessions.markDeleted(deleting)
+                } else if (refused != null) {
+                    _screen.value = Screen.Login(previous?.inviteToken, emailError = EmailError(refused.message))
+                } else {
+                    failLogin(UiError.LoginExpired)
+                }
             }
             is ApiResult.NetworkError -> failLogin(UiError.Network, keepVerifier = true)
         }

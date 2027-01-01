@@ -137,7 +137,7 @@ private fun Screens(controller: AppController, notifier: Notifier, vault: Vault?
         Screen.Loading -> Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Box(contentAlignment = Alignment.Center) { Progress() }
         }
-        is Screen.Invite, is Screen.Login, is Screen.Email, is Screen.Mfa -> {
+        is Screen.Invite, is Screen.Login, is Screen.Email, is Screen.Phone, is Screen.Mfa -> {
             val ways by controller.loginWays.collectAsState()
             SignIn(s, ways, remember(controller) { controller.signInActions() })
             val endedBy by controller.signedOutBy.collectAsState()
@@ -215,6 +215,10 @@ private fun AppController.signInActions() = SignInActions(
     mfaResend = { launch { mfaSendSms() } },
     mfaPoll = { mfaPoll() },
     mfaCancel = { launch { mfaCancel() } },
+    startPhone = ::startPhone,
+    sendPhoneCode = { number, country -> launch { sendPhoneLoginCode(number, country) } },
+    submitPhoneCode = { code -> launch { submitPhoneCode(code) } },
+    leavePhone = ::leavePhone,
 )
 
 /** 가입의 생년월일 단계. 나이가 모자라면 확인 창을 거쳐 반쯤 만든 계정을 지운다(명세 16 §6·§7). */

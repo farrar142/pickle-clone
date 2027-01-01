@@ -16,6 +16,8 @@ sealed interface LoginWays {
         val signup: Boolean = false,
         val inviteRequired: Boolean = false,
         val passkey: Boolean = false,
+        /** 전화번호 로그인이 문자를 보내는 국가 번호. 비면 꺼진 서버다. */
+        val phone: List<String> = emptyList(),
     ) : LoginWays
 
     companion object {
@@ -25,6 +27,7 @@ sealed interface LoginWays {
             signup = response.methods.any { it.type == "password" && it.signup },
             inviteRequired = response.methods.any { it.type == "password" && it.inviteRequired },
             passkey = response.passkey,
+            phone = response.methods.firstOrNull { it.type == "phone" }?.countries.orEmpty(),
         )
     }
 }

@@ -1,6 +1,7 @@
 package app.pickleclone.ui
 
 import app.pickleclone.ui.resources.passkey_login
+import app.pickleclone.ui.resources.login_phone
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.WindowInsets
@@ -77,6 +78,7 @@ fun EmailLoginScreen(
     onProvider: (String) -> Unit,
     onBack: () -> Unit,
     onPasskey: (() -> Unit)? = null,
+    onPhone: (() -> Unit)? = null,
 ) {
     BackHandler(onBack = onBack)
     var email by rememberSaveable { mutableStateOf("") }
@@ -96,6 +98,7 @@ fun EmailLoginScreen(
                 if (onSignup != null) PickleButton(stringResource(Res.string.email_signup), onSignup, Modifier.fillMaxWidth(), ButtonKind.Outline, !busy)
                 if (onPasskey != null) PickleButton(stringResource(Res.string.passkey_login), onPasskey, Modifier.fillMaxWidth(), ButtonKind.Outline, !busy)
                 buttons.forEach { b -> PickleButton(providerLabel(b), { onProvider(b.id) }, Modifier.fillMaxWidth(), ButtonKind.Outline, !busy) }
+                if (onPhone != null) PickleButton(stringResource(Res.string.login_phone), onPhone, Modifier.fillMaxWidth(), ButtonKind.Outline, !busy)
                 PickleButton(stringResource(Res.string.email_back), onBack, Modifier.fillMaxWidth(), ButtonKind.Text, !busy)
             }
         },

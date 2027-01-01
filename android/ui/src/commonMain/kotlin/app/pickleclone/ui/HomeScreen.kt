@@ -730,7 +730,7 @@ fun ChatHomeScreen(
     }
     } }
     // 피클 프로필과 시트는 탭 막대까지 덮는다.
-    if (profile) CompositionLocalProvider(LocalSayInChat provides askInChat) {
+    if (profile) CompositionLocalProvider(LocalSayInChat provides askInChat, LocalTaskNav provides taskNav) {
         PickleProfile(pickleName ?: appName(), onBack = { profile = false }, onSpeak = {
             profile = false
             onSend(it)
