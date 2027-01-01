@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		A10000000000000000000018 /* LiveKit in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000019 /* LiveKit */; };
 		B20000000000000000000001 /* PickleWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B20000000000000000000002 /* PickleWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		B30000000000000000000001 /* PickleShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B30000000000000000000002 /* PickleShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -18,6 +19,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = B20000000000000000000004;
 			remoteInfo = PickleWidget;
+		};
+		B30000000000000000000003 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A10000000000000000000012 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B30000000000000000000004;
+			remoteInfo = PickleShare;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -29,6 +37,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				B20000000000000000000001 /* PickleWidget.appex in Embed Foundation Extensions */,
+				B30000000000000000000001 /* PickleShare.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -38,6 +47,7 @@
 /* Begin PBXFileReference section */
 		A10000000000000000000001 /* iosApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = iosApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B20000000000000000000002 /* PickleWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PickleWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B30000000000000000000002 /* PickleShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PickleShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -54,6 +64,13 @@
 				Info.plist,
 			);
 			target = B20000000000000000000004 /* PickleWidget */;
+		};
+		B30000000000000000000006 /* Exceptions for PickleShare */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = B30000000000000000000004 /* PickleShare */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
@@ -79,6 +96,14 @@
 			path = WidgetShared;
 			sourceTree = "<group>";
 		};
+		B30000000000000000000007 /* PickleShare */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				B30000000000000000000006 /* Exceptions for PickleShare */,
+			);
+			path = PickleShare;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -97,6 +122,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B30000000000000000000009 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -106,6 +138,7 @@
 				A10000000000000000000003 /* iosApp */,
 				B20000000000000000000007 /* PickleWidget */,
 				B20000000000000000000008 /* WidgetShared */,
+				B30000000000000000000007 /* PickleShare */,
 				A10000000000000000000006 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -115,6 +148,7 @@
 			children = (
 				A10000000000000000000001 /* iosApp.app */,
 				B20000000000000000000002 /* PickleWidget.appex */,
+				B30000000000000000000002 /* PickleShare.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -136,6 +170,7 @@
 			);
 			dependencies = (
 				B20000000000000000000010 /* PBXTargetDependency */,
+				B30000000000000000000010 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				A10000000000000000000003 /* iosApp */,
@@ -170,6 +205,26 @@
 			productReference = B20000000000000000000002 /* PickleWidget.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		B30000000000000000000004 /* PickleShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B30000000000000000000011 /* Build configuration list for PBXNativeTarget "PickleShare" */;
+			buildPhases = (
+				B30000000000000000000012 /* Sources */,
+				B30000000000000000000009 /* Frameworks */,
+				B30000000000000000000013 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				B30000000000000000000007 /* PickleShare */,
+			);
+			name = PickleShare;
+			productName = PickleShare;
+			productReference = B30000000000000000000002 /* PickleShare.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -199,6 +254,7 @@
 			targets = (
 				A10000000000000000000009 /* iosApp */,
 				B20000000000000000000004 /* PickleWidget */,
+				B30000000000000000000004 /* PickleShare */,
 			);
 		};
 /* End PBXProject section */
@@ -212,6 +268,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		B20000000000000000000013 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B30000000000000000000013 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -253,6 +316,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B30000000000000000000012 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -260,6 +330,11 @@
 			isa = PBXTargetDependency;
 			target = B20000000000000000000004 /* PickleWidget */;
 			targetProxy = B20000000000000000000003 /* PBXContainerItemProxy */;
+		};
+		B30000000000000000000010 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B30000000000000000000004 /* PickleShare */;
+			targetProxy = B30000000000000000000003 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -379,6 +454,34 @@
 			};
 			name = Release;
 		};
+		B30000000000000000000014 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = iosApp/AppGroup.entitlements;
+				INFOPLIST_FILE = PickleShare/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PICKLE_BUNDLE_ID)$(PICKLE_BUNDLE_SUFFIX).share";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		B30000000000000000000015 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = iosApp/AppGroup.entitlements;
+				INFOPLIST_FILE = PickleShare/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PICKLE_BUNDLE_ID).share";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -405,6 +508,15 @@
 			buildConfigurations = (
 				B20000000000000000000014 /* Debug */,
 				B20000000000000000000015 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B30000000000000000000011 /* Build configuration list for PBXNativeTarget "PickleShare" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B30000000000000000000014 /* Debug */,
+				B30000000000000000000015 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

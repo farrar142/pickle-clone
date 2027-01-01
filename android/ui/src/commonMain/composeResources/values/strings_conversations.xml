@@ -1,7 +1,7 @@
 <resources>
     <string name="invite_action">초대</string>
     <string name="ask_contact">%1$s한테 부탁하기</string>
-    <string name="ask_contact_message">%1$s님 일로 부탁하고 싶어</string>
+    <string name="ask_contact_message">%1$s 님 관련해서 부탁할 게 있어</string>
     <string name="group_all">전체</string>
     <string name="group_create">그룹 만들기</string>
     <string name="group_edit">그룹 고치기</string>
@@ -32,4 +32,5 @@
     <string name="conversation_change_failed">바꾸지 못했어요</string>
     <string name="ask_call">전화 부탁</string>
     <string name="ask_call_message">%1$s님한테 전화해 줘</string>
+    <string name="errand_view">용건 보기</string>
 </resources>

@@ -299,7 +299,8 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
     if (row.calendarOn && !calendarOn) cursors = sql`${cursors} #- '{watch,calendar}'`;
     const [next] = await db.transaction(async (tx) => {
       // 좁히면 이미 만들던 상대에게 갈 말을 버린다(명세 18 §8).
-      if (peerShare === 'never' && row.peerShare !== 'never') await bumpShareVersion(tx, userId);
+      const reading = row.peerShare === 'by_level' && ((row.mailOn && !mailOn) || (row.calendarOn && !calendarOn));
+      if (reading || (peerShare === 'never' && row.peerShare !== 'never')) await bumpShareVersion(tx, userId);
       return tx.update(connections).set({ mailOn, calendarOn, cursors, ...(peerShare ? { peerShare } : {}), ...(actions ? { actions: sql`${connections.actions} || ${JSON.stringify(actions)}::jsonb` } : {}) }).where(eq(connections.id, row.id)).returning();
     });
     const stopped = row.mailOn && !mailOn

@@ -10,6 +10,7 @@ import { EdgeTextToSpeech } from '@pickle/voice/edge';
 import type { NoticeMailJob, Queues } from '@pickle/queues';
 import type { ObjectStore } from '@pickle/storage';
 import type { LoginStateStore, UseLogReader, SecretVault } from '@pickle/vault';
+import type { PaymentWallet } from '@pickle/core/purchase/wallet.js';
 import type { RoomService, VoiceGateway } from '@pickle/voice';
 import type { Config } from './config.js';
 import { createIdpClient, type IdpClient } from './idp.js';
@@ -58,6 +59,7 @@ import { registerSearchRoutes } from './routes/search.js';
 import { registerSettingsRoutes } from './routes/settings.js';
 import { registerVerifiedPhoneRoutes } from './routes/verifiedPhone.js';
 import { registerVaultRoutes } from './routes/vault.js';
+import { registerWalletRoutes } from './routes/wallet.js';
 import { registerWsRoutes } from './routes/ws.js';
 import { registerAttachmentRoutes } from './routes/attachments.js';
 import { registerDictationRoutes, type DictationDeps } from './routes/dictation.js';
@@ -118,6 +120,8 @@ export interface AppDeps {
   deletionLedger?: ObjectStore;
   /** 없으면(`VAULT_GATE_URL` 없는 배포) `/v1/vault/*` 는 404. */
   vault?: VaultAdapters;
+  /** 외부 간편결제. 실제 구현이 없어 배포는 넣지 않는다. 없으면 `/v1/wallet` 은 404. */
+  wallet?: PaymentWallet;
   /** 키를 바꾸기 전의 「새로 로그인했는가」. */
   reauth?: ReauthVerifier;
   /** 직접 조작의 중계 자격. 기본은 설정의 coturn. */
@@ -182,6 +186,7 @@ export interface AppContext {
   store: ObjectStore | null;
   deletionLedger: ObjectStore | null;
   vault: VaultAdapters | null;
+  wallet: PaymentWallet | null;
   reauth: ReauthVerifier;
   relay: MediaRelay | null;
   peer: PeerDeps;
@@ -225,6 +230,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     store: deps.store ?? null,
     deletionLedger: deps.deletionLedger ?? null,
     vault: deps.vault ?? null,
+    wallet: deps.wallet ?? null,
     reauth: deps.reauth ?? sessionReauth(deps.redis),
     relay: deps.relay ?? (deps.config.live ? new CoturnRelay(deps.config.live.turnUrls, deps.config.live.turnSecret) : null),
     computerQueue: deps.computerQueue ?? { enqueueResume: async () => {} },
@@ -312,6 +318,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerSettingsRoutes(app, ctx);
   registerVerifiedPhoneRoutes(app, ctx, deps.smsSender);
   registerVaultRoutes(app, ctx);
+  registerWalletRoutes(app, ctx);
   registerLiveRoutes(app, ctx);
   registerContactRoutes(app, ctx);
   registerPeerRoutes(app, ctx);

@@ -62,7 +62,7 @@ xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Releas
 xcrun devicectl device install app --device <기기> iosApp/build/Build/Products/Release-iphoneos/iosApp.app
 ```
 
-홈 화면 위젯 때문에 서명에는 App ID 둘(`<번들 ID>`, `<번들 ID>.widget`)과 App Group `group.<번들 ID>` 가 든다. `-allowProvisioningUpdates` 는 그룹을 등록하지 않으므로, Xcode 화면이나 Apple 개발자 계정에서 두 App ID 에 App Groups 를 켜고 같은 그룹을 넣는다. 등록 없이 기기에서 시험하려면 App Group 대신 키체인 공유를 쓰는 기기 시험 구성(`iosApp/DeviceTest.xcconfig`)을 쓴다.
+홈 화면 위젯과 공유 받기 때문에 서명에는 App ID 셋(`<번들 ID>`, `<번들 ID>.widget`, `<번들 ID>.share`)과 App Group `group.<번들 ID>` 가 든다. `-allowProvisioningUpdates` 는 그룹을 등록하지 않으므로, Xcode 화면이나 Apple 개발자 계정에서 세 App ID 에 App Groups 를 켜고 같은 그룹을 넣는다. 등록 없이 기기에서 시험하려면 App Group 대신 키체인 공유를 쓰는 기기 시험 구성(`iosApp/DeviceTest.xcconfig`, 공유 받기는 빠진다)을 쓴다.
 
 `PICKLE_SERVER_HOST` 는 `https://` 를 뺀 호스트만 적는다. 직접 조작 화면은 `https://live.<PICKLE_SERVER_HOST>` 를 열고, 주소가 다르면 `PICKLE_LIVE_URL=https:/$()/<호스트>` 를 함께 넘긴다. 외부 OIDC 로그인이 앱으로 돌아오려면 서버의 `.env` 에 같은 팀 ID 와 번들 ID 를 넣고 다시 배포한 뒤 설치한다.
 

@@ -580,6 +580,12 @@ class Vault(
     /** 닫기(`closed`)와 「모르겠어요」(`forgot`). [what] 은 모르는 것이 아이디일 때 `username`. */
     suspend fun dismiss(requestId: String, reason: String = "closed", what: String? = null): VaultError? = answer { api.dismiss(it, requestId, reason, what) }
 
+    /** 외부 간편결제. 서버에 구현이 없거나 못 물으면 null 이고 화면에 줄이 없다. */
+    suspend fun wallet(): WalletView? = (sessions.authorized { api.wallet(it) } as? ApiResult.Ok)?.value
+
+    /** 연결을 시작한다. 실패하면 null. */
+    suspend fun connectWallet(): WalletConnect? = (sessions.authorized { api.connectWallet(it) } as? ApiResult.Ok)?.value
+
     /** 서버가 「아이디를 모르겠어요」를 받는가. 못 물으면 아니다. */
     suspend fun canForgetUsername(): Boolean = (sessions.authorized { api.features(it) } as? ApiResult.Ok)?.value?.vaultForgotId == true
 

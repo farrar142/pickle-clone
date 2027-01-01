@@ -1,5 +1,6 @@
 package app.pickleclone
 
+import app.pickleclone.protocol.DeepLink
 import androidx.core.app.NotificationManagerCompat
 import android.content.Intent
 import android.content.res.Configuration
@@ -59,10 +60,13 @@ class MainActivity : ComponentActivity() {
             }
         }
         // 복원된 화면에는 같은 인텐트가 다시 온다: 이미 간 카드로 또 끌고 가지 않는다.
+        if (savedInstanceState == null) openFromOutside(intent)
         if (savedInstanceState == null) openFromNotification(intent)
         else if (intent?.action == PushNotifier.ACTION_OPEN_CHAT) lock.afterUnlock { controller.showChat() }
         // 처음 열린 주소가 로그인 복귀면 그것부터, 아니면 저장된 세션으로 시작한다. 프로세스가 죽었다 복원돼도(savedInstanceState 가 있어도) 컨트롤러는 새로라 시작해야 한다.
-        val link = intent?.data?.toString()
+        // 최근 앱 목록에서 다시 연 것이면 `pickle://` 을 또 하지 않는다.
+        val replayed = (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        val link = intent?.data?.toString()?.takeUnless { replayed && DeepLink.parse(it) != null }
         val restored = savedInstanceState != null
         // 잠겨 있으면 링크는 해제 뒤에 연다. 시작은 그대로 한다.
         val held = lock.locked && !restored && link != null
@@ -154,5 +158,13 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         openFromNotification(intent)
         openLink(intent.data?.toString())
+        openFromOutside(intent)
+    }
+
+    /** 다른 앱의 공유와 어시스턴트 부르기. 잠겨 있으면 푼 뒤에 받는다. */
+    private fun openFromOutside(intent: Intent?) {
+        if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val incoming = incomingOf(this, intent) ?: return
+        lock.afterUnlock { controller.receive(incoming) }
     }
 }

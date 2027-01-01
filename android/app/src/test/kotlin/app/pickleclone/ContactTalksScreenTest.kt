@@ -76,7 +76,7 @@ class ContactTalksScreenTest {
         tap("민수")
         tap("삐뺘한테 부탁하기")
         rule.waitForIdle()
-        assertEquals(listOf("민수님 일로 부탁하고 싶어"), sent)
+        assertEquals(listOf("민수 님 관련해서 부탁할 게 있어"), sent)
     }
 
     @Test
