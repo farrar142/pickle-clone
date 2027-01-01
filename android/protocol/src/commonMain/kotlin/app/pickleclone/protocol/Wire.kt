@@ -69,7 +69,11 @@ data class MePickle(val name: String? = null, val autonomy: String? = null, val 
 data class MeSettings(val notifyTaskDone: Boolean = true, val notifyPeer: Boolean? = null, val notifyAll: Boolean? = null, val notifyProgress: Boolean? = null, val notifyFriendRequest: Boolean? = null, val notifyFriendAccept: Boolean? = null)
 
 @Serializable
-data class MeResponse(val user: MeUser, val pickle: MePickle? = null, val onboardingStep: String, val settings: MeSettings = MeSettings(), val feedbackEmail: String? = null, val accountDeletion: Boolean = false)
+data class MeResponse(val user: MeUser, val pickle: MePickle? = null, val onboardingStep: String, val settings: MeSettings = MeSettings(), val feedbackEmail: String? = null, val accountDeletion: Boolean = false, val storeReview: Boolean = false)
+
+/** `GET /v1/app-version`. `minVersion` 이 null 이면 업데이트를 요구하지 않는다. */
+@Serializable
+data class AppVersionPolicy(val minVersion: String? = null, val updateUrl: String? = null)
 
 @Serializable
 data class NotificationSettings(val taskDone: Boolean? = null, val peer: Boolean? = null, val all: Boolean? = null, val progress: Boolean? = null, val friendRequest: Boolean? = null, val friendAccept: Boolean? = null)

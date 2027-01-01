@@ -286,6 +286,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   });
   void app.register(websocket, { options: { maxPayload: 64 * 1024 } });
   app.get('/healthz', async (req) => ((req.query as { deep?: string }).deep ? { status: 'ok', llm: checkLlmConfig() } : { status: 'ok' }));
+  // 로그인 전에도 묻는다. 낮은 판의 앱은 로그인부터 못 할 수 있다.
+  app.get('/v1/app-version', async (req) => {
+    const ios = (req.query as { platform?: string }).platform === 'ios';
+    const { minAppVersion, appDownloadUrl, iosAppDownloadUrl } = deps.config;
+    return { minVersion: ios ? minAppVersion.ios : minAppVersion.android, updateUrl: ios ? iosAppDownloadUrl : appDownloadUrl };
+  });
   // 읽을 때 서버가 글을 만드는 길(명세 16 §10). 말풍선은 만들 때 옮겨 저장하고 카드는 읽는 곳(`getCardSnapshot`)에서 옮기므로 여기 넣지 않는다.
   app.addHook('preSerialization', async (req, _reply, payload) => (LOCALIZED_ROUTES.test(req.routeOptions.url ?? '') ? localizeDeep(localeOf(req.headers['accept-language']), payload, !req.routeOptions.url!.startsWith('/v1/explore')) : payload));
   registerInviteRoutes(app, ctx);

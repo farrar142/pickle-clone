@@ -118,6 +118,16 @@ class AppController(
 ) {
     val appVersion: String get() = install.appVersion
 
+    private val _updateRequired = MutableStateFlow<UpdateRequired?>(null)
+    val updateRequired: StateFlow<UpdateRequired?> = _updateRequired
+
+    /** 켤 때 한 번 묻는다. 못 받으면 막지 않는다. */
+    suspend fun checkVersion(platform: String) {
+        val policy = (api.appVersion(platform) as? ApiResult.Ok)?.value ?: return
+        val minimum = policy.minVersion ?: return
+        if (versionBelow(appVersion, minimum)) _updateRequired.value = UpdateRequired(policy.updateUrl)
+    }
+
     /** 세팅 화면에 들어온 시각. 세팅이 일찍 끝나도 이 화면을 [SETTING_MIN_MS] 는 보인다. */
     private var settingSince: Long? = null
 

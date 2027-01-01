@@ -1282,4 +1282,6 @@
     <string name="language_settings_title">Pickleの言語を変更</string>
     <string name="language_settings_message">Pickleの言語はiPhoneの設定で選べます。一覧にない場合は「一般 &gt; 言語と地域」で先に追加してください。</string>
     <string name="language_settings_continue">続ける</string>
+    <string name="update_required">Pickleを引き続き使うには、新しいバージョンに更新してください。</string>
+    <string name="update_required_action">更新</string>
 </resources>

@@ -39,6 +39,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import app.pickleclone.AppController
+import androidx.compose.runtime.LaunchedEffect
+import app.pickleclone.ui.resources.update_required_action
+import app.pickleclone.ui.resources.update_required
+import androidx.compose.ui.platform.LocalUriHandler
+import app.pickleclone.UpdateRequired
 import app.pickleclone.Screen
 import app.pickleclone.designsystem.Progress
 import app.pickleclone.ui.call.CallEntry
@@ -99,6 +104,11 @@ private fun IncomingPhone(controller: AppController, phone: PhoneCallController)
 private fun Screens(controller: AppController, notifier: Notifier, vault: Vault?, contacts: ContactsUi?, onLeaveApp: () -> Unit, calls: CallEntry?, pcs: PcUi?) {
     val screen by controller.screen.collectAsState()
     val keepAccess: suspend () -> Unit = remember(vault) { { vault?.keepAccess() } }
+    LaunchedEffect(controller) { controller.checkVersion(if (osName().startsWith("iOS")) "ios" else "android") }
+    controller.updateRequired.collectAsState().value?.let {
+        UpdateRequiredScreen(it)
+        return
+    }
     when (val s = screen) {
         Screen.Loading -> Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Box(contentAlignment = Alignment.Center) { Progress() }
@@ -191,6 +201,19 @@ private fun ProfileStep(controller: AppController, s: Screen.Profile) {
             onDismiss = { confirming = false },
             message = stringResource(if (reauth) Res.string.deletion_reauth else if (failed) Res.string.deletion_failed else Res.string.deletion_irreversible),
             danger = true,
+        )
+    }
+}
+
+/** 최소 판보다 낮은 앱. 뒤로 가기로 지나가지 못한다. */
+@Composable
+private fun UpdateRequiredScreen(update: UpdateRequired) {
+    val uris = LocalUriHandler.current
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        CenteredState(
+            stringResource(Res.string.update_required),
+            action = update.url?.let { stringResource(Res.string.update_required_action) },
+            onAction = { update.url?.let { runCatching { uris.openUri(it) } } },
         )
     }
 }

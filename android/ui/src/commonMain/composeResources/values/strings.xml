@@ -1282,4 +1282,6 @@
     <string name="language_settings_title">피클 언어 바꾸기</string>
     <string name="language_settings_message">iPhone 설정에서 피클의 언어를 고를 수 있어요. 고를 언어가 없으면 설정의 「일반 &gt; 언어 및 지역」에서 먼저 더해 주세요.</string>
     <string name="language_settings_continue">계속</string>
+    <string name="update_required">새 버전으로 업데이트해야 피클을 계속 쓸 수 있어요.</string>
+    <string name="update_required_action">업데이트</string>
 </resources>

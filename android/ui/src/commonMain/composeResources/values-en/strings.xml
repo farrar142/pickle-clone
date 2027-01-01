@@ -1284,4 +1284,6 @@
     <string name="language_settings_title">Change Pickle’s language</string>
     <string name="language_settings_message">You can choose Pickle’s language in iPhone Settings. If it isn’t listed, add it first under General &gt; Language &amp; Region.</string>
     <string name="language_settings_continue">Continue</string>
+    <string name="update_required">Update to the latest version to keep using Pickle.</string>
+    <string name="update_required_action">Update</string>
 </resources>
