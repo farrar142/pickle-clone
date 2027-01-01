@@ -33,7 +33,7 @@ data class PermissionPush(val requestId: String, val taskId: String, val cardId:
 }
 
 /** 피클끼리 대화 알림(`type=peer`, `server/packages/protocol` 의 `PeerPushData`). 글은 서버 고정 문구다. */
-data class PeerPush(val errandId: String, val cardId: String, val title: String, val body: String, val start: Boolean = false) {
+data class PeerPush(val errandId: String, val cardId: String, val title: String, val body: String, val start: Boolean = false, val ask: Boolean = false) {
     companion object {
         fun from(data: Map<String, String>): PeerPush? {
             if (data["type"] != "peer") return null
@@ -42,7 +42,7 @@ data class PeerPush(val errandId: String, val cardId: String, val title: String,
             val start = data["start"] == "1"
             val cardId = data["cardId"]?.takeIf { it.isNotBlank() } ?: if (start) "" else return null
             val title = data["title"]?.takeIf { it.isNotBlank() } ?: return null
-            return PeerPush(errandId, cardId, title, data["body"].orEmpty(), start)
+            return PeerPush(errandId, cardId, title, data["body"].orEmpty(), start, data["ask"] == "1")
         }
     }
 }

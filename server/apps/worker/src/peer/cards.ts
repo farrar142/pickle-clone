@@ -104,9 +104,14 @@ export async function sendPeerPush(deps: PeerNotifyDeps, e: { requesterId: strin
   await deps.push.sendPeer(push);
 }
 
+/** 용건이 닫히고도 한참 뒤까지 남는 값. */
+const START_MARK_SECONDS = 30 * 24 * 60 * 60;
+
 /** 상대 피클이 말을 걸어 왔다: 응답자에게 한 번. 대화 카드는 답할 것이 생길 때 뜨므로 누르면 채팅이 열린다. */
 export async function sendPeerStartPush(deps: PeerNotifyDeps, e: { id: string; requesterId: string; responderId: string }): Promise<void> {
   const name = await peerNameOf(deps.db, e.responderId, e.requesterId);
+  // 약속을 거절하거나 연결이 다시 이어지면 같은 계기가 또 온다. 용건마다 한 번만 알린다.
+  if (!(await deps.redis.set(`peer-start:${e.id}`, '1', 'EX', START_MARK_SECONDS, 'NX'))) return;
   await sendPeerPush(deps, e, { userId: e.responderId, errandId: e.id, cardId: '', kind: 'start', title: `${name}님 피클과 대화를 시작했어요`, body: '' });
 }
 

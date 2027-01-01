@@ -47,7 +47,7 @@ class NotificationReplyTest {
     fun 대화_시작과_일반_알림은_각자의_분류로_간다() {
         val notifier = PushNotifier(app)
         assertTrue(notifier.handle(START))
-        assertEquals(PushNotifier.PEER_START_CHANNEL_ID, shown("e1", PushNotifier.PEER_ID)!!.channelId)
+        assertEquals(PushNotifier.PEER_START_CHANNEL_ID, shown("e1", PushNotifier.PEER_START_ID)!!.channelId)
         assertTrue(notifier.handle(CONNECTION))
         assertEquals(PushNotifier.GENERAL_CHANNEL_ID, shadowOf(manager).activeNotifications.single { it.tag == "k1" }.notification.channelId)
         assertEquals("일반 알림", manager.getNotificationChannel(PushNotifier.GENERAL_CHANNEL_ID).name.toString())
@@ -84,7 +84,19 @@ class NotificationReplyTest {
             Bundle().apply { putCharSequence(ReplyReceiver.KEY_TEXT, "고마워") },
         )
         ReplyReceiver().onReceive(app, filled)
+        // 내용 숨기기가 켜져 있어도 실패는 실패로 보인다.
+        app.lock.chooseHideNotifications(true)
         awaitMain { shown("t1", PushNotifier.TASK_DONE_ID)?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString() == "답장을 보내지 못했어요" }
+    }
+
+    @Test
+    fun 피클_대화_알림은_확인_요청에만_답장이_없다() {
+        val result = mapOf("type" to "peer", "errandId" to "e2", "cardId" to "c2", "title" to "민수")
+        val notifier = PushNotifier(app)
+        notifier.handle(result)
+        assertNotNull(shown("e2", PushNotifier.PEER_ID)!!.actions)
+        notifier.handle(result + ("errandId" to "e3") + ("ask" to "1"))
+        assertNull(shown("e3", PushNotifier.PEER_ID)!!.actions)
     }
 
     @Test

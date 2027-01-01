@@ -4,7 +4,7 @@ import { blocks, cards, contacts, events, messages, peerErrands, peerMessages, p
 import { PEER_LIMITS, chargeUsage, usageSettings, answerProposal, cancelAppointment, cancelErrand, getCardSnapshot, onDisconnected, postMessage, openErrand, onConnected, runPeer, type PeerChange, type PeerDeps, type Speaker, type SpeakerAction } from '@pickle/events';
 import { PEER_CARD_REF, PEER_RESULT_CARD_REF, type PeerCardState, type PeerResultCardState } from '@pickle/protocol';
 import { PEER_TURNS_PER_PEER, runPeerTurn, sweepPeer } from '../../src/peer/engine.js';
-import { ASK_ALERTS_PER_DAY, kstDay, sendPeerPush, syncPeerCards, type PeerNotifyDeps } from '../../src/peer/cards.js';
+import { ASK_ALERTS_PER_DAY, kstDay, sendPeerPush, syncPeerCards, type PeerNotifyDeps, sendPeerStartPush } from '../../src/peer/cards.js';
 import { noopPush, type PeerPush } from '@pickle/core/notify/push.js';
 import { startWorkers } from '../../src/workers.js';
 import { reportErrand } from '../../src/peer/report.js';
@@ -298,6 +298,9 @@ describe('대화 시작 알림', () => {
     await runPeer(deps, (w) => onConnected(w, a, b));
     await sync();
     expect(pushedTo(b)).toEqual(['지은님 피클과 대화를 시작했어요']);
+    // 같은 계기가 다시 와도 용건마다 한 번이다.
+    await sendPeerStartPush(deps, { id, requesterId: a, responderId: b });
+    expect(pushedTo(b)).toHaveLength(1);
   });
 });
 
