@@ -10,7 +10,8 @@ try {
 export default defineConfig({
   test: {
     // 마이그레이션을 끝낸 템플릿 DB 를 한 번 만들고 시험 파일마다 복제한다(@pickle/db/testing).
-    globalSetup: ['@pickle/db/testing'],
+    // 큰 첨부 왕복(deploy/vault-node/test.sh)은 DB 를 쓰지 않는다.
+    globalSetup: process.env.VAULT_PROVIDERS_URL ? [] : ['@pickle/db/testing'],
     setupFiles: ['./tests/usageSetup.ts'],
     include: ['tests/**/*.test.ts'],
     testTimeout: 5000,
