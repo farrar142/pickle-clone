@@ -118,9 +118,9 @@ describe('연결한 앱의 정의', () => {
     const vault = secretVaultFromEnv('api', { VAULT_GATE_URL: 'http://vault-gate:8090', VAULT_GATE_API_TOKEN: 'fake', DEV_AUTHORIZE_OPEN: 'https://fake.test=http://127.0.0.1:55404' })!;
     expect(vault.connected.definedAuthorizeUrl!('http://127.0.0.1:55404/auth')).toBe('https://fake.test/auth');
     expect(vault.connected.definedAuthorizeUrl!('http://127.0.0.1:554040/auth')).toBe('http://127.0.0.1:554040/auth');
-    const fetch = async () => new Response(JSON.stringify({ authorization_url: 'https://fake.test/auth?state=s', state: 's' }));
+    const fetch = (async () => new Response(JSON.stringify({ authorization_url: 'https://fake.test/auth?state=s', state: 's' }))) as typeof globalThis.fetch;
     const begun = await new EnclaveNodeVault({ url: 'http://gate.example', token, fetch, authorizeOpen: [['https://fake.test', 'http://127.0.0.1:55404']] }).connected.oauthBegin({
-      userId: 'u1', keyId: 'k1', definitions: { bytes: Buffer.from('{}'), sha256: 'fake-sha' }, provider: 'p', client: { clientId: 'c', clientSecret: '', redirectUri: 'http://app.example/cb' }, params: {}, operatorState: '',
+      userId: 'u1', keyId: 'k1', definitions: { bytes: Buffer.from('{}'), sha256: 'fake-sha' }, provider: 'p', client: { clientId: 'c', redirectUri: 'http://app.example/cb' }, params: {}, operatorState: '',
     });
     expect(begun.authorizationUrl).toBe('http://127.0.0.1:55404/auth?state=s');
   });
