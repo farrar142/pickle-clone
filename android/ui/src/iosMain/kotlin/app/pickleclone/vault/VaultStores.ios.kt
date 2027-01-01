@@ -2,6 +2,7 @@ package app.pickleclone.vault
 
 import app.pickleclone.storage.AppStorage
 import app.pickleclone.storage.FileStore
+import app.pickleclone.storage.GenericPassword
 import kotlin.io.encoding.Base64
 
 /**
@@ -30,6 +31,23 @@ class IosMasterKeyStore(private val file: FileStore, private val wrapper: KeyWra
     override fun delete(userId: String) = file.edit(mapOf(userId to null))
 
     private fun aad(userId: String): ByteArray = "pickle.vault.v1.master-key\n$userId".encodeToByteArray()
+}
+
+/** iCloud Keychain 의 키 사본. 늘 종단 간 암호화된다. */
+class ICloudBlockStore : BlockStore {
+    private fun item(key: String) = GenericPassword(SYNC_SERVICE, key, synced = true)
+
+    override fun get(key: String): ByteArray? = item(key).read()
+
+    override fun put(key: String, bytes: ByteArray, cloud: Boolean) = if (cloud) item(key).write(bytes) else item(key).delete()
+
+    override fun remove(key: String) = item(key).delete()
+
+    override fun isEndToEndEncrypted() = true
+
+    private companion object {
+        const val SYNC_SERVICE = "app.pickleclone.vault.sync"
+    }
 }
 
 /** 다시 로그인하러 브라우저에 다녀오는 사이 앱이 죽어도 이어 가게 디스크에 둔다. 비밀은 없다. */

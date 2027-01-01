@@ -39,8 +39,8 @@
     <string name="vault_access_done">접근을 켰어요</string>
     <string name="vault_update_app">앱을 업데이트해 주세요</string>
     <string name="vault_create_key">암호화 키 만들기</string>
-    <string name="vault_key_mismatch">이 휴대폰의 암호화 키가 달라요</string>
-    <string name="vault_key_mismatch_title">이 휴대폰의 암호화 키가\n달라요</string>
+    <string name="vault_key_mismatch">이 %1$s의 암호화 키가 달라요</string>
+    <string name="vault_key_mismatch_title">이 %1$s의 암호화 키가\n달라요</string>
     <string name="vault_key_mismatch_detail">새 키를 만들면 저장한 로그인·카드·비밀 정보가 지워지고, 구글·네이버는 다시 연결해야 해요.</string>
     <string name="vault_protect">로그인 정보를\n암호화해서 저장해요</string>
     <string name="vault_protect_card">여기에 넣은 카드 번호와 CVC는 암호화해 저장하고 AI 모델에 보내지 않아요</string>
@@ -1130,7 +1130,7 @@
     <string name="transfer_unlock">키 보내기</string>
     <string name="transfer_sent">키를 보냈어요</string>
     <string name="transfer_stale">QR 이 바뀌었어요. 다시 찍어 주세요</string>
-    <string name="transfer_other_account">다른 계정의 QR 이에요. 키를 보내지 않았어요.</string>
+    <string name="transfer_other_account">다른 계정의 QR 이에요. 키를 보내지 않았어요. 로그아웃한 뒤 새 기기와 같은 계정으로 다시 로그인해 주세요.</string>
     <string name="transfer_key_differs">이 휴대폰의 키가 지금 키와 달라 보낼 수 없어요</string>
     <string name="transfer_not_found">가까이에서 다른 기기를 찾지 못했어요. 두 기기를 가까이 두고 다시 해 주세요.</string>
     <string name="transfer_network_failed">연결하지 못했어요</string>
@@ -1293,4 +1293,9 @@
     <string name="vault_log_account_connected">%1$s 연결</string>
     <string name="vault_log_account_disconnected">%1$s 연결 해제</string>
     <string name="vault_log_account_signed_in">%1$s 로그인 갱신</string>
+    <string name="device_phone">휴대폰</string>
+    <string name="vault_key_sync_wait">같은 Apple 계정의 기기에서 키를 가져오는 데 몇 분 걸릴 수 있어요.</string>
+    <string name="vault_proof_title">보안 서버 확인 방법</string>
+    <string name="vault_proof_body">보안 서버가 봉인 실행 환경에서 돌면, 앱은 키를 맡기기 전에 아래를 확인하고 하나라도 맞지 않으면 보내지 않아요. 누구나 같은 순서로 확인할 수 있어요.\n\n1. 보안 서버에서 증명 문서를 받아요(로그인한 상태의 GET /v1/vault/nodes).\n2. 문서의 서명이 봉인 실행 환경 업체의 루트 인증서로 이어지는지 확인해요.\n3. 문서에 적힌 실행 이미지 측정값(PCR0·1·2)이 공개 투명성 기록에 남은 릴리스 값과 같은지 확인해요.\n4. 그 릴리스가 공개 코드 저장소의 빌드에서 나왔고 운영자가 승인했는지 확인해요.\n\n보안 서버의 코드는 공개돼 있어, 직접 빌드해 측정값을 견줄 수 있어요.</string>
+    <string name="vault_proof_sources">공개 코드 저장소: %1$s\n투명성 기록: %2$s</string>
 </resources>

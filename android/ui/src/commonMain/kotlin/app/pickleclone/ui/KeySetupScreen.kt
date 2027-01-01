@@ -34,6 +34,7 @@ import app.pickleclone.ui.resources.vault_key_failed
 import app.pickleclone.ui.resources.vault_key_mismatch_detail
 import app.pickleclone.ui.resources.vault_key_mismatch_title
 import app.pickleclone.ui.resources.vault_key_searching
+import app.pickleclone.ui.resources.vault_key_sync_wait
 import app.pickleclone.ui.resources.vault_load_failed
 import app.pickleclone.ui.resources.vault_new_key
 import app.pickleclone.ui.resources.vault_new_key_confirm
@@ -119,6 +120,7 @@ fun KeySetupScreen(vault: Vault, onSignInAgain: () -> Unit) {
         onReplace = { confirming = true },
         onClose = vault::dismissSetup,
         onReceive = { receiving = true },
+        synced = vault.keysSynced,
     )
 
     if (confirming) {
@@ -143,6 +145,7 @@ fun KeySetupContent(
     onReplace: () -> Unit,
     onClose: () -> Unit,
     onReceive: () -> Unit = {},
+    synced: Boolean = false,
 ) {
     val wide = Modifier.fillMaxWidth()
     val dock: @Composable ColumnScope.() -> Unit = {
@@ -170,6 +173,7 @@ fun KeySetupContent(
             SetupState.Reading -> {
                 Progress()
                 Headline(Res.string.vault_key_searching)
+                if (synced) Note(Res.string.vault_key_sync_wait)
             }
             SetupState.Creating -> Progress()
             SetupState.Replaced -> {
@@ -186,13 +190,14 @@ fun KeySetupContent(
                     },
                 )
             } else {
-                Headline(Res.string.vault_key_mismatch_title)
                 Text(
-                    stringResource(Res.string.vault_key_mismatch_detail),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
+                    stringResource(Res.string.vault_key_mismatch_title, deviceName()),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
                 )
+                Note(Res.string.vault_key_mismatch_detail)
+                if (synced) Note(Res.string.vault_key_sync_wait)
             }
             is SetupState.Failed -> Unit
         }
@@ -207,6 +212,11 @@ private fun failureText(failed: SetupState.Failed): String = stringResource(
         else -> if (failed.creating) Res.string.vault_key_failed else Res.string.vault_load_failed
     },
 )
+
+@Composable
+private fun Note(text: StringResource) {
+    Text(stringResource(text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+}
 
 @Composable
 private fun Headline(text: StringResource) {
