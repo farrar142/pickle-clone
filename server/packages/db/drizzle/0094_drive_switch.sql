@@ -1,0 +1,1 @@
+ALTER TABLE "connections" ADD COLUMN "drive_on" boolean DEFAULT false NOT NULL;

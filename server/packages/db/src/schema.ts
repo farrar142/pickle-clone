@@ -893,6 +893,8 @@ export const connections = pgTable(
     accountKey: text('account_key').notNull().unique(),
     mailOn: boolean('mail_on').notNull().default(false),
     calendarOn: boolean('calendar_on').notNull().default(false),
+    /** 드라이브를 쓰는가(명세 21 §16.35). */
+    driveOn: boolean('drive_on').notNull().default(false),
     granted: jsonb('granted'),
     keyRecord: jsonb('key_record'),
     bind: text('bind'),
