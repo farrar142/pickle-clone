@@ -538,7 +538,7 @@ export const asksForNumber = (heard: string): boolean =>
 
 /** 「다시 전화 주세요」. 상대가 걸겠다는 말과 고맙다는 인사는 아니다. */
 const CALL_BACK =
-  /(전화|연락)(을|를)? ?(좀 )?(다시 )?(한 ?번 )?(더 )?(해 ?)?(주세요|주실|주시겠|주시길|주시면|주셔야|줘요|줘$|달라|부탁)|다시 (전화 |연락 )?(걸어|해) ?(주|달|줘)|(?<!\b(we|i)(['’]ll| will) )(call|ring) (us |me )?back|give (us|me) a (call|ring) (back|again|later)|call (us )?(again|later)|(お電話|電話)(を)?(ください|下さい|いただ)|かけ直して(ください|下さい|いただ|もらえ|くれ)|(?<![會我].{0,4})((再|晚點|晚一點)(打|撥)|回(個)?電(話)?給)|(tekrar|geri|sonra) aray(ın|abilir mi)/i;
+  /(전화|연락)(을|를)? ?(좀 )?(다시 )?(한 ?번 )?(더 )?(해 ?)?(주세요|주실|주시겠|주시길|주시면|주셔야|줘요|줘$|달라|부탁)|다시 (전화 |연락 )?(걸어|해) ?(주|달|줘)|(?<!\b(we|i)(['’]ll| will| can| could) )(?<!\b(can|may|could) i )(call|ring) (us |me )?back|give (us|me) a (call|ring) (back|again|later)|(?<!\b(we|i)(['’]ll| will| can| could) )(?<!\b(can|may|could) i )call (us )?(again|later)(?! any ?time)|(お電話|電話)(を)?(ください|下さい|いただ(けますか|けませんか|けると|ければ|きたい))|かけ直して(ください|下さい|いただ|もらえ|くれ)|(?<![會我].{0,4})(?<!(不用|不要|別|不必).{0,4})((再|晚點|晚一點)(打|撥)|回(個)?電(話)?給)|(tekrar|geri|sonra) aray(ın|abilir misin)/i;
 /** 상대가 연락하겠다는 말. 분류 모델이 골라도 넣지 않는다. */
 const OFFERS_CONTACT =
   /(전화|연락|문자)[^.?!]{0,8}(드릴|드리겠|줄게|할게)|끊을게|(we|i)(['’]ll| will) (call|ring|text|contact|get back)|(連絡|電話)(し|いたし|差し上げ)ます|(我們?|我)會.{0,6}(回電|聯絡|打給)|(ben|biz) .{0,12}arar(ım|ız)/i;

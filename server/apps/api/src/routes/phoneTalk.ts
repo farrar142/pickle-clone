@@ -30,6 +30,7 @@ export function registerPhoneTalkRoutes(app: FastifyInstance, ctx: AppContext): 
   async function redialWithAnswer(tx: DbExecutor, o: { userId: string; phone: typeof phoneCalls.$inferSelect; questionId: string; text: string; at: Date; envs: Envelope[] }) {
     const { phone } = o;
     if (ctx.calls.phoneLine !== 'sip') throw notFound();
+    if (phone.numberSource === 'phonebook' && !phone.phonebookEntryId) throw new ApiError(409, 'blocked_number', '번호를 적어 주세요.');
     const checked = checkPhoneNumber(phone.number ?? '', phone.numberSource ?? 'user', ctx.calls.phoneSip?.number);
     if (!checked.ok) throw new ApiError(409, 'blocked_number', phoneBlockedText(checked.reason, checked.number));
     const [blocked] = phone.numberHash ? await tx.select().from(phoneBlocks).where(eq(phoneBlocks.numberHash, phone.numberHash)).limit(1) : [];

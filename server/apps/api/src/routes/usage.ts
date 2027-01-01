@@ -1,8 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { eq } from 'drizzle-orm';
-import { users } from '@pickle/db';
+import { ticketPurchases, users } from '@pickle/db';
 import { createPurchase, grantEventTickets, publishUsage, readUsage, settlePurchase, settleStorePurchase, submitReview, usageSettings, useTicket } from '@pickle/events';
 import { TICKET_PRICE_DEFAULT, type TicketPurchaseResponse, type TicketShopResponse, type TicketUseResponse } from '@pickle/protocol';
+import type { AppTicketStore, StoreReceipt } from '@pickle/core/purchase/ticketStore.js';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
@@ -77,6 +78,11 @@ export function registerUsageRoutes(app: FastifyInstance, ctx: AppContext): void
     return { id, status: paid ? 'paid' : 'pending', url } satisfies TicketPurchaseResponse;
   });
 
+  /** 실패해도 티켓은 준 채다. 앱의 확인이나 다음 알림이 다시 한다. */
+  const acknowledge = async (store: AppTicketStore, receipt: StoreReceipt) => {
+    await store.acknowledge?.(receipt).catch((err: unknown) => app.log.warn({ err }, 'store_acknowledge_failed'));
+  };
+
   /** 앱이 구매 창에서 받은 영수증을 확인한다. `paid`·`refunded` 면 앱이 그 구매를 끝낸다(소모). */
   app.post('/v1/usage/purchases/receipt', auth, async (req, reply) => {
     const { platform, receipt, productId } = (req.body ?? {}) as { platform?: unknown; receipt?: unknown; productId?: unknown };
@@ -85,6 +91,7 @@ export function registerUsageRoutes(app: FastifyInstance, ctx: AppContext): void
     if (typeof receipt !== 'string' || !receipt || receipt.length > 4000 || (productId !== undefined && typeof productId !== 'string')) return sendError(reply, unreadable());
     const bought = await store.check({ receipt, ...(productId ? { productId } : {}) });
     const status = bought && (await settleStorePurchase(ctx.db, ctx.redis, bought, req.auth!.userId, prices(), new Date(ctx.now())));
+    if (status === 'paid') await acknowledge(store, { receipt, ...(productId ? { productId } : {}) });
     return status ? { status } : sendError(reply, new ApiError(400, 'invalid_receipt', '결제를 확인하지 못했어요.'));
   });
 
@@ -94,8 +101,13 @@ export function registerUsageRoutes(app: FastifyInstance, ctx: AppContext): void
       const asked = store.notified(req.body);
       if (!asked) continue;
       for (const one of asked) {
+        // 환불 알림은 우리가 아는 구매만 스토어에 묻는다.
+        if (one.voided && !(await ctx.db.select({ id: ticketPurchases.id }).from(ticketPurchases).where(eq(ticketPurchases.storeRef, one.receipt)).limit(1)).length) continue;
         const bought = await store.check(one);
-        if (bought) await settleStorePurchase(ctx.db, ctx.redis, bought, null, prices(), new Date(ctx.now()));
+        // 환불 목록에 아직 없으면 알림을 다시 받는다.
+        if (!bought && one.voided) return sendError(reply, new ApiError(503, 'not_yet', '결제를 확인하지 못했어요.'));
+        if (!bought) continue;
+        if ((await settleStorePurchase(ctx.db, ctx.redis, bought, null, prices(), new Date(ctx.now()))) === 'paid') await acknowledge(store, one);
       }
       return { ok: true };
     }

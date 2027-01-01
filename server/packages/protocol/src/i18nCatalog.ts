@@ -291,6 +291,7 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['이미 답했어요', 'Already answered', '回答済みです'],
   ['연락처는 10,000명까지 담을 수 있어요.', 'You can keep up to 10,000 contacts.', '連絡先は10,000人まで保存できます。'],
   ['연락처를 지웠어요', 'Contact deleted', '連絡先を削除しました'],
+  ['연락처를 지워서 전화를 걸지 않았어요.', 'The contact was deleted, so I didn’t place the call.', '連絡先が削除されたため、電話をかけませんでした。'],
   ['휴대폰에서 고친 뒤 다시 불러와 주세요.', 'Edit it on your phone, then import again.', '端末で直してから読み込み直してください。'],
   ['수준 값을 확인해 주세요.', 'Please check the level value.', 'レベルの値を確認してください。'],
   ['목소리를 고를 수 없어요.', 'The voice can’t be chosen.', '声を選べません。'],

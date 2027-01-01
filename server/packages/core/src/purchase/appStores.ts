@@ -74,9 +74,16 @@ export class PlayTicketStore implements AppTicketStore {
     if (!kind) return null;
     const got = await this.get(`products/${encodeURIComponent(productId!)}/tokens/${encodeURIComponent(receipt)}`);
     if (!got) return null;
+    if (typeof got.productId === 'string' && got.productId !== productId) return null;
     // 0 결제됨, 1 취소됨, 2 결제 대기.
     const state = got.purchaseState === 0 ? 'paid' : got.purchaseState === 1 ? 'refunded' : 'pending';
     return { store: 'play', ref: receipt, orderId: text(got.obfuscatedExternalAccountId), kind, state };
+  }
+
+  async acknowledge({ receipt, productId }: StoreReceipt): Promise<void> {
+    const url = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(this.o.packageName)}/purchases/products/${encodeURIComponent(productId ?? '')}/tokens/${encodeURIComponent(receipt)}:acknowledge`;
+    const res = await (this.o.fetchFn ?? fetch)(url, { method: 'POST', headers: { authorization: `Bearer ${await this.accessToken()}` }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!res.ok) throw new Error(`play_ack_failed ${res.status}`);
   }
 
   private async isVoided(token: string): Promise<boolean> {

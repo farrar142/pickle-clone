@@ -60,6 +60,8 @@ export interface AppTicketStore {
   productOf(kind: TicketKind): string;
   /** 스토어에 그런 구매가 없으면 null. 스토어에 닿지 못하면 던진다. */
   check(receipt: StoreReceipt): Promise<StorePurchase | null>;
+  /** 티켓을 준 구매를 스토어에 받았다고 알린다. 알리지 않으면 환불되는 스토어만 둔다. */
+  acknowledge?(receipt: StoreReceipt): Promise<void>;
   /** 스토어가 보낸 알림에서 다시 확인할 것을 꺼낸다. 이 스토어의 알림이 아니면 null. 알림의 내용은 믿지 않는다. */
   notified(body: unknown): StoreReceipt[] | null;
 }

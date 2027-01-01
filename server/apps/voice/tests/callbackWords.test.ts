@@ -18,4 +18,11 @@ describe('되걸기 표시는 통화 언어마다 선다', () => {
     expect(callbackWords(said(offer))).toBe('');
     expect(callbackWords(said(offer), [1])).toBe('');
   });
+
+  it.each([
+    'お電話いただきありがとうございます', 'I will call again tomorrow.', 'Thank you for your call. Call again anytime.', 'Can I call back later?',
+    'Sizi sonra arayabilir miyim?', 'Sizi geri arayabilir miyim?', '不用再打來了',
+  ])('되걸어 달라는 말이 아니다: %s', (text) => {
+    expect(callbackWords([{ speaker: 'other', text }])).toBe('');
+  });
 });

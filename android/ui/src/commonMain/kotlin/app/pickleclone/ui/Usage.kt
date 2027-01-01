@@ -143,7 +143,8 @@ class UsageUi(private val server: ProactiveServer, private val checkout: StoreCh
         val productId = order.productId
         if (productId != null && checkout != null) {
             // 창을 닫은 것은 실패가 아니다. 스토어의 오류는 구매 창이 알린다.
-            val bought = suspendCoroutine<StoreBought?> { done -> checkout.buy(productId, order.id) { done.resume(it) } } ?: return true
+            val owned = suspendCoroutine { done -> checkout.unfinished { done.resume(it) } }.firstOrNull { it.productId == productId }
+            val bought = owned ?: suspendCoroutine<StoreBought?> { done -> checkout.buy(productId, order.id) { done.resume(it) } } ?: return true
             if (!confirm(checkout, bought)) return false
             orders.remove(kind)
         }
