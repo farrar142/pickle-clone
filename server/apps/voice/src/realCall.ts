@@ -57,7 +57,7 @@ import { createOutboundGuard } from '@pickle/core/peer/speaker.js';
 import { openAnywhere } from '@pickle/core/purchase/vaultAnywhere.js';
 import { maskPressed } from './maskPressed.js';
 import { Ear, type Utterance } from './realEar.js';
-import { callbackWords, asksForNumber,
+import { callbackWords, asksForNumber, mentionsContact,
   ARS_MENU_MAX,
   asksToWait,
   asksWho,
@@ -158,7 +158,6 @@ const MODEL_DEADLINE_MS = 60_000;
 const MAX_QUESTIONS = 3;
 /** 못 알아들어 되묻는 말. 주인에게 옮겨 물을 것이 없다. */
 const NOT_HEARD = /여보세요|뭐라(고|구)|다시 (한 ?번 )?(말|얘기)|안 ?들(려|리)|^(네|예)\?$/;
-const CONTACT_WORDS = /번호|연락처|어디로|연락 ?(받|주|남)|남겨/;
 /** 피클에게 시키는 말(「물어봐 주세요」). 상대에게 그대로 말하지 않는다. */
 const ORDERS = /(물어|말해|전해|알려|확인해|해) ?(줘|주세요|봐|줄래)/;
 const RING_CHECK_MS = 1000;
@@ -1744,7 +1743,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
           // 분류하지 못했을 때만 낱말로 본다.
           // 분류가 그렇다고 해도 상대의 말에 번호·연락할 곳 이야기가 없으면 묻지 않은 것이다.
           const theirs = transcript.filter((l) => l.speaker === 'other').map((l) => l.text);
-          const asked = contact ? contact.numberAsked && theirs.some((t) => CONTACT_WORDS.test(t)) : theirs.some(asksForNumber);
+          const asked = contact ? contact.numberAsked && theirs.some(mentionsContact) : theirs.some(asksForNumber);
           if (isBookingKind(kind) && !myNumber && !confirmation.confirmed && asked) {
             result.numberAsked = true;
             // 옛 앱에서도 「안 된다고 했어요」로 보이지 않는다.

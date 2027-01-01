@@ -527,14 +527,22 @@ export class Confirmation {
   }
 }
 
+// 통화의 말은 주인이 고른 언어(ko·en·ja·zh-Hant·tr)로 받아 적힌다.
+
+/** 상대의 말에 번호·연락할 곳 이야기가 있다. 분류 모델의 「번호를 물었다」를 받을지 본다. */
+export const mentionsContact = (heard: string): boolean => /번호|연락처|어디로|연락 ?(받|주|남)|남겨|number|contact|reach (you|him|her|them)|番号|連絡|どこに|號碼|電話|聯絡|numara|iletişim|ulaş/i.test(heard);
+
 /** 상대가 주인의 연락처를 물었다. 예약 번호처럼 우리에게 알려 주는 번호는 아니다. */
-export const asksForNumber = (heard: string): boolean => /연락처|전화 ?번호|(핸드폰|휴대폰) ?번호|연락 ?(받으실|주실|드릴) 번호|번호(를)? ?(하나 )?(좀 )?(남겨|불러)/.test(heard);
+export const asksForNumber = (heard: string): boolean =>
+  /연락처|전화 ?번호|(핸드폰|휴대폰) ?번호|연락 ?(받으실|주실|드릴) 번호|번호(를)? ?(하나 )?(좀 )?(남겨|불러)|phone number|contact (number|details|info)|電話番号|連絡先|聯絡(電話|方式)|電話號碼|telefon numara|iletişim (numara|bilgi)/i.test(heard);
 
 /** 「다시 전화 주세요」. 상대가 걸겠다는 말과 고맙다는 인사는 아니다. */
-const CALL_BACK = /(전화|연락)(을|를)? ?(좀 )?(다시 )?(한 ?번 )?(더 )?(해 ?)?(주세요|주실|주시겠|주시길|주시면|주셔야|줘요|줘$|달라|부탁)|다시 (전화 |연락 )?(걸어|해) ?(주|달|줘)/;
+const CALL_BACK =
+  /(전화|연락)(을|를)? ?(좀 )?(다시 )?(한 ?번 )?(더 )?(해 ?)?(주세요|주실|주시겠|주시길|주시면|주셔야|줘요|줘$|달라|부탁)|다시 (전화 |연락 )?(걸어|해) ?(주|달|줘)|(?<!\b(we|i)(['’]ll| will) )(call|ring) (us |me )?back|give (us|me) a (call|ring) (back|again|later)|call (us )?(again|later)|(お電話|電話)(を)?(ください|下さい|いただ)|かけ直して(ください|下さい|いただ|もらえ|くれ)|(?<![會我].{0,4})((再|晚點|晚一點)(打|撥)|回(個)?電(話)?給)|(tekrar|geri|sonra) aray(ın|abilir mi)/i;
 /** 상대가 연락하겠다는 말. 분류 모델이 골라도 넣지 않는다. */
-const OFFERS_CONTACT = /(전화|연락|문자)[^.?!]{0,8}(드릴|드리겠|줄게|할게)|끊을게/;
-const ASKED_WHEN = /언제.{0,12}(전화|연락|걸)/;
+const OFFERS_CONTACT =
+  /(전화|연락|문자)[^.?!]{0,8}(드릴|드리겠|줄게|할게)|끊을게|(we|i)(['’]ll| will) (call|ring|text|contact|get back)|(連絡|電話)(し|いたし|差し上げ)ます|(我們?|我)會.{0,6}(回電|聯絡|打給)|(ben|biz) .{0,12}arar(ım|ız)/i;
+const ASKED_WHEN = /언제.{0,12}(전화|연락|걸)|when.{0,30}(call|ring)|いつ.{0,12}(電話|連絡|かけ)|(什麼時候|何時).{0,8}(打|聯絡|撥)|ne zaman.{0,20}ara/i;
 const CALLBACK_MAX = 200;
 
 /** 다시 연락해 달라는 상대의 말과, 언제 다시 걸지 물은 데 대한 답. 번호 꼴은 가린다. 없으면 빈 글. */
