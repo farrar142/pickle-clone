@@ -9,7 +9,7 @@ export function fakeRecord(o: { id: string; userId: string; keyId: string; kind?
 
 const fakeSigned = (body: object): SignedMessage => ({ body: Buffer.from(JSON.stringify(body)).toString('base64url'), sig: 'fake-sig' });
 
-type Method = keyof SecretVault;
+type Method = Exclude<keyof SecretVault, 'connected'>;
 
 /**
  * 값은 `put` 으로 (기록 id 또는 맡긴 값 id, field) 에 넣어 둔다. `calls` 에는 값이 남지 않는다.
