@@ -889,7 +889,7 @@
     <string name="call_muted_state">켜짐 · 내 말이 안 들려요</string>
     <string name="call_close">닫기</string>
     <string name="call_busy">지금은 통화 자리가 다 찼어요. 잠시 뒤에 다시 걸어 주세요</string>
-    <string name="call_practice_active">연습 전화 중에는 통화할 수 없어요</string>
+    <string name="call_practice_active">이미 통화 중이에요</string>
     <string name="call_rate_limited">잠시 뒤에 다시 걸어 주세요</string>
     <string name="call_mic_denied">마이크를 허용해야 통화할 수 있어요</string>
     <string name="call_open_settings">설정 열기</string>
