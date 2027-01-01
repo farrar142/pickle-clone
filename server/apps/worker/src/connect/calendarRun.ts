@@ -1,15 +1,19 @@
 // 캘린더에 실제로 쓰는 곳과, 카드 없이 할지 정하는 곳(명세 21 §7). 카드 없이 한 일은 「되돌리기」 카드를 남긴다.
 import { createHash, randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { connections, users, type pendingActions } from '@pickle/db';
 import { postMessage, requestDevice } from '@pickle/events';
-import { actionModes, CALENDAR_WRITE, type ActionKey, type ActionModes, type CalendarWriteParams, type CalendarWriteValues, type PendingActionState } from '@pickle/protocol';
+import { actionModes, CALENDAR_WRITE, OAUTH_PROVIDERS, type ConnectProvider, type ActionKey, type ActionModes, type CalendarWriteParams, type CalendarWriteValues, type PendingActionState } from '@pickle/protocol';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
-import { openGoogle, ConnectionClosed } from '@pickle/core/connect/google.js';
+import { openOAuth, ConnectionClosed } from '@pickle/core/connect/google.js';
 import { insertCalendarCard, READONLY_TEXT, type CalendarAddPayload, type CalendarKind, type PhoneTarget } from './calendarCard.js';
 import { DEVICE_NO_ANSWER_TEXT, DeviceCalendarSource, deviceDeps, sameEvent } from './deviceCalendar.js';
 import { googleCalendarWriter, type GoogleChange } from './googleCalendar.js';
+import { outlookCalendarWriter } from './outlook.js';
+import { providerOf } from './sources.js';
 
+export const GOOGLE_NAME = 'Google 캘린더';
+export const OUTLOOK_NAME = 'Outlook 캘린더';
 export const EXPIRED_TEXT = '시간이 지나 닫았어요';
 export const FAILED_TEXT = '넣지 못했어요';
 export const UNDONE_TEXT = '되돌렸어요';
@@ -32,10 +36,32 @@ export interface Outcome {
   text: string;
 }
 
+/** 캘린더를 켠 구글·Microsoft 연결. 먼저 연결한 것부터. `name` 은 카드에 보이는 말이고, 계정이 둘 이상이면 주소를 붙인다. */
+export async function calendarConnections(deps: FeatureDeps, userId: string): Promise<Array<{ id: string; provider: ConnectProvider; email: string; name: string }>> {
+  const rows = await deps.db
+    .select({ id: connections.id, provider: connections.provider, email: connections.accountEmail })
+    .from(connections)
+    .where(and(eq(connections.userId, userId), inArray(connections.provider, [...OAUTH_PROVIDERS]), eq(connections.status, 'connected'), eq(connections.calendarOn, true)))
+    .orderBy(connections.createdAt);
+  return rows.map((r) => {
+    const name = r.provider === 'microsoft' ? OUTLOOK_NAME : GOOGLE_NAME;
+    return { ...r, name: rows.length > 1 ? `${name} · ${r.email}` : name };
+  });
+}
+
+/** 일정을 넣을 연결. [said] 에 계정 주소나 서비스 이름이 있으면 그것, 아니면 먼저 연결한 것. */
+export async function calendarConnection(deps: FeatureDeps, userId: string, said?: string): Promise<string | null> {
+  const rows = await calendarConnections(deps, userId);
+  const words = said?.toLowerCase() ?? '';
+  const provider = /outlook|microsoft|아웃룩|마이크로소프트/.test(words) ? 'microsoft' : /google|구글/.test(words) ? 'google' : null;
+  return (rows.find((r) => words.includes(r.email.toLowerCase())) ?? rows.find((r) => r.provider === provider) ?? rows[0])?.id ?? null;
+}
+
 export async function openWriter(deps: FeatureDeps, userId: string, connectionId: string, context: string) {
-  if (!deps.connect.google) throw new ConnectionClosed('error');
-  const call = await openGoogle(deps, { userId, connectionId, context });
-  return googleCalendarWriter(deps.connect.google.calendarUrl, call);
+  const provider = await providerOf(deps, { userId, connectionId, context });
+  const [url, writer] = provider === 'microsoft' ? [deps.connect.microsoft?.graphUrl, outlookCalendarWriter] : [deps.connect.google?.calendarUrl, googleCalendarWriter];
+  if (!url) throw new ConnectionClosed('error');
+  return writer(url, await openOAuth(deps, { userId, connectionId, context }));
 }
 
 /** 휴대폰에 쓰라고 시킨다. 답이 없으면 다시 누를 수 있고, 앱은 [actionId] 로 두 번 쓰지 않는다. */

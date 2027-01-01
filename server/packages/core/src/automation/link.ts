@@ -1,19 +1,18 @@
 // 연결 마무리(connect.complete)·끊기(connect.disconnect)·request_connection 도구·정리(명세 06 §4·§5).
-import { randomInt } from 'node:crypto';
 import { and, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { automations, connectFlows, connections, memories, memorySources, pendingActions, cards, schedules, syncJobs, vaultKeys, phonebookEntries, phonebookSyncs } from '@pickle/db';
 import { connectionToolSet, readerProviders, type AgentCall } from '@pickle/agent';
 import { hasCalendarDevice, missingConnection, patchCardTx, postMessage, publishEnvelope, triggerOf, type Envelope } from '@pickle/events';
 import { itemBindBytes, VaultError, verifyVaultSignature, type VaultRecord } from '@pickle/vault';
-import { NAVER_SITE, GOOGLE_CALENDAR_SCOPE, GOOGLE_MAIL_SCOPE, GOOGLE_MAIL_WRITE_SCOPE, GOOGLE_SCOPES, NAVER_FLOW, readScopes, unreadScopes, type ConnectionFailedReason, type ConnectProvider, type ConnectTarget, type NaverFlowPayload, type PatchOp } from '@pickle/protocol';
+import { NAVER_SITE, GOOGLE_CALENDAR_SCOPE, GOOGLE_DRIVE_SCOPE, GOOGLE_MAIL_SCOPE, GOOGLE_MAIL_WRITE_SCOPE, GOOGLE_SCOPES, hasMicrosoftScope, isOAuthProvider, MICROSOFT_CALENDAR_SCOPE, MICROSOFT_MAIL_SCOPES, NAVER_FLOW, OAUTH_PROVIDERS, readScopes, unreadScopes, type ConnectionFailedReason, type ConnectProvider, type ConnectTarget, type NaverFlowPayload, type OAuthProvider, type PatchOp } from '@pickle/protocol';
 import type { ConnectJob } from '@pickle/queues';
 import { pauseAutomation } from './engine.js';
 import { isKorean } from '../base/phonebook.js';
 import { dropStalePending, makePending, takePending } from './made.js';
 import type { FeatureDeps, WorkerFeature } from '../base/feature.js';
 import { emit } from '../connect/events.js';
-import { accountOf, ConnectionClosed, exchangeCode, GOOGLE_SITE, revokeGoogle, revokeToken, type TokenAnswer } from '../connect/google.js';
-import { NODE_FLOW, nodeGoogle } from '../connect/node.js';
+import { accountFrom, accountOf, ConnectionClosed, exchangeCode, oauthApp, recordName, OAUTH_SITES, revokeGoogle, revokeToken, type TokenAnswer } from '../connect/google.js';
+import { NODE_FLOW, nodeOAuth } from '../connect/node.js';
 import { ImapError, imapLogin, nodeNaver, openAppPassword } from '../connect/imap.js';
 import { markReconnect, offerConnectCard } from '../connect/reconnect.js';
 import { connectedServices } from '../connect/state.js';
@@ -24,10 +23,7 @@ type Connection = typeof connections.$inferSelect;
 /** 「끊는중」이 이보다 오래 남으면 다시 넣는다. */
 export const DISCONNECT_RETRY_MS = 60_000;
 /** 제공자의 연결이 만드는 기억의 출처. */
-const MEMORY_SOURCES: Record<ConnectProvider, string[]> = { google: ['gmail', 'calendar'], naver: ['naver'] };
-const NAME_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-const recordName = (): string => `CONN_${Array.from({ length: 8 }, () => NAME_CHARS[randomInt(NAME_CHARS.length)]).join('')}`;
-
+const MEMORY_SOURCES: Record<ConnectProvider, string[]> = { google: ['gmail', 'calendar'], microsoft: ['outlook', 'calendar'], naver: ['naver'] };
 const ACCESS_OFF_TEXT = '접근이 꺼져 있어 연결하지 못했어요. 앱을 연 뒤 다시 연결해 주세요.';
 const FAILED_TEXT: Record<ConnectProvider, Partial<Record<ConnectionFailedReason, string>> & { failed: string }> = {
   google: {
@@ -36,6 +32,13 @@ const FAILED_TEXT: Record<ConnectProvider, Partial<Record<ConnectionFailedReason
     wrong_account: '처음 연결한 계정으로만 다시 연결할 수 있어요. 원래 계정을 골라 주세요.',
     access_off: ACCESS_OFF_TEXT,
     failed: '구글 연결을 마치지 못했어요. 처음부터 다시 해 주세요.',
+  },
+  microsoft: {
+    no_scope: '요청한 권한을 모두 허용하지 않아 연결하지 않았어요.',
+    in_use: '이 Microsoft 계정은 다른 사용자에게 연결돼 있어요.',
+    wrong_account: '처음 연결한 계정으로만 다시 연결할 수 있어요. 원래 계정을 골라 주세요.',
+    access_off: ACCESS_OFF_TEXT,
+    failed: 'Microsoft 연결을 마치지 못했어요. 처음부터 다시 해 주세요.',
   },
   naver: {
     in_use: '이 네이버 메일은 다른 사용자에게 연결돼 있어요.',
@@ -54,11 +57,13 @@ export const CARD: Record<ConnectTarget, { title: string; body: string; buttonLa
   'device-calendar': { title: '휴대폰 캘린더 연결', body: '연결하면 이 휴대폰의 일정을 보고, 승인한 것을 만들고 바꿔요.', buttonLabel: '휴대폰 캘린더 연결' },
   phonebook: { title: '주소록 연결', body: '연결하면 이름으로 번호를 찾아 전화를 걸어요.', buttonLabel: '주소록 연결' },
   google: { title: '구글 연결이 필요해요', body: '연결하면 메일을 읽고, 승인한 일정을 캘린더에 넣을 수 있어요.', buttonLabel: '구글 연결' },
+  microsoft: { title: 'Microsoft 연결이 필요해요', body: '연결하면 메일을 읽고, 승인한 일정을 캘린더에 넣을 수 있어요.', buttonLabel: 'Microsoft 연결' },
   naver: { title: '네이버 메일 연결이 필요해요', body: '연결하면 메일을 읽을 수 있어요.', buttonLabel: '네이버 메일 연결' },
 };
 /** 저장된 사람이 있을 때 연결 카드를 띄워 주는 말. 「전화 연결해 줘」는 아니다. 한국어가 아닌 말은 모델의 판단에 맡긴다. */
 const ASKS_PHONEBOOK = /(?:연락처|주소록|전화번호부)[^.!?\n]{0,12}?(?:연결|연동|동기화)|(?:연결|연동|동기화)[^.!?\n]{0,8}(?:연락처|주소록)|(?:연락처|주소록|전화번호부)\s*(?:를|을|도)?\s*(?:좀\s*)?(?:가져[오와]|불러\s*[오와])/;
 const asksPhonebook = (said: string): boolean => !isKorean(said) || ASKS_PHONEBOOK.test(said.replace(/전화\s*(?:로\s*)?연결/g, ''));
+const MICROSOFT_REVOKE_TEXT = '연결은 끊었어요. Microsoft 에 남은 권한은 Microsoft 계정의 앱 권한에서 직접 지워 주세요.';
 const REVOKE_GUIDE_TEXT = '연결은 끊었어요. 구글에 남은 권한은 구글 계정의 「타사 앱 및 서비스」에서 직접 지워 주세요.';
 
 class Rejected extends Error {
@@ -140,24 +145,38 @@ async function discardUnused(deps: FeatureDeps, accountKey: string, grant: Grant
   if (!used) await grant.discard();
 }
 
-async function save(deps: FeatureDeps, flow: { userId: string; connectionId: string | null }, grant: Grant): Promise<Connection> {
+/** 허락받은 것과, 연결이 끝나려면 받아야 하는 것을 다 받았는가. */
+function grantedOf(provider: OAuthProvider, scopes: string[]) {
+  if (provider === 'microsoft') {
+    const mail = MICROSOFT_MAIL_SCOPES.every((s) => hasMicrosoftScope(scopes, s));
+    const calendar = hasMicrosoftScope(scopes, MICROSOFT_CALENDAR_SCOPE);
+    return { complete: mail && calendar, granted: { mail, mailWrite: mail, calendar, drive: undefined as boolean | undefined } };
+  }
+  const mailWrite = scopes.includes(GOOGLE_MAIL_WRITE_SCOPE);
+  return {
+    // `openid`·`email` 은 계정을 읽은 것으로 안다.
+    complete: GOOGLE_SCOPES.every((s) => !s.startsWith('https://') || scopes.includes(s)),
+    granted: { mail: mailWrite || scopes.includes(GOOGLE_MAIL_SCOPE), mailWrite, calendar: scopes.includes(GOOGLE_CALENDAR_SCOPE), drive: scopes.includes(GOOGLE_DRIVE_SCOPE) || undefined },
+  };
+}
+
+async function save(deps: FeatureDeps, flow: { userId: string; connectionId: string | null }, provider: OAuthProvider, grant: Grant): Promise<Connection> {
   const { userId } = flow;
   const { account, scopes } = grant;
   if (!account) throw new Rejected('failed');
-  const accountKey = `google:${account.sub}`;
-  const mailWrite = scopes.includes(GOOGLE_MAIL_WRITE_SCOPE);
-  const granted = { mail: mailWrite || scopes.includes(GOOGLE_MAIL_SCOPE), mailWrite, calendar: scopes.includes(GOOGLE_CALENDAR_SCOPE) };
+  const accountKey = `${provider}:${account.sub}`;
+  const { complete, granted } = grantedOf(provider, scopes);
   try {
     const [existing] = await deps.db.select().from(connections).where(eq(connections.accountKey, accountKey)).limit(1);
     if (existing && existing.userId !== userId) throw new Rejected('in_use');
     if (flow.connectionId && existing?.id !== flow.connectionId) throw new Rejected('wrong_account');
     if (existing?.status === 'disconnecting') throw new Rejected('failed');
-    // 요청한 것을 다 받아야 연결이 끝난다. `openid`·`email` 은 계정을 읽은 것으로 안다.
-    if (GOOGLE_SCOPES.some((s) => s.startsWith('https://') && !scopes.includes(s))) throw new Rejected('no_scope');
+    // 요청한 것을 다 받아야 연결이 끝난다.
+    if (!complete) throw new Rejected('no_scope');
     if (!grant.lasting) throw new Rejected('failed');
     const record = await grant.keep();
     // 전에 받지 못한 쪽을 이번에 받았으면 켜고, 사용자가 끈 쪽은 끈 채로 둔다.
-    const before = existing?.granted as { mail: boolean; calendar: boolean } | null | undefined;
+    const before = existing?.granted as { mail: boolean; calendar: boolean; drive?: boolean } | null | undefined;
     const values = {
       accountEmail: account.email,
       granted,
@@ -165,12 +184,13 @@ async function save(deps: FeatureDeps, flow: { userId: string; connectionId: str
       status: 'connected' as const,
       mailOn: granted.mail && (before?.mail ? existing!.mailOn : true),
       calendarOn: granted.calendar && (before?.calendar ? existing!.calendarOn : true),
+      driveOn: !!granted.drive && (before?.drive ? existing!.driveOn : true),
       // 옛 허락으로 읽은 몫을 적어 둔다. 새로 허락한 쪽은 안 읽은 것으로 남는다.
       ...(existing ? { cursors: { ...(existing.cursors as object | null), read: readScopes(existing.cursors, before) } } : {}),
     };
     const [row] = existing
       ? await deps.db.update(connections).set(values).where(and(eq(connections.id, existing.id), ne(connections.status, 'disconnecting'))).returning()
-      : await deps.db.insert(connections).values({ ...values, userId, provider: 'google', accountKey }).onConflictDoNothing({ target: connections.accountKey }).returning();
+      : await deps.db.insert(connections).values({ ...values, userId, provider, accountKey }).onConflictDoNothing({ target: connections.accountKey }).returning();
     if (!row) throw new Rejected('failed');
     return row;
   } catch (e) {
@@ -180,7 +200,7 @@ async function save(deps: FeatureDeps, flow: { userId: string; connectionId: str
 }
 
 /** 토큰을 직접 받아 refresh token 을 금고에 봉한다. */
-async function exchangedGrant(deps: FeatureDeps, userId: string, answer: TokenAnswer): Promise<Grant> {
+async function exchangedGrant(deps: FeatureDeps, userId: string, provider: OAuthProvider, answer: TokenAnswer): Promise<Grant> {
   return {
     account: accountOf(answer.idToken),
     scopes: answer.scopes,
@@ -189,26 +209,28 @@ async function exchangedGrant(deps: FeatureDeps, userId: string, answer: TokenAn
       const [key] = await deps.db.select({ keyId: vaultKeys.keyId }).from(vaultKeys).where(eq(vaultKeys.userId, userId)).limit(1);
       if (!key || !deps.vault) throw new Rejected('failed');
       try {
-        return (await deps.vault.store({ userId, keyId: key.keyId, name: recordName(), sites: [GOOGLE_SITE], value: answer.refreshToken!, context: '구글 연결' })).record;
+        return (await deps.vault.store({ userId, keyId: key.keyId, name: recordName(), sites: [OAUTH_SITES[provider]], value: answer.refreshToken!, context: `${PROVIDER_LABEL[provider]} 연결` })).record;
       } catch (e) {
         throw new Rejected(e instanceof VaultError && e.code === 'delegation_absent' ? 'access_off' : 'failed');
       }
     },
-    discard: () => revokeToken(deps.connect.google!, answer.refreshToken ?? answer.accessToken),
+    discard: () => revokeToken(oauthApp(deps.connect, provider)!, answer.refreshToken ?? answer.accessToken),
   };
 }
 
 /** 노드가 승인 코드를 바꿔 토큰을 든다. 여기에는 공개하기로 한 값만 온다. */
-async function nodeGrant(deps: FeatureDeps, flow: { userId: string; state: string }, code: string): Promise<Grant> {
-  const node = nodeGoogle(deps.connect.google, deps.vault);
+const PROVIDER_LABEL: Record<OAuthProvider, string> = { google: '구글', microsoft: 'Microsoft' };
+
+async function nodeGrant(deps: FeatureDeps, flow: { userId: string; state: string }, provider: OAuthProvider, code: string): Promise<Grant> {
+  const node = nodeOAuth(deps.connect, provider, deps.vault);
   if (!node) throw new Rejected('failed');
-  const call = { userId: flow.userId, definitions: node.definitions, context: '구글 연결' };
+  const call = { userId: flow.userId, definitions: node.definitions, context: `${PROVIDER_LABEL[provider]} 연결` };
   const { record, public: open } = await node.connected.oauthComplete({ ...call, state: flow.state, code, client: node.client }).catch((e: unknown) => {
     throw new Rejected(e instanceof VaultError && e.code === 'delegation_absent' ? 'access_off' : 'failed');
   });
-  const { token, id_token_claims: claims, has_refresh_token: lasting } = open as { token?: { scope?: unknown }; id_token_claims?: { sub?: unknown; email?: unknown }; has_refresh_token?: unknown };
+  const { token, id_token_claims: claims, has_refresh_token: lasting } = open as { token?: { scope?: unknown }; id_token_claims?: { sub?: unknown; email?: unknown; preferred_username?: unknown }; has_refresh_token?: unknown };
   return {
-    account: typeof claims?.sub === 'string' && typeof claims.email === 'string' ? { sub: claims.sub, email: claims.email } : null,
+    account: accountFrom(claims),
     scopes: typeof token?.scope === 'string' ? token.scope.split(' ') : [],
     lasting: lasting === true,
     keep: async () => record,
@@ -271,17 +293,18 @@ async function saveNaver(deps: FeatureDeps, flow: { userId: string; connectionId
   return row;
 }
 
-async function saveGoogle(deps: FeatureDeps, flow: { userId: string; state: string; connectionId: string | null; codeVerifier: string }, code: string): Promise<Connection> {
-  if (!deps.connect.google) throw new Rejected('failed');
-  const grant = flow.codeVerifier === NODE_FLOW ? await nodeGrant(deps, flow, code) : await exchangedGrant(deps, flow.userId, await exchangeCode(deps.connect.google, code, flow.codeVerifier));
-  return save(deps, flow, grant);
+async function saveOAuth(deps: FeatureDeps, flow: { userId: string; state: string; connectionId: string | null; codeVerifier: string }, provider: OAuthProvider, code: string): Promise<Connection> {
+  const app = oauthApp(deps.connect, provider);
+  if (!app) throw new Rejected('failed');
+  const grant = flow.codeVerifier === NODE_FLOW ? await nodeGrant(deps, flow, provider, code) : await exchangedGrant(deps, flow.userId, provider, await exchangeCode(app, code, flow.codeVerifier));
+  return save(deps, flow, provider, grant);
 }
 
 function connectedText(row: Connection): string {
   const unread = unreadScopes(row);
   const reading = unread.mail ? (unread.calendar ? ' 메일과 일정을 읽고 있어요.' : ' 메일을 읽고 있어요.') : unread.calendar ? ' 일정을 읽고 있어요.' : '';
   if (row.provider === 'naver') return `${row.accountEmail} 네이버 메일을 연결했어요.${reading}`;
-  return `${row.accountEmail} 구글 계정을 연결했어요.${reading}`;
+  return `${row.accountEmail} ${row.provider === 'microsoft' ? 'Microsoft' : '구글'} 계정을 연결했어요.${reading}`;
 }
 
 /** 연결을 만든 뒤: 알리고, 연결 카드를 닫고, 밀린 일을 잇고, 첫 읽기를 줄 세운다. */
@@ -348,9 +371,9 @@ async function complete(deps: FeatureDeps, job: Job<'complete'>): Promise<void> 
   });
   if (!flow) return;
   // 네이버 흐름은 동의 화면이 없어 `code` 에 주소와 봉한 기록이 있다(api 의 `/v1/connections/naver`).
-  const provider: ConnectProvider = flow.appChallenge === NAVER_FLOW ? 'naver' : 'google';
+  const provider: ConnectProvider = flow.appChallenge === NAVER_FLOW ? 'naver' : flow.provider;
   try {
-    const row = provider === 'naver' ? await saveNaver(deps, flow, JSON.parse(flow.code!) as NaverFlowPayload) : await saveGoogle(deps, flow, flow.code!);
+    const row = provider === 'naver' ? await saveNaver(deps, flow, JSON.parse(flow.code!) as NaverFlowPayload) : await saveOAuth(deps, flow, provider, flow.code!);
     await linked(deps, job.userId, provider, row, flow.state);
   } catch (e) {
     const reason = e instanceof Rejected ? e.reason : 'failed';
@@ -379,12 +402,12 @@ async function disconnect(deps: FeatureDeps, job: Job<'disconnect'>): Promise<vo
   if (row.provider === 'google' && deps.connect.google && row.keyRecord) {
     revoked = await revokeGoogle(deps, row, '구글 연결 끊기').catch(() => false);
   }
-  const [other] = await deps.db.select({ id: connections.id }).from(connections).where(and(eq(connections.userId, job.userId), eq(connections.provider, 'google'), ne(connections.id, row.id))).limit(1);
-  // 일정 카드는 그 연결의 것. 남은 구글 연결이 없으면 모두.
-  // 마지막 구글 연결이면 연결이 적히지 않은 넣기 카드도 닫는다. 휴대폰에 쓰는 고치기·지우기 카드는 둔다.
+  const [other] = await deps.db.select({ id: connections.id }).from(connections).where(and(eq(connections.userId, job.userId), inArray(connections.provider, [...OAUTH_PROVIDERS]), ne(connections.id, row.id))).limit(1);
+  // 일정 카드는 그 연결의 것. 남은 메일·일정 계정이 없으면 모두.
+  // 마지막 계정이면 연결이 적히지 않은 넣기 카드도 닫는다. 휴대폰에 쓰는 고치기·지우기 카드는 둔다.
   const cardsOfThis = other
     ? sql`${pendingActions.payload}->>'connectionId' = ${row.id}`
-    : row.provider === 'google'
+    : isOAuthProvider(row.provider)
       ? sql`(${pendingActions.kind} = 'calendar_add' OR ${pendingActions.payload} ? 'connectionId')`
       : sql`false`;
   await closeActions(deps, job.userId, and(inArray(pendingActions.kind, ['calendar_add', 'calendar_change', 'calendar_delete', 'mail_change', 'mail_send']), inArray(pendingActions.state, ['open', 'failed']), cardsOfThis), { state: 'expired', statusText: '연결을 끊어 닫았어요', wipe: true });
@@ -416,7 +439,7 @@ async function disconnect(deps: FeatureDeps, job: Job<'disconnect'>): Promise<vo
   });
   await emit(deps, job.userId, 'connection.updated', { connectionId: row.id });
   if (job.deleteMemories) await emit(deps, job.userId, 'memory.updated', {});
-  const guide = row.provider === 'naver' ? NAVER_GUIDE_TEXT : revoked ? null : REVOKE_GUIDE_TEXT;
+  const guide = row.provider === 'naver' ? NAVER_GUIDE_TEXT : row.provider === 'microsoft' ? MICROSOFT_REVOKE_TEXT : revoked ? null : REVOKE_GUIDE_TEXT;
   if (guide) await say(deps, job.userId, guide, `disconnect:${row.id}`);
 }
 
@@ -433,9 +456,9 @@ async function sweep(deps: FeatureDeps): Promise<void> {
   const expired = await deps.db.delete(connectFlows).where(lt(connectFlows.expiresAt, now)).returning();
   for (const flow of expired) {
     // 동의까지 하고 끝나지 않은 것만 말로 알린다. 동의 화면을 닫고 만 것은 이벤트로 끝낸다.
-    const provider: ConnectProvider = flow.appChallenge === NAVER_FLOW ? 'naver' : 'google';
+    const provider: ConnectProvider = flow.appChallenge === NAVER_FLOW ? 'naver' : flow.provider;
     if (flow.code !== null || flow.codeVerifier === '') await fail(deps, flow.userId, provider, 'failed', flow.state);
-    else await emit(deps, flow.userId, 'connection.failed', { provider: 'google', reason: 'failed' });
+    else await emit(deps, flow.userId, 'connection.failed', { provider, reason: 'failed' });
   }
 
   // 새 암호화 키를 만들면 옛 연결 정보는 열 수 없다.
@@ -460,7 +483,10 @@ export const linkFeature: WorkerFeature = {
     const offered: ConnectTarget[] = [];
     const phone = await hasCalendarDevice(deps.db, ctx.userId);
     if (readerProviders(deps.router, ctx.userId, deps.connect.personalDataProviders).length > 0) {
-      if (deps.connect.google && !(have.mail && have.calendar)) offered.push('google');
+      if (!(have.mail && have.calendar)) {
+        if (deps.connect.google) offered.push('google');
+        if (deps.connect.microsoft) offered.push('microsoft');
+      }
       const [naver] = await deps.db.select({ id: connections.id }).from(connections).where(and(eq(connections.userId, ctx.userId), eq(connections.provider, 'naver'))).limit(1);
       if (!naver) offered.push('naver');
       if (!phone) offered.push('device-calendar');
@@ -478,7 +504,7 @@ export const linkFeature: WorkerFeature = {
       plain: true,
       guides: [
         ...guides,
-        ...(offered.includes('google') ? ['메일이나 일정을 지금 봐야 하는 부탁인데 그것이 연결돼 있지 않으면 request_connection 을 부른다. 지켜보거나 되풀이해 달라는 부탁은 create_automation 만 부른다(연결 카드는 서버가 띄운다).'] : []),
+        ...(offered.includes('google') || offered.includes('microsoft') ? ['메일이나 일정을 지금 봐야 하는 부탁인데 그것이 연결돼 있지 않으면 request_connection 을 부른다. 지켜보거나 되풀이해 달라는 부탁은 create_automation 만 부른다(연결 카드는 서버가 띄운다).'] : []),
         ...(offered.includes('naver') ? ['사용자가 네이버 메일을 말했는데 네이버 메일이 연결돼 있지 않으면 request_connection 을 provider=naver 로 부른다.'] : []),
         ...(offered.includes('phonebook')
           ? [havePeople
@@ -504,12 +530,12 @@ export const linkFeature: WorkerFeature = {
           : calendar
           ? input.provider === 'device'
             ? ['device-calendar']
-            : input.provider === 'google'
-              ? ['google']
+            : input.provider === 'google' || input.provider === 'microsoft'
+              ? [input.provider]
               : have.calendar || phone
                 ? []
-                : offered.filter((p) => p === 'google' || p === 'device-calendar')
-          : [input.provider === 'naver' ? 'naver' : (offered.find((p) => p === 'google' || p === 'naver') ?? 'google')];
+                : offered.filter((p) => p === 'google' || p === 'microsoft' || p === 'device-calendar')
+          : [input.provider === 'naver' || input.provider === 'microsoft' ? input.provider : (offered.find((p) => p === 'google' || p === 'microsoft' || p === 'naver') ?? 'google')];
         const cards = wanted.filter((p) => offered.includes(p));
         if (cards.length === 0) return calls.map((call) => ({ call, ok: false, text: '지금 띄울 수 있는 연결 카드가 아니다.' }));
         for (const provider of cards) await offerConnectCard(deps, { userId: ctx.userId, messageId: ctx.messageId, provider, card: CARD[provider] });

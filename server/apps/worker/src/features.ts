@@ -22,6 +22,7 @@ import { imageFeature } from '@pickle/core/media/imageTools.js';
 import { rewindFeature } from '@pickle/core/chat/rewindTools.js';
 import { mcpFeature } from '@pickle/core/mcp/tools.js';
 import { financeFeature } from '@pickle/core/connect/finance/feature.js';
+import { driveFeature } from '@pickle/core/connect/driveTools.js';
 import { phoneToolsFeature } from './chat/phoneTools.js';
 import { partnerFeature } from '@pickle/core/partners/feature.js';
 import { travelFeature } from '@pickle/core/travel/feature.js';
@@ -45,4 +46,4 @@ export const FEATURES: readonly WorkerFeature[] = [
 ];
 
 /** 명세 18 의 도구. 연결 설정과 상관없이 늘 올리고, 도구마다 자기 조건이 안 맞으면 null 을 낸다. */
-export const TOOL_FEATURES: readonly WorkerFeature[] = [documentFeature, imageFeature, rewindFeature, mcpFeature, diaryFeature, profileFeature, phoneToolsFeature, partnerFeature, financeFeature, travelFeature];
+export const TOOL_FEATURES: readonly WorkerFeature[] = [documentFeature, imageFeature, rewindFeature, mcpFeature, diaryFeature, profileFeature, phoneToolsFeature, partnerFeature, financeFeature, driveFeature, travelFeature];

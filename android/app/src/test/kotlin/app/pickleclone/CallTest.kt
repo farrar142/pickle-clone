@@ -24,8 +24,13 @@ import app.pickleclone.protocol.ApiErrorBody
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.CallJoin
 import app.pickleclone.protocol.ServerEvent
+import app.pickleclone.ui.call.CallEntry
 import app.pickleclone.ui.call.CallHost
+import app.pickleclone.ui.call.CollapsedCallCard
+import app.pickleclone.ui.call.LocalCall
+import androidx.compose.runtime.CompositionLocalProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -164,6 +169,15 @@ class CallTest {
             calls.start("삐뺘")
         }
         rule.onNodeWithText("삐뺘").assertExists()
+    }
+
+    @Test
+    fun 접은_카드는_펼치기_단추로_다시_연다() {
+        calls.start("삐뺘")
+        rule.setContent { PickleTheme { CompositionLocalProvider(LocalCall provides CallEntry(calls, now = { 130_000 }) { null }) { CollapsedCallCard() } } }
+        rule.runOnIdle { calls.collapse() }
+        rule.onNodeWithText("펼치기").performClick()
+        rule.runOnIdle { assertFalse(calls.state.value!!.collapsed) }
     }
 
     @Test

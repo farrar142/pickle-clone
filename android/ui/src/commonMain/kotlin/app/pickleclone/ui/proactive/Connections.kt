@@ -5,6 +5,7 @@ import app.pickleclone.designsystem.PickleField
 import app.pickleclone.protocol.McpServer
 import app.pickleclone.protocol.features
 import app.pickleclone.protocol.mcpServers
+import app.pickleclone.ui.resources.connect_reads_microsoft
 import app.pickleclone.ui.resources.mcp_user_add
 import app.pickleclone.ui.resources.mcp_user_say
 import app.pickleclone.ui.resources.connect_search
@@ -93,6 +94,7 @@ import app.pickleclone.ui.resources.connect_disconnect
 import app.pickleclone.ui.resources.connect_disconnect_chat_stays
 import app.pickleclone.ui.resources.connect_disconnect_confirm
 import app.pickleclone.ui.resources.connect_halted
+import app.pickleclone.ui.resources.connect_drive
 import app.pickleclone.ui.resources.connect_mail
 import app.pickleclone.ui.resources.connect_not_granted
 import app.pickleclone.ui.resources.connect_read_stopped
@@ -100,6 +102,7 @@ import app.pickleclone.ui.resources.connect_reading
 import app.pickleclone.ui.resources.connect_reads_google
 import app.pickleclone.ui.resources.connect_reads_naver
 import app.pickleclone.ui.resources.connect_reconnect_calendar
+import app.pickleclone.ui.resources.connect_reconnect_drive
 import app.pickleclone.ui.resources.connect_reconnect_mail
 import app.pickleclone.ui.resources.connect_reconnect_stopped
 import app.pickleclone.ui.resources.connect_row_naver
@@ -185,7 +188,7 @@ fun ConnectSection(vault: Vault, naverReady: Boolean = NAVER_CONNECT_READY, othe
         for (connection in shown.connections) {
             ConnectionRow(server, connection, shown.connections.filter { it.provider == connection.provider }.map { it.id }, naverReady, onReconnect = { onOpen(consentPage(connection.provider, connection.id, connection.accountEmail)) }) { attempt++ }
         }
-        val addable = shown.available.filter { it == ConnectRequest.GOOGLE || (naverReady && it == ConnectRequest.NAVER) }
+        val addable = shown.available.filter { it == ConnectRequest.GOOGLE || it == ConnectRequest.MICROSOFT || (naverReady && it == ConnectRequest.NAVER) }
         if (addable.isNotEmpty() || userServers || requests) AddConnection(vault, addable, shown.connections, mcp.takeIf { userServers }, requests, { attempt++ }) { onOpen(consentPage(it)) }
     }
 }
@@ -232,7 +235,13 @@ private fun AddConnection(vault: Vault, providers: List<String>, connected: List
                 }
                 ListRow(
                     name,
-                    detail = stringResource(if (provider == ConnectRequest.GOOGLE) Res.string.connect_reads_google else Res.string.connect_reads_naver),
+                    detail = stringResource(
+                        when (provider) {
+                            ConnectRequest.GOOGLE -> Res.string.connect_reads_google
+                            ConnectRequest.MICROSOFT -> Res.string.connect_reads_microsoft
+                            else -> Res.string.connect_reads_naver
+                        },
+                    ),
                     onClick = {
                         choosing = false
                         onPick(provider)
@@ -344,6 +353,8 @@ private fun ConnectionRow(server: ProactiveServer, connection: Connection, sameS
         val sides = listOfNotNull(
             Triple(Res.string.connect_mail, connection.mailOn, connection.granted?.mail),
             if (naver) null else Triple(Res.string.connect_calendar, connection.calendarOn, connection.granted?.calendar),
+            // 드라이브를 켠 서버만 값을 준다.
+            connection.granted?.drive?.let { Triple(Res.string.connect_drive, connection.driveOn, it) },
         )
         val denied = sides.filter { (label, _, granted) -> granted == false || label in refused }.map { it.first }
         val again = (reconnect || denied.isNotEmpty()) && (!naver || naverReady)
@@ -351,6 +362,7 @@ private fun ConnectionRow(server: ProactiveServer, connection: Connection, sameS
             val why = when {
                 Res.string.connect_calendar in denied -> Res.string.connect_reconnect_calendar
                 Res.string.connect_mail in denied -> Res.string.connect_reconnect_mail
+                Res.string.connect_drive in denied -> Res.string.connect_reconnect_drive
                 else -> Res.string.connect_reconnect_stopped
             }
             ErrorBox(stringResource(why), side)
@@ -371,7 +383,11 @@ private fun ConnectionRow(server: ProactiveServer, connection: Connection, sameS
                     on && note == null,
                     { next ->
                         run(onRefused = { refused = refused + label }) {
-                            if (label == Res.string.connect_mail) server.api.switchConnection(it, connection.id, mailOn = next) else server.api.switchConnection(it, connection.id, calendarOn = next)
+                            when (label) {
+                                Res.string.connect_mail -> server.api.switchConnection(it, connection.id, mailOn = next)
+                                Res.string.connect_drive -> server.api.switchConnection(it, connection.id, driveOn = next)
+                                else -> server.api.switchConnection(it, connection.id, calendarOn = next)
+                            }
                         }
                     },
                     detail = note,
@@ -384,7 +400,7 @@ private fun ConnectionRow(server: ProactiveServer, connection: Connection, sameS
             PeerShareRow(share, !busy, side) { next -> run { server.api.setPeerShare(it, connection.id, next) } }
         }
         // 옛 서버는 동작별 설정을 주지 않는다.
-        val actions = (if (connection.mailOn && !naver) MAIL_ACTION_MODES else emptyList()) + (if (connection.calendarOn) CALENDAR_ACTIONS else emptyList())
+        val actions = (if (connection.mailOn && !naver) MAIL_ACTION_MODES else emptyList()) + (if (connection.calendarOn) CALENDAR_ACTIONS else emptyList()) + (if (connection.driveOn) DRIVE_ACTIONS else emptyList())
         connection.actions?.takeIf { actions.isNotEmpty() && !reconnect }?.let { modes ->
             ActionModeRows(modes, actions, !busy, side) { action, mode -> run { server.api.setActionMode(it, connection.id, action, mode) } }
         }

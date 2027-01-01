@@ -218,6 +218,7 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.androidx.core)
     implementation(libs.androidx.browser)
+    implementation(libs.play.services.location)
     // 연락처 QR: 찍기(Play 서비스)와 그리기.
     implementation(libs.play.services.code.scanner)
     implementation(libs.zxing.core)
@@ -228,6 +229,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     // 통화의 실시간 소리(명세 07).
     implementation(libs.livekit.android)
+    implementation(libs.androidx.core.telecom)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

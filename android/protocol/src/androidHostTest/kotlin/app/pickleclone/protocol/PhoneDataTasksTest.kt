@@ -14,6 +14,7 @@ private class FakePhone : PhoneDataStore {
     val calls = mutableListOf<String>()
     var granted = true
     var device: Long? = null
+    var here: PhoneLocation? = PhoneLocation(37.5, 127.0, 20.0)
     var file: File? = null
     override var enabled: Set<String> = PHONE_KINDS.toSet()
     override var appTime: String? = null
@@ -24,6 +25,7 @@ private class FakePhone : PhoneDataStore {
         return PhoneItems(List(3) { PhoneItem("$it", "곡 $it") })
     }
     override suspend fun deviceScreenMillis() = device
+    override suspend fun location() = here
     override suspend fun photos(ids: List<String>): List<PickedFile> {
         calls += "photos $ids"
         val made = File.createTempFile("photo", ".jpg").apply { writeText("jpeg") }
@@ -54,6 +56,32 @@ class PhoneDataTasksTest {
 
     private fun run(kind: String, json: String, tasks: Map<String, DeviceTask> = tasks()) = runBlocking {
         tasks.getValue(kind).run(params(json)).let { "${it.ok} ${it.result ?: ""}".trim() }
+    }
+
+    @Test
+    fun 같은_곳의_같은_일은_되풀이해_알리지_않는다() {
+        var kept: String? = null
+        val reports = LocationReports({ kept }, { kept = it }, { now })
+        val home = PhoneLocation(37.5, 127.0)
+        assertEquals(LOCATION_ARRIVE, reports.event(home, LOCATION_ARRIVE))
+        assertEquals(LOCATION_LEAVE, reports.event(home, LOCATION_LEAVE))
+        assertEquals(LOCATION_MOVE, reports.event(PhoneLocation(37.501, 127.0), LOCATION_ARRIVE))
+        assertEquals(LOCATION_ARRIVE, reports.event(PhoneLocation(37.6, 127.0), LOCATION_ARRIVE))
+        now += 8 * 24 * 60 * 60_000L
+        assertEquals(LOCATION_ARRIVE, reports.event(home, LOCATION_ARRIVE))
+        assertEquals(LOCATION_LEAVE to false, fenceStep(exited = true, arrived = true))
+        assertEquals(LOCATION_MOVE to false, fenceStep(exited = true, arrived = false))
+        assertEquals(LOCATION_ARRIVE to true, fenceStep(exited = false, arrived = false))
+        assertEquals(null to true, fenceStep(exited = false, arrived = true))
+    }
+
+    @Test
+    fun 켠_위치는_좌표로_답하고_알_수_없거나_끄면_주지_않는다() {
+        assertEquals("""true {"lat":37.5,"lng":127.0,"accuracy":20.0}""", run(PHONE_READ, """{"kind":"location"}"""))
+        phone.here = null
+        assertEquals("""false {"reason":"unavailable"}""", run(PHONE_READ, """{"kind":"location"}"""))
+        phone.enabled = emptySet()
+        assertEquals("""false {"reason":"off"}""", run(PHONE_READ, """{"kind":"location"}"""))
     }
 
     @Test

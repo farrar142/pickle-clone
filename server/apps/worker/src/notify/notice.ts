@@ -1,13 +1,16 @@
 import { and, eq, isNull, lt, or } from 'drizzle-orm';
 import { contacts, pickles, users, vaultKeys, type Db } from '@pickle/db';
-import { birthdaysDue, isGone, peerAlias, pendingFriendRequests, transferTakenAt } from '@pickle/events';
+import { birthdaysDue, isGone, peerAlias, pendingFriendRequests, phoneKinds, postMessage, transferTakenAt } from '@pickle/events';
+import { DEFAULT_TIME_ZONE, PHONE_LOCATION_BACKGROUND } from '@pickle/protocol';
 import type { NoticeJob } from '@pickle/queues';
 import type { Redis } from 'ioredis';
 import type { PushSender } from '@pickle/core/notify/push.js';
+import { isQuiet } from '@pickle/core/notify/quiet.js';
 
 /** api 가 값을 꺼내기 전에 맡긴 일. 꺼내지 않고 끝난 요청이면 아무것도 하지 않고, 던지면 큐가 다시 한다. */
 export async function runNoticeJob(o: { db: Db; redis: Redis; push?: PushSender }, job: NoticeJob): Promise<void> {
   if (job.kind === 'friend') return friendNotice(o, job);
+  if (job.kind === 'location') return nearbyTalk(o, job);
   if (job.kind === 'login') return o.push?.sendNotice?.(job.userId, { type: 'login_request', title: '새 기기에서 로그인하려고 해요' }, { ttlMs: 10 * 60_000 });
   if (job.kind === 'new_login') return o.push?.sendNotice?.(job.userId, { type: 'new_login', title: '전화번호로 새로 로그인했어요' });
   const at = await transferTakenAt(o.redis, job.userId, job.requestId);
@@ -20,6 +23,23 @@ export async function runNoticeJob(o: { db: Db; redis: Redis; push?: PushSender 
     .update(vaultKeys)
     .set({ takenByModel: job.model, takenAt })
     .where(and(eq(vaultKeys.userId, job.userId), eq(vaultKeys.keyId, job.keyId), or(isNull(vaultKeys.takenAt), lt(vaultKeys.takenAt, takenAt))));
+}
+
+const NEARBY_TEXT = {
+  arrive: '도착했네요. 근처에서 필요한 게 있으면 말해 주세요.',
+  leave: '이제 출발하네요. 가는 길이 필요하면 말해 주세요.',
+  move: '멀리 왔네요. 이 근처에서 필요한 게 있으면 말해 주세요.',
+} as const;
+
+/** 장소 도착·출발과 먼 이동 때 거는 말(명세 21 §16.29). 조용한 시간에는 알림 없이 대화에만 남긴다. */
+async function nearbyTalk(o: { db: Db; redis: Redis; push?: PushSender }, job: Extract<NoticeJob, { kind: 'location' }>): Promise<void> {
+  const [me] = await o.db.select({ timezone: users.timezone, quietOn: users.quietOn, quietFrom: users.quietFrom, quietTo: users.quietTo }).from(users).where(eq(users.id, job.userId));
+  // 그 사이에 껐으면 말하지 않는다.
+  if (!me || !(await phoneKinds(o.db, job.userId)).has(PHONE_LOCATION_BACKGROUND)) return;
+  const text = NEARBY_TEXT[job.event];
+  const posted = await postMessage(o.db, o.redis, { userId: job.userId, role: 'pickle', kind: 'text', body: { text }, clientId: `nearby:${job.at}` });
+  if (!posted.created || isQuiet(new Date(job.at), me.timezone ?? DEFAULT_TIME_ZONE, me)) return;
+  await o.push?.sendNotice?.(job.userId, { type: 'nearby', title: text });
 }
 
 /** 이미 알린 생일을 적어 두는 시간. 하루가 지나면 다시 걸리지 않는다. */

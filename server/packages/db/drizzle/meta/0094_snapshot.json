@@ -1,5 +1,5 @@
 {
-  "id": "52af5bca-a46a-49b6-a361-23e62d2b5e3f",
+  "id": "7901d90c-97f5-40a8-8ebc-b45a70ce8ba8",
   "prevId": "5f522c14-6443-4c0c-9f5f-7616f6858198",
   "version": "7",
   "dialect": "postgresql",
@@ -3470,7 +3470,7 @@
       "checkConstraints": {
         "friend_requests_state_check": {
           "name": "friend_requests_state_check",
-          "value": "\"friend_requests\".\"state\" IN ('pending', 'accepted', 'declined', 'withdrawn')"
+          "value": "\"friend_requests\".\"state\" IN ('pending', 'accepted', 'declined')"
         },
         "friend_requests_self_check": {
           "name": "friend_requests_self_check",
@@ -7799,7 +7799,7 @@
       "checkConstraints": {
         "phone_data_devices_kind_check": {
           "name": "phone_data_devices_kind_check",
-          "value": "\"phone_data_devices\".\"kind\" IN ('alarm', 'reminders', 'photos', 'music', 'steps', 'screen_time')"
+          "value": "\"phone_data_devices\".\"kind\" IN ('alarm', 'reminders', 'photos', 'music', 'steps', 'screen_time', 'location', 'location_background')"
         }
       },
       "isRLSEnabled": false
@@ -11178,6 +11178,114 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.user_locations": {
+      "name": "user_locations",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "device_id": {
+          "name": "device_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'location'"
+        },
+        "lat": {
+          "name": "lat",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "lng": {
+          "name": "lng",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "accuracy": {
+          "name": "accuracy",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "at": {
+          "name": "at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "spoken_lat": {
+          "name": "spoken_lat",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "spoken_lng": {
+          "name": "spoken_lng",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "spoken_at": {
+          "name": "spoken_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "user_locations_user_id_users_id_fk": {
+          "name": "user_locations_user_id_users_id_fk",
+          "tableFrom": "user_locations",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "user_locations_device_id_kind_phone_data_devices_device_id_kind_fk": {
+          "name": "user_locations_device_id_kind_phone_data_devices_device_id_kind_fk",
+          "tableFrom": "user_locations",
+          "tableTo": "phone_data_devices",
+          "columnsFrom": [
+            "device_id",
+            "kind"
+          ],
+          "columnsTo": [
+            "device_id",
+            "kind"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "user_locations_kind_check": {
+          "name": "user_locations_kind_check",
+          "value": "\"user_locations\".\"kind\" = 'location'"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.user_phone": {
       "name": "user_phone",
       "schema": "",
@@ -11319,18 +11427,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": true
-        },
-        "suggest_me": {
-          "name": "suggest_me",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "birthday_visible": {
-          "name": "birthday_visible",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
         },
         "notify_chat": {
           "name": "notify_chat",

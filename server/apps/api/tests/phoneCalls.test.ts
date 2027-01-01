@@ -1,9 +1,9 @@
 // 연습 전화 API 와 허락 카드(명세 07 §8·§13).
 import { eq, ne } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { calls, cards, messages, pendingActions, phoneCalls, phoneLines, phoneQuestions } from '@pickle/db';
+import { calls, cards, messages, pendingActions, phoneCalls, phoneLines, phoneQuestions, schedules } from '@pickle/db';
 import { activateCall, insertCard, insertPhoneQuestionCard, insertRealPhoneCallCard, postMessage } from '@pickle/events';
-import { loadCallSettings, PHONE_CALL_CARD_REF, type PhoneCallStatus } from '@pickle/protocol';
+import { loadCallSettings, PHONE_CALL_CARD_REF, WAKE_CALL_TITLE, type PhoneCallStatus } from '@pickle/protocol';
 import { LoopbackTransport, StubVoiceGateway } from '@pickle/voice/testing';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 
@@ -172,6 +172,21 @@ describe('연습 전화 API', () => {
     const late = await phone(me.id, 'completed', { createdAt: at(1), calledAt: at(2) });
     const list = (await me.call('GET', '/v1/phone-calls')).json().phoneCalls as Array<{ id: string; calledAt: string | null }>;
     expect(list.map((p) => [p.id, p.calledAt])).toEqual([[early.id, at(10).toISOString()], [queued.id, null], [late.id, at(2).toISOString()]]);
+  });
+
+  it('본인에게 거는 정해 둔 전화는 승인하면 걸지 않고 예약을 만든다', async () => {
+    const me = await user();
+    const { phoneId, actionId } = await withCard(me.id);
+    await h.t.db.update(phoneCalls).set({ label: '나', purpose: '일어날 시간이에요', terms: { wake: true } }).where(eq(phoneCalls.id, phoneId));
+    const rule = { every: 'daily', time: '07:00' };
+    await h.t.db.update(pendingActions).set({ payload: { phoneCallId: phoneId, repeat: rule } }).where(eq(pendingActions.id, actionId));
+    phoneJobs.length = 0;
+    expect((await me.call('POST', `/v1/actions/${actionId}/approve`, { version: 0 })).statusCode).toBe(204);
+    const [made] = await h.t.db.select().from(schedules).where(eq(schedules.userId, me.id));
+    expect(made).toMatchObject({ title: WAKE_CALL_TITLE, rule, target: { call: { practice: true, values: { purpose: '일어날 시간이에요', terms: { wake: true } } } } });
+    expect((await me.call('GET', '/v1/phone-calls')).json().phoneCalls).toEqual([]);
+    expect(phoneJobs).toEqual([]);
+    expect((await card(actionId)).status).toBe('done');
   });
 
   it('목록·이름·삭제: 삭제하면 말·조건·카드의 행을 지운다', async () => {

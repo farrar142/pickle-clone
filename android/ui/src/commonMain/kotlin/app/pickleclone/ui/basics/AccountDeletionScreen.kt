@@ -35,6 +35,7 @@ import app.pickleclone.designsystem.SectionTitle
 import app.pickleclone.designsystem.Text
 import app.pickleclone.protocol.AccountDeletionPreview
 import app.pickleclone.ui.LocalAccountDeletion
+import app.pickleclone.ui.resources.deletion_revoke_microsoft
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.account_sign_in_again
 import app.pickleclone.ui.resources.deletion_confirm
@@ -106,6 +107,7 @@ fun AccountDeletionScreen() {
         if (p.connections.isNotEmpty()) {
             SectionTitle(stringResource(Res.string.deletion_revoke_title))
             if ("google" in p.connections) body(stringResource(Res.string.deletion_revoke_google))
+            if ("microsoft" in p.connections) body(stringResource(Res.string.deletion_revoke_microsoft))
             if ("naver" in p.connections) body(stringResource(Res.string.deletion_revoke_naver))
         }
         val name = p.pickleName

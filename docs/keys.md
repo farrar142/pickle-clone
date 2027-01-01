@@ -94,8 +94,20 @@ GEMINI_API_KEY=AIza-fake-0000
 3. 「Google Auth Platform」 → 「Branding」에서 앱 이름과 연락 메일을 적는다(「Get started」).
 4. 「Audience」: 「External」. 게시 상태가 「Testing」이면 「Test users」에 적은 계정만 연결되고, **연결이 7일 뒤 끊긴다**([문서](https://support.google.com/cloud/answer/15549945)). 게시(In production)하고 검증을 받지 않으면 경고 화면이 뜨고 새 사용자 수가 100명까지다.
 5. 「Data Access」에서 범위를 더한다: `openid`, `email`, `https://www.googleapis.com/auth/gmail.readonly`, `https://www.googleapis.com/auth/calendar.events.owned`. 메일 읽기 범위를 여럿에게 열려면 구글의 검증이 필요하다.
+    - 드라이브 연결을 켜려면(`.env` 의 `GOOGLE_DRIVE_ENABLED=1`) Google Drive API 를 켜고 `https://www.googleapis.com/auth/drive` 범위를 더한다. 여럿에게 열려면 이 범위도 구글의 검증이 필요하다.
 6. 「Clients」 → 「Create client」 → 「Web application」. 「Authorized redirect URIs」에 `<서버의 https 주소>/connect/google/callback` 을 넣는다. `http` 와 숫자 IP 주소는 `localhost` 만 된다([문서](https://support.google.com/cloud/answer/15549257)).
 7. 「Client secret」은 만들 때 한 번만 전부 보인다. `.env` 의 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` 에 넣는다.
+
+### Microsoft Entra(Outlook 메일·캘린더 연결)
+
+비밀번호 보관소와 `CONNECTIONS_ENABLED=1` 이 함께 필요하다.
+
+1. [Microsoft Entra 관리 센터](https://entra.microsoft.com/) → 「App registrations」 → 「New registration」.
+2. 「Supported account types」: 개인 Microsoft 계정까지 받으려면 「Accounts in any organizational directory and personal Microsoft accounts」.
+3. 「Redirect URI」: 플랫폼 「Web」, 값 `<서버의 https 주소>/connect/microsoft/callback`.
+4. 「API permissions」 → 「Add a permission」 → 「Microsoft Graph」 → 「Delegated permissions」: `openid`, `email`, `profile`, `offline_access`, `Mail.ReadWrite`, `Mail.Send`, `Calendars.ReadWrite`, `MailboxSettings.ReadWrite`. 조직 계정은 관리자의 동의가 필요할 수 있다.
+5. 「Certificates & secrets」 → 「New client secret」. 값은 만들 때 한 번만 보이고 기한이 있다.
+6. `.env` 에 `MICROSOFT_CLIENT_ID`(Overview 의 「Application (client) ID」), `MICROSOFT_CLIENT_SECRET` 을 넣는다. `MICROSOFT_AUTH_URL`·`MICROSOFT_TOKEN_URL`·`GRAPH_API_URL` 은 비우면 Microsoft 의 주소다.
 
 ### Firebase(푸시 알림)
 

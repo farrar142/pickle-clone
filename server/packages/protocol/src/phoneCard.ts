@@ -199,9 +199,9 @@ export function realPhoneResultText(kind: PhoneCallKind | null, result: PhoneRes
 }
 
 /** 전화 기록 목록의 짧은 결과. 말할 것이 없으면 null. */
-export function phoneResultLabel(p: { kind: PhoneCallKind | null; status: PhoneCallStatus; result: PhoneResult | null; answered: boolean }): string | null {
-  if (p.status === 'no_answer') return '안 받음';
-  if (p.status === 'declined') return '거절';
+export function phoneResultLabel(p: { kind: PhoneCallKind | null; status: PhoneCallStatus; result: PhoneResult | null; answered: boolean; busy?: boolean }): string | null {
+  if (p.status === 'no_answer') return '응답 없음';
+  if (p.status === 'declined') return p.busy ? '통화 중이라 못 받음' : '안 받음';
   if (p.status === 'cancelled') return '취소';
   if (p.status === 'failed') return p.answered ? '중간에 끊김' : null;
   if (p.status !== 'completed' || !p.result) return null;

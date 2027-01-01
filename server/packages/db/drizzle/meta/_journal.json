@@ -663,8 +663,29 @@
     {
       "idx": 94,
       "version": "7",
-      "when": 1798799084302,
-      "tag": "0094_friend_discovery",
+      "when": 1798799259810,
+      "tag": "0094_user_location",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1798800207477,
+      "tag": "0095_drive_switch",
+      "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1798801046408,
+      "tag": "0096_microsoft_connection",
+      "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1798804380071,
+      "tag": "0097_friend_discovery",
       "breakpoints": true
     }
   ]

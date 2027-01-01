@@ -179,7 +179,8 @@ describe('발신', () => {
   });
 
   it.each([
-    [{ kind: 'declined' }, { status: 'declined' }],
+    [{ kind: 'declined' }, { status: 'declined', outcome: null }],
+    [{ kind: 'declined', busy: true }, { status: 'declined', outcome: 'busy' }],
     [{ kind: 'failed', reason: 'auth' }, { status: 'failed', outcome: null }],
     [{ kind: 'failed', reason: 'unknown_number' }, { status: 'failed', outcome: 'wrong_number' }],
   ] as const)('%o', async (result, expected) => {

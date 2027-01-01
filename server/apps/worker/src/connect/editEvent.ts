@@ -1,12 +1,10 @@
-// change_event·delete_event·respond_invite: 연결한 Google 캘린더와 휴대폰 캘린더에서 서버가 일정을 찾는다(명세 15 §7, 21 §7).
-import { and, eq } from 'drizzle-orm';
-import { connections } from '@pickle/db';
+// change_event·delete_event·respond_invite: 연결한 Google·Outlook 캘린더와 휴대폰 캘린더에서 서버가 일정을 찾는다(명세 15 §7, 21 §7).
 import { hasCalendarDevice, postMessage } from '@pickle/events';
 import { instantOf, wallTime, type CalendarWriteValues } from '@pickle/protocol';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { attendeeList, resolveAttendees, variants } from './attendees.js';
 import { googleTimes, NOT_QUOTED_TEXT, oneLine, PLACE_MAX, quoted, READONLY_TEXT, shiftRule, TITLE_MAX, timeZoneOf, wall, whenText, writeValues, type Made, type ProposedEvent } from './calendarCard.js';
-import { modeOf, openWriter, saidNow, seeded, settle, type LatestSaid, type Plan, type Settled } from './calendarRun.js';
+import { calendarConnections, GOOGLE_NAME, modeOf, openWriter, saidNow, seeded, settle, type LatestSaid, type Plan, type Settled } from './calendarRun.js';
 import { DEVICE_FAILED_TEXT, DEVICE_NO_ANSWER_TEXT, DeviceCalendarSource, DeviceUnread, matches, sameEvent, wordsOf, type PhoneEvent } from './deviceCalendar.js';
 import { agreesOnWhen, searchInQuote } from './evidence.js';
 import type { GoogleBody, GoogleChange, GoogleEventFull } from './googleCalendar.js';
@@ -96,6 +94,8 @@ interface Target {
   ev: CalendarEvent;
   /** 구글이면 연결, 아니면 휴대폰이다. */
   connectionId?: string;
+  /** 카드에 보이는 캘린더 이름. */
+  calendarName?: string;
   phone?: PhoneEvent;
 }
 
@@ -112,16 +112,11 @@ async function search(deps: FeatureDeps, userId: string, s: Search, timeZone: st
   const range = rangeOf(deps, s, timeZone);
   const words = wordsOf(s.query);
   const out: Found = { targets: [], deviceId: null, series: false, unread: null };
-  const rows = await deps.db
-    .select({ id: connections.id })
-    .from(connections)
-    .where(and(eq(connections.userId, userId), eq(connections.provider, 'google'), eq(connections.status, 'connected'), eq(connections.calendarOn, true)))
-    .orderBy(connections.createdAt);
-  for (const { id } of rows) {
+  for (const { id, name } of await calendarConnections(deps, userId)) {
     try {
       const source = await openCalendarSource(deps, { userId, connectionId: id, context: '일정 찾기' });
       const events = await source.list({ ...range, text: s.query || undefined, limit: 50, timeZone });
-      out.targets.push(...events.filter((ev) => matches(ev, words)).map((ev) => ({ ev, connectionId: id })));
+      out.targets.push(...events.filter((ev) => matches(ev, words)).map((ev) => ({ ev, connectionId: id, calendarName: name })));
     } catch (e) {
       console.warn('[worker] 일정 찾기 실패', { error: (e as Error).name });
       out.unread = UNREAD_TEXT;
@@ -157,7 +152,7 @@ function rowsOf(deps: FeatureDeps, d: Draft, recurring: boolean): Plan['rows'] {
   const year = deps.now().getUTCFullYear();
   const { old, next, target } = d;
   return [
-    { label: '캘린더', value: target.phone?.raw.calendar ?? 'Google 캘린더' },
+    { label: '캘린더', value: target.phone?.raw.calendar ?? target.calendarName ?? GOOGLE_NAME },
     line('제목', old.title, next.title),
     line('시각', whenText(old, year), whenText(next, year)),
     ...(old.place || next.place ? [line('장소', old.place ?? '없음', next.place ?? '없음')] : []),

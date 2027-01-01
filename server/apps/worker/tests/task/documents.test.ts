@@ -183,4 +183,39 @@ describe('문서 도구', () => {
     await (await loadTaskTools(features, { userId, taskId })).run({ id: 'r', name: 'read_document', input: { id: row!.id } });
     expect((await e.t.db.select().from(tasks).where(eq(tasks.id, taskId)))[0]!.tainted).toBe(true);
   });
+
+  it('첨부한 파일은 새 파일로 고치고 원래 파일은 두며, 못 찾는 글은 파일을 남기지 않는다', async () => {
+    const userId = await newSettingUser(e);
+    const editing = (async (_: unknown, init?: RequestInit) => {
+      const { file, edits } = JSON.parse(String(init!.body)) as { file: string; edits: Array<{ find: string; replace: string }> };
+      const text = Buffer.from(file, 'base64').toString();
+      if (!text.includes(edits[0]!.find)) return Response.json({ failed: 'not_found', at: 1 });
+      return new Response(new TextEncoder().encode(text.replace(edits[0]!.find, edits[0]!.replace)), { headers: { 'content-type': 'application/octet-stream' } });
+    }) as typeof fetch;
+    const attach = async (name: string) => {
+      const objectKey = `test/${userId}/${name}`;
+      await store.put(objectKey, new TextEncoder().encode('회의는 3시'), 'application/octet-stream');
+      return (await e.t.db.insert(artifacts).values({ userId, name, mime: 'application/octet-stream', size: 1, objectKey, clientId: crypto.randomUUID() }).returning())[0]!;
+    };
+    const base = await attach('안내.hwpx');
+    const taskId = await newTask(userId);
+    const tools = await loadTaskTools({ list: [documentFeatureOf(ENV, editing)], deps }, { userId, taskId });
+    const call = (fileId: string, find: string) => ({ id: 'e', name: 'edit_document', input: { fileId, edits: [{ type: 'replace_text', find, replace: '4시' }] } });
+
+    expect(await tools.run(call(base.id, '없는 글'))).toMatchObject({ ok: false, label: '문서를 고치지 못했어요' });
+    expect(await tools.run(call((await attach('계약.pdf')).id, '3시'))).toMatchObject({ ok: false });
+    expect(await tools.run(call(base.id, '3시'))).toMatchObject({ ok: true, label: '문서를 고쳤어요' });
+    // 같은 작업을 다시 돌려도 한 벌이다.
+    expect(await tools.run(call(base.id, '3시'))).toMatchObject({ ok: true });
+
+    const all = await rows(userId);
+    const edited = all.filter((r) => r.taskId === taskId);
+    expect(edited.map((r) => r.name)).toEqual(['안내-2.hwpx']);
+    expect(edited[0]).toMatchObject({ tainted: true, mime: 'application/haansofthwpx' });
+    expect(new TextDecoder().decode((await store.get(edited[0]!.objectKey))!)).toBe('회의는 4시');
+    expect(new TextDecoder().decode((await store.get(base.objectKey))!)).toBe('회의는 3시');
+    expect((await e.t.db.select().from(tasks).where(eq(tasks.id, taskId)))[0]!.tainted).toBe(true);
+    const chat = await loadChatTools(features, { userId, messageId: crypto.randomUUID(), userText: '' });
+    expect(chat.guides.join('\n')).toContain(edited[0]!.id);
+  });
 });

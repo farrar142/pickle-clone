@@ -343,7 +343,7 @@ async function proposeOne(deps: FeatureDeps, o: Request): Promise<Made> {
   }
   if (!connection.canWrite) {
     if (!o.messageId) return say(NO_PERMISSION_CARD.title);
-    await offerConnectCard(deps, { userId: o.userId, messageId: o.messageId, provider: 'google', connectionId: connection.id, card: NO_PERMISSION_CARD });
+    await offerConnectCard(deps, { userId: o.userId, messageId: o.messageId, provider: connection.provider, connectionId: connection.id, card: NO_PERMISSION_CARD });
     return { ok: true, done: false, why: '권한이 더 필요하다. 다시 동의한 뒤에 다시 부탁해야 한다' };
   }
 

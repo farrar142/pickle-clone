@@ -34,6 +34,7 @@ import { NOT_IN_PHONEBOOK_TEXT, realPhoneTools } from './realPhoneTools.js';
 import { fireScheduledCalls, scheduleCall, WHEN_ERROR, whenOf } from './scheduledCall.js';
 import { phoneSecrets, SECRETS_ERROR, SECRETS_FALLBACK } from './phoneSecrets.js';
 import type { StoredCall } from '../schedule/storedCall.js';
+import { dialWake, isWakeCall, proposeWake, wakeRequest } from './wakeCall.js';
 import { notInPhonebookText, phonebookSource, pickPhonebookNumber, whichNumberText, type PickedNumber } from '../base/phonebook.js';
 
 export const DIALING_TEXT = '연습 전화를 걸게요. 직접 받아 주세요';
@@ -129,6 +130,8 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
 
   /** 도구 호출 하나. 만든 뒤 낼 고정 문구를 고른다. */
   async function place(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, inCall: { callId: string } | null): Promise<ChatToolResult> {
+    const wake = wakeRequest(call.input);
+    if (wake) return proposeWake(deps, ctx, call, wake, { real: null, enqueue }, inCall);
     const request = parsePhoneCall(call.input);
     if (!request) {
       return { call, ok: false, text: 'contact(상대)와 purpose(용건)가 필요하다. terms 는 date(YYYY-MM-DD)·time(HH:MM)·people(정수)·name(20자)만, disclose 는 짧은 글 5개까지이며 비밀번호·카드 번호는 넣지 않는다.', fallback: INVALID_TEXT };
@@ -201,8 +204,9 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
   }
 
   /** 정한 때가 된 전화의 카드를 올린다. 자율 수준과 상관없이 늘 카드다. 돌려주는 글은 채팅에 남길 말. */
-  async function fire(deps: FeatureDeps, userId: string, stored: StoredCall): Promise<string> {
+  async function fire(deps: FeatureDeps, userId: string, stored: StoredCall, since: Date): Promise<string> {
     if (stored.practice ? !on : !tools) return SCHEDULED_MODE_TEXT;
+    if (isWakeCall(stored)) return dialWake(deps, userId, stored, { real: stored.practice ? null : tools!.config, matchKey: tools?.matchKey, enqueue }, since);
     if (!stored.practice) return tools!.fire(deps, userId, stored);
     const values = stored.values as unknown as PracticeValues;
     const now = deps.now();
@@ -397,7 +401,7 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
 
     async sweep(deps) {
       await closeOtherMode(deps);
-      await fireScheduledCalls(deps, (userId, stored) => fire(deps, userId, stored), (stored) => (stored.practice ? PHONE_TITLE : REAL_PHONE_TITLE));
+      await fireScheduledCalls(deps, (userId, stored, since) => fire(deps, userId, stored, since), (stored) => (stored.practice ? PHONE_TITLE : REAL_PHONE_TITLE));
       const now = deps.now();
       const cards = await deps.db
         .select({ id: pendingActions.id, userId: pendingActions.userId, expiresAt: pendingActions.expiresAt, payload: pendingActions.payload })

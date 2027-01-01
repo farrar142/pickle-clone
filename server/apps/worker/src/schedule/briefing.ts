@@ -5,7 +5,7 @@ import { and, desc, eq, gt, inArray, isNull, lt, lte, ne, or, sql } from 'drizzl
 import { briefingToolSet, inLocale, material, nowLine, runReader, TURN_ON_BRIEFING, speechWord, type AgentCall } from '@pickle/agent';
 import { cards, connections, memories, pendingActions, peerErrands, peerProposals, peerQuestions, permissionRequests, pickles, scheduleRuns, schedules, users } from '@pickle/db';
 import { BRIEFING_DEFAULT_TIME, BRIEFING_TITLE, closeOpenOffers, createSchedule, insertCard, offerDeclined, ScheduleError, lockScheduleOwner, peerNameOf, publishEnvelope, UNFINISHED_RUNS, hasCalendarDevice, userLocale } from '@pickle/events';
-import { BRIEFING_CARD_REF, DEFAULT_TIME_ZONE, instantOf, nextOccurrence, parseScheduleRule, wallTime, type BriefingCardState, type BriefingInclude } from '@pickle/protocol';
+import { BRIEFING_CARD_REF, DEFAULT_TIME_ZONE, instantOf, isOAuthProvider, nextOccurrence, parseScheduleRule, wallTime, type BriefingCardState, type BriefingInclude } from '@pickle/protocol';
 import { heldBriefingLine, takeHeld } from '@pickle/core/notify/heldNotices.js';
 import { inBriefingWindow } from '@pickle/core/notify/quiet.js';
 import type { CalendarAddPayload } from '../connect/addEvent.js';
@@ -82,7 +82,7 @@ async function eachConnection<T>(deps: FeatureDeps, userId: string, on: 'mail' |
     .where(and(eq(connections.userId, userId), eq(connections.status, 'connected'), eq(on === 'mail' ? connections.mailOn : connections.calendarOn, true)));
   const out: Reading<T> = { items: [], locked: false, failed: false };
   for (const { id, provider } of rows) {
-    if (on === 'calendar' && provider !== 'google') continue;
+    if (on === 'calendar' && !isOAuthProvider(provider)) continue;
     try {
       out.items.push(...(await read(id)));
     } catch (e) {

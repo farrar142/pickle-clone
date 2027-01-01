@@ -38,7 +38,7 @@ export function registerPickleRoutes(app: FastifyInstance, ctx: AppContext): voi
 
   /** 통화 목소리(명세 07 §10). */
   app.get('/v1/pickle/voice', { preHandler: requireAuth(ctx) }, async (req): Promise<PickleVoices> => {
-    const list = await pickleVoices(ctx);
+    const list = await pickleVoices(ctx, req.auth!.userId);
     if (!list?.all.length) return { voices: [], voice: null };
     const voices = list.shown;
     const fallback = voices[0]?.id ?? null;
@@ -53,7 +53,7 @@ export function registerPickleRoutes(app: FastifyInstance, ctx: AppContext): voi
   });
 
   app.put('/v1/pickle/voice', { preHandler: requireAuth(ctx) }, async (req, reply) => {
-    const voices = (await pickleVoices(ctx))?.shown ?? [];
+    const voices = (await pickleVoices(ctx, req.auth!.userId))?.shown ?? [];
     if (!voices.length) return sendError(reply, new ApiError(404, 'not_found', '목소리를 고를 수 없어요.'));
     const voice = (req.body as { voice?: unknown } | null)?.voice;
     const picked = voices.find((v) => v.id === voice);

@@ -60,6 +60,7 @@ kotlin {
             implementation(libs.androidx.activity.compose)
             implementation(libs.zxing.core)
             implementation(libs.play.services.auth.api.phone)
+            implementation(libs.play.services.location)
             implementation(libs.androidx.browser)
             implementation(libs.androidx.camera.camera2)
             implementation(libs.androidx.camera.lifecycle)

@@ -1,4 +1,6 @@
 // 실제 전화의 통화 모델(명세 14 §8): 도구 다섯, 카드 값만 담은 맥락, 상대 말의 분류. 도구 실행과 판정은 voice 가 한다.
+import type { Locale } from '@pickle/protocol';
+import { speakLine } from './spokenLine.js';
 import { generateText, jsonSchema, Output, tool, type ModelMessage, type ToolSet } from 'ai';
 import { withModelPurpose } from './modelCall.js';
 import { noThinking } from './thinking.js';
@@ -83,6 +85,8 @@ const KIND_GUIDE: Record<RealCallKind, string> = {
 };
 
 export interface RealPhoneContextInput {
+  /** 사용자의 언어. */
+  locale?: Locale;
   pickleName: string;
   ownerName: string;
   /** 가게에 댈 예약자 이름. 예약·변경·취소만 온다. */
@@ -129,6 +133,7 @@ export function buildRealPhoneContext(i: RealPhoneContextInput): { system: strin
       '- 자동 안내에는 말하지 않고 send_dtmf 만 씁니다. 동의나 결제를 요구하는 메뉴는 누르지 않고 end_call(ars_failed) 를 부릅니다. 음성 사서함이면 말 없이 end_call(voicemail) 입니다.',
       '- 이 번호는 전화와 문자를 받지 못합니다. 상대가 이 번호로 연락하겠다고 하거나 문자를 달라고 하면 그 자리에서 「지금 전화드린 이 번호는 전화와 문자를 받지 못해요.」라고 바로잡습니다.',
       '- 상대가 알아보고 연락 주겠다고 하면 이 번호로는 받지 못한다고 말하고 「언제쯤 다시 전화드리면 될까요?」 하고 묻습니다. 답을 들으면 인사하고 end_call(not_done, agreed: unclear) 를 부릅니다.',
+      speakLine(i.locale),
       i.myNumber ? '' : `- 번호를 남겨 달라고 하거나 연락처를 물으면 「번호는 알려 드릴 수 없어요. 이 번호로는 연락을 받지 못해요.」라고 합니다. 다시 전화하겠다고 약속하지 않습니다.`,
       i.leaveNumber ? '- 남겨 달라는 주인의 번호는 통화를 마칠 때 서버가 말합니다. 상대가 먼저 묻지 않으면 say 에 번호를 적지 않습니다.' : '',
     ]

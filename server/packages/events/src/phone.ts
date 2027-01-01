@@ -29,8 +29,7 @@ import {
   isSecretFact,
   maskNumberLike,
   phoneSecretRows,
-  type PhoneSecret,
-} from '@pickle/protocol';
+  type PhoneSecret, type ScheduleRule } from '@pickle/protocol';
 import type { Envelope } from './bus.js';
 import { insertCard, patchCardTx } from './cards.js';
 
@@ -54,6 +53,8 @@ export async function phoneLimitReached(db: DbExecutor, userId: string, now: Dat
 /** `phone_call` 카드 행의 payload. */
 export interface PhoneCallPayload {
   phoneCallId: string;
+  /** 승인하면 걸지 않고 이 때로 예약을 만든다(본인에게 거는 정해 둔 전화). */
+  repeat?: ScheduleRule;
 }
 
 /**
@@ -139,12 +140,12 @@ export function phoneCardRows(v: PhoneCardValues): PhoneCallCardState['rows'] {
 }
 
 /** 허락을 기다리는 전화의 `phone-call-card@2`. 트랜잭션 안에서 부르고 발행은 커밋 뒤. */
-export async function insertPhoneCallCard(tx: DbExecutor, o: { userId: string; phoneCallId: string; values: PhoneCardValues; now: Date; body?: string; phonebook?: { entryId: string; number: string; source: string } }): Promise<Envelope[]> {
+export async function insertPhoneCallCard(tx: DbExecutor, o: { userId: string; phoneCallId: string; values?: PhoneCardValues; rows?: PhoneCallCardState['rows']; approveLabel?: string; repeat?: ScheduleRule; now: Date; body?: string; phonebook?: { entryId: string; number: string; source: string } }): Promise<Envelope[]> {
   const [action] = await tx
     .insert(pendingActions)
-    .values({ userId: o.userId, kind: 'phone_call', payload: { phoneCallId: o.phoneCallId, ...(o.phonebook ? { phonebookId: o.phonebook.entryId } : {}) }, expiresAt: new Date(o.now.getTime() + PHONE_CARD_TTL_MS) })
+    .values({ userId: o.userId, kind: 'phone_call', payload: { phoneCallId: o.phoneCallId, ...(o.phonebook ? { phonebookId: o.phonebook.entryId } : {}), ...(o.repeat ? { repeat: o.repeat } : {}) }, expiresAt: new Date(o.now.getTime() + PHONE_CARD_TTL_MS) })
     .returning({ id: pendingActions.id });
-  const state: PhoneCallCardState = { actionId: action!.id, version: 0, phoneCallId: o.phoneCallId, title: PHONE_CARD_TITLE, body: o.body ?? PHONE_CARD_BODY, rows: [...phoneCardRows(o.values), ...(o.phonebook ? [{ label: '번호', value: formatPhoneNumber(o.phonebook.number) }, { label: '출처', value: o.phonebook.source }] : [])], approveLabel: PHONE_APPROVE_LABEL, status: 'open', statusText: null };
+  const state: PhoneCallCardState = { actionId: action!.id, version: 0, phoneCallId: o.phoneCallId, title: PHONE_CARD_TITLE, body: o.body ?? PHONE_CARD_BODY, rows: o.rows ?? [...phoneCardRows(o.values!), ...(o.phonebook ? [{ label: '번호', value: formatPhoneNumber(o.phonebook.number) }, { label: '출처', value: o.phonebook.source }] : [])], approveLabel: o.approveLabel ?? PHONE_APPROVE_LABEL, status: 'open', statusText: null };
   return (await insertCard(tx, { userId: o.userId, actionId: action!.id, bundleRef: PHONE_CALL_CARD_REF, state })).envs;
 }
 

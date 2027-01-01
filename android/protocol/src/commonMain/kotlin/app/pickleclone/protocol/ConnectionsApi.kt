@@ -13,7 +13,7 @@ data class ConnectionSync(val status: String, val done: Int = 0, val total: Int 
 
 /** 동의 때 받은 쪽. */
 @Serializable
-data class Granted(val mail: Boolean, val calendar: Boolean)
+data class Granted(val mail: Boolean, val calendar: Boolean, val drive: Boolean? = null)
 
 /** [status] 는 `connected`·`reconnect`·`disconnecting`. [granted] 를 보내지 않는 서버에서는 null. */
 @Serializable
@@ -30,6 +30,7 @@ data class Connection(
     val peerShare: String? = null,
     /** 동작별 `allow`·`ask`(명세 21 §7). 옛 서버에서는 null. */
     val actions: Map<String, String>? = null,
+    val driveOn: Boolean = false,
 )
 
 /** 연결 기능이 꺼져 있으면 둘 다 빈 목록이다. [reader] 는 원문을 읽는 모델(`stub`·`local`·`gemini`·`anthropic`·`bridge`)이고, 알리지 않는 서버에서는 null. */
@@ -47,19 +48,19 @@ suspend fun PickleApi.connections(accessToken: String): ApiResult<Connections> =
     get("v1/connections", accessToken) { WireJson.decodeFromString<Connections>(it) }
 
 /** 열어야 하는 동의 주소. */
-suspend fun PickleApi.startGoogleConnect(accessToken: String, appChallenge: String, connectionId: String?, actionId: String?): ApiResult<String> {
+suspend fun PickleApi.startConnect(accessToken: String, provider: String, appChallenge: String, connectionId: String?, actionId: String?): ApiResult<String> {
     val body = buildJsonObject {
         put("appChallenge", appChallenge)
         connectionId?.let { put("connectionId", it) }
         actionId?.let { put("actionId", it) }
         platform?.let { put("platform", it) }
     }
-    return post("v1/connections/google/start", body.toString(), accessToken) { WireJson.decodeFromString<StartAnswer>(it).url }
+    return post("v1/connections/$provider/start", body.toString(), accessToken) { WireJson.decodeFromString<StartAnswer>(it).url }
 }
 
-suspend fun PickleApi.completeGoogleConnect(accessToken: String, ticket: String, appVerifier: String): ApiResult<Unit> {
+suspend fun PickleApi.completeConnect(accessToken: String, provider: String, ticket: String, appVerifier: String): ApiResult<Unit> {
     val body = buildJsonObject { put("ticket", ticket); put("appVerifier", appVerifier) }
-    return post("v1/connections/google/complete", body.toString(), accessToken) { }
+    return post("v1/connections/$provider/complete", body.toString(), accessToken) { }
 }
 
 suspend fun PickleApi.connectNaver(accessToken: String, email: String, record: JsonObject, bind: String, connectionId: String?, actionId: String?): ApiResult<Unit> {
@@ -78,10 +79,11 @@ suspend fun PickleApi.startNaverSetup(accessToken: String, actionId: String?): A
     return post("v1/connections/naver/setup", body.toString(), accessToken) { WireJson.decodeFromString<NaverSetupState>(it) }
 }
 
-suspend fun PickleApi.switchConnection(accessToken: String, id: String, mailOn: Boolean? = null, calendarOn: Boolean? = null): ApiResult<Unit> {
+suspend fun PickleApi.switchConnection(accessToken: String, id: String, mailOn: Boolean? = null, calendarOn: Boolean? = null, driveOn: Boolean? = null): ApiResult<Unit> {
     val body = buildJsonObject {
         mailOn?.let { put("mailOn", it) }
         calendarOn?.let { put("calendarOn", it) }
+        driveOn?.let { put("driveOn", it) }
     }
     return patch("v1/connections/$id", body.toString(), accessToken) { }
 }

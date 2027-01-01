@@ -364,7 +364,7 @@ FEEDBACK_EMAIL=<의견 받을 메일 주소>
 | 네이버 메일 | `NAVER_IMAP_HOST=imap.naver.com` | 네이버 IMAP | 가짜 메일 서버 |
 | 문자 | `SMS_PROVIDER` | 없음(직접 추가) | `stub`. 코드를 api 로그에 남긴다 |
 | [MCP](#mcp-서버-연결) | `MCP_SERVERS_FILE` | 원격 MCP 서버(Streamable HTTP) | 가짜 MCP 서버 둘(승인 화면 `127.0.0.1:55409`) |
-| 날씨·길 찾기·교통 | `WEATHER_PROVIDER`, `ROUTE_PROVIDER`, `MAP_PROVIDER`(`google`), `GOOGLE_MAPS_API_KEY` | Google Maps Platform(Geocoding, Weather, Routes, Static Maps) | 웹 검색. `stub` 을 적으면 시험용 결과 |
+| 날씨·길 찾기·교통 | `WEATHER_PROVIDER`, `ROUTE_PROVIDER`, `MAP_PROVIDER`, `PLACE_PROVIDER`(`google`), `GOOGLE_MAPS_API_KEY`, `TMAP_APP_KEY`(국내 길 찾기) | Google Maps Platform(Geocoding, Weather, Routes, Static Maps), TMAP(경로·대중교통·장소 검색) | 웹 검색. `stub` 을 적으면 시험용 결과 |
 | 그림 만들기 | `IMAGE_PROVIDER`, `IMAGE_API_KEY` | 없음(직접 추가) | `stub`(단색 시험용 그림) |
 | 동영상·음성 읽기 | `MEDIA_READER_PROVIDER`, `MEDIA_READER_API_KEY` | 없음(직접 추가) | `stub`(파일 내용을 읽지 않는 시험용 결과) |
 | 실제 전화 | `PHONE_LINE=sip`, `PHONE_CARRIER`, `PHONE_SIP_*`([실제 전화](docs/operations.md#실제-전화)) | SIP 회선(`PHONE_CARRIER=koreaaitel`) | 연습 전화 |

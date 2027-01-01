@@ -18,7 +18,7 @@ export function looksLikePayment(press: Press): boolean {
   return (
     press.cardField ||
     /\/(?:checkout|payment|pay|order)(?:[/?#.]|$)/i.test(press.url) ||
-    press.headings.some((h) => /결제|주문서|송금|checkout|payment|お支払|決済/i.test(h)) ||
+    press.headings.some((h) => /결제|주문서|송금|checkout|payment|お支払|決済|付款|結帳|ödeme|s[iİ]pariş özeti/i.test(h)) ||
     moneyIn(press.text).length > 0 ||
     pageAmounts(press.text).length > 0
   );
@@ -63,7 +63,7 @@ export function seenPress(tool: string, input: unknown, seen: unknown, url: stri
     around: at < 0 ? '' : lines.slice(Math.max(0, at - 4), at + 3).join('\n').slice(0, 300),
     title: '',
     url,
-    cardField: /textbox "[^"]*(?:카드\s*번호|card\s*number|カード番号)/i.test(page),
+    cardField: /textbox "[^"]*(?:카드\s*번호|card\s*number|カード番号|(?:信用)?卡號|kart numarası)/i.test(page),
     headings: [...page.matchAll(/heading "([^"]*)"/g)].map((m) => m[1]!),
     text: page,
   };
@@ -100,7 +100,7 @@ function withinApproved(approval: PurchaseApproval, press: Press): boolean {
 function amountsOf(press: Press): Money[] {
   const page = pageAmounts(press.text);
   if (page.some((a) => a.currency)) return page;
-  const named = press.names.filter((n) => !/할인|적립|割引|\boff\b|discount|save/i.test(n)).flatMap(moneyIn);
+  const named = press.names.filter((n) => !/할인|적립|割引|折扣|優惠|[iİ]ndirim|\boff\b|discount|save/i.test(n)).flatMap(moneyIn);
   // 화면의 합계에 단위가 없으면 버튼의 금액도 함께 본다.
   return [...named, ...page.filter((a) => !named.some((n) => n.value === a.value))];
 }

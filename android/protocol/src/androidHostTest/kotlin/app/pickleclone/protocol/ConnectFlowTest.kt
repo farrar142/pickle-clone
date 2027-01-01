@@ -50,6 +50,16 @@ class ConnectFlowTest {
     }
 
     @Test
+    fun `Microsoft 는 제 주소로 시작하고 표의 앞머리로 알아 끝낸다`() = runBlocking {
+        answer("""{"url":"https://accounts.example.test/consent"}""")
+        flow.start(ConnectRequest(ConnectRequest.MICROSOFT))
+        assertTrue(sent().startsWith("POST /v1/connections/microsoft/start "))
+        answer("", 202)
+        assertTrue(flow.onLink(back.replace("ticket-1", "ms.ticket-1")))
+        assertEquals("""POST /v1/connections/microsoft/complete {"ticket":"ms.ticket-1","appVerifier":"fixed-verifier"}""", sent())
+    }
+
+    @Test
     fun `다른 주소는 받지 않는다`() = runBlocking {
         assertFalse(flow.onLink("$url/app/ticket?t=x"))
         assertFalse(flow.onLink("https://evil.example.test/app/connect?t=x"))

@@ -2,8 +2,31 @@ import type { PeerShare } from './remaining.js';
 import type { AppPlatform } from './auth.js';
 // 메일·일정 연결의 설정·API·카드 상태(명세 06).
 
-export const CONNECT_PROVIDERS = ['google', 'naver'] as const;
+export const CONNECT_PROVIDERS = ['google', 'microsoft', 'naver'] as const;
 export type ConnectProvider = (typeof CONNECT_PROVIDERS)[number];
+/** 동의 화면으로 연결하고 메일·캘린더를 API 로 쓰는 서비스. */
+export const OAUTH_PROVIDERS = ['google', 'microsoft'] as const;
+export type OAuthProvider = (typeof OAUTH_PROVIDERS)[number];
+export const isOAuthProvider = (p: string): p is OAuthProvider => (OAUTH_PROVIDERS as readonly string[]).includes(p);
+
+export interface MicrosoftSettings {
+  clientId: string;
+  clientSecret: string;
+  authUrl: string;
+  tokenUrl: string;
+  /** Microsoft Graph 의 `/v1.0` 까지. */
+  graphUrl: string;
+  /** `{PUBLIC_BASE_URL}/connect/microsoft/callback`. */
+  redirectUri: string;
+}
+
+const GRAPH = 'https://graph.microsoft.com/';
+export const MICROSOFT_MAIL_SCOPES = ['Mail.ReadWrite', 'Mail.Send'] as const;
+export const MICROSOFT_CALENDAR_SCOPE = 'Calendars.ReadWrite';
+/** 라벨(범주)을 만들고 지우는 데에 `MailboxSettings.ReadWrite` 가 든다. */
+export const MICROSOFT_SCOPES = ['openid', 'email', 'profile', 'offline_access', ...[...MICROSOFT_MAIL_SCOPES, MICROSOFT_CALENDAR_SCOPE, 'MailboxSettings.ReadWrite'].map((s) => `${GRAPH}${s}`)];
+/** 받은 scope 는 주소를 붙여 오기도, 이름만 오기도 한다. */
+export const hasMicrosoftScope = (scopes: string[], name: string): boolean => scopes.some((s) => s === name || s === `${GRAPH}${name}`);
 
 export interface GoogleSettings {
   clientId: string;
@@ -13,6 +36,8 @@ export interface GoogleSettings {
   revokeUrl: string;
   gmailUrl: string;
   calendarUrl: string;
+  /** 드라이브(명세 21 §16.35). `GOOGLE_DRIVE_ENABLED=1` 일 때만 있다. */
+  driveUrl?: string;
   /** `{PUBLIC_BASE_URL}/connect/google/callback`. api 와 worker 가 같은 값을 써야 토큰 교환이 된다. */
   redirectUri: string;
 }
@@ -25,6 +50,9 @@ export const GOOGLE_CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.e
 /** 공유·구독 캘린더의 일정 읽기(명세 21 §7). 없이 동의한 연결은 기본 캘린더만 읽는다. */
 export const GOOGLE_SHARED_CALENDAR_SCOPES = ['https://www.googleapis.com/auth/calendar.calendarlist.readonly', 'https://www.googleapis.com/auth/calendar.events.readonly'] as const;
 export const GOOGLE_SCOPES = ['openid', 'email', GOOGLE_MAIL_WRITE_SCOPE, GOOGLE_CALENDAR_SCOPE, ...GOOGLE_SHARED_CALENDAR_SCOPES] as const;
+/** 드라이브의 파일 찾기·읽기·올리기·고치기(명세 21 §16.35). 드라이브를 켠 배포만 요청하고, 거절해도 연결은 된다. */
+export const GOOGLE_DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
+export const googleScopes = (google: Pick<GoogleSettings, 'driveUrl'>): string[] => [...GOOGLE_SCOPES, ...(google.driveUrl ? [GOOGLE_DRIVE_SCOPE] : [])];
 
 const NAVER_IMAP_DEFAULT_HOST = 'imap.naver.com';
 const NAVER_SMTP_DEFAULT_HOST = 'smtp.naver.com';
@@ -74,6 +102,8 @@ export interface ConnectSettings {
   enabled: boolean;
   /** `GOOGLE_CLIENT_ID` 가 없으면 null. */
   google: GoogleSettings | null;
+  /** `MICROSOFT_CLIENT_ID` 가 없으면 없다. */
+  microsoft?: MicrosoftSettings | null;
   /** `plain` 은 가짜 IMAP 전용: `DEV_IMAP_ALLOW=1` 이고 네이버 주소가 아닐 때만 TLS 없이 붙는다. */
   naverImap: { host: string; port: number; plain: boolean };
   /** 처음부터 TLS(465). `plain` 은 가짜 SMTP 전용이고 조건은 IMAP 과 같다. */
@@ -104,7 +134,18 @@ export function loadConnectSettings(env: Record<string, string | undefined>): Co
           revokeUrl: get('GOOGLE_REVOKE_URL', 'https://oauth2.googleapis.com/revoke'),
           gmailUrl: get('GMAIL_API_URL', 'https://gmail.googleapis.com'),
           calendarUrl: get('CALENDAR_API_URL', 'https://www.googleapis.com/calendar/v3'),
+          ...(get('GOOGLE_DRIVE_ENABLED') === '1' ? { driveUrl: get('DRIVE_API_URL', 'https://www.googleapis.com') } : {}),
           redirectUri: `${get('PUBLIC_BASE_URL').replace(/\/+$/, '')}/connect/google/callback`,
+        }
+      : null,
+    microsoft: get('MICROSOFT_CLIENT_ID')
+      ? {
+          clientId: get('MICROSOFT_CLIENT_ID'),
+          clientSecret: get('MICROSOFT_CLIENT_SECRET'),
+          authUrl: get('MICROSOFT_AUTH_URL', 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize'),
+          tokenUrl: get('MICROSOFT_TOKEN_URL', 'https://login.microsoftonline.com/common/oauth2/v2.0/token'),
+          graphUrl: get('GRAPH_API_URL', 'https://graph.microsoft.com/v1.0').replace(/\/+$/, ''),
+          redirectUri: `${get('PUBLIC_BASE_URL').replace(/\/+$/, '')}/connect/microsoft/callback`,
         }
       : null,
     naverImap: {
@@ -136,7 +177,7 @@ export function loadConnectSettings(env: Record<string, string | undefined>): Co
 /** 지금 연결할 수 있는 서비스. */
 export function availableProviders(s: ConnectSettings): ConnectProvider[] {
   if (!s.enabled) return [];
-  return s.google ? ['google', 'naver'] : ['naver'];
+  return [...(s.google ? (['google'] as const) : []), ...(s.microsoft ? (['microsoft'] as const) : []), 'naver'];
 }
 
 export type ConnectionStatus = 'connected' | 'reconnect' | 'disconnecting';
@@ -147,9 +188,11 @@ export interface WireConnection {
   accountEmail: string;
   mailOn: boolean;
   calendarOn: boolean;
+  driveOn: boolean;
   status: ConnectionStatus;
   /** 동의 때 허락받은 쪽. */
-  granted: { mail: boolean; calendar: boolean; mailWrite?: boolean };
+  /** `drive` 는 드라이브를 켠 서버의 구글 연결에만 있다. */
+  granted: { mail: boolean; calendar: boolean; mailWrite?: boolean; drive?: boolean };
   /** 첫 읽기 진행. 없으면 null. */
   sync: { status: string; done: number; total: number } | null;
   peerShare?: PeerShare;
@@ -174,7 +217,7 @@ export interface ConnectionsResponse {
 
 export type PendingActionKind = 'connect' | 'calendar_add' | 'calendar_change' | 'calendar_delete' | 'mail_change' | 'mail_send' | 'phone_call' | 'automation_offer' | 'mcp_add' | 'profile_intro';
 /** 연결(과 휴대폰 캘린더)의 동작별 「허용」「먼저 묻기」(명세 21 §7). 저장에 없는 열쇠는 처음 값이다. */
-export const ACTION_DEFAULTS = { eventAdd: 'allow', eventChange: 'allow', eventDelete: 'allow', inviteReply: 'ask', mailOrganize: 'allow', mailTrash: 'ask' } as const satisfies Record<string, ActionMode>;
+export const ACTION_DEFAULTS = { eventAdd: 'allow', eventChange: 'allow', eventDelete: 'allow', inviteReply: 'ask', mailOrganize: 'allow', mailTrash: 'ask', driveUpload: 'ask', driveEdit: 'ask' } as const satisfies Record<string, ActionMode>;
 export type ActionMode = 'allow' | 'ask';
 export type ActionKey = keyof typeof ACTION_DEFAULTS;
 export type ActionModes = Record<ActionKey, ActionMode>;
@@ -355,6 +398,7 @@ export function naverEmail(input: string): string | null {
 export interface ConnectionPatchRequest {
   mailOn?: boolean;
   calendarOn?: boolean;
+  driveOn?: boolean;
 }
 
 /** `auth` 는 네이버 로그인 실패(2단계 인증·IMAP 사용·비밀번호 확인). */

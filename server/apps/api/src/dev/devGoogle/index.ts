@@ -2,6 +2,7 @@
  * 가짜 Google(개발·스테이징·시험 전용, 명세 06 §15). 길은 `oauth`(#469)·`read`(#473)·`events`(#474)에 나눠 넣는다.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { handleDrive } from './drive.js';
 import { handleEvents } from './events.js';
 import { handleOauth } from './oauth.js';
 import { handleRead } from './read.js';
@@ -15,7 +16,7 @@ export interface DevGoogleOptions {
 }
 
 export async function startDevGoogle(o: DevGoogleOptions): Promise<{ server: Server; url: string }> {
-  const handlers: DevGoogleHandler[] = [handleOauth, handleRead, handleEvents];
+  const handlers: DevGoogleHandler[] = [handleOauth, handleRead, handleEvents, handleDrive];
   const server = createServer((req, res) => {
     void (async () => {
       const url = new URL(req.url ?? '/', 'http://dev-google');

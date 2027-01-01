@@ -2,6 +2,7 @@
 import { ExtractFailure } from '../error.js';
 import { MAKE_LIMITS, parseRequest } from './content.js';
 import { makeDocx } from './docx.js';
+import { makeHwpx } from './hwpx.js';
 import { makePdf } from './pdf.js';
 import { makePptx } from './pptx.js';
 import { makeXlsx } from './xlsx.js';
@@ -12,6 +13,8 @@ export async function makeDocument(bytes: Uint8Array): Promise<Uint8Array> {
     switch (request.format) {
       case 'docx':
         return makeDocx(request.title, request.blocks, request.lang);
+      case 'hwpx':
+        return makeHwpx(request.title, request.blocks, request.lang);
       case 'pdf':
         return makePdf(request.title, request.blocks, request.lang);
       case 'pptx':

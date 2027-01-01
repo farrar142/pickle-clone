@@ -92,7 +92,9 @@ export interface DialRequest {
 
 export type DialResult =
   | { kind: 'answered'; participantIdentity: string }
-  | { kind: 'no_answer' | 'declined' }
+  | { kind: 'no_answer' }
+  /** `busy` 는 상대가 통화 중이라 못 받은 것이다. */
+  | { kind: 'declined'; busy?: boolean }
   | { kind: 'failed'; reason: 'unknown_number' | 'auth' | 'capacity' | 'network' };
 
 /** 통화 하나에 하나를 만든다. */

@@ -6,6 +6,8 @@ import {
   check,
   customType,
   date,
+  doublePrecision,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -841,6 +843,8 @@ export const connectFlows = pgTable('connect_flows', {
   sessionId: uuid('session_id').notNull(),
   /** 다시 연결이면 그 연결. */
   connectionId: uuid('connection_id').references((): AnyPgColumn => connections.id, { onDelete: 'cascade' }),
+    /** 동의 화면의 서비스. 네이버 흐름은 `appChallenge` 로 안다. */
+    provider: text('provider').$type<'google' | 'microsoft'>().notNull().default('google'),
   codeVerifier: text('code_verifier').notNull(),
   appChallenge: text('app_challenge').notNull(),
   platform: text('platform').$type<'android' | 'ios'>(),
@@ -891,11 +895,13 @@ export const connections = pgTable(
   {
     id: id(),
     userId: userRef('user_id'),
-    provider: text('provider').$type<'google' | 'naver'>().notNull(),
+    provider: text('provider').$type<'google' | 'microsoft' | 'naver'>().notNull(),
     accountEmail: text('account_email').notNull(),
     accountKey: text('account_key').notNull().unique(),
     mailOn: boolean('mail_on').notNull().default(false),
     calendarOn: boolean('calendar_on').notNull().default(false),
+    /** 드라이브를 쓰는가(명세 21 §16.35). */
+    driveOn: boolean('drive_on').notNull().default(false),
     granted: jsonb('granted'),
     keyRecord: jsonb('key_record'),
     bind: text('bind'),
@@ -914,7 +920,7 @@ export const connections = pgTable(
   },
   (t) => [
     index('connections_user_idx').on(t.userId),
-    check('connections_provider_check', sql`${t.provider} IN ('google', 'naver')`),
+    check('connections_provider_check', sql`${t.provider} IN ('google', 'microsoft', 'naver')`),
     check('connections_status_check', sql`${t.status} IN ('connected', 'reconnect', 'disconnecting')`),
     check('connections_peer_share_check', sql`${t.peerShare} IN ('never', 'by_level')`),
   ],
@@ -1325,7 +1331,7 @@ export const phoneCalls = pgTable(
     contactId: uuid('contact_id').references(() => contacts.id, { onDelete: 'set null' }),
     label: text('label').notNull(),
     purpose: text('purpose').notNull(),
-    terms: jsonb('terms').$type<{ date?: string; time?: string; people?: number; name?: string; items?: string; dates?: string[]; timeTo?: string; timeFrom?: string; times?: string[]; anyTime?: boolean; shown?: string; slots?: Array<{ date: string; time?: string; timeTo?: string; timeFrom?: string; times?: string[]; anyTime?: boolean }> }>().notNull().default({}),
+    terms: jsonb('terms').$type<{ date?: string; time?: string; people?: number; name?: string; items?: string; dates?: string[]; timeTo?: string; timeFrom?: string; times?: string[]; anyTime?: boolean; shown?: string; wake?: boolean; slots?: Array<{ date: string; time?: string; timeTo?: string; timeFrom?: string; times?: string[]; anyTime?: boolean }> }>().notNull().default({}),
     /** 아래 `kind`~`number_hash` 는 실제 전화(`practice = false`)에만 값이 있다(명세 14 §14). */
     kind: text('kind').$type<'book' | 'change' | 'cancel' | 'ask' | 'tell'>(),
     /** `change`·`cancel` 의 지금 예약. 확정 허용 범위가 아니다. */
@@ -1355,7 +1361,8 @@ export const phoneCalls = pgTable(
     status: text('status')
       .$type<'awaiting_approval' | 'scheduled' | 'queued' | 'calling' | 'dialing' | 'active' | 'waiting_owner' | 'completed' | 'no_answer' | 'declined' | 'failed' | 'cancelled'>()
       .notNull(),
-    outcome: text('outcome').$type<PhoneOutcomeValue>(),
+    /** `busy` 는 상대가 통화 중이라 거절로 끝난 전화다. */
+    outcome: text('outcome').$type<PhoneOutcomeValue | 'busy'>(),
     result: jsonb('result').$type<{ outcome: PhoneOutcomeValue; agreed: 'yes' | 'no' | 'unclear'; date?: string; time?: string; price?: number }>(),
     title: text('title'),
     archivedAt: ts('archived_at'),
@@ -2075,7 +2082,32 @@ export const phoneDataDevices = pgTable(
   (t) => [
     primaryKey({ columns: [t.deviceId, t.kind] }),
     index('phone_data_devices_user_idx').on(t.userId, t.kind),
-    check('phone_data_devices_kind_check', sql`${t.kind} IN ('alarm', 'reminders', 'photos', 'music', 'steps', 'screen_time')`),
+    check('phone_data_devices_kind_check', sql`${t.kind} IN ('alarm', 'reminders', 'photos', 'music', 'steps', 'screen_time', 'location', 'location_background')`),
+  ],
+);
+
+/**
+ * 가장 최근의 위치 하나(명세 21 §16.29). 지난 곳은 두지 않는다.
+ * 위치 연결을 끄거나 기기가 지워지면 켠 행을 따라 함께 지워진다.
+ */
+export const userLocations = pgTable(
+  'user_locations',
+  {
+    userId: userRef('user_id').primaryKey(),
+    deviceId: uuid('device_id').notNull(),
+    kind: text('kind').notNull().default('location'),
+    lat: doublePrecision('lat').notNull(),
+    lng: doublePrecision('lng').notNull(),
+    accuracy: doublePrecision('accuracy'),
+    at: ts('at').notNull(),
+    /** 마지막으로 말을 건 자리. 같은 곳에서 되풀이하지 않는 데만 쓴다. */
+    spokenLat: doublePrecision('spoken_lat'),
+    spokenLng: doublePrecision('spoken_lng'),
+    spokenAt: ts('spoken_at'),
+  },
+  (t) => [
+    foreignKey({ columns: [t.deviceId, t.kind], foreignColumns: [phoneDataDevices.deviceId, phoneDataDevices.kind] }).onDelete('cascade'),
+    check('user_locations_kind_check', sql`${t.kind} = 'location'`),
   ],
 );
 

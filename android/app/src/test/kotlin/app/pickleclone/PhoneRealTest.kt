@@ -326,7 +326,7 @@ class PhoneRealTest {
         await("대기 중")
         rule.onAllNodesWithText("취소").assertCountEquals(1)
         assertEquals(0, server.requests.count { it.path == "/v1/phone-calls" })
-        change("dialing", "거는 중")
+        change("dialing", "받기를 기다림")
         change("waiting_owner", "답 기다림")
         // 걸기 전에는 볼 대화가 없다.
         change("active", "통화 중")

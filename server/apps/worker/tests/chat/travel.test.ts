@@ -4,7 +4,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { artifacts, messages, users } from '@pickle/db';
 import { loadChatTools, loadTaskTools, type Features } from '@pickle/core/base/feature.js';
 import { createTravelFeature, type Here } from '@pickle/core/travel/feature.js';
-import { googleRoute, googleWeather, loadTravel, stubMap, stubRoute, stubWeather, type TravelServices } from '@pickle/core/travel/services.js';
+import { googleRoute, googleWeather, loadTravel, stubMap, stubRoute, stubWeather, type RouteService, type TravelServices } from '@pickle/core/travel/services.js';
+import { koreaRoute, tmapRoute } from '@pickle/core/travel/tmap.js';
 import { MemoryStore } from '@pickle/storage';
 import { seedTask } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
@@ -17,6 +18,7 @@ afterAll(async () => {
   await e.close();
 });
 
+const NOBODY = '00000000-0000-0000-0000-000000000000';
 const store = new MemoryStore();
 const NOW = new Date('2027-01-01T05:05:00Z');
 const stubs: TravelServices = { weather: stubWeather(), route: stubRoute(), map: stubMap() };
@@ -26,10 +28,10 @@ const maps = (userId: string) => e.t.db.select({ body: messages.body }).from(mes
 describe('날씨·길 찾기·교통', () => {
   it('값이 없으면 도구가 없다. stub 과 키 있는 google 만 켠다', async () => {
     const off = features(loadTravel({ WEATHER_PROVIDER: 'google', ROUTE_PROVIDER: 'other' }));
-    expect(Object.keys((await loadChatTools(off, { userId: 'u', messageId: 'm', userText: '날씨' })).tools)).toEqual([]);
-    expect(Object.keys((await loadTaskTools(off, { userId: 'u', taskId: 't' })).tools)).toEqual([]);
+    expect(Object.keys((await loadChatTools(off, { userId: NOBODY, messageId: 'm', userText: '날씨' })).tools)).toEqual([]);
+    expect(Object.keys((await loadTaskTools(off, { userId: NOBODY, taskId: 't' })).tools)).toEqual([]);
     const on = features(loadTravel({ WEATHER_PROVIDER: 'stub', ROUTE_PROVIDER: 'google', GOOGLE_MAPS_API_KEY: 'k' }));
-    expect(Object.keys((await loadChatTools(on, { userId: 'u', messageId: 'm', userText: '날씨' })).tools)).toEqual(['get_weather', 'find_route', 'get_traffic']);
+    expect(Object.keys((await loadChatTools(on, { userId: NOBODY, messageId: 'm', userText: '날씨' })).tools)).toEqual(['get_weather', 'find_route', 'get_traffic']);
   });
 
   it('작업에서 찾으면 출처와 조회 시각을 붙이고 지도를 대화에 한 번만 올린다', async () => {
@@ -112,4 +114,42 @@ describe('날씨·길 찾기·교통', () => {
     expect(JSON.parse(sent.at(-1)!.body!)).toMatchObject({ origin: { location: { latLng: { latitude: 37, longitude: 127 } } }, destination: { address: '을역' }, travelMode: 'DRIVE' });
     expect(await googleRoute('k', (async () => reply({})) as typeof fetch).route('a', 'b', 'walk', 'ko')).toBeNull();
   });
+
+  it('TMAP 은 키를 헤더로, 좌표만 보내고 차·걷기·대중교통의 답을 읽는다', async () => {
+    const sent: Array<{ url: string; key: string | undefined; body: Record<string, unknown> | null }> = [];
+    const send = (async (url: string, init: RequestInit) => {
+      sent.push({ url, key: (init.headers as Record<string, string>).appKey, body: init.body ? JSON.parse(init.body as string) : null });
+      if (url.includes('/tmap/pois')) return url.includes('nowhere') ? new Response(null, { status: 204 }) : Response.json({ searchPoiInfo: { pois: { poi: [{ noorLat: '37.50', noorLon: '127.03' }] } } });
+      if (url.includes('/transit/')) return Response.json({ metaData: { plan: { itineraries: [{ totalTime: 1900, totalDistance: 9000, legs: [{ mode: 'WALK' }, { mode: 'SUBWAY', route: '2호선', start: { name: '갑' }, end: { name: '을' }, passStopList: { stationList: [{}, {}, {}] } }] }] } } });
+      return Response.json({ features: [{ properties: { totalDistance: 1200, totalTime: 600 } }] });
+    }) as typeof fetch;
+    const tmap = tmapRoute('tk', send);
+    const here = { lat: 37.56, lng: 126.97 };
+    expect(await tmap.route(here, '을역', 'drive', 'ko')).toMatchObject({ meters: 1200, seconds: 600, freeSeconds: null, line: null, ends: [here, { lat: 37.5, lng: 127.03 }] });
+    expect(sent.at(-1)!.body).toEqual({ startX: 126.97, startY: 37.56, endX: 127.03, endY: 37.5, reqCoordType: 'WGS84GEO', resCoordType: 'WGS84GEO' });
+    await tmap.route(here, here, 'walk', 'ko');
+    expect(sent.at(-1)!.url).toContain('/tmap/routes/pedestrian');
+    expect(await tmap.route(here, here, 'transit', 'ko')).toMatchObject({ seconds: 1900, rides: ['2호선 · 갑 → 을 · 2정거장'] });
+    expect(await tmap.route(here, 'nowhere', 'drive', 'ko')).toBeNull();
+    expect(sent.every((s) => s.key === 'tk' && !s.url.includes('tk'))).toBe(true);
+  });
+
+  it('한국 안의 길만 국내 업체로 찾고, 밖이거나 국내에서 못 찾으면 다른 업체로 찾는다', async () => {
+    const named = (source: string, found = true): RouteService => ({ source, route: async (from, to, mode, lang) => (found ? stubRoute().route(from, to, mode, lang) : null) });
+    const places: Record<string, { lat: number; lng: number }> = { 서울역: { lat: 37.55, lng: 126.97 }, 도쿄역: { lat: 35.68, lng: 139.76 }, 이즈하라: { lat: 34.2, lng: 129.29 }, 하카타역: { lat: 33.59, lng: 130.42 } };
+    const by = (domestic: RouteService) => koreaRoute(domestic, named('밖'), async (name) => places[name] ?? null);
+    const source = async (route: RouteService, from: string, to: string) => {
+      const found = await route.route(from, to, 'drive', 'ko');
+      return found?.source ?? route.source;
+    };
+    expect(await source(by(named('국내')), '서울역', '서울역')).toBe('국내');
+    expect(await source(by(named('국내')), '서울역', '도쿄역')).toBe('밖');
+    expect(await source(by(named('국내')), '이즈하라', '이즈하라')).toBe('밖');
+    expect(await source(by(named('국내')), '하카타역', '하카타역')).toBe('밖');
+    expect(await source(by(named('국내')), '서울역', '모르는 곳')).toBe('밖');
+    expect(await source(by(named('국내', false)), '서울역', '서울역')).toBe('밖');
+    expect(loadTravel({ ROUTE_PROVIDER: 'tmap', TMAP_APP_KEY: 'k' }).route?.source).toBe('TMAP');
+    expect(loadTravel({ ROUTE_PROVIDER: 'tmap' }).route).toBeNull();
+  });
 });
+

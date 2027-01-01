@@ -8,6 +8,8 @@ export interface WatchedEvent {
   id: string;
   /** 되풀이 일정의 회차·예외면 묶음의 id. */
   seriesId?: string;
+  /** Outlook 만. 넣을 때 적은 요청 id. */
+  origin?: string;
   title: string;
   /** 종일이면 사용자 시간대의 첫날 0시. 지운 일정은 시각이 없을 수 있다. */
   start: Date | null;

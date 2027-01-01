@@ -2,12 +2,11 @@
 import { and, eq } from 'drizzle-orm';
 import { material } from '@pickle/agent';
 import { phoneShares, type Db } from '@pickle/db';
-import { askPhoneDevices, type DeviceDeps } from '@pickle/events';
+import { askPhoneDevices } from '@pickle/events';
 import { PHONE_ITEM_LIMIT, PHONE_READ, parsePhoneItems, wallTime, type PhoneItem, type PhoneReadKind, type PhoneShareKind } from '@pickle/protocol';
+import { deviceDeps } from '../base/device.js';
 import type { FeatureDeps } from '../base/feature.js';
 import { maskOutside, outsideLine } from './mask.js';
-
-export const deviceDeps = (deps: FeatureDeps): DeviceDeps => ({ db: deps.db, redis: deps.redis, now: () => deps.now().getTime(), waitMs: deps.connect.deviceWaitMs });
 
 export interface PhoneAsk {
   query?: string;
