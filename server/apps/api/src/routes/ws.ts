@@ -3,7 +3,7 @@ import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { WebSocket } from 'ws';
 import { events, messages, sessions, users, notRewound } from '@pickle/db';
-import { answerOffer, changeAutonomyTx, clearPending, currentStatus, markPending, postMessage, publishEnvelope, touchCalendarDevice, waitNonePending, wasDeleted, type Envelope, type OfferChoice } from '@pickle/events';
+import { answerOffer, changeAutonomyTx, clearPending, currentStatus, isSuspended, markPending, postMessage, publishEnvelope, touchCalendarDevice, waitNonePending, wasDeleted, type Envelope, type OfferChoice } from '@pickle/events';
 import { ACCOUNT_DELETED, AUTONOMY_OPTIONS, isValidWireMessage, type AutonomyLevel, type ChoiceBody, dictatedSpans, localeOf, localizeDeep } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -104,9 +104,9 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
       const offCut = await subscriber.subscribeSessionCut(req.auth!.sessionId, cut);
       if (closed) return void offCut();
       uncut = offCut;
-      // 인증과 구독 사이에 폐기됐으면 알림을 놓쳤다.
+      // 인증과 구독 사이에 폐기·정지됐으면 알림을 놓쳤다.
       const [alive] = await db.select({ id: sessions.id }).from(sessions).where(and(eq(sessions.id, req.auth!.sessionId), isNull(sessions.revokedAt))).limit(1);
-      if (!alive) return cut();
+      if (!alive || (await isSuspended(db, userId))) return cut();
       const off = await subscriber.subscribe(userId, (env) => {
         if (!live) early.push(env);
         else void enqueue(() => deliver(env));

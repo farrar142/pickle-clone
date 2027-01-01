@@ -38,5 +38,6 @@ describe('명세 16 뼈대', () => {
   it('의견 받는 주소를 앱에 준다', async () => {
     const r = await h.app.inject({ method: 'GET', url: '/v1/me', headers: bearer(s) });
     expect(r.json().feedbackEmail).toBe('feedback@example.com');
+    expect(r.json().storeReview).toBe(false);
   });
 });

@@ -442,6 +442,15 @@ docker compose … run --rm -T vault-setup < deploy/vault-node/setup.sh
 
 DB, 기록 버킷(`pickle-log-0000`, `<8자리>-pickle-log-0000`), KMS 키를 함께 백업해야 의미가 있다.
 
+## 계정 정지
+
+```sh
+docker compose -f docker-compose.prod.yml run --rm worker suspend <계정 id> "<까닭>"
+docker compose -f docker-compose.prod.yml run --rm worker unsuspend <계정 id>
+```
+
+까닭은 앱에 적은 그대로 보인다. 비우면 앱의 기본 문구가 보인다.
+
 ## 계정 삭제
 
 기본은 꺼져 있다. 값 없이 처음 띄운 `start.sh` 서버만 켜져 있고, 장부 버킷(`pickle-deletions`)과 아래 2번의 DB 로그 설정, 3번은 `start.sh` 가 한다. 작업 컴퓨터가 필요해서, `start.sh` 가 켠 것은 `COMPUTER_ENABLED=0` 을 적으면 함께 꺼진다. 남이 가입하는 서버는 1·2·4·6번을 마저 하고, 쓰지 않으면 `ACCOUNT_DELETION_ENABLED=0` 을 적는다. 끄면 `DELETE /v1/me` 가 없고 앱에 줄이 보이지 않는다. 이미 접수한 삭제는 꺼도 worker 가 끝낸다.

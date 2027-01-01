@@ -1,7 +1,7 @@
 // 실제 전화의 줄: 걸기 직전 검사와 분 잡기, 아침 8시, 밤 9시, 월 한도, 60분(명세 14 §7·§10).
 // INVITE 와 통화는 음성 에이전트가 한다.
-import { and, asc, eq, inArray, isNull, lt, notInArray, sql } from 'drizzle-orm';
-import { cards, pendingActions, phoneCalls } from '@pickle/db';
+import { and, asc, eq, inArray, isNotNull, isNull, lt, notInArray, sql } from 'drizzle-orm';
+import { cards, pendingActions, phoneCalls, users } from '@pickle/db';
 import {
   cancelRealPhone,
   closeCall,
@@ -83,7 +83,7 @@ export function realDialer(opts: { settings: CallSettings; queues: Pick<Queues, 
     const [ahead] = await db
       .select({ id: phoneCalls.id })
       .from(phoneCalls)
-      .where(and(eq(phoneCalls.status, 'queued'), eq(phoneCalls.practice, false), isNull(phoneCalls.deletedAt), lt(phoneCalls.queuedAt, queuedAt), held.length ? notInArray(phoneCalls.userId, held) : undefined))
+      .where(and(eq(phoneCalls.status, 'queued'), eq(phoneCalls.practice, false), isNull(phoneCalls.deletedAt), lt(phoneCalls.queuedAt, queuedAt), notInArray(phoneCalls.userId, db.select({ id: users.id }).from(users).where(isNotNull(users.suspendedAt))), held.length ? notInArray(phoneCalls.userId, held) : undefined))
       .limit(1);
     return !!ahead;
   }

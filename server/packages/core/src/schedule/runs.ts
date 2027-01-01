@@ -1,7 +1,7 @@
 // 실행 하나의 일생(시작·준비·놓침·끝)과 예약 알림. 엔진(`engine.ts`)·작업 실행(`taskRun.ts`)·자동화가 함께 쓴다.
 import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { automations, scheduleRuns, schedules, users, type DbExecutor } from '@pickle/db';
-import { cancelAutomationRunsTx, cancelRunsTx, postMessage, publishEvent, UNFINISHED_RUNS, type ScheduleRow, type ScheduleRunRow, type ScheduleRunStatus } from '@pickle/events';
+import { cancelAutomationRunsTx, cancelRunsTx, isSuspended, postMessage, publishEvent, UNFINISHED_RUNS, type ScheduleRow, type ScheduleRunRow, type ScheduleRunStatus } from '@pickle/events';
 import { instantOf, isMissed, parseScheduleRule } from '@pickle/protocol';
 import type { FeatureDeps } from '../base/feature.js';
 import { markColumns, type Marks } from '../base/marks.js';
@@ -54,6 +54,8 @@ export async function missRun(deps: FeatureDeps, r: RunWithSchedule): Promise<vo
 export async function startRun(deps: FeatureDeps, runId: string): Promise<RunWithSchedule | null> {
   const found = await loadRun(deps, runId);
   if (!found || found.run.status !== 'queued') return null;
+  // 정지한 동안에는 시작하지도 보내지도 않는다. 실행은 남아 풀린 뒤의 정리가 본다.
+  if (await isSuspended(deps.db, found.schedule.userId)) return null;
   const now = deps.now();
   if (found.schedule.deletedAt) {
     await finishRun(deps, runId, 'cancelled');
@@ -86,6 +88,7 @@ export async function readyRun(deps: FeatureDeps, runId: string, summary: string
 export async function deliverableRun(deps: FeatureDeps, runId: string): Promise<RunWithSchedule | null> {
   const found = await loadRun(deps, runId);
   if (!found || !(['queued', 'running', 'delivering'] as ScheduleRunStatus[]).includes(found.run.status) || found.schedule.deletedAt) return null;
+  if (await isSuspended(deps.db, found.schedule.userId)) return null;
   if (!isMissed(found.schedule.kind, ruleOf(found.schedule), dueAt(found.run, found.timezone), deps.now())) return found;
   await missRun(deps, found);
   return null;

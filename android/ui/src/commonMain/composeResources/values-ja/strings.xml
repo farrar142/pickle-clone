@@ -686,7 +686,7 @@
     <string name="my_secrets">追加の秘密情報</string>
     <string name="my_visibility">情報の公開範囲</string>
     <string name="my_permission">権限設定</string>
-    <string name="my_account">アカウント保護</string>
+    <string name="my_account">マイアカウント</string>
     <string name="my_blocked">ブロックした人</string>
     <string name="my_facts">Pickleが知っていること</string>
     <string name="my_notifications">通知設定</string>
@@ -1278,4 +1278,11 @@
     <string name="vault_info_label_missing">名前を入力してください</string>
     <string name="vault_info_value">値</string>
     <string name="vault_log_read_info">個人情報を読み取りました</string>
+    <string name="my_section_app">アプリの利用</string>
+    <string name="language_settings_title">Pickleの言語を変更</string>
+    <string name="language_settings_message">Pickleの言語はiPhoneの設定で選べます。一覧にない場合は「一般 &gt; 言語と地域」で先に追加してください。</string>
+    <string name="language_settings_continue">続ける</string>
+    <string name="update_required">Pickleを引き続き使うには、新しいバージョンに更新してください。</string>
+    <string name="update_required_action">更新</string>
+    <string name="account_suspended">このアカウントは利用停止になっています。</string>
 </resources>

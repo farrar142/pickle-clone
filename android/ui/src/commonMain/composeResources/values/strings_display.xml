@@ -21,5 +21,4 @@
     <string name="display_photo_normal">보통</string>
     <string name="display_photo_large">크게</string>
     <string name="display_photo_xlarge">매우 크게</string>
-    <string name="display_language_system">휴대폰 설정</string>
 </resources>

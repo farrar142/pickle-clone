@@ -69,7 +69,15 @@ data class MePickle(val name: String? = null, val autonomy: String? = null, val 
 data class MeSettings(val notifyTaskDone: Boolean = true, val notifyPeer: Boolean? = null, val notifyAll: Boolean? = null, val notifyProgress: Boolean? = null, val notifyFriendRequest: Boolean? = null, val notifyFriendAccept: Boolean? = null)
 
 @Serializable
-data class MeResponse(val user: MeUser, val pickle: MePickle? = null, val onboardingStep: String, val settings: MeSettings = MeSettings(), val feedbackEmail: String? = null, val accountDeletion: Boolean = false)
+data class MeResponse(val user: MeUser, val pickle: MePickle? = null, val onboardingStep: String, val settings: MeSettings = MeSettings(), val feedbackEmail: String? = null, val accountDeletion: Boolean = false, val storeReview: Boolean = false)
+
+/** `GET /v1/app-version`. `minVersion` 이 null 이면 업데이트를 요구하지 않는다. */
+@Serializable
+data class AppVersionPolicy(val minVersion: String? = null, val updateUrl: String? = null)
+
+/** `GET /v1/account/suspension`. 정지된 계정도 읽는다. [reason] 은 운영자가 적은 글이고 [accountDeletion] 은 서버가 계정 삭제를 켰는가. */
+@Serializable
+data class AccountSuspension(val suspended: Boolean = false, val reason: String? = null, val accountDeletion: Boolean = false)
 
 @Serializable
 data class NotificationSettings(val taskDone: Boolean? = null, val peer: Boolean? = null, val all: Boolean? = null, val progress: Boolean? = null, val friendRequest: Boolean? = null, val friendAccept: Boolean? = null)

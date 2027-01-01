@@ -1,5 +1,10 @@
 package app.pickleclone.ui
 
+import app.pickleclone.protocol.ConnectionState
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.drop
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.Lifecycle
 import app.pickleclone.interpreter.LocalFileKind
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -39,6 +44,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import app.pickleclone.AppController
+import androidx.compose.runtime.LaunchedEffect
+import app.pickleclone.ui.resources.update_required_action
+import app.pickleclone.ui.resources.update_required
+import androidx.compose.ui.platform.LocalUriHandler
+import app.pickleclone.UpdateRequired
 import app.pickleclone.Screen
 import app.pickleclone.designsystem.Progress
 import app.pickleclone.ui.call.CallEntry
@@ -62,7 +72,7 @@ import app.pickleclone.vault.Vault
 const val TERMS_VERSION = "2026-12-21"
 
 @Composable
-fun PickleRoot(controller: AppController, notifier: Notifier, vault: Vault? = null, contacts: ContactsUi? = null, onLeaveApp: () -> Unit = rememberLeaveApp(), calls: CallEntry? = null, pcs: PcUi? = null, lock: AppLock? = null) =
+fun PickleRoot(controller: AppController, notifier: Notifier, vault: Vault? = null, contacts: ContactsUi? = null, onLeaveApp: () -> Unit = rememberLeaveApp(), calls: CallEntry? = null, pcs: PcUi? = null, lock: AppLock? = null, review: StoreReview? = null) =
     SideSafeArea {
         val screen by controller.screen.collectAsState()
         val phone = calls?.phone
@@ -75,7 +85,7 @@ fun PickleRoot(controller: AppController, notifier: Notifier, vault: Vault? = nu
             above = { if (screen is Screen.Chat && phone != null) CompositionLocalProvider(LocalNotifier provides notifier) { IncomingPhone(controller, phone) } },
         ) {
             SideEffect { lock?.onLeaveLocked = controller.widgetRequests::clear }
-            CompositionLocalProvider(LocalLookEditor provides remember(controller) { LookEditorUi(controller::lookEnabled, controller::saveLook) }, LocalPickleLook provides controller.look.collectAsState().value, LocalWidgetRequests provides controller.widgetRequests, LocalIncoming provides remember(controller) { IncomingUi(controller.incoming, controller::consumed) }, LocalWidgetPin provides controller.widgetPin, LocalAppLock provides lock, LocalFileKind provides { mime, name -> fileKind(mime, name) }) { Screens(controller, notifier, vault, contacts, onLeaveApp, calls, pcs) }
+            CompositionLocalProvider(LocalLookEditor provides remember(controller) { LookEditorUi(controller::lookEnabled, controller::saveLook) }, LocalPickleLook provides controller.look.collectAsState().value, LocalWidgetRequests provides controller.widgetRequests, LocalIncoming provides remember(controller) { IncomingUi(controller.incoming, controller::consumed) }, LocalWidgetPin provides controller.widgetPin, LocalAppLock provides lock, LocalFileKind provides { mime, name -> fileKind(mime, name) }, LocalStoreReview provides review) { Screens(controller, notifier, vault, contacts, onLeaveApp, calls, pcs) }
         }
     }
 
@@ -99,6 +109,28 @@ private fun IncomingPhone(controller: AppController, phone: PhoneCallController)
 private fun Screens(controller: AppController, notifier: Notifier, vault: Vault?, contacts: ContactsUi?, onLeaveApp: () -> Unit, calls: CallEntry?, pcs: PcUi?) {
     val screen by controller.screen.collectAsState()
     val keepAccess: suspend () -> Unit = remember(vault) { { vault?.keepAccess() } }
+    LaunchedEffect(controller) { controller.checkVersion(if (osName().startsWith("iOS")) "ios" else "android") }
+    controller.updateRequired.collectAsState().value?.let {
+        UpdateRequiredScreen(it)
+        return
+    }
+    val suspension = controller.suspension.collectAsState().value
+    val scope = rememberCoroutineScope()
+    // 서버는 정지하며 실시간 연결을 끊는다. 붙어 있다가 끊긴 때와 앱으로 돌아온 때에 읽는다.
+    LaunchedEffect(controller) {
+        controller.chat.state.map { it.connection == ConnectionState.Online }.distinctUntilChanged()
+            .drop(1).filter { !it }.collect { controller.checkSuspension() }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (screen !is Screen.Loading || suspension != null) scope.launch { controller.checkSuspension() }
+    }
+    if (suspension != null) {
+        LaunchedEffect(Unit) { calls?.calls?.end() }
+        CompositionLocalProvider(LocalAccountDeletion provides remember(controller) { controller.accountDeletionUi() }) {
+            SuspendedScreen(suspension, { controller.launch { checkSuspension() } }, { controller.launch { signOut(Screen.Login(inviteToken = null)) } }, onLeaveApp)
+        }
+        return
+    }
     when (val s = screen) {
         Screen.Loading -> Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Box(contentAlignment = Alignment.Center) { Progress() }
@@ -114,7 +146,7 @@ private fun Screens(controller: AppController, notifier: Notifier, vault: Vault?
         is Screen.PickleName -> { BackHandler(onBack = onLeaveApp); PickleNameScreen(s.error, s.busy) { name -> controller.launch { namePickle(name) } } }
         is Screen.Setting -> { BackHandler(onBack = onLeaveApp); SettingScreen(s.pickleName) { controller.launch { signOut() } } }
         Screen.Offline -> OfflineScreen { controller.launch { retryConnect() } }
-        is Screen.Chat -> CompositionLocalProvider(LocalFeedbackEmail provides produceState<String?>(null, controller) { value = controller.feedbackEmail() }.value, LocalContacts provides contacts, LocalReports provides rememberReports(controller), LocalNotifier provides notifier, LocalAppVersion provides controller.appVersion, LocalProactive provides ProactiveUi(server = controller.proactive, keepAccess = keepAccess), LocalUsage provides rememberUsage(controller.proactive), LocalPhoneCalendar provides controller.phoneCalendar, LocalCall provides calls, LocalDictation provides remember(controller) { DictationUi(controller.dictationServer) }, LocalPcs provides pcs, LocalAccountProfile provides remember(controller) { AccountProfileUi(controller::account, controller::saveAccount) }, LocalAccountDeletion provides remember(controller) { AccountDeletionUi(controller::accountDeletionEnabled, controller::deletionPreview, controller::deleteAccount) { controller.launch { signOut(Screen.Login(inviteToken = null)) } } }, LocalSignInReturn provides controller.signInReturn, LocalAccountLogin provides AccountLoginUi(controller.accountLogin) { controller.launch { signOut(Screen.Login(inviteToken = null)) } }) { Box {
+        is Screen.Chat -> CompositionLocalProvider(LocalFeedbackEmail provides produceState<String?>(null, controller) { value = controller.feedbackEmail() }.value, LocalContacts provides contacts, LocalReports provides rememberReports(controller), LocalNotifier provides notifier, LocalAppVersion provides controller.appVersion, LocalProactive provides ProactiveUi(server = controller.proactive, keepAccess = keepAccess), LocalUsage provides rememberUsage(controller.proactive), LocalPhoneCalendar provides controller.phoneCalendar, LocalCall provides calls, LocalDictation provides remember(controller) { DictationUi(controller.dictationServer) }, LocalPcs provides pcs, LocalAccountProfile provides remember(controller) { AccountProfileUi(controller::account, controller::saveAccount) }, LocalAccountDeletion provides remember(controller) { controller.accountDeletionUi() }, LocalSignInReturn provides controller.signInReturn, LocalAccountLogin provides AccountLoginUi(controller.accountLogin) { controller.launch { signOut(Screen.Login(inviteToken = null)) } }) { Box {
             val chatRequests = controller.chatRequests.collectAsState().value
             val phoneRecord = calls?.phone?.record?.collectAsState()?.value
             val attachments = remember(controller) { AttachmentUi(controller.attachments, controller.attachmentLibrary) }
@@ -129,6 +161,8 @@ private fun Screens(controller: AppController, notifier: Notifier, vault: Vault?
                     ReportOverlay()
                 }
             }
+            val review = LocalStoreReview.current
+            if (calls != null && review != null) ReviewAfterCall(calls, review, controller.appVersion, controller::storeReviewEnabled)
             if (calls != null) CallHost(calls.calls) { home() } else home()
             // 잠겨 있으면 덮개 위에 그린다.
             if (LocalAppLock.current?.locked != true) calls?.phone?.let { IncomingPhone(controller, it) }
@@ -139,6 +173,8 @@ private fun Screens(controller: AppController, notifier: Notifier, vault: Vault?
 /** 앱을 닫지 않고 뒤로 보낸다. 입력 상태가 남는다. */
 @Composable
 expect fun rememberLeaveApp(): () -> Unit
+
+private fun AppController.accountDeletionUi() = AccountDeletionUi(::accountDeletionEnabled, ::deletionPreview, ::deleteAccount) { launch { signOut(Screen.Login(inviteToken = null)) } }
 
 private fun AppController.signInActions() = SignInActions(
     loadLoginWays = { loadLoginWays() },
@@ -191,6 +227,19 @@ private fun ProfileStep(controller: AppController, s: Screen.Profile) {
             onDismiss = { confirming = false },
             message = stringResource(if (reauth) Res.string.deletion_reauth else if (failed) Res.string.deletion_failed else Res.string.deletion_irreversible),
             danger = true,
+        )
+    }
+}
+
+/** 최소 판보다 낮은 앱. 뒤로 가기로 지나가지 못한다. */
+@Composable
+private fun UpdateRequiredScreen(update: UpdateRequired) {
+    val uris = LocalUriHandler.current
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        CenteredState(
+            stringResource(Res.string.update_required),
+            action = update.url?.let { stringResource(Res.string.update_required_action) },
+            onAction = { update.url?.let { runCatching { uris.openUri(it) } } },
         )
     }
 }

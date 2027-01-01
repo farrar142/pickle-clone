@@ -1,7 +1,7 @@
 // 실제 전화의 걸기 직전 검사·사용 장부·줄(명세 14 §7·§10). 회선·음성은 가짜, 시계는 주입한다.
 import { and, asc, eq, ne } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { calls, cards, messages, phoneBlocks, phoneCalls, phoneUsage } from '@pickle/db';
+import { calls, cards, messages, phoneBlocks, phoneCalls, phoneUsage, users } from '@pickle/db';
 import { blockPhoneNumber, checkRealPhone, forgetBlockEvidence, insertPhoneCallCard, markPhoneDialed, phoneMinutes, phoneNumberHash, settlePhoneUsage, saveMyPhoneNumber } from '@pickle/events';
 import { loadCallSettings, PHONE_NIGHT_CARD_TEXT, PHONE_NOT_CONNECTED_TEXT, PHONE_NUMBER_CHANGED_CARD_TEXT } from '@pickle/protocol';
 import { StubVoiceGateway } from '@pickle/voice/testing';
@@ -223,6 +223,14 @@ describe('동시 통화', () => {
     const p = await phone();
     await job(p);
     expect(await statuses(p)).toEqual(['dialing']);
+  });
+
+  it('정지된 계정의 줄 선 전화는 순서를 차지하지 않는다', async () => {
+    const held = await phone({ queuedAt: new Date(clock.getTime() - 60_000) });
+    await e.t.db.update(users).set({ suspendedAt: clock }).where(eq(users.id, held.userId));
+    const p = await phone();
+    await job(p);
+    expect([(await row(held)).status, (await row(p)).status]).toEqual(['queued', 'dialing']);
   });
 
   it('동시에 승인해도 회선 수만큼만 걸고 나머지는 줄을 선다', async () => {

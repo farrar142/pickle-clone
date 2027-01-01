@@ -169,7 +169,7 @@ async function claimDue(deps: FeatureDeps): Promise<void> {
   const due = await deps.db
     .select({ id: schedules.id, userId: schedules.userId, nextAt: schedules.nextAt })
     .from(schedules)
-    .where(and(eq(schedules.state, 'on'), isNull(schedules.deletedAt), lte(schedules.nextAt, deps.now()), inArray(schedules.kind, RUNNABLE_KINDS)))
+    .where(and(eq(schedules.state, 'on'), isNull(schedules.deletedAt), lte(schedules.nextAt, deps.now()), inArray(schedules.kind, RUNNABLE_KINDS), notInArray(schedules.userId, deps.db.select({ id: users.id }).from(users).where(isNotNull(users.suspendedAt)))))
     .orderBy(asc(schedules.nextAt), asc(schedules.id))
     .limit(CLAIM_BATCH);
   for (const d of fairOrder(due)) {

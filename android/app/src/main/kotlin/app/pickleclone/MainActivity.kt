@@ -40,7 +40,8 @@ class MainActivity : ComponentActivity() {
             DisplayTheme((application as PickleApp).display) {
                 CompositionLocalProvider(LocalPairScanner provides scanner) {
                     val notifier = remember { PushNotifier(this@MainActivity) }
-                    PickleRoot(controller, notifier = notifier, vault = (application as PickleApp).vault, contacts = contacts, calls = (application as PickleApp).calls, pcs = (application as PickleApp).pcs, lock = lock)
+                    val review = remember { playStoreReview(this@MainActivity) }
+                    PickleRoot(controller, review = review, notifier = notifier, vault = (application as PickleApp).vault, contacts = contacts, calls = (application as PickleApp).calls, pcs = (application as PickleApp).pcs, lock = lock)
                 }
             }
         }
