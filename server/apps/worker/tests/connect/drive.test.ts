@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { artifacts, connectFlows, connections, tasks, vaultKeys } from '@pickle/db';
+import { artifacts, connectFlows, connections, messages, tasks, vaultKeys } from '@pickle/db';
 import { loadConnectSettings } from '@pickle/protocol';
 import { MemoryStore } from '@pickle/storage';
 import { FakeSecretVault } from '@pickle/vault/testing';
@@ -127,5 +127,45 @@ describe('드라이브 도구', () => {
     expect(await tools.confirm(allowed)).toBeNull();
     expect(await tools.run(allowed)).toMatchObject({ ok: true });
     expect(noteOf(me.account).data.toString()).toContain('일정');
+  });
+
+  it('오피스 파일은 이전 판을 남기고 고치며, 드라이브 문서는 원본을 고치라고 말한 때만 덮어쓴다', async () => {
+    const me = await connected(['mail', 'calendar', 'drive']);
+    await e.t.db.update(connections).set({ actions: { driveEdit: 'allow' } }).where(eq(connections.id, me.connectionId));
+    const file = noteOf(me.account);
+    const edit = (overwrite: boolean) => call('edit_drive_file', { fileId: `${me.connectionId}/d1`, overwrite, edits: [{ type: 'replace_text', find: '예산', replace: '일정' }] });
+    const ask = async (text: string) => {
+      const [message] = await e.t.db.insert(messages).values({ userId: me.userId, role: 'user', kind: 'text', body: { text } }).returning({ id: messages.id });
+      const [task] = await e.t.db.insert(tasks).values({ userId: me.userId, title: '드라이브', status: 'running', messageId: message!.id }).returning({ id: tasks.id });
+      return loadTaskTools(features, { userId: me.userId, taskId: task!.id });
+    };
+
+    Object.assign(file, { name: '메모.docx' });
+    const office = await ask('메모에서 예산을 일정으로 고쳐 줘');
+    expect(await office.run(edit(false))).toMatchObject({ ok: true });
+    expect(file.revisions).toMatchObject([{ id: 'r1', keepForever: true }]);
+    expect(file.revisions![0]!.data.toString()).toContain('예산');
+
+    Object.assign(file, { name: '메모', mimeType: 'application/vnd.google-apps.document', data: Buffer.from('예산') });
+    const plain = await ask('메모에서 예산을 일정으로 고쳐 줘. 원본은 두고');
+    expect(await plain.confirm(edit(true))).toBeNull();
+    expect(await plain.run(edit(true))).toMatchObject({ ok: true });
+    expect(file.data.toString()).toBe('예산');
+    expect(devDrive(me.account).at(-1)).toMatchObject({ name: '메모 (2)', mimeType: 'application/vnd.google-apps.document' });
+
+    const original = await ask('원본 메모를 바로 고쳐 줘');
+    const call1 = edit(true);
+    expect(await original.run(call1)).toMatchObject({ ok: false });
+    const card = (await original.confirm(call1))!;
+    expect(card.rows.at(-1)!.value).toContain('서식이 일부 빠질 수');
+    expect(await original.run(call1, [], { ...card.pin, requestId: crypto.randomUUID() })).toMatchObject({ ok: true });
+    expect(file.data.toString()).toBe('일정');
+  });
+
+  it('드라이브를 끄면 도구가 사라진다', async () => {
+    const me = await connected(['mail', 'calendar', 'drive']);
+    expect((await e.t.db.select().from(connections).where(eq(connections.id, me.connectionId)))[0]!.driveOn).toBe(true);
+    await e.t.db.update(connections).set({ driveOn: false }).where(eq(connections.id, me.connectionId));
+    expect((await loadTaskTools(features, { userId: me.userId, taskId: me.taskId })).tools).toEqual({});
   });
 });
