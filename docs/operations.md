@@ -536,3 +536,22 @@ docker compose -f docker-compose.prod.yml run --rm worker redelete
 
 `check-deletion.sh` 의 남은 삭제와 worker 로그의 `account_delete_stuck` 은 24시간 넘게 못 지운 계정이다. 1시간마다 다시 하니 객체·볼륨 삭제가 실패하는 원인을 고친다.
 
+
+## 그 밖의 env
+
+값의 뜻과 기본값은 [`.env.example`](../.env.example). 모두 `.env` 에 적는다.
+
+| 키 | 비우면 |
+|---|---|
+| `USAGE_DAILY_UNITS`, `USAGE_MODEL_WEIGHTS`, `USAGE_CALL_MINUTE_UNITS` | 하루 10000000, `haiku=1,sonnet=3,opus=5`, 통화 1분 50000. 하루 양에 `0` 을 적으면 한도를 끈다 |
+| `USAGE_WEEKLY_UNITS`, `USAGE_MONTHLY_UNITS`, `USAGE_YEARLY_UNITS` | 그 한도가 없다 |
+| `USAGE_EVENT_ID`, `USAGE_EVENT_FROM`, `USAGE_EVENT_UNTIL`, `USAGE_EVENT_TICKETS` | 기간 행사가 없다 |
+| `TICKET_PRICE_HALF`, `TICKET_PRICE_FULL` | 2300, 4600(원) |
+| `MIN_APP_VERSION_ANDROID`, `MIN_APP_VERSION_IOS`, `IOS_APP_DOWNLOAD_URL` | 업데이트를 요구하지 않는다 |
+| `STORE_REVIEW_PROMPT` | 앱 장터의 평가 창을 요청하지 않는다 |
+| `PRIVACY_EMAIL`, `PRIVACY_POLICY_URL` | 앱이 그 줄을 숨긴다 |
+| `PASSKEY_ORIGINS`, `PASSKEY_RP_ID` | 패스키가 꺼진다. 도메인만 비우면 `PUBLIC_BASE_URL` 의 호스트 |
+| `INTEGRITY_CHECK` | 로그인 때 기기·설치를 확인하지 않는다 |
+| `NAVER_SETUP_ENABLED` | 네이버 메일 설정 맡기기가 꺼진다 |
+| `FINANCE_PROVIDER`, `FILE_SCANNER_PROVIDER` | 금융 계좌 읽기가 없고, 첨부를 검사하지 않는다 |
+| `PARTNER_STUB_ALLOW` | 파트너 어댑터 주소에 `stub` 을 받지 않는다 |
