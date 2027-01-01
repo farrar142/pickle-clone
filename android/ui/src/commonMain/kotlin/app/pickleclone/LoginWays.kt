@@ -15,6 +15,7 @@ sealed interface LoginWays {
         val password: Boolean,
         val signup: Boolean = false,
         val inviteRequired: Boolean = false,
+        val passkey: Boolean = false,
     ) : LoginWays
 
     companion object {
@@ -23,6 +24,7 @@ sealed interface LoginWays {
             password = response.methods.any { it.type == "password" },
             signup = response.methods.any { it.type == "password" && it.signup },
             inviteRequired = response.methods.any { it.type == "password" && it.inviteRequired },
+            passkey = response.passkey,
         )
     }
 }

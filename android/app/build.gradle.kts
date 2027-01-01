@@ -212,6 +212,8 @@ dependencies {
     implementation(project(":vault"))
     implementation(project(":ui"))
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play)
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
     implementation(libs.androidx.core)

@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
@@ -283,7 +284,8 @@ class IosApp(
                     val focus = LocalFocusManager.current
                     Box(Modifier.pointerInput(focus) { detectTapGestures { focus.clearFocus() } }) {
                         TransferPasteHost {
-                            PickleRoot(controller, Notifier.None, vault = vault, contacts = contacts, calls = calls, pcs = pcs, lock = lock, review = review)
+                            val passkeys = remember { IosPasskeys() }
+                            PickleRoot(controller, Notifier.None, passkeys = passkeys, vault = vault, contacts = contacts, calls = calls, pcs = pcs, lock = lock, review = review)
                         }
                     }
                 }

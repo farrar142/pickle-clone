@@ -301,7 +301,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   // 읽을 때 서버가 글을 만드는 길(명세 16 §10). 말풍선은 만들 때 옮겨 저장하고 카드는 읽는 곳(`getCardSnapshot`)에서 옮기므로 여기 넣지 않는다.
   app.addHook('preSerialization', async (req, _reply, payload) => (LOCALIZED_ROUTES.test(req.routeOptions.url ?? '') ? localizeDeep(localeOf(req.headers['accept-language']), payload, !req.routeOptions.url!.startsWith('/v1/explore')) : payload));
   registerInviteRoutes(app, ctx);
-  registerLoginRoutes(app, ctx);
+  registerLoginRoutes(app, ctx, deps.smsSender);
   registerAppTicketRoutes(app, ctx);
   registerSessionRoutes(app, ctx);
   registerOnboardingRoutes(app, ctx);

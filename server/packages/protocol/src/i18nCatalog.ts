@@ -1,6 +1,12 @@
 /** 서버가 만드는 글의 영어·일본어(명세 16 §10). 키는 한국어 원문, `{0}` 은 빈칸이다. */
 export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string]> = [
   ['로그인이 필요해요.', 'You need to sign in.', 'ログインが必要です。'],
+  ['2단계 인증을 켠 계정이에요. 앱을 새 판으로 올려 주세요.', 'This account uses 2-step verification. Please update the app.', '2段階認証を使っているアカウントです。アプリを更新してください。'],
+  ['로그인 시간이 지났어요. 처음부터 다시 해 주세요.', 'Sign-in timed out. Please start over.', 'ログインの時間が過ぎました。最初からやり直してください。'],
+  ['패스키를 확인하지 못했어요. 다시 해 주세요.', 'We couldn’t verify the passkey. Please try again.', 'パスキーを確認できませんでした。もう一度お試しください。'],
+  ['패스키가 너무 많아요. 쓰지 않는 것을 지워 주세요.', 'Too many passkeys. Delete ones you don’t use.', 'パスキーが多すぎます。使っていないものを削除してください。'],
+  ['[Pickle] 로그인 인증 코드 {0}. 5분 안에 넣어 주세요. 요청하지 않았다면 비밀번호를 바꿔 주세요.', '[Pickle] Your sign-in code is {0}. Enter it within 5 minutes. If you didn’t ask for it, change your password.', '[Pickle] ログイン認証コード {0}。5分以内に入力してください。心当たりがなければパスワードを変更してください。'],
+  ['새 기기에서 로그인하려고 해요', 'A new device wants to sign in', '新しい端末がログインしようとしています'],
   ['지운 계정이에요.', 'This account was deleted.', '削除されたアカウントです。'],
   ['찾을 수 없어요.', 'Not found.', '見つかりません。'],
   ['연결했어요', 'Connected', '連携しました'],
