@@ -814,7 +814,7 @@
     <string name="notifications_quiet">おやすみ時間</string>
     <string name="notifications_quiet_from">開始</string>
     <string name="notifications_quiet_to">終了</string>
-    <string name="notifications_hide_content">ロック画面で通知の内容を隠す</string>
+    <string name="notifications_hide_content">通知の内容を隠す</string>
     <string name="devices_current">この端末</string>
     <string name="devices_unknown">不明な端末</string>
     <string name="devices_app_version">アプリ %1$s</string>

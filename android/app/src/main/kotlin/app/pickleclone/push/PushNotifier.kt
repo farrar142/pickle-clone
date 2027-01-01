@@ -263,10 +263,10 @@ class PushNotifier(
 
     /**
      * 알림에서 바로 답장(명세 21 §16.21). 보낸 말은 내 피클과의 채팅에 간다.
-     * 앱 잠금이 켜져 있으면 잠금을 건너뛰지 않게 달지 않고, 그 밖에도 잠금 화면에서는 기기 인증을 거친다.
+     * 내용을 숨기는 중(앱 잠금·「알림 내용 숨기기」)이면 달지 않고, 그 밖에도 잠금 화면에서는 기기 인증을 거친다.
      */
     private fun NotificationCompat.Builder.addReply(tag: String, id: Int): NotificationCompat.Builder {
-        if ((base.applicationContext as? PickleApp)?.lock?.enabled == true) return this
+        if (hideContent()) return this
         val label = context.getString(R.string.push_reply)
         val intent = Intent(context, ReplyReceiver::class.java).putExtra(ReplyReceiver.EXTRA_TAG, tag).putExtra(ReplyReceiver.EXTRA_ID, id)
         // 답장 글을 시스템이 담아 주어야 해 MUTABLE 이다. 받는 곳은 이 앱의 receiver 로 못 박혀 있다.

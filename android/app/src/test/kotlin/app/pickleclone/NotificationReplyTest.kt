@@ -113,7 +113,7 @@ class NotificationReplyTest {
         val posted = shown("t1", PushNotifier.TASK_DONE_ID)!!
         val text = posted.extras.getCharSequence(Notification.EXTRA_TITLE).toString() + posted.extras.getCharSequence(Notification.EXTRA_TEXT)
         assertTrue("맛집" !in text && "식당" !in text)
-        assertNotNull(posted.actions)
+        assertNull(posted.actions)
     }
 
     /** 답장은 다른 스레드의 통신 뒤 메인에서 이어진다: 그 일이 끝나는 것을 기다린다. */

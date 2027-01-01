@@ -118,7 +118,7 @@ class NotificationDeviceTest {
         rule.onNodeWithText("조용한 시간").performScrollTo().performClick()
         assertEquals(listOf(QuietHours(true, 22, 8), QuietHours(false, 22, 8)), saved)
         rule.onNodeWithText("끝").assertDoesNotExist()
-        rule.onNodeWithText("잠금 화면에서 알림 내용 숨기기").performScrollTo().performClick()
+        rule.onNodeWithText("알림 내용 숨기기").performScrollTo().performClick()
         assertTrue(lock.hideNotifications)
     }
 }
