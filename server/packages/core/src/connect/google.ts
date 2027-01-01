@@ -197,15 +197,8 @@ async function accessOf(deps: OpenDeps, o: { userId: string; connectionId: strin
 }
 
 /**
- * 연결의 access token 을 연다. 일 하나(묶음·look_up·실행)를 시작할 때 한 번 부르고 메모리에만 둔다.
+ * 연결의 자격으로 보내는 요청 함수. 일 하나(묶음·look_up·실행)를 시작할 때 한 번 부르고 메모리에만 둔다.
  * `invalid_grant` 와 바뀐 암호화 키는 「다시 연결 필요」로 바꾸고 던진다.
- */
-export async function openOAuthAccess(deps: OpenDeps, o: { userId: string; connectionId: string; context: string }): Promise<string> {
-  return accessOf(deps, o, await openRow(deps, o));
-}
-
-/**
- * 연결의 자격으로 보내는 요청 함수. 일 하나 동안 쓴다.
  * 노드를 거치는 배포에서는 접근이 켜져 있는지만 보고, 토큰은 노드에 둔 채 보낸다.
  */
 export async function openOAuth(deps: OpenDeps, o: { userId: string; connectionId: string; context: string }): Promise<AuthedFetch> {
