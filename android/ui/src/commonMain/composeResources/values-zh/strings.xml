@@ -1234,6 +1234,9 @@
     <string name="camera_flash_on">閃光燈開啟</string>
     <string name="camera_close">關閉</string>
     <string name="camera_failed">無法開啟相機</string>
+    <string name="camera_off_title">相機存取權限已關閉</string>
+    <string name="camera_off_body">若要拍照，請在「設定」中允許存取相機。</string>
+    <string name="camera_missing">無法使用相機</string>
     <string name="calendar_other_device">請在有這個行程的手機上按</string>
     <string name="phone_calendar_title">手機日曆</string>
     <string name="phone_calendar_notice">行程內容會經過伺服器和模型供應商。只有你按下卡片的事才會變更。</string>

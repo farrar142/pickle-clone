@@ -24,4 +24,5 @@
     <string name="invite_threads">Threads</string>
     <string name="invite_sms">SMS</string>
     <string name="invite_copy_link">リンクをコピー</string>
+    <string name="invite_copied">コピーしました</string>
 </resources>

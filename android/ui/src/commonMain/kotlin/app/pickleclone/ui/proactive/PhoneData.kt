@@ -110,7 +110,8 @@ fun PhoneDataSection() {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf<String?>(null) }
-    var denied by remember { mutableStateOf(false) }
+    // 거절한 종류. 안내는 누른 줄 아래에 둔다.
+    var denied by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf<StringResource?>(null) }
     fun change(done: suspend () -> Unit = {}, call: suspend (String) -> ApiResult<Unit>) {
         busy = true
@@ -127,8 +128,9 @@ fun PhoneDataSection() {
     }
     val ask = platform.rememberAsk { kind ->
         // 사용 시간은 OS 권한이 없어도 피클 사용 시간을 잰다.
-        denied = !platform.allowed(kind)
-        if (!denied) change({ ui.turnedOn(kind) }) { server.api.enablePhoneData(it, device, kind) }
+        val allowed = platform.allowed(kind)
+        denied = kind.takeIf { !allowed }
+        if (allowed) change({ ui.turnedOn(kind) }) { server.api.enablePhoneData(it, device, kind) }
     }
 
     val side = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal)
@@ -153,6 +155,10 @@ fun PhoneDataSection() {
                     PickleButton(stringResource(Res.string.phone_data_allow), { asking = kind }, kind = ButtonKind.Text, enabled = !busy)
                 }
             })
+            if (denied == kind) {
+                ErrorBox(stringResource(Res.string.phonebook_denied), side)
+                PickleButton(stringResource(Res.string.phonebook_open_settings), { platform.openSettings() }, side, ButtonKind.Outline)
+            }
             // 위치를 말하는 범위는 공개 범위와 말하지 않는 것이 정한다.
             if (on && kind != PHONE_ALARM && kind != PHONE_LOCATION && kind != PHONE_LOCATION_BACKGROUND) {
                 PeerShareRow(if (kind in shown.shared) "by_level" else "never", !busy, side) { share ->
@@ -168,10 +174,6 @@ fun PhoneDataSection() {
                     PickleButton(stringResource(Res.string.phonebook_disconnect), { change { server.api.disablePhoneData(it, other.id, kind) } }, kind = ButtonKind.TextDanger, enabled = !busy)
                 })
             }
-        }
-        if (denied) {
-            ErrorBox(stringResource(Res.string.phonebook_denied), side)
-            PickleButton(stringResource(Res.string.phonebook_open_settings), { platform.openSettings() }, side, ButtonKind.Outline)
         }
         failed?.let { ErrorBox(stringResource(it), side) }
     }

@@ -38,8 +38,10 @@ import org.robolectric.annotation.Config
 private class FakePhoneData : PhoneDataPlatform {
     override var enabled: Set<String> = emptySet()
     override var appTime: String? = null
-    override fun supports(kind: String) = kind == "music"
-    override fun allowed(kind: String) = true
+    var kinds = setOf("music")
+    var denies = false
+    override fun supports(kind: String) = kind in kinds
+    override fun allowed(kind: String) = !denies
     override suspend fun items(kind: String, params: PhoneReadParams) = PhoneItems(emptyList())
     override suspend fun photos(ids: List<String>) = emptyList<PickedFile>()
     override suspend fun clock(ask: PhoneClockAsk) = true
@@ -87,6 +89,25 @@ class PhoneDataScreenTest {
         assertEquals(setOf("music"), phone.enabled)
         rule.onNodeWithText("끊기").performClick()
         assertEquals(emptySet<String>(), phone.enabled)
+    }
+
+    @Test
+    fun 거절한_안내는_누른_줄_바로_아래에_보인다() {
+        harness.store.save(StoredSession("access", "refresh", FakeVault.USER))
+        server.on("GET", "/v1/phone-data", """{"deviceId":"d1","devices":[],"shared":[]}""")
+        phone.kinds = setOf("music", "steps")
+        phone.denies = true
+        rule.setContent {
+            PickleTheme {
+                CompositionLocalProvider(LocalProactive provides ProactiveUi(server = proactive), LocalPhoneData provides PhoneDataUi(phone, PhoneAppTime(phone))) { PhoneDataSection() }
+            }
+        }
+        rule.waitUntilExactlyOneExists(hasText("음악"), 5_000)
+        rule.onAllNodesWithText("접근 허용")[0].performClick()
+        rule.onAllNodesWithText("접근 허용")[2].performClick()
+        fun top(text: String) = rule.onNodeWithText(text).fetchSemanticsNode().positionInRoot.y
+        assert(top("설정 열기") > top("음악"))
+        assert(top("설정 열기") < top("걸음 수"))
     }
 
     @Test

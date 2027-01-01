@@ -57,4 +57,14 @@ class ComponentTest {
         }
         for (label in listOf("글자", "줄", "알림", "갈래", "스피커", "끊기")) rule.onNodeWithText(label).assertHeightIsAtLeast(48.dp)
     }
+
+    @Test
+    fun 글씨를_크게_키워도_통화_단추의_상태_글이_보인다() {
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+                PickleTheme { CallControls(listOf(CallToggle("음소거", PickleIcons.Mic, true, {}, "켜짐 · 내 말이 안 들려요")), "끊기", PickleIcons.CallEnd, {}) }
+            }
+        }
+        rule.onNodeWithText("켜짐 · 내 말이 안 들려요", useUnmergedTree = true).assertIsDisplayed()
+    }
 }

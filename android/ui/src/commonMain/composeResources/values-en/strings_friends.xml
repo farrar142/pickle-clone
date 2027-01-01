@@ -24,4 +24,5 @@
     <string name="invite_threads">Threads</string>
     <string name="invite_sms">Text message</string>
     <string name="invite_copy_link">Copy link</string>
+    <string name="invite_copied">Copied</string>
 </resources>

@@ -13,10 +13,7 @@ import app.pickleclone.protocol.PickedFile
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.attach_deleted_notice
 import app.pickleclone.ui.resources.attach_open_failed
-import app.pickleclone.ui.resources.camera_blocked
-import app.pickleclone.ui.resources.camera_close
-import app.pickleclone.ui.resources.camera_failed
-import app.pickleclone.ui.resources.camera_open_settings
+import app.pickleclone.ui.resources.camera_missing
 import kotlin.coroutines.resume
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.readBytes
@@ -120,7 +117,7 @@ actual fun rememberAttachmentPicker(onPicked: (List<PickSource>) -> Unit): Attac
                 val host = topViewController() ?: return
                 val camera = UIImagePickerControllerSourceType.UIImagePickerControllerSourceTypeCamera
                 if (!UIImagePickerController.isSourceTypeAvailable(camera)) {
-                    scope.launch { showNotice(getString(Res.string.camera_failed)) }
+                    scope.launch { showNotice(getString(Res.string.camera_missing)) }
                     return
                 }
                 val picker = UIImagePickerController()
@@ -129,22 +126,8 @@ actual fun rememberAttachmentPicker(onPicked: (List<PickSource>) -> Unit): Attac
                 host.presentViewController(picker, animated = true, completion = null)
             }
 
-            /** 카메라를 거절한 뒤에는 설정에서만 켤 수 있다. */
             private fun blocked() {
-                scope.launch {
-                    val message = getString(Res.string.camera_blocked)
-                    val settings = getString(Res.string.camera_open_settings)
-                    val close = getString(Res.string.camera_close)
-                    val host = topViewController() ?: return@launch
-                    val alert = UIAlertController.alertControllerWithTitle(null, message, UIAlertControllerStyleAlert)
-                    alert.addAction(UIAlertAction.actionWithTitle(close, UIAlertActionStyleCancel, null))
-                    alert.addAction(
-                        UIAlertAction.actionWithTitle(settings, UIAlertActionStyleDefault) { _ ->
-                            NSURL.URLWithString(UIApplicationOpenSettingsURLString)?.let { UIApplication.sharedApplication.openURL(it, emptyMap<Any?, Any>(), null) }
-                        },
-                    )
-                    host.presentViewController(alert, animated = true, completion = null)
-                }
+                scope.launch { presentCameraOff() }
             }
         }
     }

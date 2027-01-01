@@ -1236,6 +1236,9 @@
     <string name="camera_flash_on">Flaş açık</string>
     <string name="camera_close">Kapat</string>
     <string name="camera_failed">Kamera açılamadı</string>
+    <string name="camera_off_title">Kamera erişimi kapalı</string>
+    <string name="camera_off_body">Fotoğraf çekmek için Ayarlar’dan kamera erişimine izin verin.</string>
+    <string name="camera_missing">Kamera kullanılamıyor</string>
     <string name="calendar_other_device">Etkinliğin olduğu telefonda dokun</string>
     <string name="phone_calendar_title">Telefon takvimi</string>
     <string name="phone_calendar_notice">Etkinlik içeriği sunucudan ve model sağlayıcısından geçer. Değişiklik yalnızca karta dokunduğunda yapılır.</string>

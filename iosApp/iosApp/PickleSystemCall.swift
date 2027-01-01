@@ -49,7 +49,7 @@ final class PickleSystemCall: NSObject, SystemCallDevice, CXProviderDelegate, @u
             guard let self, call == id else { return }
             // 올리지 못해도 통화는 이어진다.
             call = nil
-            Self.audio.ended()
+            Self.audio.failed()
         }
         #endif
     }

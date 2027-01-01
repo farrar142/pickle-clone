@@ -18,6 +18,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +39,7 @@ import app.pickleclone.protocol.CreatedInviteLink
 import app.pickleclone.protocol.InviteLinks
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.invite_card_title
+import app.pickleclone.ui.resources.invite_copied
 import app.pickleclone.ui.resources.invite_copy_link
 import app.pickleclone.ui.resources.invite_message
 import app.pickleclone.ui.resources.invite_kakao
@@ -55,6 +58,7 @@ import app.pickleclone.ui.resources.invite_link_revoke
 import app.pickleclone.ui.resources.invite_link_until
 import app.pickleclone.ui.resources.list_failed
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
@@ -115,6 +119,8 @@ fun InviteLinkButton(
     }
 }
 
+private const val COPIED_MILLIS = 2_000L
+
 /** 초대 카드와 그것을 보내는 단추. 카드는 보이는 그대로 그림이 된다. */
 @Composable
 private fun InviteShare(out: ShareOut, url: String, modifier: Modifier) {
@@ -165,7 +171,19 @@ private fun InviteShare(out: ShareOut, url: String, modifier: Modifier) {
             }
             PickleButton(stringResource(Res.string.invite_messenger), { withCard { out.invite(it, message) } }, kind = ButtonKind.Outline)
             PickleButton(stringResource(Res.string.invite_sms), { out.sms(message) }, kind = ButtonKind.Outline)
-            PickleButton(stringResource(Res.string.invite_copy_link), { out.copy(url) }, kind = ButtonKind.Outline)
+            // 누른 것이 보이게 잠깐 이름을 바꾼다.
+            var copied by remember { mutableIntStateOf(0) }
+            var shown by remember { mutableStateOf(false) }
+            LaunchedEffect(copied) {
+                if (copied == 0) return@LaunchedEffect
+                shown = true
+                delay(COPIED_MILLIS)
+                shown = false
+            }
+            PickleButton(stringResource(if (shown) Res.string.invite_copied else Res.string.invite_copy_link), {
+                out.copy(url)
+                copied++
+            }, kind = ButtonKind.Outline)
         }
     }
 }
