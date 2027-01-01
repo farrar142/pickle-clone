@@ -8,6 +8,7 @@ import com.google.firebase.messaging.RemoteMessage
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import app.pickleclone.PickleApp
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -38,7 +39,9 @@ class PickleMessagingService : FirebaseMessagingService() {
         // 푸시로 깨어난 것이 이 앱의 백그라운드 동기화다.
         // 이 함수가 돌아가면 프로세스가 멈출 수 있어 끝날 때까지 기다린다.
         val app = application as PickleApp
-        runBlocking { withTimeoutOrNull(BACKGROUND_LIMIT_MS) { app.controller.launch { app.vault.onBackground() }.join() } }
+        val renewed = CompletableDeferred<Unit>()
+        app.controller.launch { try { app.vault.onBackground() } finally { renewed.complete(Unit) } }
+        runBlocking { withTimeoutOrNull(BACKGROUND_LIMIT_MS) { renewed.await() } }
     }
 
     override fun onNewToken(token: String) {

@@ -1062,6 +1062,21 @@ class VaultScreenTest {
     }
 
     @Test
+    fun 값을_꺼내_쓴_앱의_줄에는_호스트가_있고_상세에_원문이_없다고_보인다() {
+        makeKey()
+        runBlocking { assertNull(vault.turnOn()) }
+        node.event(
+            System.currentTimeMillis(), "secret_release",
+            """{"t":"secret_release","name":"CONN_FAKE","record_id":"gone","origin":"https://api.todo.example","context":"FakeTodo list_tasks"}""",
+        )
+        openLog()
+        scrollTo("연결한 서비스")
+        rule.onNodeWithText("FakeTodo list_tasks · api.todo.example").assertExists()
+        rule.onNodeWithText("연결한 서비스").performClick()
+        awaitText("서버가 값을 꺼내 보낸 것이라 요청 원문은 없어요")
+    }
+
+    @Test
     fun 접근을_끄면_연결된_앱의_배너에_보인다() {
         makeKey()
         runBlocking {
