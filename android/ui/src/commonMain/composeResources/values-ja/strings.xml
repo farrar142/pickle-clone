@@ -1284,4 +1284,5 @@
     <string name="language_settings_continue">続ける</string>
     <string name="update_required">Pickleを引き続き使うには、新しいバージョンに更新してください。</string>
     <string name="update_required_action">更新</string>
+    <string name="account_suspended">このアカウントは利用停止になっています。</string>
 </resources>

@@ -85,6 +85,9 @@ class PickleApi(
     suspend fun appVersion(platform: String): ApiResult<AppVersionPolicy> =
         call(HttpMethod.Get, endpoint("v1/app-version", query = mapOf("platform" to platform)), null) { WireJson.decodeFromString<AppVersionPolicy>(it) }
 
+    suspend fun suspension(accessToken: String): ApiResult<AccountSuspension> =
+        get("v1/account/suspension", accessToken) { WireJson.decodeFromString<AccountSuspension>(it) }
+
     suspend fun me(accessToken: String): ApiResult<MeResponse> =
         get("v1/me", accessToken) { WireJson.decodeFromString<MeResponse>(it) }
 

@@ -31,6 +31,8 @@ import app.pickleclone.protocol.ReportRequest
 import app.pickleclone.protocol.AccountPatch
 import app.pickleclone.protocol.saveAccount
 import app.pickleclone.protocol.ACCOUNT_DELETED
+import app.pickleclone.protocol.ACCOUNT_SUSPENDED
+import app.pickleclone.protocol.AccountSuspension
 import app.pickleclone.protocol.ACCOUNT_DELETING
 import app.pickleclone.protocol.AccountDeletionPreview
 import app.pickleclone.protocol.accountDeletion
@@ -126,6 +128,20 @@ class AppController(
         val policy = (api.appVersion(platform) as? ApiResult.Ok)?.value ?: return
         val minimum = policy.minVersion ?: return
         if (versionBelow(appVersion, minimum)) _updateRequired.value = UpdateRequired(policy.updateUrl)
+    }
+
+    private val _suspension = MutableStateFlow<AccountSuspension?>(null)
+
+    /** 정지된 계정이면 그 까닭. 화면 전체를 대신한다. */
+    val suspension: StateFlow<AccountSuspension?> = _suspension
+
+    /** 정지 상태를 읽는다. 정지가 풀렸으면 서버의 현재 단계로 다시 들어간다. 못 받으면 그대로 둔다. */
+    suspend fun checkSuspension() {
+        if (sessions.current() == null) return
+        val state = (sessions.authorized { api.suspension(it) } as? ApiResult.Ok)?.value ?: return
+        val was = _suspension.value
+        _suspension.value = state.takeIf { it.suspended }
+        if (was != null && !state.suspended) enterSignedIn()
     }
 
     /** 세팅 화면에 들어온 시각. 세팅이 일찍 끝나도 이 화면을 [SETTING_MIN_MS] 는 보인다. */
@@ -328,6 +344,7 @@ class AppController(
         accountLogin.clear()
         proactive.connect.clear()
         pickleName = null
+        _suspension.value = null
     }
 
     /** 서버가 계정 삭제를 켰는가. 못 받았으면 false. */
@@ -703,6 +720,12 @@ class AppController(
             is ApiResult.Failure -> {
                 // 세션이 더는 안 된다(갱신 토큰이 거부돼 저장소가 비었다).
                 if (sessions.accountDeleted.value) return
+                if (me.error?.code == ACCOUNT_SUSPENDED) {
+                    // 까닭을 못 받아도 정지 화면에 둔다.
+                    if (_suspension.value == null) _suspension.value = AccountSuspension(suspended = true)
+                    checkSuspension()
+                    return
+                }
                 if (sessions.current() == null) _screen.value = Screen.Invite() else _screen.value = Screen.Login(null, UiError.LoginFailed)
             }
             is ApiResult.NetworkError -> {

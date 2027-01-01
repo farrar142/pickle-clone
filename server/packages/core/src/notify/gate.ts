@@ -1,5 +1,6 @@
 // 폰을 울리는 모든 길이 보내기 직전에 지나는 관문(명세 11 §11). `createPush` 가 발송기를 이것으로 감싼다.
 // 작업 → 실행 → 자동화를 따라가 조용한 시간이면 보내지 않고 `held_notices` 에 적는다. 자동화가 아닌 것은 그대로 보낸다.
+import { isSuspended } from '@pickle/events';
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { automations, heldNotices, scheduleRuns, tasks, users, type Db } from '@pickle/db';
@@ -42,7 +43,7 @@ export function gatedPush(db: Db, inner: PushSender, now: () => Date = () => new
     return row;
   };
 
-  return {
+  const gated: Required<PushSender> = {
     async sendTaskDone(p) {
       const held = await hold(async () => {
         const a = await automationOfTask(p.userId, p.taskId);
@@ -81,5 +82,14 @@ export function gatedPush(db: Db, inner: PushSender, now: () => Date = () => new
       });
       if (!held) await inner.sendNotice?.(userId, data, opts);
     },
+  };
+
+  // 정지한 계정에는 어떤 알림도 보내지 않는다(명세 21 §16.22).
+  return {
+    sendTaskDone: async (p) => void ((await isSuspended(db, p.userId)) || (await gated.sendTaskDone(p))),
+    sendPermissionRequest: async (p) => void ((await isSuspended(db, p.userId)) || (await gated.sendPermissionRequest(p))),
+    sendPeer: async (p) => void ((await isSuspended(db, p.userId)) || (await gated.sendPeer(p))),
+    progress: async (data, opts) => !(await isSuspended(db, data.userId)) && (await gated.progress(data, opts)),
+    sendNotice: async (userId, data, opts) => void ((await isSuspended(db, userId)) || (await gated.sendNotice(userId, data, opts))),
   };
 }

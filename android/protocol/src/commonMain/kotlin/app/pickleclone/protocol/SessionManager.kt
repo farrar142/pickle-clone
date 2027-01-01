@@ -204,6 +204,9 @@ sealed interface RefreshOutcome {
 const val ACCOUNT_DELETED = "account_deleted"
 const val ACCOUNT_DELETING = "account_deleting"
 
+/** 정지된 계정의 요청에 서버가 붙이는 403 코드. */
+const val ACCOUNT_SUSPENDED = "account_suspended"
+
 /**
  * 세션 보관과 토큰 갱신. 갱신은 단일 비행(single-flight)이다: 여러 호출이 동시에 만료를 만나도
  * 서버에는 한 번만 가고, 나머지는 그 결과를 쓴다(서버가 갱신 토큰을 회전하므로 같은 토큰을 두 번 쓰면 안 된다).

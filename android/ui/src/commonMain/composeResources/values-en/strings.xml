@@ -1286,4 +1286,5 @@
     <string name="language_settings_continue">Continue</string>
     <string name="update_required">Update to the latest version to keep using Pickle.</string>
     <string name="update_required_action">Update</string>
+    <string name="account_suspended">This account has been suspended.</string>
 </resources>

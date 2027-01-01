@@ -75,6 +75,10 @@ data class MeResponse(val user: MeUser, val pickle: MePickle? = null, val onboar
 @Serializable
 data class AppVersionPolicy(val minVersion: String? = null, val updateUrl: String? = null)
 
+/** `GET /v1/account/suspension`. 정지된 계정도 읽는다. [reason] 은 운영자가 적은 글이고 [accountDeletion] 은 서버가 계정 삭제를 켰는가. */
+@Serializable
+data class AccountSuspension(val suspended: Boolean = false, val reason: String? = null, val accountDeletion: Boolean = false)
+
 @Serializable
 data class NotificationSettings(val taskDone: Boolean? = null, val peer: Boolean? = null, val all: Boolean? = null, val progress: Boolean? = null, val friendRequest: Boolean? = null, val friendAccept: Boolean? = null)
 

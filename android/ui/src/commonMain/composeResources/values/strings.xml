@@ -1284,4 +1284,5 @@
     <string name="language_settings_continue">계속</string>
     <string name="update_required">새 버전으로 업데이트해야 피클을 계속 쓸 수 있어요.</string>
     <string name="update_required_action">업데이트</string>
+    <string name="account_suspended">이 계정은 이용이 정지되었어요.</string>
 </resources>
