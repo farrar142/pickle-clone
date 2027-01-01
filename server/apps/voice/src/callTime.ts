@@ -1,7 +1,7 @@
 // 앱 안 통화의 시간(명세 21 §3): 최대 길이는 남은 사용량이고, 1분마다 셈을 더한다.
 import { errorKind } from '@pickle/agent';
 import type { Db } from '@pickle/db';
-import { chargeUsage, ensureUsage, readUsage, readWindow } from '@pickle/events';
+import { chargeUsage, ensureUsage, readUsage, usageNow } from '@pickle/events';
 import type { UsageSettings } from '@pickle/protocol';
 import type { Redis } from 'ioredis';
 import type { Clock } from './conversation.js';
@@ -68,7 +68,7 @@ export function meterCall(o: CallMeter): () => Promise<void> {
   const plan = async () => {
     stopWarn();
     stopEnd();
-    const usageLeft = perMinute > 0 ? (Math.max(0, settings.dailyUnits - (await readWindow(db, userId, o.now())).used) / perMinute) * MINUTE : Infinity;
+    const usageLeft = perMinute > 0 ? ((await usageNow(db, userId, o.now(), settings)).remaining / perMinute) * MINUTE : Infinity;
     const capLeft = startedAt + CALL_MAX_MS - clock.now();
     const byUsage = usageLeft < capLeft;
     const left = Math.max(0, Math.min(usageLeft, capLeft));

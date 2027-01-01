@@ -35,7 +35,7 @@ data class PhonebookEntry(
 data class SyncedDevice(val deviceId: String, val model: String? = null, val count: Int = 0, val syncedAt: String? = null, val current: Boolean = false)
 
 @Serializable
-data class Phonebook(val account: String = "", val devices: List<SyncedDevice> = emptyList(), val items: List<PhonebookEntry> = emptyList()) {
+data class Phonebook(val account: String = "", val devices: List<SyncedDevice> = emptyList(), val items: List<PhonebookEntry> = emptyList(), val peerShare: String? = null) {
     val thisDevice: SyncedDevice? get() = devices.firstOrNull { it.current }
 }
 

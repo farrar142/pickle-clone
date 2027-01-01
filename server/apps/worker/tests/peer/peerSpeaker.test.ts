@@ -86,6 +86,42 @@ describe('말하는 쪽', () => {
     await e.t.db.delete(connections).where(eq(connections.id, c!.id));
   });
 
+  it('연결한 앱과 휴대폰 연락처도 같은 판정을 따르고, 처음 보는 사이에는 도구를 주지 않는다', async () => {
+    const { b, id } = await errand();
+    await turn(id, speaker(() => reply('저녁 돼?')));
+    const called: unknown[] = [];
+    const run = async (level: 'stranger' | 'close' | 'all') => {
+      await e.t.db.update(contacts).set({ level }).where(eq(contacts.userId, b));
+      const scripted = scriptedRouter((_p, n) => (n === 1 && level === 'all' ? toolReply([{ id: 'r', name: 'mcp__notes__search', input: { query: '회의' } }]) : reply('네')), blockedBy('갈게'));
+      const speaking = createSpeaker({
+        db: e.t.db,
+        redis: e.redis,
+        router: scripted.router,
+        log: () => {},
+        connected: {
+          providers: ['anthropic'],
+          read: async () => [],
+          contacts: { shared: async () => true, find: async () => [] },
+          apps: {
+            list: async () => [{ name: '노트', tools: [{ name: 'mcp__notes__search', description: '노트를 찾는다', inputSchema: { type: 'object', properties: { query: { type: 'string' } } } }] }],
+            call: async (userId, tool, args) => {
+              called.push([userId, tool, args]);
+              return '회의록: 다음 주';
+            },
+          },
+        },
+      });
+      const t = (await beginTurn(deps, id))!;
+      await speaking.speak(t, now);
+      return scripted.seen;
+    };
+    for (const level of ['stranger', 'close'] as const) expect((await run(level))[0]!.tools).toEqual(['reply', 'ask_owner', 'propose', 'request_owner_action']);
+    const seen = await run('all');
+    expect(seen[0]!.tools).toEqual(expect.arrayContaining(['read_connected', 'mcp__notes__search']));
+    expect(called).toEqual([[b, 'mcp__notes__search', { query: '회의' }]]);
+    expect(seen[1]!.json).toContain('회의록: 다음 주');
+  });
+
   it('이어 부탁한 용건은 요청자 쪽만 앞 용건에서 나눈 말을 읽는다', async () => {
     const { a, b, id } = await errand();
     await turn(id, speaker(() => reply('토요일 7시 어때?')));

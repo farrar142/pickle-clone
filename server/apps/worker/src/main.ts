@@ -41,6 +41,8 @@ import { McpClosed, releaseRecord } from '@pickle/core/mcp/connection.js';
 import { guardedFetch } from '@pickle/core/mcp/fetch.js';
 import { findUserServer, isUserServerId, userServerConfig } from '@pickle/core/mcp/userServers.js';
 import { mcpSettings } from '@pickle/core/mcp/tools.js';
+import { peerMcpApps } from '@pickle/core/mcp/peer.js';
+import { peerPhoneContacts } from '@pickle/core/peer/phoneContacts.js';
 import type { VaultRecord } from '@pickle/vault';
 
 const llmBase = checkLlmBaseUrl();
@@ -118,7 +120,7 @@ const workers = startWorkers({
     db: handle.db,
     redis,
     router,
-    ...(connect.enabled ? { connected: { providers: connect.personalDataProviders, read: (userId, args) => peerLookUp(features.deps, userId, args) } } : {}),
+    ...(connect.enabled ? { connected: { providers: connect.personalDataProviders, read: (userId, args) => peerLookUp(features.deps, userId, args), apps: peerMcpApps(features.deps, mcpSettings), ...(phonebookKey ? { contacts: peerPhoneContacts(handle.db, phonebookKey) } : {}) } } : {}),
   }),
   peerTasks,
   ...(phonebookKey && phoneIdentityOn(process.env) ? { phoneIdentityKey: phonebookKey } : {}),

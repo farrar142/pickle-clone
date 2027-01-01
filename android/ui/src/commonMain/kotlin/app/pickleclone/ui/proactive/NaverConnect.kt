@@ -54,6 +54,7 @@ import app.pickleclone.ui.resources.connect_memory_after
 import app.pickleclone.ui.resources.connect_memory_delete
 import app.pickleclone.ui.resources.connect_memory_kept
 import app.pickleclone.ui.resources.connect_memory_not_kept
+import app.pickleclone.ui.resources.connect_memory_records
 import app.pickleclone.ui.resources.connect_memory_title
 import app.pickleclone.ui.resources.connect_model_title_naver
 import app.pickleclone.ui.resources.connect_naver_address
@@ -100,7 +101,7 @@ internal fun naverAddress(input: String): String? {
 
 private fun sections(reader: String?) = listOf(
     Res.string.connect_read_title to listOf(Res.string.connect_read_inbox_naver, Res.string.connect_read_sent, Res.string.connect_read_asked_naver),
-    Res.string.connect_memory_title to listOf(Res.string.connect_memory_kept, Res.string.connect_memory_not_kept, Res.string.connect_memory_after, Res.string.connect_memory_delete),
+    Res.string.connect_memory_title to listOf(Res.string.connect_memory_kept, Res.string.connect_memory_not_kept, Res.string.connect_memory_records, Res.string.connect_memory_after, Res.string.connect_memory_delete),
     Res.string.connect_model_title_naver to listOf(readerLine(reader)),
     Res.string.connect_does_title to listOf(Res.string.connect_does_naver, Res.string.connect_does_briefing, Res.string.connect_does_not_naver),
 )

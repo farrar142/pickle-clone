@@ -1,14 +1,19 @@
 // 사용량 티켓(명세 21 §3): 지급, 쓰기, 자동 사용.
-import { and, asc, count, eq, gte, isNull, sql } from 'drizzle-orm';
-import { phoneCalls, usageTickets, usageWindows, users, type Db, type DbExecutor } from '@pickle/db';
+import { and, asc, count, eq, gte, isNotNull, isNull, ne, sql } from 'drizzle-orm';
+import { invites, phoneCalls, reviewSubmissions, ticketPurchases, usageTickets, usageWindows, users, type Db, type DbExecutor } from '@pickle/db';
 import {
   DEFAULT_TIME_ZONE,
   FRIEND_TICKETS,
+  HALF_TICKET_AUTO_USED_TEXT,
+  HALF_TICKET_USED_TEXT,
+  REVIEW_TICKETS,
   nextUsageReset,
   phoneDayStart,
   TICKET_AUTO_USED_TEXT,
   TICKET_FRIENDS_GOAL,
   TICKET_USED_TEXT,
+  type TicketKind,
+  type TicketPurchaseResponse,
   type TicketUseResult,
   type UsageSettings,
 } from '@pickle/protocol';
@@ -16,20 +21,88 @@ import type { Redis } from 'ioredis';
 import { isSuspended } from './suspended.js';
 import { publishEnvelope } from './bus.js';
 import { postMessageTx } from './messages.js';
-import { mutualFriendCount, publishUsage, standingOf, usageSettings, usageStanding } from './usage.js';
+import { mutualFriendCount, publishUsage, standingOf, usageNow, usageSettings, usageStanding } from './usage.js';
 
-/** 새로 준 것이 있으면 true. */
-async function grant(tx: DbExecutor, userId: string, reason: 'onboarding' | 'friends', n: number): Promise<boolean> {
+type TicketRow = typeof usageTickets.$inferInsert;
+
+/** 새로 준 것이 있으면 true. 같은 이유·출처로는 한 번만 준다. */
+async function grant(tx: DbExecutor, userId: string, reason: TicketRow['reason'], n: number, source = '', kind: TicketKind = 'full'): Promise<boolean> {
   const made = await tx
     .insert(usageTickets)
-    .values(Array.from({ length: n }, (_, seq) => ({ userId, reason, seq })))
+    .values(Array.from({ length: n }, (_, seq) => ({ userId, reason, seq, source, kind })))
     .onConflictDoNothing()
     .returning({ id: usageTickets.id });
   return made.length > 0;
 }
 
-/** 온보딩을 마친 트랜잭션에서 부른다. */
-export const grantOnboardingTicket = (tx: DbExecutor, userId: string): Promise<boolean> => grant(tx, userId, 'onboarding', 1);
+/** 온보딩을 마친 트랜잭션에서 부른다. 초대 링크로 왔으면 초대한 사람과 함께 한 장씩 더 받는다. */
+export async function grantOnboardingTicket(tx: DbExecutor, userId: string): Promise<void> {
+  await grant(tx, userId, 'onboarding', 1);
+  const [invite] = await tx.select({ id: invites.id, inviter: invites.inviterUserId }).from(invites).where(and(eq(invites.usedBy, userId), isNotNull(invites.inviterUserId))).limit(1);
+  if (!invite?.inviter || invite.inviter === userId) return;
+  await grant(tx, userId, 'invite', 1, invite.id);
+  await grant(tx, invite.inviter, 'invite', 1, invite.id);
+}
+
+/** 기간 행사 중이면 한 번 준다. */
+export async function grantEventTickets(db: Db, userId: string, now: Date, settings: UsageSettings = usageSettings()): Promise<void> {
+  const event = settings.event;
+  if (settings.dailyUnits === 0 || !event || now < event.from || now >= event.until) return;
+  await grant(db, userId, 'event', event.tickets, event.id);
+}
+
+/** 후기 링크를 낸다. 검토 중이거나 이미 받았으면 false. */
+export async function submitReview(db: Db, userId: string, url: string): Promise<boolean> {
+  const made = await db.insert(reviewSubmissions).values({ userId, url }).onConflictDoNothing().returning({ id: reviewSubmissions.id });
+  return made.length > 0;
+}
+
+export const pendingReviews = (db: Db) =>
+  db.select({ id: reviewSubmissions.id, userId: reviewSubmissions.userId, url: reviewSubmissions.url, createdAt: reviewSubmissions.createdAt }).from(reviewSubmissions).where(eq(reviewSubmissions.status, 'pending')).orderBy(asc(reviewSubmissions.createdAt));
+
+/** 운영자의 검토. 검토 중인 것이 아니면 false. */
+export async function decideReview(db: Db, redis: Redis, id: string, grantIt: boolean, now: Date = new Date(), settings: UsageSettings = usageSettings()): Promise<boolean> {
+  const userId = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(reviewSubmissions)
+      .set({ status: grantIt ? 'granted' : 'rejected', decidedAt: now })
+      .where(and(eq(reviewSubmissions.id, id), eq(reviewSubmissions.status, 'pending')))
+      .returning({ userId: reviewSubmissions.userId });
+    if (row && grantIt) await grant(tx, row.userId, 'review', REVIEW_TICKETS, id);
+    return row?.userId;
+  });
+  if (userId) await publishUsage(db, redis, userId, now, settings);
+  return userId !== undefined;
+}
+
+export async function createPurchase(db: Db, userId: string, kind: TicketKind, price: number): Promise<string> {
+  const [row] = await db.insert(ticketPurchases).values({ userId, kind, price }).returning({ id: ticketPurchases.id });
+  return row!.id;
+}
+
+/**
+ * 스토어가 알린 결제(`paid`)·환불(`refunded`)을 반영한다. 같은 알림이 다시 와도 한 장이다.
+ * 환불하면 그 구매의 안 쓴 티켓을 지운다. 환불이 먼저 온 주문은 결제가 뒤에 와도 주지 않는다.
+ */
+export async function settlePurchase(db: Db, redis: Redis, orderId: string, type: 'paid' | 'refunded', now: Date = new Date(), settings: UsageSettings = usageSettings()): Promise<TicketPurchaseResponse['status'] | 'refunded' | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(orderId)) return null;
+  const done = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(ticketPurchases)
+      .set({ status: type })
+      .where(and(eq(ticketPurchases.id, orderId), type === 'paid' ? eq(ticketPurchases.status, 'pending') : ne(ticketPurchases.status, 'refunded')))
+      .returning({ userId: ticketPurchases.userId, kind: ticketPurchases.kind });
+    if (!row) {
+      const [same] = await tx.select({ status: ticketPurchases.status }).from(ticketPurchases).where(eq(ticketPurchases.id, orderId));
+      return { status: same?.status ?? null };
+    }
+    if (type === 'paid') await grant(tx, row.userId, 'purchase', 1, orderId, row.kind);
+    else await tx.delete(usageTickets).where(and(eq(usageTickets.userId, row.userId), eq(usageTickets.reason, 'purchase'), eq(usageTickets.source, orderId), isNull(usageTickets.usedAt)));
+    return { status: type, userId: row.userId };
+  });
+  if (done.userId) await publishUsage(db, redis, done.userId, now, settings);
+  return done.status;
+}
 
 /** 서로 추가가 맺어진 트랜잭션에서 부른다. 친구가 3명이 된 쪽에 티켓을 주고, 받은 사람을 돌려준다. */
 export async function grantFriendTickets(tx: DbExecutor, userIds: readonly string[]): Promise<string[]> {
@@ -42,28 +115,35 @@ export async function grantFriendTickets(tx: DbExecutor, userIds: readonly strin
   return granted;
 }
 
-/** 오늘 센 전화(연습·실제). 티켓을 쓴 뒤의 것만 센다. */
-async function phoneCallsToday(tx: DbExecutor, userId: string, resetAt: Date | null, now: Date): Promise<number> {
+/** 오늘 센 전화(연습·실제)의 시각, 오래된 것부터. 티켓을 쓴 뒤의 것만 센다. */
+async function phoneCallsToday(tx: DbExecutor, userId: string, resetAt: Date | null, now: Date): Promise<number[]> {
   const dayStart = phoneDayStart(now);
   const from = resetAt && resetAt > dayStart ? resetAt : dayStart;
-  const counted = async (practice: boolean) =>
-    (await tx.select({ n: count() }).from(phoneCalls).where(and(eq(phoneCalls.userId, userId), eq(phoneCalls.practice, practice), gte(practice ? phoneCalls.calledAt : phoneCalls.dialedAt, from))))[0]!.n;
-  return (await counted(true)) + (await counted(false));
+  const times: number[] = [];
+  for (const practice of [true, false]) {
+    const column = practice ? phoneCalls.calledAt : phoneCalls.dialedAt;
+    const rows = await tx.select({ at: column }).from(phoneCalls).where(and(eq(phoneCalls.userId, userId), eq(phoneCalls.practice, practice), gte(column, from)));
+    times.push(...rows.map((r) => r.at!.getTime()));
+  }
+  return times.sort((a, b) => a - b);
 }
 
 /**
- * 티켓 한 장을 쓴다. 창 행을 잠그고 상태를 다시 보므로 함께 눌러도 한 장이다. 같은 `key` 는 한 번만 쓴다.
- * `auto` 는 소진일 때만 쓴다. `have` 는 누른 화면이 본 장수다: 그보다 적으면 다른 기기가 이미 쓴 것이라 더 쓰지 않는다.
+ * 티켓 한 장을 쓴다. 전체는 사용량과 전화 통수를 0 으로, 절반은 하루 양의 절반과 전화 통수의 절반(올림)을 되돌린다.
+ * 창 행을 잠그고 상태를 다시 보므로 함께 눌러도 한 장이다. 같은 `key` 는 한 번만 쓴다.
+ * `auto` 는 소진일 때만 쓰고, 전체가 없으면 풀리는 경우에만 절반을 쓴다.
+ * `have` 는 누른 화면이 본 장수다: 그보다 적으면 다른 기기가 이미 쓴 것이라 더 쓰지 않는다.
  */
 export async function useTicket(
   db: Db,
   redis: Redis,
   userId: string,
-  o: { key: string; auto?: boolean; have?: number; now?: Date },
+  o: { key: string; kind?: TicketKind; auto?: boolean; have?: number; now?: Date },
   settings: UsageSettings = usageSettings(),
 ): Promise<TicketUseResult> {
   if (settings.dailyUnits === 0) return 'disabled';
   const now = o.now ?? new Date();
+  const half = Math.floor(settings.dailyUnits / 2);
   const done = await db.transaction(async (tx) => {
     const [user] = await tx.select({ timezone: users.timezone, auto: users.ticketAuto }).from(users).where(eq(users.id, userId));
     if (!user) return { result: 'disabled' as const };
@@ -72,30 +152,41 @@ export async function useTicket(
     const [w] = await tx.select().from(usageWindows).where(eq(usageWindows.userId, userId)).for('update');
     const [same] = await tx.select({ id: usageTickets.id }).from(usageTickets).where(and(eq(usageTickets.userId, userId), eq(usageTickets.useKey, o.key)));
     if (same) return { result: 'used' as const };
+    const unused = (kind: TicketKind) => and(eq(usageTickets.userId, userId), eq(usageTickets.kind, kind), isNull(usageTickets.usedAt));
+    const oldest = async (kind: TicketKind) =>
+      (await tx.select({ id: usageTickets.id }).from(usageTickets).where(unused(kind)).orderBy(asc(usageTickets.createdAt), asc(usageTickets.seq), asc(usageTickets.id)).limit(1))[0];
+    const asked = o.kind ?? 'full';
     if (o.have !== undefined) {
-      const [left] = await tx.select({ n: count() }).from(usageTickets).where(and(eq(usageTickets.userId, userId), eq(usageTickets.kind, 'full'), isNull(usageTickets.usedAt)));
+      const [left] = await tx.select({ n: count() }).from(usageTickets).where(unused(asked));
       if (left!.n < o.have) return { result: 'used' as const };
     }
     const open = w!.resetAt > now;
     const used = open ? w!.used : 0;
+    const calls = await phoneCallsToday(tx, userId, w!.phoneResetAt, now);
+    // 주·월·년 한도는 티켓으로 풀리지 않으니, 닿은 동안에는 쓰지 않고 둔다.
+    if ((await usageNow(tx as Db, userId, now, settings)).period) return { result: 'unused' as const };
+    let kind = asked;
     if (o.auto) {
       if (!user.auto || standingOf(used, settings) === 'ok') return { result: 'unused' as const };
-    } else if (used === 0 && (await phoneCallsToday(tx, userId, w!.phoneResetAt, now)) === 0) {
+      if (!(await oldest('full')) && standingOf(used - half, settings) === 'ok') kind = 'half';
+    } else if (used === 0 && calls.length === 0) {
       return { result: 'unused' as const };
     }
-    const [ticket] = await tx
-      .select({ id: usageTickets.id })
-      .from(usageTickets)
-      .where(and(eq(usageTickets.userId, userId), eq(usageTickets.kind, 'full'), isNull(usageTickets.usedAt)))
-      .orderBy(asc(usageTickets.createdAt), asc(usageTickets.seq), asc(usageTickets.id))
-      .limit(1);
+    const ticket = await oldest(kind);
     if (!ticket) return { result: 'no_ticket' as const };
     await tx.update(usageTickets).set({ usedAt: now, useKey: o.key }).where(eq(usageTickets.id, ticket.id));
+    const restored = calls[Math.ceil(calls.length / 2) - 1];
     await tx
       .update(usageWindows)
-      .set({ used: 0, resetAt: open ? w!.resetAt : nextUsageReset(now, timeZone, w!.resetAt), phoneResetAt: now, skipNoticedAt: null })
+      .set({
+        used: kind === 'full' ? 0 : Math.max(0, used - half),
+        resetAt: open ? w!.resetAt : nextUsageReset(now, timeZone, w!.resetAt),
+        ...(kind === 'full' ? { phoneResetAt: now } : restored === undefined ? {} : { phoneResetAt: new Date(restored + 1) }),
+        skipNoticedAt: null,
+      })
       .where(eq(usageWindows.userId, userId));
-    const told = await postMessageTx(tx, { userId, role: 'pickle', kind: 'text', body: { text: o.auto ? TICKET_AUTO_USED_TEXT : TICKET_USED_TEXT }, clientId: `ticket:${ticket.id}` });
+    const text = kind === 'full' ? (o.auto ? TICKET_AUTO_USED_TEXT : TICKET_USED_TEXT) : o.auto ? HALF_TICKET_AUTO_USED_TEXT : HALF_TICKET_USED_TEXT;
+    const told = await postMessageTx(tx, { userId, role: 'pickle', kind: 'text', body: { text }, clientId: `ticket:${ticket.id}` });
     return { result: 'used' as const, env: told.env };
   });
   if ('env' in done && done.env) {

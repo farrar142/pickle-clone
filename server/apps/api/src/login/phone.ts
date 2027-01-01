@@ -9,6 +9,7 @@ import type { AppContext } from '../app.js';
 import { ApiError } from '../http.js';
 import { signIn } from '../mfa/gate.js';
 import { lockUser } from '../password/cut.js';
+import { needsSecondStep } from './dormant.js';
 import { deviceOf } from '../routes/session.js';
 import { overSmsLimit, PHONE_PROVIDER } from '../routes/verifiedPhone.js';
 import { verifyInviteToken } from '../tokens.js';
@@ -125,7 +126,8 @@ export function registerPhoneLoginRoutes(app: FastifyInstance, ctx: AppContext, 
       // 잠그는 사이에 번호를 바꾸거나 지웠으면 이 번호로는 들어가지 않는다.
       const [still] = await tx.select({ userId: verifiedPhones.userId }).from(verifiedPhones).where(and(eq(verifiedPhones.userId, found), eq(verifiedPhones.numberHash, numberHash)));
       if (!still) throw expired();
-      return signIn({ ...ctx, db: tx as unknown as Db }, found, device, 'phone', b.mfa === true);
+      const required = await needsSecondStep(ctx, tx, found, device.id);
+      return signIn({ ...ctx, db: tx as unknown as Db }, found, device, 'phone', b.mfa === true, required);
     });
   });
 }
