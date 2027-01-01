@@ -24,6 +24,13 @@
     <string name="look_color_indigo">靛藍</string>
     <string name="look_color_teal">青綠</string>
     <string name="look_color_olive">橄欖綠</string>
+    <string name="look_color_sky">天藍色</string>
+    <string name="look_color_mint">薄荷綠</string>
+    <string name="look_color_beige">米色</string>
+    <string name="look_color_lavender">淺紫色</string>
+    <string name="look_color_lightpink">淺粉紅</string>
+    <string name="look_color_lightblue">淺藍色</string>
+    <string name="look_color_grass">草綠色</string>
     <string name="look_figure_round">圓滾</string>
     <string name="look_figure_drop">水滴</string>
     <string name="look_figure_bean">豆子</string>

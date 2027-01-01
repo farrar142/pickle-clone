@@ -14,9 +14,9 @@ export interface LookInput {
 
 /** 모습·색·모양·재질을 두고 한 말인지 보는 낱말(ko·en·ja). */
 const LOOK_WORDS = [
-  /모습|색|모양|재질|단색|자음|기본|원래|동그라미|동글|물방울|콩|구름|별|하트|네모|꽃|민무늬|젤리|뜨개|점박이|고무찰흙|찰흙|금속|솜털|울(?![었지고음어])|풍선|발광|빛나|얼음|보석|갈색|남색|청록|올리브|초록|녹색|파란|파랑|보라|분홍|핑크|빨간|빨강|주황|노란|노랑|회색|[ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎ]/,
-  /\b(look|colou?r|shape|material|plain|default|original|circle|round|drop|bean|cloud|star|heart|square|flower|matte|jelly|knit(ted)?|dots?|dotted|clay|metal(lic)?|fuzz(y)?|wool|balloon|glow(ing)?|ice|gem|brown|indigo|teal|olive|green|blue|purple|pink|red|orange|yellow|gr[ae]y)\b/i,
-  /見た目|色|形|素材|丸|しずく|豆|雲|星|ハート|四角|花|ゼリー|ニット|ドット|粘土|メタル|金属|ふわ|ウール|風船|発光|氷|宝石|茶|ブラウン|インディゴ|ティール|オリーブ|緑|青|紫|ピンク|赤|オレンジ|黄|灰|グレー|元に|デフォルト/,
+  /모습|색|모양|재질|단색|자음|기본|원래|동그라미|동글|물방울|콩|구름|별|하트|네모|꽃|민무늬|젤리|뜨개|점박이|고무찰흙|찰흙|금속|솜털|울(?![었지고음어])|풍선|발광|빛나|얼음|보석|갈색|남색|청록|올리브|하늘|민트|베이지|풀색|초록|녹색|파란|파랑|보라|분홍|핑크|빨간|빨강|주황|노란|노랑|회색|[ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎ]/,
+  /\b(look|colou?r|shape|material|plain|default|original|circle|round|drop|bean|cloud|star|heart|square|flower|matte|jelly|knit(ted)?|dots?|dotted|clay|metal(lic)?|fuzz(y)?|wool|balloon|glow(ing)?|ice|gem|brown|indigo|teal|olive|sky|mint|beige|lavender|grass|green|blue|purple|pink|red|orange|yellow|gr[ae]y)\b/i,
+  /見た目|色|形|素材|丸|しずく|豆|雲|星|ハート|四角|花|ゼリー|ニット|ドット|粘土|メタル|金属|ふわ|ウール|風船|発光|氷|宝石|茶|ブラウン|インディゴ|ティール|オリーブ|水色|ミント|ベージュ|ラベンダー|草色|緑|青|紫|ピンク|赤|オレンジ|黄|灰|グレー|元に|デフォルト/,
 ];
 
 export const saysLook = (quote: string): boolean => LOOK_WORDS.some((w) => w.test(quote));

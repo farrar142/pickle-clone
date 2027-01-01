@@ -35,7 +35,7 @@ type PickleLook =
 
 | 값 | 목록 (우리 값) |
 |---|---|
-| `LookColor` | `green`(지금 초록), `blue`, `purple`, `pink`, `red`, `orange`, `yellow`, `gray` |
+| `LookColor` | `green`(지금 초록), `blue`, `purple`, `pink`, `red`, `orange`, `yellow`, `gray`, `brown`, `indigo`, `teal`, `olive`, `sky`, `mint`, `beige`, `lavender`, `lightpink`, `lightblue`, `grass` |
 | `LookShape` 자음 | ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎ 14개 |
 | `LookShape` 모양 | 동글, 물방울, 콩, 구름, 별, 하트, 네모, 꽃 |
 | `LookMaterial` | `matte`(민무늬, 기본), `jelly`(젤리), `knit`(뜨개질), `dots`(점박이) |
