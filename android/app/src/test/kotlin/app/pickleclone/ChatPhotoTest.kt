@@ -3,10 +3,9 @@ package app.pickleclone
 import app.pickleclone.ui.ArchiveTab
 import app.pickleclone.protocol.ArchiveState
 import app.pickleclone.protocol.Artifact
-import android.os.Looper
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -34,7 +33,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -68,12 +66,7 @@ class ChatPhotoTest {
         rule.onNodeWithContentDescription("바다.png").performClick()
     }
 
-    // 응답은 메인 루퍼에서 이어진다. 앞선 시험이 루퍼를 비우면 상태 쓰기 알림이 걸리지 않을 수 있어 직접 보낸다.
-    private fun shows(text: String) = rule.waitUntil(5_000) {
-        shadowOf(Looper.getMainLooper()).idle()
-        Snapshot.sendApplyNotifications()
-        runCatching { rule.onNodeWithText(text).assertExists() }.isSuccess
-    }
+    private fun shows(text: String) = rule.waitUntil(5_000) { rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
 
     @Test
     fun 저장과_복사를_하고_채팅에서_본다() {
@@ -101,5 +94,12 @@ class ChatPhotoTest {
         rule.onNodeWithText("미디어").performClick()
         rule.onNodeWithContentDescription("바다.png").performClick()
         shows("사진을 불러오지 못했어요")
+    }
+
+    @Test
+    fun 채팅에서_불러오지_못해도_알린다() {
+        open()
+        shows("사진을 불러오지 못했어요")
+        rule.onNodeWithText("저장").assertDoesNotExist()
     }
 }
