@@ -6,6 +6,8 @@ CREATE TABLE "diaries" (
 	"from_date" text NOT NULL,
 	"to_date" text NOT NULL,
 	"end_seq" bigint NOT NULL,
+	"tainted" boolean DEFAULT false NOT NULL,
+	"outside_at" bigint,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"deleted_at" timestamp with time zone
 );

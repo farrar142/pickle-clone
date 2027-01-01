@@ -894,6 +894,9 @@ export const diaries = pgTable(
     toDate: text('to_date').notNull(),
     /** 이 일기까지 쓴 마지막 말의 번호. */
     endSeq: bigint('end_seq', { mode: 'number' }).notNull(),
+    /** 바깥 글이 섞인 대화에서 쓴 일기(명세 08 §10). 기억으로 실을 때 함께 옮긴다. */
+    tainted: boolean('tainted').notNull().default(false),
+    outsideAt: bigint('outside_at', { mode: 'number' }),
     createdAt: createdAt(),
     deletedAt: ts('deleted_at'),
   },

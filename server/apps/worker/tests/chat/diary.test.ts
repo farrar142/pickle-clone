@@ -52,9 +52,10 @@ describe('함께한 추억', () => {
     const userId = await newUser();
     const rewound = await post(userId, 'user', '지운 말이에요');
     await e.t.db.update(messages).set({ rewoundAt: now }).where(inArray(messages.id, [rewound.id]));
-    await post(userId, 'user', '제주도 여행을 가려고 해');
+    const read = await post(userId, 'user', '제주도 여행을 가려고 해');
     await post(userId, 'user', '비밀번호는 qwer1234 야');
     await post(userId, 'pickle', '좋은 계획이에요');
+    await e.t.db.update(messages).set({ tainted: true, outsideAt: 7 }).where(eq(messages.id, read.id));
     for (let i = 0; i < 29; i++) await post(userId, 'user', `잡담 ${i}`);
     const deps = features.deps;
     replies = [JSON.stringify({ title: '제주 여행 계획', body: '제주도 여행 이야기를 했어요.' })];
@@ -68,6 +69,8 @@ describe('함께한 추억', () => {
     expect(sent).not.toMatch(/지운 말이에요|qwer1234|잡담 28/);
     const [d] = await written(userId);
     expect(d).toMatchObject({ title: '제주 여행 계획', fromDate: d!.toDate });
+    // 바깥 글 표시는 일기로 옮긴다.
+    expect(d).toMatchObject({ tainted: true, outsideAt: 7 });
     // 이미 일기가 된 말은 다시 쓰지 않는다. 지운 일기도 같다.
     await e.t.db.update(diaries).set({ title: '', body: '', deletedAt: now }).where(eq(diaries.id, d!.id));
     expect(await writeDiary(deps, userId, 2)).toBe(false);
@@ -92,9 +95,19 @@ describe('함께한 추억', () => {
     expect(scripted.seen[0]!.json).not.toContain('몬스테라');
 
     const forget = (about: string, quote: string): Calls => [{ id: 'f', name: CHANGE_MEMORY, input: { action: 'forget', about, quote } }];
-    await say('바다 얘기는 잊어 줘', forget('바다', '잊어 줘'), '어느 것을 잊을까요?');
+    const [fact] = await e.t.db.select().from(facts).where(eq(facts.userId, userId));
+    const pick = (quote: string): Calls => [{ id: 'p', name: CHANGE_MEMORY, input: { action: 'forget', about: '바다', quote, id: fact!.id } }];
+    // 묻기 전에 넣은 id 는 받지 않는다.
+    await say('바다 얘기는 잊어 줘', [...forget('바다', '잊어 줘'), ...pick('잊어 줘')], '어느 것을 잊을까요?');
     expect((await written(userId)).filter((d) => d.deletedAt)).toHaveLength(0);
     expect(await e.t.db.select().from(facts).where(eq(facts.userId, userId))).toHaveLength(1);
+    // 되물은 뒤에는 고른 것만 지운다.
+    await say('두 번째 거요', pick('두 번째 거요'), '좋아한다는 걸 지웠어요.');
+    expect(await e.t.db.select().from(facts).where(eq(facts.userId, userId))).toHaveLength(0);
+    expect((await written(userId)).filter((d) => d.deletedAt)).toHaveLength(0);
+    // 비슷하기만 한 것은 묻기만 한다.
+    await say('몬스테라 알레르기는 잊어 줘', forget('몬스테라 알레르기', '잊어 줘'), '화분 이야기를 말씀하시나요?');
+    expect((await written(userId)).filter((d) => d.deletedAt)).toHaveLength(0);
 
     await say('몬스테라 얘기는 잊어 줘', forget('몬스테라', '잊어 줘'), '화분 이야기를 지웠어요.');
     const [, plant] = await written(userId);

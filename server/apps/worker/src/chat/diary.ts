@@ -5,6 +5,7 @@ import { and, asc, desc, eq, gt, isNull, lt, max } from 'drizzle-orm';
 import { inLocale, pickRouter, runAgentStep, SYSTEM_BODY_FLAG, withModelPurpose, withoutUsage, type AgentCall } from '@pickle/agent';
 import { diaries, facts, memories, messages, notRewound, users, type Db } from '@pickle/db';
 import { appendEvent } from '@pickle/db';
+import { historyMarks, joinMarks, markColumns, NO_MARKS } from '@pickle/core/base/marks.js';
 import { bumpShareVersion, publishEnvelope, userLocale, type Envelope } from '@pickle/events';
 import { DIARY_BODY_MAX, DIARY_TITLE_MAX, DIARY_WANT_KEY, isSecretFact, localDay } from '@pickle/protocol';
 import type { ChatToolResult, FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
@@ -77,6 +78,7 @@ export async function writeDiary(deps: FeatureDeps, userId: string, every = diar
     return [`${localDay(r.createdAt.getTime(), u.timezone)} ${r.role === 'user' ? '사용자' : '피클'}: ${quoted(maskOutside(said))}`];
   });
   const endSeq = rows.at(-1)!.seq!;
+  const marks = await historyMarks(db, rows);
   let made: { title: string; body: string } | null = null;
   if (lines.length > 0) {
     const { router } = pickRouter(deps.router, userId);
@@ -91,7 +93,7 @@ export async function writeDiary(deps: FeatureDeps, userId: string, every = diar
     if (!locked || (await writtenUpTo(tx, userId)) !== after) return false;
     const day = (at: Date) => localDay(at.getTime(), u.timezone);
     // 쓸 말이 하나도 없던 구간은 지운 일기처럼 자리만 남긴다.
-    await tx.insert(diaries).values({ userId, title: made?.title ?? '', body: made?.body ?? '', fromDate: day(rows[0]!.createdAt), toDate: day(rows.at(-1)!.createdAt), endSeq, ...(made ? {} : { deletedAt: deps.now() }) });
+    await tx.insert(diaries).values({ userId, title: made?.title ?? '', body: made?.body ?? '', fromDate: day(rows[0]!.createdAt), toDate: day(rows.at(-1)!.createdAt), endSeq, ...markColumns(marks), ...(made ? {} : { deletedAt: deps.now() }) });
     return made !== null;
   });
 }
@@ -128,6 +130,7 @@ const changeMemoryTool = () => ({
         about: { type: 'string', description: '찾을 기억에 들어 있는 낱말이나 글. 일기를 고칠 때는 바꿀 글을 그대로' },
         text: { type: 'string', description: 'edit 일 때 새 글' },
         quote: { type: 'string', description: '사용자의 가장 최근 말에서 그대로 옮긴 부분' },
+        id: { type: 'string', description: '어느 것인지 물은 뒤 사용자가 고른 항목의 id. 처음에는 넣지 않는다' },
       },
       required: ['action', 'about', 'quote'],
       additionalProperties: false,
@@ -147,34 +150,61 @@ const clip = (s: string) => {
 };
 const flat = (s: string) => s.toLowerCase().replace(/\s+/g, '');
 
-/** 글에 [about] 이 그대로 든 것. 없으면 낱말이 가장 많이 겹치는 것. */
-async function find(db: Db, userId: string, about: string): Promise<Found[]> {
-  const all: Found[] = [
+/** 어느 것인지 물어 둔 것. 물은 차례가 아닌 뒤의 차례에서만 id 로 고를 수 있다. */
+interface Asking {
+  messageId: string;
+  list: string;
+  ids: string[];
+}
+const askingKey = (userId: string) => `pickle:memory:asking:${userId}`;
+const ASKING_SECONDS = 600;
+const readAsking = async (deps: FeatureDeps, userId: string): Promise<Asking | null> => {
+  const raw = await deps.redis.get(askingKey(userId));
+  return raw ? (JSON.parse(raw) as Asking) : null;
+};
+
+async function everything(db: Db, userId: string): Promise<Found[]> {
+  return [
     ...(await db.select({ id: facts.id, text: facts.text }).from(facts).where(eq(facts.userId, userId))).map((r) => ({ ...r, kind: 'fact' as const })),
     ...(await db.select({ id: memories.id, text: memories.text }).from(memories).where(and(eq(memories.userId, userId), isNull(memories.deletedAt)))).map((r) => ({ ...r, kind: 'memory' as const })),
     ...(await db.select().from(diaries).where(and(eq(diaries.userId, userId), isNull(diaries.deletedAt)))).map((d) => ({ id: d.id, text: `${d.title} ${d.body}`, kind: 'diary' as const })),
   ];
+}
+
+/** 글에 [about] 이 그대로 든 것(`exact`). 없으면 낱말이 가장 많이 겹치는 것: 이때는 묻기만 한다. */
+function find(all: readonly Found[], about: string): { exact: boolean; found: Found[] } {
   const containing = all.filter((f) => flat(f.text).includes(flat(about)));
-  if (containing.length > 0) return containing;
+  if (containing.length > 0) return { exact: true, found: containing };
   const words = wordsOf(about);
   const scored = all.map((f) => ({ f, score: scoreOf(words, f.text) }));
   const best = Math.max(0, ...scored.map((s) => s.score));
-  return best > 0 ? scored.filter((s) => s.score === best).map((s) => s.f) : [];
+  return { exact: false, found: best > 0 ? scored.filter((s) => s.score === best).map((s) => s.f) : [] };
 }
 
-async function changeMemory(deps: FeatureDeps, userId: string, call: AgentCall): Promise<ChatToolResult> {
+async function changeMemory(deps: FeatureDeps, userId: string, messageId: string, call: AgentCall): Promise<ChatToolResult> {
   const { db, redis, now } = deps;
-  const input = (call.input ?? {}) as { action?: unknown; about?: unknown; text?: unknown };
+  const input = (call.input ?? {}) as { action?: unknown; about?: unknown; text?: unknown; id?: unknown };
   const about = typeof input.about === 'string' ? input.about.trim() : '';
   const text = typeof input.text === 'string' ? input.text.trim() : '';
   const fail = (why: string): ChatToolResult => ({ call, ok: false, text: why });
   if (!about || (input.action !== 'forget' && input.action !== 'edit') || (input.action === 'edit' && !text)) return fail(`${CHANGE_MEMORY} 입력이 제한을 벗어났다: action, about, edit 면 text. 고쳐서 다시 부른다.`);
   if (input.action === 'edit' && (!safe(text) || text.length > DIARY_BODY_MAX)) return fail('저장하지 않았다: 비밀번호·인증번호·카드 번호는 기억하지 않는다.');
-  const found = await find(db, userId, about);
-  if (found.length === 0) return fail('그런 기억을 찾지 못했다. 바꾼 것이 없다.');
-  const list = found.slice(0, 5).map((f, i) => `${i + 1}) ${KIND_NAMES[f.kind]} 「${clip(f.text)}」`).join(' ');
-  if (found.length > 1) return fail(`맞는 기억이 여럿이다. 바꾼 것이 없다. 어느 것인지 묻는다: ${list}`);
-  const hit = found[0]!;
+  const all = await everything(db, userId);
+  const asking = await readAsking(deps, userId);
+  const id = typeof input.id === 'string' ? input.id : '';
+  const picked = asking && asking.messageId !== messageId && asking.ids.includes(id) ? all.find((f) => f.id === id) : undefined;
+  let hit = picked;
+  if (!hit) {
+    const { exact, found } = find(all, about);
+    if (found.length === 0) return fail('그런 기억을 찾지 못했다. 바꾼 것이 없다.');
+    if (!exact || found.length > 1) {
+      const shown = found.slice(0, 5);
+      const list = shown.map((f, i) => `${i + 1}) ${KIND_NAMES[f.kind]} 「${clip(f.text)}」(id ${f.id})`).join(' ');
+      await deps.redis.set(askingKey(userId), JSON.stringify({ messageId, list, ids: shown.map((f) => f.id) } satisfies Asking), 'EX', ASKING_SECONDS);
+      return fail(`${exact ? '맞는 기억이 여럿이다' : '똑같은 것은 없고 비슷한 기억만 있다'}. 바꾼 것이 없다. 어느 것인지 묻는다(id 는 말하지 않는다): ${list}`);
+    }
+    hit = found[0]!;
+  }
   const forget = input.action === 'forget';
   if (hit.kind === 'diary') {
     const [d] = await db.select().from(diaries).where(eq(diaries.id, hit.id));
@@ -198,6 +228,7 @@ async function changeMemory(deps: FeatureDeps, userId: string, call: AgentCall):
     const ev = await appendEvent(db, userId, 'memory.updated', {});
     await publishEnvelope(redis, userId, { id: ev.seq, type: ev.type, ts: ev.createdAt.toISOString(), payload: ev.payload } as Envelope);
   }
+  await redis.del(askingKey(userId));
   return { call, ok: true, text: `${forget ? '지웠다' : '고쳤다'}: ${KIND_NAMES[hit.kind]} 「${clip(hit.text)}」. 무엇을 ${forget ? '지웠는지' : '고쳤는지'} 말한다.` };
 }
 
@@ -226,8 +257,11 @@ export const diaryFeature: WorkerFeature = {
   },
   async chatTools(deps, ctx) {
     await deps.redis.sadd(DIARY_WANT_KEY, ctx.userId);
-    if (!ctx.userText) return null;
-    const found = await recalled(deps.db, ctx.userId, ctx.userText);
+    // 통화의 차례는 `userText` 가 비고 `said` 만 있다. 일기는 싣되 바꾸는 도구는 주지 않는다.
+    const heard = ctx.userText || ctx.said;
+    if (!heard) return null;
+    const found = await recalled(deps.db, ctx.userId, heard);
+    const asking = ctx.userText ? await readAsking(deps, ctx.userId) : null;
     const guides = found.length > 0
       ? [
           [
@@ -236,18 +270,21 @@ export const diaryFeature: WorkerFeature = {
           ].join('\n'),
         ]
       : [];
-    // 잊거나 고쳐 달라는 말에만 도구를 준다. 바깥 글을 읽은 차례에는 주지 않는다.
-    const asks = ASKS_CHANGE.test(ctx.userText) && !ctx.latest?.read;
+    // 잊거나 고쳐 달라는 말(이나 되물은 뒤의 대답)에만 도구를 준다. 바깥 글을 읽은 차례에는 주지 않는다.
+    const wants = (said: string) => asking !== null || ASKS_CHANGE.test(said);
+    const asks = !!ctx.userText && wants(ctx.userText) && !ctx.latest?.read;
+    if (asks && asking) guides.push(`[기억 고치기] 방금 어느 것인지 물었다. 사용자가 고르면 ${CHANGE_MEMORY} 에 그 id 를 넣어 부른다: ${asking.list}`);
     return {
       tools: asks ? changeMemoryTool() : {},
       guides,
+      marks: found.map((d) => ({ tainted: d.tainted, outsideAt: d.outsideAt })).reduce(joinMarks, NO_MARKS),
       async run(calls) {
         const out: ChatToolResult[] = [];
         for (const call of calls) {
           const quote = String((call.input as { quote?: unknown } | null)?.quote ?? '').trim();
           out.push(
-            quote && ctx.userText.includes(quote) && ASKS_CHANGE.test(quote) && !ctx.latest?.read
-              ? await changeMemory(deps, ctx.userId, call)
+            quote && ctx.userText.includes(quote) && wants(quote) && !ctx.latest?.read
+              ? await changeMemory(deps, ctx.userId, ctx.messageId, call)
               : { call, ok: false, text: '사용자가 잊거나 고쳐 달라고 한 말이 아니다. 바꾼 것이 없다.' },
           );
         }

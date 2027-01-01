@@ -1,5 +1,5 @@
 {
-  "id": "ef0f926d-de14-4a1e-a12e-e584e2148c62",
+  "id": "a7bd4556-5427-4acc-b3f6-93bfa0902a24",
   "prevId": "4acf3d3d-3441-462e-b5fd-6636deae7370",
   "version": "7",
   "dialect": "postgresql",
@@ -2484,6 +2484,19 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
+        },
+        "tainted": {
+          "name": "tainted",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "outside_at": {
+          "name": "outside_at",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",
