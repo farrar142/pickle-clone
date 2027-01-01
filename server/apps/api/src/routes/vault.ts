@@ -411,7 +411,7 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
 
   /** 맡긴 값의 표시를 남긴다. 값은 앱이 노드 명령(`deposit`)으로 이미 맡겼다. */
   async function keepOneTime(tx: DbExecutor, owner: VaultOwner, o: { id: string; taskId: string | null; label: string; site: string | null }): Promise<void> {
-    // 키 행을 잠가 개수를 센다(동시에 맡겨도 8개를 넘지 않는다).
+    // 키 행을 잠가 개수를 센다(동시에 맡겨도 상한을 넘지 않는다).
     await tx.select({ keyId: vaultKeys.keyId }).from(vaultKeys).where(eq(vaultKeys.userId, owner.userId)).for('update');
     const at = now();
     await tx.delete(vaultOneTime).where(and(eq(vaultOneTime.userId, owner.userId), lte(vaultOneTime.expiresAt, new Date(at))));

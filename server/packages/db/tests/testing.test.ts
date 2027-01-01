@@ -17,3 +17,15 @@ describe('시험 DB 지우기', () => {
     expect(errors).toEqual([]);
   });
 });
+
+describe('시험 DB 의 커밋', () => {
+  it('디스크에 닿기를 기다리지 않는다', async () => {
+    // 동기 커밋이면 같은 디스크를 쓰는 다른 실행의 체크포인트 동안 쓰기마다 밀려 시험이 시간 한도를 넘는다.
+    const t = await createTestDb({ migrate: false });
+    try {
+      expect((await t.pool.query('show synchronous_commit')).rows).toEqual([{ synchronous_commit: 'off' }]);
+    } finally {
+      await t.drop();
+    }
+  });
+});

@@ -32,6 +32,9 @@ export async function createTestDb(opts: { migrate?: boolean } = {}): Promise<Te
   const admin = new pg.Client({ connectionString: adminUrl() });
   await admin.connect();
   await admin.query(opts.migrate === false ? `CREATE DATABASE ${name}` : `CREATE DATABASE ${name} TEMPLATE ${templateName()}`);
+  // 버릴 DB 라 커밋이 디스크에 닿기를 기다리지 않는다. 다른 시험 파일의 DROP DATABASE 는 체크포인트를 강제하고,
+  // 그동안 동기 커밋은 쓰기마다 수백 ms 씩 밀린다(나란히 도는 패키지가 같은 서버를 쓴다).
+  await admin.query(`ALTER DATABASE ${name} SET synchronous_commit = off`);
   await admin.end();
   const url = withDatabase(adminUrl(), name);
   const handle = createDb(url, { max: 5 });

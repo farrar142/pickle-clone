@@ -54,6 +54,7 @@ afterAll(async () => {
   await e.close();
 });
 beforeEach(() => {
+  options = YES_NO;
   model = () => textReply('네.');
   calls = 0;
   ids = new Map();
@@ -62,6 +63,9 @@ beforeEach(() => {
   titleSaw = [];
 });
 
+/** 다음에 여는 카드의 단추. */
+const YES_NO = [{ label: '주문하기' }, { label: '주문하지 않기', declines: true as const }];
+let options: Array<{ label: string; declines?: true }> = YES_NO;
 let used = 0;
 const call = (name: string, input: unknown): Call => ({ id: `t${(used += 1)}`, name, input });
 /** 말만 하는 모델. */
@@ -86,7 +90,7 @@ async function userWithCards(...titles: string[]) {
       taskId,
       taskCardId: cardId,
       callId: 'p1',
-      input: { emoji: '🛒', title, rows: [{ label: '수량', value: /\d+개/.exec(title)?.[0] ?? '1개' }], options: [{ label: '주문하기' }, { label: '주문하지 않기', declines: true }] },
+      input: { emoji: '🛒', title, rows: [{ label: '수량', value: /\d+개/.exec(title)?.[0] ?? '1개' }], options },
       seq: 1,
       keep: async () => {}, now: new Date(),
     });
@@ -157,6 +161,17 @@ describe('입력 카드를 채팅으로 닫기(#324)', () => {
     await u.say(words, ({ id }) => toolReply([call('cancel_work', { ids: [id(LOGIN)], quote: words, password_unknown: passwordUnknown })]));
     expect(await u.request(LOGIN)).toMatchObject({ status: 'answered', answeredBy: 'chat', vault: { result } });
     expect(await u.cardState(LOGIN)).toMatchObject({ status: 'closed', doneText });
+  });
+
+  it('선택지가 여럿이면 말한 것과 고른 것이 같을 때만 승인하고, 거절 단추의 차례를 말하면 하지 않는다', async () => {
+    options = [{ label: '카드 결제' }, { label: '계좌 이체' }, { label: '주문하지 않기', declines: true }];
+    const u = await userWithCards('머그컵 1개 주문');
+    for (const said of ['두 번째', '계좌 이체']) {
+      await u.say(said, approve('머그컵 1개 주문', said, 'o1'));
+      expect(await u.open()).toEqual(['머그컵 1개 주문']);
+    }
+    await u.say('세 번째', approve('머그컵 1개 주문', '세 번째', 'o1'));
+    expect(await u.request('머그컵 1개 주문')).toMatchObject({ status: 'answered', optionId: 'o3' });
   });
 });
 

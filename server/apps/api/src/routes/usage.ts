@@ -1,9 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { eq } from 'drizzle-orm';
-import { ticketPurchases, users } from '@pickle/db';
+import { ticketPurchases, ticketRefundNotices, users } from '@pickle/db';
 import { createPurchase, grantEventTickets, publishUsage, readUsage, settlePurchase, settleStorePurchase, submitReview, usageSettings, useTicket } from '@pickle/events';
 import { TICKET_PRICE_DEFAULT, type TicketPurchaseResponse, type TicketShopResponse, type TicketUseResponse } from '@pickle/protocol';
-import type { AppTicketStore, StoreReceipt } from '@pickle/core/purchase/ticketStore.js';
+import type { AppTicketStore, StorePurchase, StoreReceipt } from '@pickle/core/purchase/ticketStore.js';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
@@ -83,13 +83,22 @@ export function registerUsageRoutes(app: FastifyInstance, ctx: AppContext): void
     await store.acknowledge?.(receipt).catch((err: unknown) => app.log.warn({ err }, 'store_acknowledge_failed'));
   };
 
+  /** 환불 알림을 적어 둔 구매는 스토어의 결제 조회만 믿지 않는다. 환불 목록에 아직 없으면 `not_yet`. */
+  const refundNoted = async (store: AppTicketStore, bought: StorePurchase | null): Promise<StorePurchase | null | 'not_yet'> => {
+    if (bought?.state !== 'paid') return bought;
+    const [noted] = await ctx.db.select().from(ticketRefundNotices).where(eq(ticketRefundNotices.storeRef, bought.ref)).limit(1);
+    if (!noted) return bought;
+    return (await store.check({ receipt: bought.ref, voided: true })) ? { ...bought, state: 'refunded' } : 'not_yet';
+  };
+
   /** 앱이 구매 창에서 받은 영수증을 확인한다. `paid`·`refunded` 면 앱이 그 구매를 끝낸다(소모). */
   app.post('/v1/usage/purchases/receipt', auth, async (req, reply) => {
     const { platform, receipt, productId } = (req.body ?? {}) as { platform?: unknown; receipt?: unknown; productId?: unknown };
     const store = appStore(platform);
     if (!store) return sendError(reply, noStore());
     if (typeof receipt !== 'string' || !receipt || receipt.length > 4000 || (productId !== undefined && typeof productId !== 'string')) return sendError(reply, unreadable());
-    const bought = await store.check({ receipt, ...(productId ? { productId } : {}) });
+    const bought = await refundNoted(store, await store.check({ receipt, ...(productId ? { productId } : {}) }));
+    if (bought === 'not_yet') return sendError(reply, new ApiError(503, 'not_yet', '결제를 확인하지 못했어요.'));
     const settled = bought && (await settleStorePurchase(ctx.db, ctx.redis, bought, req.auth!.userId, prices(), new Date(ctx.now())));
     if (settled?.status === 'paid') await acknowledge(store, { receipt, ...(productId ? { productId } : {}) });
     return settled ? { status: settled.status, ...(settled.mine ? {} : { mine: false }) } : sendError(reply, new ApiError(400, 'invalid_receipt', '결제를 확인하지 못했어요.'));
@@ -101,9 +110,13 @@ export function registerUsageRoutes(app: FastifyInstance, ctx: AppContext): void
       const asked = store.notified(req.body);
       if (!asked) continue;
       for (const one of asked) {
-        // 환불 알림은 우리가 아는 구매만 스토어에 묻는다.
-        if (one.voided && !(await ctx.db.select({ id: ticketPurchases.id }).from(ticketPurchases).where(eq(ticketPurchases.storeRef, one.receipt)).limit(1)).length) continue;
-        const bought = await store.check(one);
+        // 환불 알림은 우리가 아는 구매만 스토어에 묻는다. 모르는 것은 적어 두고 영수증이 오면 묻는다.
+        if (one.voided && !(await ctx.db.select({ id: ticketPurchases.id }).from(ticketPurchases).where(eq(ticketPurchases.storeRef, one.receipt)).limit(1)).length) {
+          if (one.receipt.length <= 4000) await ctx.db.insert(ticketRefundNotices).values({ storeRef: one.receipt }).onConflictDoNothing();
+          continue;
+        }
+        const bought = await refundNoted(store, await store.check(one));
+        if (bought === 'not_yet') return sendError(reply, new ApiError(503, 'not_yet', '결제를 확인하지 못했어요.'));
         // 환불 목록에 아직 없으면 알림을 다시 받는다.
         if (!bought && one.voided) return sendError(reply, new ApiError(503, 'not_yet', '결제를 확인하지 못했어요.'));
         if (!bought) continue;
