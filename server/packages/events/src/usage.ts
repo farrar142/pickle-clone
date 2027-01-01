@@ -1,7 +1,7 @@
 // 하루 사용량의 셈·창·상태(명세 21 §3). 셈은 `chargeUsage` 한 곳이고, 소진은 `usageStanding` 으로 본다.
-import { and, count, eq, gt, isNull, lte, sql } from 'drizzle-orm';
-import { contacts, usageTickets, usageWindows, users, type Db, type DbExecutor } from '@pickle/db';
-import { DEFAULT_TIME_ZONE, loadUsageSettings, nextUsageReset, USAGE_OVER_RATIO, type UsageResponse, type UsageSettings } from '@pickle/protocol';
+import { and, count, desc, eq, gt, isNull, lte, sql } from 'drizzle-orm';
+import { contacts, reviewSubmissions, usagePeriods, usageTickets, usageWindows, users, type Db, type DbExecutor } from '@pickle/db';
+import { DEFAULT_TIME_ZONE, loadUsageSettings, nextPeriodReset, nextUsageReset, USAGE_OVER_RATIO, USAGE_PERIODS, type UsagePeriod, type UsageResponse, type UsageSettings } from '@pickle/protocol';
 import type { Redis } from 'ioredis';
 import { publishEvent } from './bus.js';
 
@@ -29,9 +29,59 @@ export async function readWindow(db: Db, userId: string, now: Date): Promise<{ u
   return { used: 0, resetAt: nextUsageReset(now, row?.timezone ?? DEFAULT_TIME_ZONE, row?.resetAt ?? undefined) };
 }
 
+/** 설정에 값이 있는 주·월·년 한도. */
+const periodLimits = (settings: UsageSettings): [UsagePeriod, number][] =>
+  USAGE_PERIODS.flatMap((period) => {
+    const limit = settings.periodUnits?.[period] ?? 0;
+    return limit > 0 ? [[period, limit] as [UsagePeriod, number]] : [];
+  });
+
+export interface UsageNow {
+  standing: UsageStanding;
+  /** 가장 먼저 닿는 한도까지 남은 양. 한도를 끄면 Infinity. */
+  remaining: number;
+  /** 소진이면 다시 쓸 수 있는 때, 아니면 하루 창의 초기화 때. */
+  resetAt: Date;
+  /** 주·월·년 한도에 닿았으면 그 기간. */
+  period?: UsagePeriod;
+  /** 하루 창의 셈. */
+  used: number;
+}
+
+const WORSE: Record<UsageStanding, number> = { ok: 0, exhausted: 1, over: 2 };
+
+/** 하루와 주·월·년 한도를 함께 본 지금의 상태. */
+export async function usageNow(db: Db, userId: string, now: Date = new Date(), settings: UsageSettings = usageSettings()): Promise<UsageNow> {
+  const daily = await readWindow(db, userId, now);
+  if (settings.dailyUnits === 0) return { ...daily, standing: 'ok', remaining: Infinity };
+  const out: UsageNow = { ...daily, standing: standingOf(daily.used, settings), remaining: Math.max(0, settings.dailyUnits - daily.used) };
+  const limits = periodLimits(settings);
+  if (limits.length === 0) return out;
+  const rows = await db.select().from(usagePeriods).where(and(eq(usagePeriods.userId, userId), gt(usagePeriods.resetAt, now)));
+  let blockedUntil = out.standing === 'ok' ? 0 : daily.resetAt.getTime();
+  for (const [period, limit] of limits) {
+    const row = rows.find((r) => r.period === period);
+    if (!row) {
+      out.remaining = Math.min(out.remaining, limit);
+      continue;
+    }
+    out.remaining = Math.min(out.remaining, Math.max(0, limit - row.used));
+    const standing = standingOf(row.used, { ...settings, dailyUnits: limit });
+    if (standing === 'ok') continue;
+    if (WORSE[standing] > WORSE[out.standing]) out.standing = standing;
+    // 하루와 같은 때에 풀려도 기간 한도가 닿은 것이다(주·달·해의 마지막 날).
+    if (row.resetAt.getTime() >= blockedUntil) {
+      blockedUntil = row.resetAt.getTime();
+      out.resetAt = row.resetAt;
+      out.period = period;
+    }
+  }
+  return out;
+}
+
 export async function usageStanding(db: Db, userId: string, now: Date = new Date(), settings: UsageSettings = usageSettings()): Promise<UsageStanding> {
   if (settings.dailyUnits === 0) return 'ok';
-  return standingOf((await readWindow(db, userId, now)).used, settings);
+  return (await usageNow(db, userId, now, settings)).standing;
 }
 
 /** 서로 추가한 친구의 수. */
@@ -45,17 +95,22 @@ export async function mutualFriendCount(db: DbExecutor, userId: string): Promise
 
 export async function readUsage(db: Db, userId: string, now: Date = new Date(), settings: UsageSettings = usageSettings()): Promise<UsageResponse> {
   const enabled = settings.dailyUnits > 0;
-  const { used, resetAt } = await readWindow(db, userId, now);
-  const [ticket] = await db.select({ n: count() }).from(usageTickets).where(and(eq(usageTickets.userId, userId), isNull(usageTickets.usedAt)));
+  const { used, resetAt, period, standing } = await usageNow(db, userId, now, settings);
+  const unused = await db.select({ kind: usageTickets.kind, n: count() }).from(usageTickets).where(and(eq(usageTickets.userId, userId), isNull(usageTickets.usedAt))).groupBy(usageTickets.kind);
+  const have = (kind: 'full' | 'half') => unused.find((t) => t.kind === kind)?.n ?? 0;
   const [user] = await db.select({ auto: users.ticketAuto }).from(users).where(eq(users.id, userId));
   const [granted] = await db.select({ id: usageTickets.id }).from(usageTickets).where(and(eq(usageTickets.userId, userId), eq(usageTickets.reason, 'friends'))).limit(1);
+  const [review] = await db.select({ status: reviewSubmissions.status }).from(reviewSubmissions).where(eq(reviewSubmissions.userId, userId)).orderBy(desc(reviewSubmissions.createdAt)).limit(1);
   return {
     enabled,
     percent: enabled ? percentOf(used, settings) : 0,
     resetAt: resetAt.toISOString(),
-    exhausted: standingOf(used, settings) !== 'ok',
-    tickets: ticket!.n,
+    exhausted: standing !== 'ok',
+    tickets: have('full'),
+    halfTickets: have('half'),
     auto: user?.auto ?? false,
+    ...(period ? { period } : {}),
+    ...(review ? { review: review.status } : {}),
     ...(enabled && !granted ? { friends: await mutualFriendCount(db, userId) } : {}),
   };
 }
@@ -63,10 +118,12 @@ export async function readUsage(db: Db, userId: string, now: Date = new Date(), 
 /** 모델에게 싣는 한 줄(명세 21 §3). 한도를 끈 서버는 싣지 않는다. */
 export async function usagePromptLine(db: Db, userId: string, now: Date = new Date(), settings: UsageSettings = usageSettings()): Promise<string | undefined> {
   if (settings.dailyUnits === 0) return undefined;
-  const { percent, resetAt, tickets } = await readUsage(db, userId, now, settings);
+  const { percent, resetAt, tickets, halfTickets, period } = await readUsage(db, userId, now, settings);
   const [user] = await db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId));
   const at = new Intl.DateTimeFormat('ko-KR', { timeZone: user?.timezone ?? DEFAULT_TIME_ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(resetAt));
-  return `- 하루 사용량: 남은 비율 ${100 - percent}%, 초기화 ${at}, 티켓 ${tickets}장. 티켓 사용과 자동 사용은 「나의 피클」의 카드에서 한다(open_screen 이 있으면 usage). 썼다고 말하지 않는다.`;
+  const held = `티켓 ${tickets}장${halfTickets ? `, 절반 티켓 ${halfTickets}장` : ''}`;
+  const blocked = period ? ` ${{ week: '주간', month: '월간', year: '연간' }[period]} 한도에 닿았고 티켓으로 풀리지 않는다.` : '';
+  return `- 하루 사용량: 남은 비율 ${100 - percent}%, 초기화 ${at}, ${held}.${blocked} 티켓 사용과 자동 사용은 「나의 피클」의 카드에서 한다(open_screen 이 있으면 usage). 썼다고 말하지 않는다.`;
 }
 
 export async function publishUsage(db: Db, redis: Redis, userId: string, now: Date = new Date(), settings: UsageSettings = usageSettings()): Promise<void> {
@@ -94,9 +151,34 @@ async function openWindow(db: Db, userId: string, now: Date): Promise<boolean> {
   });
 }
 
+/** 주·월·년의 셈에 더한다. 지난 기간의 행은 새 기간으로 넘긴다. 어느 한도에 새로 닿으면 true. */
+async function chargePeriods(db: Db, userId: string, units: number, now: Date, settings: UsageSettings): Promise<boolean> {
+  const limits = periodLimits(settings);
+  if (limits.length === 0) return false;
+  const [user] = await db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId));
+  if (!user) return false;
+  let crossed = false;
+  for (const [period, limit] of limits) {
+    const resetAt = nextPeriodReset(now, user.timezone ?? DEFAULT_TIME_ZONE, period);
+    const stale = sql`${usagePeriods.resetAt} <= ${now.toISOString()}::timestamptz`;
+    const [row] = await db
+      .insert(usagePeriods)
+      .values({ userId, period, used: units, resetAt })
+      .onConflictDoUpdate({
+        target: [usagePeriods.userId, usagePeriods.period],
+        set: { used: sql`CASE WHEN ${stale} THEN ${units} ELSE ${usagePeriods.used} + ${units} END`, resetAt: sql`CASE WHEN ${stale} THEN ${resetAt.toISOString()}::timestamptz ELSE ${usagePeriods.resetAt} END` },
+      })
+      .returning({ used: usagePeriods.used });
+    const at = { ...settings, dailyUnits: limit };
+    if (standingOf(row!.used - units, at) !== standingOf(row!.used, at)) crossed = true;
+  }
+  return crossed;
+}
+
 /** 에너지를 지금 창에 더한다. 비율(1%)이나 상태가 바뀌면 `usage.changed` 를 낸다. */
 export async function chargeUsage(db: Db, redis: Redis, userId: string, units: number, now: Date = new Date(), settings: UsageSettings = usageSettings()): Promise<void> {
   if (settings.dailyUnits === 0 || units <= 0) return;
+  const crossed = await chargePeriods(db, userId, units, now, settings);
   let [row] = await add(db, userId, units, now);
   let reset = false;
   if (!row) {
@@ -106,7 +188,7 @@ export async function chargeUsage(db: Db, redis: Redis, userId: string, units: n
   // 지워진 계정.
   if (!row) return;
   const before = row.used - units;
-  if (reset || percentOf(before, settings) !== percentOf(row.used, settings) || standingOf(before, settings) !== standingOf(row.used, settings)) {
+  if (reset || crossed || percentOf(before, settings) !== percentOf(row.used, settings) || standingOf(before, settings) !== standingOf(row.used, settings)) {
     await publishUsage(db, redis, userId, now, settings);
   }
 }

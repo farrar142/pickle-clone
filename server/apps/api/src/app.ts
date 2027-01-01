@@ -11,6 +11,7 @@ import type { NoticeMailJob, Queues } from '@pickle/queues';
 import type { ObjectStore } from '@pickle/storage';
 import type { LoginStateStore, UseLogReader, SecretVault } from '@pickle/vault';
 import type { PaymentWallet } from '@pickle/core/purchase/wallet.js';
+import type { TicketStore } from '@pickle/core/purchase/ticketStore.js';
 import type { RoomService, VoiceGateway } from '@pickle/voice';
 import type { Config } from './config.js';
 import { createIdpClient, type IdpClient } from './idp.js';
@@ -122,6 +123,8 @@ export interface AppDeps {
   vault?: VaultAdapters;
   /** 외부 간편결제. 실제 구현이 없어 배포는 넣지 않는다. 없으면 `/v1/wallet` 은 404. */
   wallet?: PaymentWallet;
+  /** 티켓 단건 결제의 스토어. 실제 구현이 없어 배포는 넣지 않는다. 없으면 구매가 보이지 않는다. */
+  ticketStore?: TicketStore;
   /** 키를 바꾸기 전의 「새로 로그인했는가」. */
   reauth?: ReauthVerifier;
   /** 직접 조작의 중계 자격. 기본은 설정의 coturn. */
@@ -187,6 +190,7 @@ export interface AppContext {
   deletionLedger: ObjectStore | null;
   vault: VaultAdapters | null;
   wallet: PaymentWallet | null;
+  ticketStore: TicketStore | null;
   reauth: ReauthVerifier;
   relay: MediaRelay | null;
   peer: PeerDeps;
@@ -231,6 +235,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     deletionLedger: deps.deletionLedger ?? null,
     vault: deps.vault ?? null,
     wallet: deps.wallet ?? null,
+    ticketStore: deps.ticketStore ?? null,
     reauth: deps.reauth ?? sessionReauth(deps.redis),
     relay: deps.relay ?? (deps.config.live ? new CoturnRelay(deps.config.live.turnUrls, deps.config.live.turnSecret) : null),
     computerQueue: deps.computerQueue ?? { enqueueResume: async () => {} },

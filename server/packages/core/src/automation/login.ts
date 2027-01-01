@@ -2,7 +2,7 @@
 import { DEFAULT_PROVIDER } from '@pickle/agent';
 import { registrableDomain } from '@pickle/computer';
 import { automations, permissionRequests, tasks, type Db } from '@pickle/db';
-import { declinesOption, postMessage, readWindow, ScheduleError, triggerOf, updateAutomation, usageStanding } from '@pickle/events';
+import { declinesOption, postMessage, usageNow, ScheduleError, triggerOf, updateAutomation, usageStanding } from '@pickle/events';
 import { usageExhaustedText } from '@pickle/protocol';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
@@ -20,8 +20,8 @@ export async function startLogin(deps: FeatureDeps, o: { userId: string; automat
   // 소진이면 새 작업을 만들지 않고 언제 다시 되는지 알린다(명세 21 §3).
   const now = deps.now();
   if ((await usageStanding(deps.db, o.userId, now)) !== 'ok') {
-    const { resetAt } = await readWindow(deps.db, o.userId, now);
-    await postMessage(deps.db, deps.redis, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: usageExhaustedText(resetAt, now) }, clientId: `usage-login:${o.automationId}:${resetAt.getTime()}` });
+    const { resetAt, period } = await usageNow(deps.db, o.userId, now);
+    await postMessage(deps.db, deps.redis, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: usageExhaustedText(resetAt, now, period) }, clientId: `usage-login:${o.automationId}:${resetAt.getTime()}` });
     return;
   }
   const made = await deps.db.transaction(async (tx) => {

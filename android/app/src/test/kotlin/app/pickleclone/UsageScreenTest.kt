@@ -6,6 +6,10 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasSetTextAction
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.protocol.ChatState
 import app.pickleclone.protocol.InMemorySessionStore
@@ -41,6 +45,9 @@ class UsageScreenTest {
         """{"enabled":true,"percent":${if (exhausted) 100 else 0},"resetAt":"2099-01-01T00:00:00.000Z","exhausted":$exhausted,"tickets":$tickets,"auto":false}"""
 
     private fun show() {
+        // 첫 구성이 끝난 뒤에 답한다. 시험에서는 효과가 응답 스레드에서 값을 쓰므로, 구성 도중에 쓴 값은 다시 그려지지 않는다.
+        val composed = java.util.concurrent.CountDownLatch(1)
+        fake.handler = { r -> if (r.path == "/v1/usage") composed.await(5, java.util.concurrent.TimeUnit.SECONDS); null }
         val api = PickleApi(fake.baseUrl)
         val sessions = SessionManager(api, InMemorySessionStore().apply { save(StoredSession("a", "r", "u1")) })
         val server = ProactiveServer(api, sessions, MutableSharedFlow<ServerEvent.Proactive>())
@@ -51,6 +58,8 @@ class UsageScreenTest {
                 }
             }
         }
+        rule.waitForIdle()
+        composed.countDown()
     }
 
     private fun waitForText(text: String) =
@@ -73,4 +82,31 @@ class UsageScreenTest {
         rule.onNodeWithText("오늘 한도를 다 썼어요", substring = true).assertDoesNotExist()
         rule.onNodeWithText("티켓 사용").assertIsNotEnabled()
     }
+
+    @Test
+    fun 주간_한도를_알리고_절반_티켓과_후기_링크와_구매를_쓴다() {
+        val state = """{"enabled":true,"percent":80,"resetAt":"2099-01-01T00:00:00.000Z","exhausted":true,"tickets":0,"halfTickets":1,"auto":true,"period":"week"}"""
+        fake.on("GET", "/v1/usage", state)
+        fake.on("GET", "/v1/usage/shop", """{"currency":"KRW","items":[{"kind":"half","price":2300},{"kind":"full","price":4600}]}""")
+        fake.on("POST", "/v1/usage/tickets/use", state.dropLast(1) + ""","result":"used"}""")
+        fake.on("POST", "/v1/usage/reviews", state.dropLast(1) + ""","review":"pending"}""")
+        fake.on("POST", "/v1/usage/purchases", """{"id":"p","status":"paid","url":null}""")
+        show()
+        waitForText("이번 주 한도를 다 썼어요")
+        rule.onNodeWithContentDescription("보내기").assertIsNotEnabled()
+
+        rule.tab("나의 피클")
+        rule.onNodeWithText("절반 티켓 1장").assertExists()
+        rule.onNodeWithText("절반 티켓 사용").performScrollTo().performClick()
+        rule.waitUntil(5_000) { fake.requests.any { it.path == "/v1/usage/tickets/use" && "half" in it.body.clone().readUtf8() } }
+
+        rule.onNodeWithText("초기화 티켓 획득하기").performScrollTo().performClick()
+        waitForText("절반 티켓 2,300원")
+        rule.onNodeWithText("전체 티켓 4,600원").performScrollTo().performClick()
+        rule.waitUntil(5_000) { fake.requests.any { it.path == "/v1/usage/purchases" } }
+        rule.onNode(hasSetTextAction() and hasText("https://")).performScrollTo().performTextInput("https://example.com/post")
+        rule.onNodeWithText("후기 링크 내기").performScrollTo().performClick()
+        waitForText("검토 중")
+    }
 }
+
