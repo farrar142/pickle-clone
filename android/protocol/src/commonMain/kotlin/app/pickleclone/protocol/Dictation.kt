@@ -17,12 +17,26 @@ interface DictationServer {
     suspend fun session(lang: String): ApiResult<DictationSession>
 
     suspend fun transcribe(lang: String, pcm: ByteArray): ApiResult<String>
+
+    /** 이어 올리는 받아쓰기를 연다. [onPartial] 은 지금까지의 글 전부이고 아무 스레드에서나 온다. */
+    fun live(lang: String, onPartial: (String) -> Unit): DictationLive? = null
+}
+
+/** 말하는 동안 올리는 길. */
+interface DictationLive {
+    /** 녹음 스레드에서 부른다. 열리기 전의 소리는 쌓아 둔다. */
+    fun send(pcm: ByteArray)
+
+    /** 다 올렸다. 확정한 글, 못 받았으면 null. */
+    suspend fun finish(): String?
+
+    fun close()
 }
 
 /** 서버 방식의 녹음. 소리는 메모리에만 둔다. */
 interface PcmRecorder {
-    /** 녹음을 시작한다. 못 열면 false. [onLevel] 은 소리 크기(0..1). */
-    fun start(onLevel: (Float) -> Unit): Boolean
+    /** 녹음을 시작한다. 못 열면 false. [onLevel] 은 소리 크기(0..1), [onChunk] 는 방금 모은 PCM. */
+    fun start(onLevel: (Float) -> Unit, onChunk: (ByteArray) -> Unit): Boolean
 
     /** 멈추고 모은 PCM16 16kHz mono(little endian)를 넘긴다. */
     fun stop(): ByteArray
@@ -64,7 +78,7 @@ enum class DictationNotice { NoSpeech, Unavailable, SayAgain }
 data class DictationState(
     val phase: DictationPhase = DictationPhase.Idle,
     val level: Float = 0f,
-    /** 기기 방식에서 말하는 동안의 글. */
+    /** 말하는 동안의 글. */
     val partial: String = "",
     /** 게이트웨이가 모델을 올리는 중이다. */
     val preparing: Boolean = false,
@@ -88,7 +102,9 @@ private const val MIN_PCM_BYTES = 3_200
 /** 글 없이 이만큼 이어 끝나면 그만 듣는다. */
 private const val MAX_EMPTY_ROUNDS = 12
 
-private const val MAX_SECONDS = 60
+/** 서버가 길이를 알려 주지 않을 때(지난 서버)와 알려 줄 수 있는 가장 긴 길이. */
+private const val DEFAULT_SECONDS = 60
+const val MAX_DICTATION_SECONDS = 600
 
 private fun join(a: String, b: String): String = if (a.isEmpty()) b else if (b.isEmpty()) a else "$a $b"
 
@@ -114,7 +130,8 @@ class Dictation(
     private var stopping = false
     private var heard = ""
     private var emptyRounds = 0
-    private var maxSeconds = MAX_SECONDS
+    private var maxSeconds = DEFAULT_SECONDS
+    private var live: DictationLive? = null
 
     fun start(lang: String) {
         if (_state.value.active) return
@@ -130,14 +147,31 @@ class Dictation(
                 return@launch
             }
             val session = (answer as? ApiResult.Ok)?.value
-            maxSeconds = session?.maxSeconds?.coerceIn(1, MAX_SECONDS) ?: MAX_SECONDS
-            if (session?.mode == "server" && recorder.start { loudness(id, it) }) {
-                _state.value = DictationState(DictationPhase.Listening, preparing = session.loading)
+            maxSeconds = session?.maxSeconds?.coerceIn(1, MAX_DICTATION_SECONDS) ?: DEFAULT_SECONDS
+            if (session?.mode == "server" && record(id, session.stream)) {
+                _state.update { DictationState(DictationPhase.Listening, preparing = session.loading, partial = it.partial) }
                 limit(id)
             } else {
+                maxSeconds = minOf(maxSeconds, DEFAULT_SECONDS)
                 listenOnDevice(id, notice = null)
             }
         }
+    }
+
+    private fun record(id: Int, stream: Boolean): Boolean {
+        val opened = if (stream) server.live(lang) { text -> scope.launch { heardSoFar(id, text) } } else null
+        val started = recorder.start({ loudness(id, it) }, { opened?.send(it) })
+        if (started) live = opened else opened?.close()
+        return started
+    }
+
+    private fun heardSoFar(id: Int, text: String) {
+        if (id == run) _state.update { if (it.active) it.copy(partial = text) else it }
+    }
+
+    private fun closeLive() {
+        live?.close()
+        live = null
     }
 
     /** 「중지」. 알아들은 글을 낸다. */
@@ -165,6 +199,7 @@ class Dictation(
         run++
         timer?.cancel()
         job?.cancel()
+        closeLive()
         _state.value = state
     }
 
@@ -189,9 +224,12 @@ class Dictation(
             return
         }
         _state.update { it.copy(phase = DictationPhase.Transcribing, level = 0f) }
+        val open = live
         job = scope.launch {
-            val answer = server.transcribe(lang, pcm)
+            // 이어 올린 것이 끊겼으면 모아 둔 소리를 통째로 보낸다.
+            val answer = open?.finish()?.let { ApiResult.Ok(it) } ?: server.transcribe(lang, pcm)
             if (id != run) return@launch
+            closeLive()
             when {
                 answer !is ApiResult.Ok -> listenOnDevice(id, DictationNotice.SayAgain)
                 answer.value.isBlank() -> end(DictationState(notice = DictationNotice.NoSpeech))

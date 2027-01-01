@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import app.pickleclone.protocol.DeviceSpeech
+import app.pickleclone.protocol.MAX_DICTATION_SECONDS
 import app.pickleclone.protocol.PcmRecorder
 import app.pickleclone.protocol.SpeechError
 import app.pickleclone.protocol.SpeechListener
@@ -55,8 +56,8 @@ private fun watchFocus(context: Context, onLost: () -> Unit): () -> Unit {
 
 private const val RATE = 16_000
 
-/** 최대 길이(60초)만큼만 담는다. */
-private const val MAX_BYTES = RATE * 2 * 60
+/** 최대 길이만큼만 담는다. */
+private const val MAX_BYTES = RATE * 2 * MAX_DICTATION_SECONDS
 
 private class AudioRecordRecorder : PcmRecorder {
     private class Take(val record: AudioRecord) {
@@ -69,7 +70,7 @@ private class AudioRecordRecorder : PcmRecorder {
 
     /** 권한은 부르는 화면이 먼저 받는다. */
     @SuppressLint("MissingPermission")
-    override fun start(onLevel: (Float) -> Unit): Boolean {
+    override fun start(onLevel: (Float) -> Unit, onChunk: (ByteArray) -> Unit): Boolean {
         cancel()
         val chunk = RATE * 2 / 10
         val buffer = maxOf(AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), chunk * 2)
@@ -88,7 +89,9 @@ private class AudioRecordRecorder : PcmRecorder {
             while (now.running && now.sound.size() < MAX_BYTES) {
                 val read = record.read(part, 0, part.size)
                 if (read <= 0) break
-                now.sound.write(part, 0, minOf(read, MAX_BYTES - now.sound.size()))
+                val kept = minOf(read, MAX_BYTES - now.sound.size())
+                now.sound.write(part, 0, kept)
+                onChunk(part.copyOf(kept))
                 onLevel(pcmLevel(part, read))
             }
         }.also { it.start() }
