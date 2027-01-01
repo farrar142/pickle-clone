@@ -86,6 +86,8 @@ export function googleCalendarWriter(baseUrl: string, authed: AuthedFetch) {
         case 'insert': {
           // 이벤트 id 가 요청 id 라 두 번 넣어도 한 건이다(409 는 성공).
           const made = await call('POST', '', { body: { id: change.eventId, ...change.body }, notify: change.notify, ok: [409] });
+          // 그 사이에 지운 일정의 id 도 409 다.
+          if (!made && (await get(change.eventId)).status === 'cancelled') throw new EventChanged();
           return { op: 'remove', eventId: change.eventId, etag: made?.etag, notify: change.notify };
         }
         case 'patch': {

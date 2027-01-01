@@ -5,7 +5,7 @@ import { applyPermissionAnswerTx, permissionChannel, type TaskCardState } from '
 import { historyOf } from '@pickle/core/chat/turn.js';
 import { promptState } from '@pickle/core/chat/promptState.js';
 import { resumeTask, runTask } from '../../src/run/task.js';
-import { isResumable, releaseContainer, type PermissionLimits } from '@pickle/core/task/permission.js';
+import { askPermission, DEFAULT_PERMISSION_LIMITS, isResumable, releaseContainer, type PermissionLimits } from '@pickle/core/task/permission.js';
 import { startWorkers } from '../../src/workers.js';
 import { noopPush, type PermissionPush } from '@pickle/core/notify/push.js';
 import { LIMIT_BLOCKED_TEXT, LIMIT_STOPPED_TEXT } from '@pickle/core/purchase/purchase.js';
@@ -308,6 +308,21 @@ describe('허락 요청 한도', () => {
     await resumeTask(deps(limit), taskId, id);
     expect(await requestsOf(taskId)).toHaveLength(3);
     expect(scripted.seen.at(-1)!.json).toContain('지금까지의 결과로');
+  });
+});
+
+describe('대기 작업 상한', () => {
+  it('동시에 물어도 넘지 않는다', async () => {
+    const userId = await newSettingUser(e);
+    const open = async () => {
+      const { taskId, cardId } = await seedTask(e, userId, [SEARCH]);
+      await e.t.db.update(tasks).set({ status: 'running' }).where(eq(tasks.id, taskId));
+      const { input } = ask('p1');
+      return { userId, taskId, taskCardId: cardId, callId: 'p1', seq: 1, now: new Date(), noContainer: true, keep: async () => {}, input };
+    };
+    const asks = [await open(), await open()];
+    const got = await Promise.all(asks.map((a) => askPermission({ db: e.t.db, redis: e.redis }, { ...DEFAULT_PERMISSION_LIMITS, maxWaiting: 1 }, a)));
+    expect(got.filter((g) => 'error' in g)).toMatchObject([{ reason: 'waiting_limit', limit: true }]);
   });
 });
 

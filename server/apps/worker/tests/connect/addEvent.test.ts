@@ -145,6 +145,12 @@ describe('add_event', () => {
     await run(userId, a!.id);
     expect(await added(userId)).toHaveLength(1);
     expect((await card(userId)).status).toBe('done');
+    // 그 사이에 지웠으면 넣었다고 하지 않는다.
+    const email = `${userId}@example.com`;
+    saveEvent(email, { id: (await added(userId))[0]!.id as string, status: 'cancelled' });
+    await approve(userId);
+    await run(userId, a!.id);
+    expect((await card(userId)).status).toBe('expired');
   });
 
   it('접근이 꺼져 있으면 실패로 두고 다시 누를 수 있다. 잃은 job 은 정리가 다시 넣는다', async () => {

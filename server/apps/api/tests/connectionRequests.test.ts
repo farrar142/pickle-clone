@@ -21,5 +21,8 @@ describe('연결 부탁(명세 21 §16.10)', () => {
     expect((await rows()).map((r) => r.name)).toEqual(['메모 앱']);
     for (let i = 1; i < CONNECTION_REQUESTS_MAX; i++) await h.t.db.insert(connectionRequests).values({ userId: s.user.id, name: `서비스 ${i}` });
     expect(await ask('하나 더')).toBe(429);
+
+    await h.t.db.delete(connectionRequests).where(eq(connectionRequests.name, '서비스 1'));
+    expect((await Promise.all([ask('가'), ask('나'), ask('다'), ask('라')])).sort()).toEqual([204, 429, 429, 429]);
   });
 });
