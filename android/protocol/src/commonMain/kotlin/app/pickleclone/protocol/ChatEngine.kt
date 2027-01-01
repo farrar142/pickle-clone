@@ -123,6 +123,8 @@ data class ChatState(
     val receipts: Map<String, String> = emptyMap(),
     /** 서버가 방금 거절한 말의 `clientId`. 화면이 입력창에 되돌리고 거둔다. */
     val rejected: String? = null,
+    /** [rejected] 가 연결이 없어 돌아온 말이다. */
+    val rejectedOffline: Boolean = false,
 )
 
 const val RECEIPT_SENT = "sent"
@@ -185,7 +187,7 @@ fun reconnectDelayMillis(attempt: Int): Long = minOf(1000L shl (attempt - 1).coe
  *
  * - 시작: `GET /v1/messages` 로 목록·`lastEventId` 를 받고, 그 번호를 `after` 로 붙는다.
  * - 이벤트 번호가 이미 처리한 번호 이하면 버린다(중복 제거).
- * - 연결이 끊기면(또는 4401 이면 갱신 뒤) 마지막 번호로 다시 붙는다. 끊긴 동안 쓴 말은 보관했다가 `hello` 뒤 같은 `clientId` 로 다시 보낸다.
+ * - 연결이 끊기면(또는 4401 이면 갱신 뒤) 마지막 번호로 다시 붙는다. 연결이 없을 때 보낸 말과 답을 받기 전에 끊긴 말은 입력창으로 돌려주고, 같은 말을 다시 보내면 같은 `clientId` 를 쓴다.
  */
 class ChatEngine(
     private val api: PickleApi,
@@ -354,6 +356,9 @@ class ChatEngine(
     private var tokenInUse: String? = null
     private val outbox = LinkedHashMap<String, OutboxEntry>() // clientId → 말 (보낸 순서)
     private val inFlight = HashSet<String>() // 지금 연결로 보냈고 ack 가 없는 clientId
+    private var held: OutboxEntry? = null // 연결이 없어 입력창에 돌려준 말
+    private var down = false // 끊긴 뒤 아직 hello 를 못 받았다
+    private val waiting = mutableSetOf<String>() // 붙는 중에 쓴 말. 붙지 못하면 돌려준다.
 
     /** 받아쓴 구간. 메모리에만 있어 앱을 다시 켜고 보내는 말에는 없다. */
     private val dictation = mutableMapOf<String, List<DictatedSpan>>()
@@ -403,7 +408,7 @@ class ChatEngine(
         inbox = Channel(Channel.UNLIMITED)
     }
 
-    /** 말을 보낸다. 연결이 없으면 보관했다가 붙은 뒤 같은 `clientId` 로 다시 보낸다. */
+    /** 말을 보낸다. 연결이 없으면 보내지 않고 [ChatState.rejected] 로 돌려준다. */
     /** [dictated] 는 앞뒤 빈칸을 뗀 [text] 에서 받아쓴 구간이다. */
     fun send(text: String, attachments: List<MessageAttachment> = emptyList(), dictated: List<DictatedSpan> = emptyList()) {
         val t = text.trim()
@@ -547,13 +552,20 @@ class ChatEngine(
                 is Msg.Reconnect -> if (m.gen == gen) connect()
                 is Msg.Send -> {
                     closeWindowNow() // 옛 구간에서 보낸 말은 최신 구간으로 간 뒤 보낸다.
-                    val entry = OutboxEntry(newClientId(), m.text, attachments = m.attachments, replyTo = _state.value.replying)
-                    outbox[entry.clientId] = entry
+                    val again = held?.takeIf { it.text == m.text && it.attachments == m.attachments }
+                    held = null
+                    val entry = OutboxEntry(again?.clientId ?: newClientId(), m.text, attachments = m.attachments, replyTo = _state.value.replying)
                     if (m.dictated.isNotEmpty()) dictation[entry.clientId] = m.dictated
-                    persistOutbox()
-                    // 말풍선이 보이는 때에는 이미 보냈다.
-                    if (hello) transmit(entry)
-                    update { it.copy(items = it.items + entry.toItem(), replying = null, rejected = null) }
+                    val lost = down && !hello
+                    if (!lost) {
+                        outbox[entry.clientId] = entry
+                        persistOutbox()
+                        // 말풍선이 보이는 때에는 이미 보냈다.
+                        if (hello) transmit(entry) else waiting += entry.clientId
+                    }
+                    // 앞에 돌려준 말의 말풍선이 남아 있으면 이 말이 대신한다.
+                    update { s -> s.copy(items = s.items.filterNot { it.clientId == entry.clientId && it.messageId == null } + entry.toItem(), replying = null, rejected = if (lost) s.rejected else null) }
+                    if (lost) giveBack(listOf(entry))
                 }
                 is Msg.Reply -> update { it.copy(replying = m.quote) }
                 is Msg.Reacted -> { replace(m.message); saveCache() }
@@ -561,7 +573,8 @@ class ChatEngine(
                 is Msg.Refilled -> applyRefill(m.resp)
                 is Msg.Retry -> {
                     val item = _state.value.items.firstOrNull { it.clientId == m.clientId && ((it.failed && !it.attachmentsMissing) || it.unconfirmed) }
-                    if (item != null) {
+                    // 연결이 없으면 실패한 말은 그대로 둔다.
+                    if (item != null && (hello || !down || !item.failed)) {
                         val entry = outbox[m.clientId] ?: OutboxEntry(m.clientId, item.text.orEmpty(), attachments = item.attachments, replyTo = item.replyTo)
                         outbox[m.clientId] = entry
                         persistOutbox()
@@ -888,8 +901,25 @@ class ChatEngine(
         }
     }
 
+    /** 닿지 못한 말을 실패로 두고 마지막 것을 입력창에 돌려준다. */
+    private fun giveBack(lost: List<OutboxEntry>) {
+        val last = lost.lastOrNull() ?: return
+        held = last
+        val ids = lost.map { it.clientId }.toSet()
+        update { s -> s.copy(items = s.items.map { if (it.clientId in ids && it.messageId == null) it.copy(pending = false, failed = true, unconfirmed = false) else it }, rejected = last.clientId, rejectedOffline = true) }
+    }
+
     private fun onDisconnected(code: Int?) {
+        down = true
+        val lost = outbox.values.filter { it.clientId in inFlight || it.clientId in waiting }
+        inFlight.clear()
+        waiting.clear()
         forgetConnection()
+        if (lost.isNotEmpty()) {
+            for (entry in lost) outbox.remove(entry.clientId)
+            persistOutbox()
+            giveBack(lost)
+        }
         update { it.copy(connection = ConnectionState.Offline, status = null) }
         saveCache()
         val g = gen
@@ -920,6 +950,8 @@ class ChatEngine(
         when (ev) {
             is ServerEvent.Hello -> {
                 hello = true
+                down = false
+                waiting.clear()
                 attempt = 0
                 resendPending() // 상태가 Online 으로 보이기 전에 다시 보낸다
                 noteServerTime(ev.serverTime)
@@ -988,7 +1020,7 @@ class ChatEngine(
         val missing = ev.code == "attachment_missing"
         // 답장한 말이 없어졌으면 다시 보낼 때는 답장 없이 보낸다.
         val gone = ev.code == "reply_missing"
-        update { s -> s.copy(items = s.items.map { if (it.clientId == id && it.messageId == null) it.copy(pending = false, failed = true, unconfirmed = false, attachmentsMissing = missing, replyTo = if (gone) null else it.replyTo) else it }, rejected = if (missing) s.rejected else id) }
+        update { s -> s.copy(items = s.items.map { if (it.clientId == id && it.messageId == null) it.copy(pending = false, failed = true, unconfirmed = false, attachmentsMissing = missing, replyTo = if (gone) null else it.replyTo) else it }, rejected = if (missing) s.rejected else id, rejectedOffline = false) }
     }
 
     /** [fromSeq] 부터의 말풍선을 화면과 기기에서 지운다. 아직 서버에 안 닿은 내 말은 남는다. */

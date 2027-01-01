@@ -300,7 +300,7 @@ class ChatEngineTest {
     }
 
     @Test
-    fun 끊긴_동안_쓴_말은_붙은_뒤_같은_clientId_로_다시_보낸다() = wait {
+    fun 끊긴_동안_보낸_말은_돌려주고_다시_보내면_같은_clientId_를_쓴다() = wait {
         hold = true
         engine.start()
         val first = transport.next()
@@ -308,33 +308,57 @@ class ChatEngineTest {
         first.drop()
         until { it.connection == ConnectionState.Offline }
         engine.send("오프라인에서 쓴 말")
-        until { it.items.isNotEmpty() }
-        assertTrue(engine.state.value.items.single().pending)
+        val back = until { it.rejected == "cid-1" }
+        assertTrue(back.rejectedOffline)
+        assertTrue(back.items.single().failed)
+        assertEquals(emptyList<OutboxEntry>(), outboxStore.load())
+        engine.discard("cid-1")
+        until { it.items.isEmpty() }
         gate.trySend(Unit)
         val second = transport.next()
-        assertTrue("hello 전에는 보내지 않는다", second.sent.isEmpty())
         second.hello(0)
         until { it.connection == ConnectionState.Online }
+        assertTrue("붙어도 저절로 보내지 않는다", second.sent.isEmpty())
+        engine.send("오프라인에서 쓴 말")
+        until { it.items.size == 1 }
         assertEquals(ClientMessages.send("cid-1", "오프라인에서 쓴 말"), second.sent.single())
-        // 또 끊겼다 붙으면(ack 전) 같은 clientId 로 한 번 더
-        second.drop()
-        until { it.connection == ConnectionState.Offline }
-        gate.trySend(Unit)
-        val third = transport.next()
-        third.hello(0)
+    }
+
+    @Test
+    fun 답을_받기_전에_끊긴_말은_돌려주고_다시_보내도_한_말이다() = wait {
+        hold = true
+        engine.start()
+        val first = transport.next()
+        first.hello(0)
         until { it.connection == ConnectionState.Online }
-        assertEquals(ClientMessages.send("cid-1", "오프라인에서 쓴 말"), third.sent.single())
-        // ack → 보관 해제
-        third.say("""{"type":"message.ack","ts":"t","payload":{"clientId":"cid-1","messageId":"u1"}}""")
+        engine.send("가", listOf(photo))
+        until { it.items.size == 1 }
+        first.drop()
+        val back = until { it.rejected == "cid-1" }
+        assertTrue(back.rejectedOffline)
+        assertEquals(listOf(photo), back.items.single().attachments)
+        assertEquals(emptyList<OutboxEntry>(), outboxStore.load())
+        gate.trySend(Unit)
+        val second = transport.next()
+        second.hello(0)
+        until { it.connection == ConnectionState.Online }
+        assertTrue(second.sent.isEmpty())
+        // 입력창에 못 돌려줘 말풍선이 남아 있어도 같은 말을 다시 보내면 하나다.
+        engine.send("가", listOf(photo))
+        until { it.items.single().pending }
+        second.say("""{"type":"message.ack","ts":"t","payload":{"clientId":"cid-1","messageId":"u1"}}""")
         until { it.items.single().messageId == "u1" }
-        assertFalse(engine.state.value.items.single().pending)
-        third.drop()
-        until { it.connection == ConnectionState.Offline }
-        gate.trySend(Unit)
-        val fourth = transport.next()
-        fourth.hello(0)
-        until { it.connection == ConnectionState.Online }
-        assertTrue("ack 받은 말은 다시 보내지 않는다", fourth.sent.isEmpty())
+    }
+
+    @Test
+    fun 붙는_중에_쓴_말은_붙지_못하면_돌려준다() = wait {
+        engine.start()
+        val first = transport.next()
+        engine.send("가")
+        until { it.items.size == 1 }
+        first.drop()
+        assertTrue(until { it.rejected == "cid-1" }.rejectedOffline)
+        assertEquals(emptyList<OutboxEntry>(), outboxStore.load())
     }
 
     @Test
