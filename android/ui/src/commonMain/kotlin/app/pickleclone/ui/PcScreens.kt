@@ -341,7 +341,10 @@ private fun PcDetail(ui: PcUi, pc: PcItem, all: List<PcItem>, reload: () -> Unit
             else -> null
         }
         if (nameError != null) return
-        run { if (ui.links.rename(pc.view.id, trimmed) is ApiResult.Ok) reload() else error = Res.string.pc_save_failed }
+        run {
+            val r = ui.links.rename(pc.view.id, trimmed)
+            if (r is ApiResult.Ok) reload() else error = saveFailure(r, Res.string.pc_save_failed)
+        }
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {

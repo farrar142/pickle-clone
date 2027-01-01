@@ -1,5 +1,8 @@
 package app.pickleclone.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import app.pickleclone.ui.resources.choice_more
+import app.pickleclone.ui.resources.choice_less
 import app.pickleclone.ui.resources.conversation_alerts_off
 import app.pickleclone.ui.resources.conversation_info
 import androidx.compose.material3.IconButton
@@ -80,6 +83,7 @@ import app.pickleclone.ui.resources.chat_failed
 import app.pickleclone.ui.resources.answer_continue
 import app.pickleclone.ui.resources.answer_continue_message
 import app.pickleclone.ui.resources.answer_interrupted
+import app.pickleclone.ui.resources.draft_insert
 import app.pickleclone.ui.resources.suggest_dinner
 import app.pickleclone.ui.resources.suggest_news
 import app.pickleclone.ui.resources.suggest_schedule
@@ -142,7 +146,9 @@ fun ChatTab(
     // 연결이 새로 붙을 때마다 서버의 한도를 다시 본다.
     LaunchedEffect(attachments, state.helloCount) { attachments?.tray?.refreshPolicy() }
     LaunchedEffect(asked) { if (asked != null && composing && draft.isBlank()) focus.clearFocus() }
-    val dictation = rememberDictationInput(draft, onDraft)
+    // 아래에서 채운다: 누른 채 말한 글을 지금 보낼 수 있으면 보낸다.
+    var sendHeld by remember { mutableStateOf<(String) -> Boolean>({ false }) }
+    val dictation = rememberDictationInput(draft, onDraft) { sendHeld(it) }
     // 서버가 거절한 말: 쓰던 것이 없으면 글과 첨부를 입력창에 되돌리고, 있으면 말풍선을 실패로 둔다(명세 21 §16.2).
     var returned by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(state.rejected) {
@@ -169,6 +175,14 @@ fun ChatTab(
     // 끊겨 있던 동안의 `usage.changed` 는 다시 읽어 맞춘다.
     LaunchedEffect(usage, state.helloCount) { usage?.refresh() }
     val exhausted = usage?.blocked == true
+    sendHeld = { text ->
+        val can = !exhausted && !containsCardNumber(text) && tray?.canSend != false
+        if (can) {
+            returned = null
+            onSend(text)
+        }
+        can
+    }
     BoxWithConstraints(Modifier.fillMaxSize().then(dictation?.dismissOnPress ?: Modifier)) {
     // 가로 화면에 키보드가 뜨면 남는 높이가 적어, 머리글을 접어 입력 칸에 내준다.
     val low = maxHeight < PickleTheme.sizes.lowChat
@@ -189,6 +203,10 @@ fun ChatTab(
                     val continueText = stringResource(Res.string.answer_continue_message)
                     val extras: @Composable (ChatItem) -> Unit = { item ->
                         bubbleExtras(item)
+                        // 쓰던 글이 있으면 지우지 않고 뒤에 잇는다.
+                        item.drafts.forEach { text ->
+                            PickleButton(stringResource(Res.string.draft_insert), { onDraft(if (draft.isBlank()) text else "$draft\n$text") }, kind = ButtonKind.Outline)
+                        }
                         // 도중에 끊긴 답은 마지막 말일 때 이어서 답하게 한다.
                         if (item.interrupted) InterruptedLine(onContinue = { onSend(continueText) }.takeIf { item.key == state.items.lastOrNull()?.key })
                     }
@@ -235,7 +253,8 @@ fun ChatTab(
             }
             dictation?.notice?.invoke()
             UsageBlockedLine()
-            if (dictation?.active == true) {
+            if (dictation?.holding == true) dictation.heldBar()
+            if (dictation?.active == true && !dictation.holding) {
                 dictation.bar()
             } else {
                 InputBar(
@@ -320,7 +339,10 @@ internal fun MessageRow(item: ChatItem, state: ChatState, cards: CardsUi, onChoo
             if (files.isNotEmpty()) AttachmentBubble(files)
             if (!item.text.isNullOrBlank()) {
                 if (mine || item.external) Text(item.text.orEmpty(), modifier = bubble, style = MaterialTheme.typography.bodyMedium, color = fg)
-                else MarkdownText(item.text.orEmpty(), color = fg, modifier = bubble)
+                else {
+                    val connections = LocalOpenConnections.current
+                    MarkdownText(item.text.orEmpty(), color = fg, modifier = bubble, names = if (connections == null) emptyList() else APP_NAMES, onName = { connections?.invoke() })
+                }
             }
             extras(item)
             ReactionChips(item.reactions, rememberReact(item))
@@ -385,7 +407,10 @@ private fun ChoiceCardView(choice: app.pickleclone.protocol.ChoiceCard, onPick: 
     val scheme = MaterialTheme.colorScheme
     StatusCard(CardState.Waiting) {
         Text(choice.text, style = MaterialTheme.typography.bodyMedium)
-        for ((index, o) in choice.options.withIndex()) {
+        var more by rememberSaveable { mutableStateOf(false) }
+        // 고른 것이 접힌 쪽에 있으면 펼쳐 둔다.
+        val all = more || choice.options.indexOfFirst { it.id == choice.selected } >= CHOICES_SHOWN
+        for ((index, o) in choice.options.take(if (all) choice.options.size else CHOICES_SHOWN).withIndex()) {
             val picked = choice.selected == o.id
             val answered = choice.selected != null
             val shape = PickleTheme.shapes.button
@@ -417,8 +442,16 @@ private fun ChoiceCardView(choice: app.pickleclone.protocol.ChoiceCard, onPick: 
                 )
             }
         }
+        if (choice.options.size > CHOICES_SHOWN) {
+            PickleButton(stringResource(if (all) Res.string.choice_less else Res.string.choice_more), { more = !all }, kind = ButtonKind.Text)
+        }
     }
 }
+
+private const val CHOICES_SHOWN = 4
+
+/** 답에 나오면 누를 수 있는 연결 앱 이름. */
+private val APP_NAMES = listOf("Gmail", "지메일", "Google 캘린더", "구글 캘린더", "Google Calendar", "Google カレンダー", "Googleカレンダー")
 
 private const val COMPOSER_MAX_LINES = 6
 

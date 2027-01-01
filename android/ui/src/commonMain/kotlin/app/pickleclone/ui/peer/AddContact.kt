@@ -1,5 +1,6 @@
 package app.pickleclone.ui.peer
 
+import app.pickleclone.ui.saveFailure
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -176,7 +177,7 @@ internal fun AddContact(
                 scope.launch {
                     val r = ui.service.rotateId()
                     if (r is ApiResult.Ok) rotated = r.value
-                    error = if (r is ApiResult.Ok) null else Res.string.error_save_failed
+                    error = if (r is ApiResult.Ok) null else saveFailure(r, Res.string.error_save_failed)
                 }
             },
         )

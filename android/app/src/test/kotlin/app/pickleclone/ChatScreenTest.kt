@@ -710,4 +710,35 @@ class ChatScreenTest {
         rule.onNodeWithContentDescription("메시지를 입력하세요").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))
         rule.onNodeWithText("카드 번호는 채팅에 적지 말고", substring = true).assertExists()
     }
+
+    @Test
+    fun 선택지가_넷보다_많으면_옵션_더_보기로_펼치고_숨긴다() {
+        val options = JsonArray((1..6).map { JsonObject(mapOf("id" to JsonPrimitive("o$it"), "title" to JsonPrimitive("선택 $it"), "description" to JsonPrimitive(""))) })
+        val item = ChatItem("m:1", "1", null, "pickle", "choice", JsonObject(mapOf("text" to JsonPrimitive("골라 주세요"), "options" to options)), 1)
+        show(ChatState(items = listOf(item), loaded = true, connection = ConnectionState.Online))
+        rule.onNodeWithText("6. 선택 6").assertDoesNotExist()
+        rule.onNodeWithText("옵션 더 보기").performClick()
+        rule.onNodeWithText("6. 선택 6").assertExists()
+        rule.onNodeWithText("옵션 숨기기").performClick()
+        rule.onNodeWithText("6. 선택 6").assertDoesNotExist()
+    }
+
+    @Test
+    fun 본문에_넣기는_쓰던_글_뒤에_초안을_잇는다() {
+        val body = JsonObject(mapOf("text" to JsonPrimitive("이렇게 보내 보세요."), "drafts" to JsonArray(listOf(JsonPrimitive("내일 봬요.")))))
+        val sent = mutableListOf<String>()
+        show(ChatState(items = listOf(ChatItem("m:1", "1", null, "pickle", "text", body, 1)), loaded = true, connection = ConnectionState.Online), sent)
+        rule.onNodeWithContentDescription("메시지를 입력하세요").performTextInput("안녕하세요.")
+        rule.onNodeWithText("본문에 넣기").performClick()
+        rule.onNodeWithContentDescription("보내기").performClick()
+        assertEquals(listOf("안녕하세요.\n내일 봬요."), sent)
+    }
+
+    @Test
+    fun 답_속의_연결_앱_이름을_누를_수_있다() {
+        var opened = 0
+        rule.setContent { PickleTheme { app.pickleclone.designsystem.MarkdownText("Gmail", androidx.compose.ui.graphics.Color.Black, names = listOf("Gmail"), onName = { opened++ }) } }
+        rule.onNodeWithText("Gmail").performClick()
+        rule.runOnIdle { assertEquals(1, opened) }
+    }
 }
