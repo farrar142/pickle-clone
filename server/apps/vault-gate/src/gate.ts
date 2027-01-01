@@ -20,6 +20,8 @@ export const ALLOWED: Record<Caller, ReadonlySet<string>> = {
     // 연결한 앱의 로그인 주소는 노드가 만든다(명세 03 §11). 노드는 정의를 메모리에만 두어 먼저 줄 수 있어야 한다.
     'POST /v4/definitions',
     'POST /v4/oauth/begin',
+    // 더한 앱의 교환은 api 가 바로 답해야 한다. 돌아오는 것은 봉한 기록뿐이고 쓰는 호출은 worker 만 한다.
+    'POST /v4/oauth/complete',
   ]),
   // query 는 접근 카드를 띄우기 전에 접근이 켜져 있는지 보는 데 쓴다(#286).
   worker: new Set([
