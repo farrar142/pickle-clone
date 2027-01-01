@@ -24,7 +24,8 @@ const page = { twoFactor: 'on' as 'on' | 'off', loggedOut: false, made: [] as st
 const script: NaverSetup = {
   enableMail: async (): Promise<{ email: string | null } | SetupStop> => (page.loggedOut ? 'needs_user' : { email: DEV_IMAP_ACCOUNT.email }),
   twoFactor: async () => page.twoFactor,
-  createAppPassword: async (name) => {
+  createAppPassword: async (name, submitting) => {
+    await submitting?.();
     page.made.push(name);
     return { password: DEV_IMAP_ACCOUNT.password };
   },
@@ -169,7 +170,7 @@ describe('네이버 메일 설정 맡기기', () => {
   it('비밀번호를 만드는 사이에 취소하면 연결하지 않고, 만든 비밀번호를 지우라고 알린다', async () => {
     const make = script.createAppPassword;
     let cancel = async (): Promise<unknown> => undefined;
-    script.createAppPassword = async (name) => (await cancel(), make(name));
+    script.createAppPassword = async (name, submitting) => (await cancel(), make(name, submitting));
     page.loggedOut = true;
     const { userId, said } = await run(async ({ userId, taskId, requestId }) => {
       cancel = () => interruptTask({ db: e.t.db, redis: e.redis }, { userId, taskId, kind: 'cancel', text: '그만' });
@@ -180,6 +181,18 @@ describe('네이버 메일 설정 맡기기', () => {
     expect(page.made).toEqual(['Pickle']);
     expect(await linkedRows(userId)).toEqual([]);
     expect(said).toContain('애플리케이션 비밀번호는 지워 주세요');
+  });
+
+  it('「생성하기」를 누른 뒤 화면이 달라 멈추면 지우라고 알리고, 다시 눌러 만들면 앞 것을 지우라고 알린다', async () => {
+    const make = script.createAppPassword;
+    script.createAppPassword = async (_name, submitting) => (await submitting?.(), 'mismatch');
+    const stopped = await run(async () => {});
+    expect(stopped.said).toContain('애플리케이션 비밀번호는 지워 주세요');
+    let tries = 0;
+    script.createAppPassword = async (_name, submitting) => (await submitting?.(), (tries += 1) === 1 ? 'needs_user' : { password: DEV_IMAP_ACCOUNT.password });
+    const again = await run(({ requestId }) => answer(requestId, 'done'));
+    script.createAppPassword = make;
+    expect(again.said).toContain('앞서 만든 「Pickle」');
   });
 
   it('진행 중에는 작업이 하나이고, 취소하면 멈춘다', async () => {

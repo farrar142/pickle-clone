@@ -34,6 +34,9 @@ const HALT_TEXT = {
 const DONE_TEXT = '애플리케이션 비밀번호를 만들어 휴대폰으로 보냈어요. 휴대폰이 저장한 뒤 메일함 접근을 확인하고, 시험 메일은 보내지 않아요. 2단계 인증을 끄면 애플리케이션 비밀번호가 지워져 연결이 끊겨요. 애플리케이션 비밀번호는 채팅으로 보내지 마세요.';
 const OPEN_TEXT = '앱을 열면 네이버 메일 연결을 마쳐요. 10분 안에 열어 주세요.';
 const LEFTOVER_TEXT = '네이버에 만들어진 「Pickle」 애플리케이션 비밀번호는 지워 주세요.';
+const EARLIER_TEXT = '네이버에 앞서 만든 「Pickle」 애플리케이션 비밀번호가 남아 있으면 지워 주세요. 새로 만든 것은 두세요.';
+/** 「생성하기」를 누른 적이 있다는 표시를 두는 시간. */
+const SUBMITTED_SECONDS = 86_400;
 
 /** 끝내 하지 못했다. 까닭은 고정 문구다. */
 class Halt extends Error {
@@ -50,7 +53,12 @@ export async function runNaverSetup(d: Desk, s: State): Promise<void> {
   const { connectionId = null, publicKey } = (call.input ?? {}) as { connectionId?: string | null; publicKey?: string };
   // 컴퓨터를 열기 전에 막는다(그래프를 거치지 않아 그쪽 검사가 닿지 않는다).
   if (await isSuspended(d.db, d.userId)) throw new Error('정지한 계정이다');
+  const submittedKey = `naver-setup-submitted:${d.taskId}`;
+  // 「생성하기」를 누른 수. 앞서 돌다 누른 것도 하나로 센다.
+  let submitted = 0;
+  let sent = false;
   try {
+    submitted = await d.redis.exists(submittedKey);
     if (!feature || !urls || !live || !publicKey) throw new Halt(HALT_TEXT.mismatch);
     d.session ??= await d.openSession();
     const session = d.session;
@@ -123,13 +131,14 @@ export async function runNaverSetup(d: Desk, s: State): Promise<void> {
 
     // 값이 보일 수 있는 단계: 화면 보기를 끄고, 값을 읽자마자 잠그고 화면을 닫는다.
     await viewOf(session)?.stop();
-    let made = false;
     try {
       const sealed = await step(async () => {
-        const out = await script.createAppPassword(APP_PASSWORD_NAME);
+        const out = await script.createAppPassword(APP_PASSWORD_NAME, async () => {
+          await d.redis.set(submittedKey, '1', 'EX', SUBMITTED_SECONDS);
+          submitted += 1;
+        });
         await viewOf(session)?.stop();
         if (typeof out === 'string') return out;
-        made = true;
         const { enc, ct } = hpkeSeal(Buffer.from(publicKey, 'base64url'), NAVER_SETUP_SEAL_INFO, `${d.userId}\n${d.taskId}`, Buffer.from(out.password));
         return { enc: enc.toString('base64url'), ct: ct.toString('base64url') };
       });
@@ -139,17 +148,17 @@ export async function runNaverSetup(d: Desk, s: State): Promise<void> {
       if (await takeCancel(d.db, d.taskId)) throw new StoppedError();
       await putSealedSetup(d.redis, { userId: d.userId, taskId: d.taskId, cardId: d.card.id, sealed: { ...sealed, email, connectionId } });
       await feature.queues.connect.add('naver_setup_expire', { kind: 'naver_setup_expire', userId: d.userId, taskId: d.taskId }, { delay: NAVER_SETUP_TTL_SECONDS * 1000 });
-    } catch (e) {
-      // 네이버에 만든 비밀번호가 남았다.
-      if (made) await tell(d, LEFTOVER_TEXT, 'leftover');
-      throw e;
+      sent = true;
     } finally {
       await script.leave();
     }
+    if (submitted > 1) await tell(d, EARLIER_TEXT, 'leftover');
     await close(d, null);
     await emit({ db: d.db, redis: d.redis }, d.userId, 'connection.updated', { connectionId: connectionId ?? '', naverSetup: d.taskId });
     await d.notify(true, OPEN_TEXT);
   } catch (e) {
+    // 네이버에 만든 비밀번호가 남았을 수 있다.
+    if (submitted > 0 && !sent) await tell(d, LEFTOVER_TEXT, 'leftover');
     if (!(e instanceof Halt)) throw e;
     await close(d, e);
   }
