@@ -9,16 +9,17 @@ import {
   checkOutbound,
   DEFAULT_PROVIDER,
   describeFailure,
+  allowedByNote,
   hitsNever,
   material,
   parseReadConnected,
-  type ConnectedKind,
   peerToolSet,
   pickRouter,
   runAgentStep,
   type AgentStep,
   type ModelRouter,
   type PeerContextInput,
+  type ConnectedKind,
 } from '@pickle/agent';
 import { connections, contacts, facts, peerErrands, peerMessages, peerProposals, peerQuestions, pickles, users, type Db } from '@pickle/db';
 import { neverTexts, postMessageTx, publishEnvelope, type OutboundGuard, type Speaker, type SpeakerAction, type TurnToken } from '@pickle/events';
@@ -37,6 +38,7 @@ import {
   SAY_MAX,
 } from '@pickle/protocol';
 import { peerMemories } from './memories.js';
+import type { ConnectedRead } from '../connect/read.js';
 
 /** 검사에 두 번 막혔을 때 주인에게 묻는 고정 문구. */
 export const BLOCKED_QUESTION = '상대에게 보낼 말을 정하지 못했어요. 어떻게 답할까요?';
@@ -60,7 +62,7 @@ export interface SpeakerDeps {
   connected?: {
     /** 개인 정보를 보낼 수 있는 모델 공급자. */
     providers: readonly string[];
-    read(userId: string, args: { kind: ConnectedKind; query?: string; from?: string; to?: string }): Promise<string[]>;
+    read(userId: string, args: ConnectedRead): Promise<string[]>;
   };
   log?: (line: string) => void;
 }
@@ -135,7 +137,7 @@ async function loadContext(deps: SpeakerDeps, turn: TurnToken, now: Date): Promi
   const [errand] = await db.select({ quote: peerErrands.quote, allowQuote: peerErrands.allowQuote, follows: peerErrands.followsErrandId }).from(peerErrands).where(eq(peerErrands.id, errandId));
   if (!contact || !errand) return null;
   const [owner] = await db.select({ name: users.name, pickleName: pickles.name }).from(users).leftJoin(pickles, eq(pickles.userId, users.id)).where(eq(users.id, userId));
-  const never = await neverTexts(db, userId);
+  const never = await neverTexts(db, userId, peerId);
   const known = await db.select({ text: facts.text, minLevel: facts.minLevel }).from(facts).where(eq(facts.userId, userId)).orderBy(asc(facts.createdAt));
   const messages = await db.select({ senderId: peerMessages.senderId, text: peerMessages.text }).from(peerMessages).where(eq(peerMessages.errandId, errandId)).orderBy(asc(peerMessages.n));
   const earlier =
@@ -163,8 +165,17 @@ async function loadContext(deps: SpeakerDeps, turn: TurnToken, now: Date): Promi
   const shared = deps.connected
     ? await db.select({ mail: connections.mailOn, calendar: connections.calendarOn }).from(connections).where(and(eq(connections.userId, userId), eq(connections.status, 'connected'), eq(connections.peerShare, 'by_level')))
     : [];
-  // 메일은 가장 좁은 분류, 일정은 일정 분류의 단계를 따른다.
-  const connected = (['mail', 'calendar'] as const).filter((k) => shared.some((c) => c[k]) && levelAtLeast(contact.level, categoryMinLevel(k === 'mail' ? 'other' : 'schedule')));
+  const everything = [...known, ...(await peerMemories(db, userId, now))];
+  // 단계 밖이어도 당부에 분명히 말해도 된다고 적은 것은 말한다(명세 21 §16.15).
+  const outside = everything.filter((f) => !levelAtLeast(contact.level, f.minLevel) && !hitsNever(f.text, never)).map((f) => f.text);
+  // 메일은 가장 좁은 분류, 일정 내용은 일정 분류의 단계를 따른다.
+  const apps = (['mail', 'calendar'] as const).filter((k) => shared.some((c) => c[k]));
+  const open = apps.filter((k) => levelAtLeast(contact.level, categoryMinLevel(k === 'mail' ? 'other' : 'schedule')));
+  const closed = apps.filter((k) => !open.includes(k));
+  const label = (k: 'mail' | 'calendar') => (k === 'mail' ? '연결한 메일의 내용' : '연결한 일정의 내용');
+  const permitted = await allowedByNote(pickRouter(deps.router, userId).router, { note: contact.note, items: [...outside, ...closed.map(label)] }, AbortSignal.timeout(deps.router.patience?.turnMs ?? TURN_MS));
+  const connected: ConnectedKind[] = apps.filter((k) => open.includes(k) || permitted.includes(label(k)));
+  if (apps.includes('calendar') && !connected.includes('calendar') && levelAtLeast(contact.level, 'acquaintance')) connected.push('availability');
   return {
     connected,
     ownerName: owner?.name ?? '주인',
@@ -173,7 +184,8 @@ async function loadContext(deps: SpeakerDeps, turn: TurnToken, now: Date): Promi
     level: contact.level,
     note: contact.note,
     never,
-    facts: [...known, ...(await peerMemories(db, userId, now))],
+    facts: everything,
+    permitted,
     quote: side === 'requester' ? errand.quote : null,
     allow: side === 'requester' ? errand.allowQuote : null,
     earlier: earlier.map((m) => ({ mine: m.senderId === userId, text: m.text })),
@@ -216,7 +228,8 @@ export function createSpeaker(deps: SpeakerDeps): Speaker {
       });
       const wanted = parseReadConnected(step.calls, read);
       if (wanted) {
-        reads.push(`[연결한 앱에서 읽은 것]\n${await readConnected(turn.userId, wanted, context.never)}`);
+        const only = wanted.kind === 'availability' && !levelAtLeast(context.level, 'close') ? { only: 'at' as const } : {};
+        reads.push(`[연결한 앱에서 읽은 것]\n${await readConnected(turn.userId, { ...wanted, ...only }, context.never)}`);
         // 읽기는 다시 만든 횟수로 세지 않는다.
         i--;
         continue;
@@ -239,7 +252,7 @@ export function createSpeaker(deps: SpeakerDeps): Speaker {
     return blocked && turn.allowed.includes('ask_owner') ? { kind: 'ask_owner', question: BLOCKED_QUESTION } : { kind: 'failed' };
   }
 
-  async function readConnected(userId: string, args: { kind: ConnectedKind; query?: string; from?: string; to?: string }, never: string[]): Promise<string> {
+  async function readConnected(userId: string, args: ConnectedRead, never: string[]): Promise<string> {
     try {
       const lines = (await deps.connected!.read(userId, args)).filter((l) => !hitsNever(l, never));
       return lines.length ? lines.map(material).join('\n') : '(찾은 것이 없습니다)';

@@ -12,6 +12,7 @@ import { automationFeature } from '../../src/automation/feature.js';
 import { mailWatcher } from '../../src/automation/mail.js';
 import { linkFeature } from '@pickle/core/automation/link.js';
 import { ANSWERED_TEXT, CLOSED_TEXT, FAILED_TEXT, LOOKING_TEXT, lookUpFeature } from '../../src/chat/lookUp.js';
+import { peerLookUp } from '../../src/connect/lookUp.js';
 import { openCalendarSource, openMailSource } from '../../src/connect/sources.js';
 import { loadTaskTools, type FeatureDeps, type Features } from '@pickle/core/base/feature.js';
 import { createTurnRunner } from '@pickle/core/chat/turn.js';
@@ -220,5 +221,19 @@ describe('구글 읽기 어댑터', () => {
     const calendar = await openCalendarSource(deps, request);
     const events = await calendar.list({ from: clock, to: new Date(clock.getTime() + 7 * 86_400_000), limit: 10, timeZone: 'Asia/Seoul' });
     expect(events.map((v) => [v.title, v.place, v.allDay])).toEqual([['치과', '행복치과', false], ['팀 회의', '3층 회의실', false], ['저녁 약속', null, false]]);
+  });
+});
+
+describe('비는 시간(명세 21 §16.15)', () => {
+  it('일정의 내용 없이 차 있는 시간만 내고, only 면 물은 시각이 되는지만 답한다', async () => {
+    const userId = await connected();
+    await e.t.db.update(connections).set({ peerShare: 'by_level' }).where(eq(connections.userId, userId));
+    const busy = await peerLookUp(deps, userId, { kind: 'availability' });
+    expect(busy.length).toBeGreaterThan(0);
+    for (const line of busy) expect(line).toMatch(/일정 있음$/);
+    expect(busy.join()).not.toMatch(/치과|회의|약속/);
+    const at = new Date(clock.getTime() + 400 * 86_400_000).toISOString().slice(0, 16);
+    expect(await peerLookUp(deps, userId, { kind: 'availability', at, only: 'at' })).toEqual([expect.stringContaining('비어 있다')]);
+    expect(await peerLookUp(deps, userId, { kind: 'availability', only: 'at' })).toEqual([expect.stringContaining('at 에')]);
   });
 });

@@ -562,7 +562,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             if (typeof name === 'string') sought.push(name);
           }
           const peerCalls = step.calls.filter((c) => isOwnerPeerToolName(c.name) && c.name in peerTools);
-          const peerContext = { db, redis, userId, messageId, saidAt: m.createdAt, said: quotable, before: quotableText(before?.body), peer: opts.peer, ...(bookKey ? { book: { secret: bookKey, sought } } : {}), ...(canRead ? { reader: { db, redis, now: opts.features!.deps.now, router: opts.features!.deps.router, personalDataProviders: opts.features!.deps.connect.personalDataProviders } } : {}) };
+          const peerContext = { db, redis, userId, messageId, saidAt: m.createdAt, said: quotable, before: quotableText(before?.body), router, peer: opts.peer, ...(bookKey ? { book: { secret: bookKey, sought } } : {}), ...(canRead ? { reader: { db, redis, now: opts.features!.deps.now, router: opts.features!.deps.router, personalDataProviders: opts.features!.deps.connect.personalDataProviders } } : {}) };
           const peerResults = await runPeerTools(peerContext, peerCalls);
           // 상대 피클의 말을 읽었다: 바깥 글이다(명세 21 §4).
           if (peerResults.some((r) => r.ok && r.call.name === READ_ERRAND)) {

@@ -227,7 +227,7 @@ describe('계정 삭제 job', () => {
     await e.t.db.update(peerErrands).set({ requesterTitle: '상대가 붙인 제목', responderTitle: '내가 붙인 제목' }).where(eq(peerErrands.id, asked.errandId));
     const [agreed] = await e.t.db.insert(peerProposals).values({ errandId: open.errandId, version: 1, kind: 'appointment', startsAt: new Date(clock.now), status: 'agreed', expiresAt: new Date(clock.now) }).returning();
     await request(deps, userId);
-    expect(await openErrand(deps.peer, { requesterId: friend, responderId: userId, quote: '또' })).toEqual({ ok: false, reason: 'not_contact' });
+    expect(await openErrand(deps.peer, { requesterId: friend, responderId: userId, quote: '또' })).toEqual({ ok: false, reason: 'unavailable' });
 
     expect(await runDeletion(deps, userId)).toBe('done');
     const [errand] = await e.t.db.select().from(peerErrands).where(eq(peerErrands.id, open.errandId));

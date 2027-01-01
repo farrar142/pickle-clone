@@ -11,11 +11,10 @@ export const levelAtLeast = (level: ContactLevel, min: ContactLevel): boolean =>
 
 export const FACT_CATEGORIES = ['general', 'hobby', 'schedule', 'place', 'health', 'money', 'relationship', 'belief', 'other'] as const;
 export type FactCategory = (typeof FACT_CATEGORIES)[number];
-/** 분류마다 처음 정하는 「누구까지」(명세 §6). */
-export const categoryMinLevel = (c: FactCategory): ContactLevel =>
-  c === 'general' || c === 'hobby' ? 'acquaintance' : c === 'schedule' || c === 'place' ? 'close' : 'all';
+/** 분류마다 처음 정하는 「누구까지」(명세 21 §16.15): 취향은 알고 지내는 사이, 근황은 친한 사이, 일정 내용·위치와 민감한 것은 전부 공유. */
+export const categoryMinLevel = (c: FactCategory): ContactLevel => (c === 'hobby' ? 'acquaintance' : c === 'general' ? 'close' : 'all');
 /** 이 분류는 `all` 아래로 내릴 수 없다(DB check 와 같다). */
-export const isSensitiveCategory = (c: FactCategory): boolean => categoryMinLevel(c) === 'all';
+export const isSensitiveCategory = (c: FactCategory): boolean => c !== 'general' && c !== 'hobby' && c !== 'schedule' && c !== 'place';
 
 export const ERRAND_STATES = ['held', 'active', 'waiting_owner', 'closed'] as const;
 export type ErrandState = (typeof ERRAND_STATES)[number];

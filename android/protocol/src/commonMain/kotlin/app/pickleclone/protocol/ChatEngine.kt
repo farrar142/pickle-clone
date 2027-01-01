@@ -61,11 +61,21 @@ data class ChatItem(
     /** 피클끼리 용건에서 온 말. 아래에 「용건 보기」가 붙는다. */
     val errandId: String? get() = if (role == "pickle") (body["errandId"] as? JsonPrimitive)?.content else null
 
+    /** 용건 말풍선의 상대. 연락처에 있을 때만 온다. */
+    val peer: BubblePeer? get() {
+        val peer = (body["peer"] as? JsonObject)?.takeIf { role == "pickle" } ?: return null
+        val id = (peer["contactId"] as? JsonPrimitive)?.content ?: return null
+        val name = (peer["name"] as? JsonPrimitive)?.content ?: return null
+        return BubblePeer(id, name)
+    }
+
     /** 내가 단 이모지 반응(명세 21 §16.1). */
     val reactions: List<String> get() = (body["reactions"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
 
     val choice: ChoiceCard? get() = if (kind == "choice") WireMessage(messageId ?: key, seq, role, kind, body).choiceCard() else null
 }
+
+data class BubblePeer(val contactId: String, val name: String)
 
 /** 화면에 있는 것보다 앞의 대화. [More] 는 더 있을 수 있고, [Start] 는 맨 처음까지 불러왔다. */
 enum class OlderHistory { Unknown, More, Loading, Failed, Start }

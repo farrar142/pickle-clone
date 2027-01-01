@@ -1,5 +1,5 @@
-import { asc, desc, eq } from 'drizzle-orm';
-import { neverItems, type DbExecutor } from '@pickle/db';
+import { and, asc, desc, eq, isNull } from 'drizzle-orm';
+import { contacts, neverItems, type DbExecutor } from '@pickle/db';
 import { isText, localize, NEVER_DEFAULT, type Locale, type NeverItemDto } from '@pickle/protocol';
 import { userLocale } from './locale.js';
 
@@ -16,11 +16,24 @@ export async function neverList(db: DbExecutor, userId: string, locale?: Locale)
   const rows = await db
     .select({ id: neverItems.id, text: neverItems.text, builtin: neverItems.builtin })
     .from(neverItems)
-    .where(eq(neverItems.userId, userId))
+    .where(and(eq(neverItems.userId, userId), isNull(neverItems.contactId)))
     .orderBy(desc(neverItems.builtin), asc(neverItems.createdAt), asc(neverItems.id));
   const shown = rows.some((r) => r.builtin) ? (locale ?? (await userLocale(db, userId))) : 'ko';
   return rows.map((r) => ({ id: r.id, text: r.builtin ? localize(shown, r.text) : r.text }));
 }
 
-/** 나가는 말을 거를 때 쓰는 글(모델에도 이 글을 준다). */
-export const neverTexts = async (db: DbExecutor, userId: string): Promise<string[]> => (await neverList(db, userId)).map((r) => r.text);
+/** 이 사람에게만 말하지 않는 줄. */
+export const contactNeverList = async (db: DbExecutor, userId: string, contactId: string): Promise<NeverItemDto[]> =>
+  (await db.select({ id: neverItems.id, text: neverItems.text }).from(neverItems).where(and(eq(neverItems.userId, userId), eq(neverItems.contactId, contactId))).orderBy(asc(neverItems.createdAt), asc(neverItems.id))).map((r) => ({ ...r, builtin: false }));
+
+/** 나가는 말을 거를 때 쓰는 글(모델에도 이 글을 준다). `peerId` 를 주면 그 사람에게만 말하지 않는 줄도 든다. */
+export async function neverTexts(db: DbExecutor, userId: string, peerId?: string): Promise<string[]> {
+  const all = (await neverList(db, userId)).map((r) => r.text);
+  if (!peerId) return all;
+  const own = await db
+    .select({ text: neverItems.text })
+    .from(neverItems)
+    .innerJoin(contacts, eq(contacts.id, neverItems.contactId))
+    .where(and(eq(neverItems.userId, userId), eq(contacts.peerUserId, peerId)));
+  return [...all, ...own.map((r) => r.text)];
+}

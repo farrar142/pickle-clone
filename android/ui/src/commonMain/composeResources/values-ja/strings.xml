@@ -244,7 +244,7 @@
     <string name="contact_keep_editing">編集を続ける</string>
     <string name="contact_discard">破棄して戻る</string>
     <string name="contact_level">レベル</string>
-    <string name="contact_note">お願いの言葉</string>
+    <string name="contact_note">%1$sへの特別なお願い</string>
     <string name="contact_errands">用件</string>
     <string name="contact_no_errands">まだやり取りはありません</string>
     <string name="contact_delete">削除</string>
@@ -255,7 +255,7 @@
     <string name="level_stranger">初対面</string>
     <string name="level_acquaintance">知り合い</string>
     <string name="level_close">親しい</string>
-    <string name="level_all">すべて共有</string>
+    <string name="level_all">すべて共有する仲</string>
     <string name="errand_waiting">返事を待っています</string>
     <string name="errand_active">話し中</string>
     <string name="errand_done">終了</string>
@@ -521,13 +521,13 @@
     <string name="invite_link_none">使える招待リンクはありません</string>
     <string name="errand_agreed_at">%1$s · %2$s</string>
     <string name="level_stranger_detail">自分の名前とPickleの名前</string>
-    <string name="level_acquaintance_detail">名前、一般・趣味</string>
-    <string name="level_close_detail">名前、一般・趣味、予定・場所</string>
-    <string name="level_all_detail">上記に加えて健康・お金・人間関係・信条・その他</string>
+    <string name="level_acquaintance_detail">趣味まで。予定は提案された時間が空いているかだけ</string>
+    <string name="level_close_detail">近況・趣味・空き時間まで（現在地と予定の内容は除く）</string>
+    <string name="level_all_detail">今どこで何をしているかまで。健康・お金なども</string>
     <string name="fact_detail">%1$s · %2$s</string>
     <string name="fact_edit_title">知っていることを編集</string>
     <string name="fact_level_question">誰まで話してよいですか</string>
-    <string name="fact_level_rule">健康・お金・人間関係・信条・その他は「すべて共有」にだけ話します。</string>
+    <string name="fact_level_rule">健康・お金・人間関係・信条・その他は「すべて共有する仲」にだけ話します。</string>
     <string name="fact_delete_title">この項目を削除しますか？</string>
     <string name="phone_hang_up">切る</string>
     <string name="phone_gone">すでに終わった電話です</string>
