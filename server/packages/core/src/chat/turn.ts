@@ -94,6 +94,7 @@ import {
   type HistoryItem,
   type ModelRouter,
 } from '@pickle/agent';
+import { material } from '@pickle/agent';
 import { isText, languageOf, localize, PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, PHONE_NIGHT_CARD_TEXT, PHONE_CARD_CLOSED_TEXT, PHONE_NUMBER_CHANGED_CARD_TEXT, PHONE_NUMBERS_CARD_REF, SCREEN_CARD_REF, MCP_ADD_CARD_REF, PROFILE_INTRO_CARD_REF, type ProfileIntroCardState, quotableText, saidText, type McpAddCardState, type ScreenCardState, UNANSWERED_MARK, usageExhaustedText } from '@pickle/protocol';
 import type { VaultCardState } from '@pickle/vault';
 import { clearPending, createTaskCard, hasOpenPhoneCard, identityKey, markPending, closeTask, postMessage, ensureUsage, publishReceipt, publishStatus, quoteText, readUsage, STATUS_TTL_SECONDS, usagePromptLine, usageStanding, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
@@ -927,7 +928,9 @@ export async function historyOf(deps: Pick<ChatDeps, 'db'>, surviving: Array<typ
       else if (card?.bundleRef === VAULT_CARD_REF) out.push({ role: 'pickle', text: vaultRecordText(card.state as VaultCardState) });
       else if (card) out.push({ role: 'pickle', text: card.requestId ? permissionRecordText(card.state as PermissionCardState, optionLabels.get(card.requestId), answeredAt.get(card.requestId)) : taskRecordText(card.state as TaskCardState) });
     } else if (r.kind === 'file' && typeof body.name === 'string') {
-      out.push({ role: 'pickle', text: `[기록] 문서 ${body.name} 을 보관함에 남겼다.` });
+      // 그림은 말로 다시 고를 수 있게 id 를 함께 싣는다(명세 21 §16.6).
+      const picture = typeof body.mime === 'string' && body.mime.startsWith('image/') && typeof body.artifactId === 'string';
+      out.push({ role: 'pickle', text: picture ? `[기록] 그림 ${material(body.name)} (${body.artifactId as string}) 을 채팅과 보관함에 올렸다.` : `[기록] 문서 ${body.name} 을 보관함에 남겼다.` });
     }
   }
   return out;

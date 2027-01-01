@@ -649,8 +649,15 @@
     {
       "idx": 92,
       "version": "7",
-      "when": 1798793938594,
-      "tag": "0092_friend_discovery",
+      "when": 1798793618193,
+      "tag": "0092_signup_waitlist",
+      "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1798796849378,
+      "tag": "0093_friend_discovery",
       "breakpoints": true
     }
   ]

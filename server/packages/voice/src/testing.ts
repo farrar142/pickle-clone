@@ -48,8 +48,9 @@ export class StubVoiceGateway implements VoiceGateway {
   /** 게이트웨이의 자리 수와 쓰는 수. 비우면 알리지 않는다. */
   maxSessions?: number;
   sessions?: number;
+  dictationStream?: boolean;
   async health(): Promise<VoiceHealth> {
-    return { loaded: this.loaded, maxSessions: this.maxSessions, sessions: this.sessions };
+    return { loaded: this.loaded, maxSessions: this.maxSessions, sessions: this.sessions, dictationStream: this.dictationStream };
   }
   async load(): Promise<void> {
     this.loaded = true;

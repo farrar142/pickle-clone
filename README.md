@@ -80,7 +80,7 @@
 |---|---|---|---|
 | 채팅, 작업 카드, 답장 | 있음 | 같음 | |
 | 첨부 | 20개, 파일당 100MB | 같음 | 동영상·음성의 내용은 읽지 못한다(읽기 업체가 스텁) |
-| 받아쓰기 | 서버 또는 기기 음성 인식 | 다름 | 서버 방식은 말하는 동안 글자가 나오지 않고 60초까지 |
+| 받아쓰기 | 서버 또는 기기 음성 인식 | 다름 | 서버 방식의 최대 길이는 우리 값 300초(`DICTATION_MAX_SECONDS`) |
 | 지난 대화 검색 | 낱말·날짜 | 같음 | |
 | 대화 되돌리기 | 있음(동작은 확인 못 함) | 확인 못 함 | 화면에서만 지우고 기억·작업은 남는다 |
 | 보관함 | 파일·페이지·사진·동영상 | 같음 | |
@@ -489,6 +489,7 @@ ASSETLINKS_EXTRA_SHA256=<내 키로 서명할 때만: 그 키의 SHA256 지문>
 | 더한 이메일 로그인 지우기(다른 로그인 방법이 있는 계정만) | `./start.sh compose run --rm api account remove-email <이메일>` |
 | 인증한 전화번호 풀기 | `./start.sh compose run --rm api account release-phone <번호>` |
 | 문자 코드 발송 수 비우기 | `./start.sh compose run --rm api account reset-sms <id 또는 이메일>` |
+| 가입 대기자에게 초대 보내기 | `./start.sh compose run --rm api waitlist --count <수>` |
 | 끄기 | `./start.sh compose down` |
 | 데이터까지 지우기(되돌릴 수 없다). 계정의 작업 컴퓨터 파일도 지운다 | `./start.sh compose down -v` |
 
@@ -575,6 +576,18 @@ CHAT_CLIENT_SECRET=<값>
 | X(`x`) | `X_MCP_CLIENT_ID`, `X_MCP_CLIENT_SECRET` | X 개발자 앱(비밀값이 있는 클라이언트) |
 
 각 서비스의 앱에 등록할 콜백 주소는 `https://api.<도메인>/v1/mcp/callback` 이다(`PUBLIC_BASE_URL` 뒤에 `/v1/mcp/callback`).
+
+로그인할 때 아래 권한을 요청한다. 서비스의 앱에도 같은 권한을 넣는다.
+
+| 서비스 | 권한 | 확인한 문서 |
+|---|---|---|
+| Notion | 없음 | [MCP 클라이언트 만들기](https://developers.notion.com/guides/mcp/build-mcp-client) |
+| Slack | 사용자 권한(`scope`): `search:read.public` `search:read.private` `search:read.mpim` `search:read.im` `search:read.files` `search:read.users` `channels:history` `groups:history` `mpim:history` `im:history` `channels:read` `groups:read` `mpim:read` `im:read` `chat:write` `users:read` | [MCP 서버](https://docs.slack.dev/ai/slack-mcp-server/), [OAuth 설치](https://docs.slack.dev/authentication/installing-with-oauth/) |
+| Microsoft 365 | 위임 권한 `api://workiq.svc.cloud.microsoft/WorkIQAgent.Ask`(읽기와 쓰기 포함, 관리자 동의), `offline_access` | [권한](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/permissions), [클라이언트 등록](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/claude) |
+| GitHub | `repo` `read:org` `read:user` | [호스트 연동](https://github.com/github/github-mcp-server/blob/main/docs/host-integration.md), [HTTP 서버](https://github.com/github/github-mcp-server/blob/main/docs/streamable-http.md) |
+| X | `tweet.read` `tweet.write` `users.read` `offline.access` | [MCP](https://docs.x.com/tools/mcp), [OAuth 2.0 PKCE](https://docs.x.com/resources/fundamentals/authentication/oauth-2-0/authorization-code) |
+
+Slack 의 MCP 서버는 Marketplace 앱이나 조직 내부 앱만 쓸 수 있다.
 
 ```
 MCP_NOTION=1

@@ -40,6 +40,7 @@ import app.pickleclone.ui.resources.country_vn
 import app.pickleclone.ui.resources.email_resend
 import app.pickleclone.ui.resources.invite_confirm
 import app.pickleclone.ui.resources.login_phone
+import app.pickleclone.ui.resources.waitlist_apply
 import app.pickleclone.ui.resources.phone_identity_code
 import app.pickleclone.ui.resources.phone_identity_number
 import app.pickleclone.ui.resources.phone_identity_send
@@ -92,7 +93,7 @@ internal fun PhoneLoginScreen(screen: Screen.Phone, countries: List<String>, err
         val ready = !busy && if (codeStep) code.length == PHONE_CODE_LENGTH else number.isNotBlank() && country in countries
         val submit = { if (ready) { if (codeStep) actions.submitPhoneCode(code) else actions.sendPhoneCode(number, country) } }
         StepFrame(
-            stringResource(Res.string.login_phone),
+            stringResource(if (screen.waitlist) Res.string.waitlist_apply else Res.string.login_phone),
             error,
             busy,
             stringResource(if (codeStep) Res.string.invite_confirm else Res.string.phone_identity_send),

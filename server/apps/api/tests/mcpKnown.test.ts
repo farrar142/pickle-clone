@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { authorizationUrl, discover } from '@pickle/core/mcp/oauth.js';
+import { mcpDefinitions, nodeBeginParams } from '@pickle/core/mcp/node.js';
 import { loadMcpSettings, warnMissingMcpEnv } from '@pickle/core/mcp/servers.js';
 
 const ids = (env: Record<string, string>) => loadMcpSettings(env).servers.map((s) => s.id);
@@ -36,13 +37,35 @@ describe('MCP 기본 목록', () => {
     expect(servers.map((s) => [s.id, s.name])).toEqual([['notion', '우리 Notion']]);
   });
 
-  it('인증 서버 찾기를 내지 않는 X 는 적어 둔 주소와 범위로 허락을 받는다', async () => {
-    const x = loadMcpSettings(pair('X_MCP')).servers[0]!;
-    const { metadata } = await discover(x, async () => Promise.reject(new Error('부르지 않는다')));
-    const { url } = await authorizationUrl({ metadata, client: { client_id: 'client' }, scope: x.scope!, redirectUri: 'https://pickle.test/v1/mcp/callback', state: 's' });
+  // 각 서비스의 공식 문서가 적은 허락 주소로 만든다. 요청 주소가 바뀌면 여기서 드러난다.
+  it.each([
+    ['slack', 'SLACK_MCP', 'https://slack.com/oauth/v2_user/authorize', 'search:read.public,search:read.private,search:read.mpim,search:read.im,search:read.files,search:read.users,channels:history,groups:history,mpim:history,im:history,channels:read,groups:read,mpim:read,im:read,chat:write,users:read'],
+    ['ms365', 'MS365_MCP', 'https://login.microsoftonline.com/tenant/oauth2/v2.0/authorize', 'api://workiq.svc.cloud.microsoft/WorkIQAgent.Ask offline_access'],
+    ['github', 'GITHUB_MCP', 'https://github.com/login/oauth/authorize', 'repo read:org read:user'],
+    ['x', 'X_MCP', 'https://x.com/i/oauth2/authorize', 'tweet.read tweet.write users.read offline.access'],
+  ])('%s 의 허락 요청 주소', async (id, prefix, endpoint, scope) => {
+    const server = loadMcpSettings(pair(prefix)).servers.find((s) => s.id === id)!;
+    // X 는 인증 서버 찾기를 내지 않아 적어 둔 값을 쓴다.
+    const metadata = server.metadata ? (await discover(server, async () => Promise.reject(new Error('부르지 않는다')))).metadata : { issuer: new URL(endpoint).origin, authorization_endpoint: endpoint, token_endpoint: 'https://token.example/token', response_types_supported: ['code'] };
+    const { url } = await authorizationUrl({ metadata, client: { client_id: 'client' }, scope: server.scope!, redirectUri: 'https://pickle.test/v1/mcp/callback', state: 's' });
     const asked = new URL(url);
-    expect(asked.origin + asked.pathname).toBe('https://x.com/i/oauth2/authorize');
-    expect(asked.searchParams.get('scope')).toContain('offline.access');
-    expect(asked.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(asked.origin + asked.pathname).toBe(endpoint);
+    const query = Object.fromEntries(asked.searchParams);
+    expect(query.code_challenge).toBeTruthy();
+    delete query.code_challenge;
+    expect(query).toEqual({
+      response_type: 'code',
+      client_id: 'client',
+      redirect_uri: 'https://pickle.test/v1/mcp/callback',
+      state: 's',
+      scope,
+      code_challenge_method: 'S256',
+      // 범위에 offline_access 가 있으면 SDK 가 동의를 다시 묻게 한다.
+      ...(scope.split(' ').includes('offline_access') ? { prompt: 'consent' } : {}),
+    });
+    // 노드를 거쳐 시작해도 같은 범위를 보낸다.
+    const definitions = mcpDefinitions(server, { metadata: { ...metadata, token_endpoint_auth_methods_supported: ['client_secret_post'] }, client: { client_id: 'client', client_secret: 'x' } })!;
+    expect(JSON.parse(definitions.bytes.toString()).mcp_app).toMatchObject({ scope_param: 'scope', authorize: { allowed: ['scope'] } });
+    expect(nodeBeginParams(server)).toEqual({ scope });
   });
 });

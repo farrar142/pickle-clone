@@ -55,6 +55,11 @@ import app.pickleclone.protocol.MfaRequest
 import app.pickleclone.protocol.MfaChallenge
 import app.pickleclone.protocol.RedeemResponse
 import app.pickleclone.protocol.ApiResult
+import app.pickleclone.protocol.ProfileEdit
+import app.pickleclone.protocol.WaitlistRequest
+import app.pickleclone.protocol.myProfile
+import app.pickleclone.protocol.saveProfile
+import app.pickleclone.protocol.setPickleVoice
 import app.pickleclone.protocol.AppVerifier
 import app.pickleclone.protocol.ApiDictationServer
 import app.pickleclone.protocol.ArchiveEngine
@@ -136,6 +141,8 @@ class AppController(
     private val widget: WidgetSnapshot? = null,
     val widgetPin: WidgetPin? = null,
     private val renderLook: (PickleLook) -> ByteArray = { pickleLookPng(it) },
+    /** 기기의 나라. 가입을 받는 지역인지 본다(시험은 바꿔 끼운다). */
+    private val region: () -> String? = { deviceRegion() },
 ) {
     val appVersion: String get() = install.appVersion
 
@@ -380,6 +387,8 @@ class AppController(
         twoStep.clear()
         proactive.connect.clear()
         pickleName = null
+        welcome = emptyList()
+        inviterName = null
         _suspension.value = null
     }
 
@@ -433,12 +442,45 @@ class AppController(
         enterSignedIn()
     }
 
+    private val _waitlisted = MutableStateFlow(store.waitlistToken() != null)
+
+    /** 이 기기에서 대기 신청을 했다. */
+    val waitlisted: StateFlow<Boolean> = _waitlisted
+
+    /** 지금 지역에서 가입을 받는가. 서버가 가리지 않거나 지역을 모르면 받는다. */
+    fun regionSupported(countries: List<String>): Boolean = countries.isEmpty() || (region()?.uppercase() ?: return true) in countries
+
+    /** 「대기 신청」: 번호 인증 화면을 연다. */
+    fun startWaitlist() {
+        _screen.value = Screen.Phone(inviteToken = null, waitlist = true)
+    }
+
+    private fun setWaitlistToken(token: String?) {
+        store.setWaitlistToken(token)
+        _waitlisted.value = token != null
+    }
+
+    /** 「신청 취소」. 서버에서 지우지 못하면 신청됨으로 남는다. */
+    suspend fun leaveWaitlist() {
+        val token = store.waitlistToken() ?: return
+        val r = api.leaveWaitlist(token)
+        // 400 은 서버가 모르는 값이다: 남겨 둘 것이 없다.
+        if (r is ApiResult.Ok || (r as? ApiResult.Failure)?.status == 400) setWaitlistToken(null)
+        else _screen.value = Screen.Invite(error = UiError.Network)
+    }
+
+    /** 초대 코드를 낸 사람. 가입 흐름에서 연락처에 넣고 알린다. */
+    private var inviter: String? = null
+    private var inviterName: String? = null
+    private var welcome: List<WelcomeStep> = emptyList()
+
     suspend fun submitInvite(code: String) {
         _screen.value = Screen.Invite(busy = true)
         _screen.value = when (val r = api.checkInvite(code.trim(), install.deviceId)) {
             is ApiResult.Ok -> {
-                // 만든 사람은 가입을 마치고 들어온 채팅에서 「추가 확인」으로 묻는다. 자동으로 추가하지 않는다.
-                r.value.inviterContactId?.let(::setPendingContact)
+                // 새로 가입하면 가입 흐름에서 추가한다. 이미 가입한 사람에게는 채팅에서 「추가 확인」으로 묻는다.
+                inviter = r.value.inviterContactId
+                inviter?.let(::setPendingContact)
                 Screen.Login(inviteToken = r.value.inviteToken)
             }
             is ApiResult.Failure -> Screen.Invite(error = inviteError(r.error?.code))
@@ -497,7 +539,11 @@ class AppController(
     /** 단계의 「뒤로」: 코드 단계면 번호로, 번호 단계면 로그인 화면으로. */
     fun leavePhone() {
         val cur = _screen.value as? Screen.Phone ?: return
-        _screen.value = if (cur.codeId != null) cur.copy(codeId = null, busy = false, error = null) else Screen.Login(cur.inviteToken)
+        _screen.value = when {
+            cur.codeId != null -> cur.copy(codeId = null, busy = false, error = null)
+            cur.waitlist -> Screen.Invite()
+            else -> Screen.Login(cur.inviteToken)
+        }
     }
 
     /** 코드를 보낸다(번호 단계와 「다시 보내기」). 서버는 번호가 등록돼 있지 않아도 같은 답을 준다. */
@@ -518,6 +564,17 @@ class AppController(
         if (cur.busy) return
         val busy = cur.copy(busy = true, error = null)
         _screen.value = busy
+        if (cur.waitlist) {
+            val joined = api.joinWaitlist(WaitlistRequest(codeId, code.filterNot(Char::isWhitespace), cur.number, cur.country))
+            if (_screen.value != busy) return
+            if (joined is ApiResult.Ok) {
+                setWaitlistToken(joined.value.token)
+                _screen.value = Screen.Invite()
+            } else {
+                _screen.value = busy.copy(busy = false, error = emailError(joined))
+            }
+            return
+        }
         val r = api.phoneLogin(PhoneLoginRequest(codeId, code.filterNot(Char::isWhitespace), cur.number, cur.country, device(), cur.inviteToken, mfa = true))
         val body = (r as? ApiResult.Ok)?.value
         val session = body?.session()
@@ -738,6 +795,9 @@ class AppController(
         trustToken?.let { store.setTrustToken(serverBaseUrl, it) }
         if (!sessions.signIn(session)) return failLogin(UiError.Network)
         store.setPendingInvite(null)
+        // 계정이 생기면 서버가 대기 신청을 지운다.
+        setWaitlistToken(null)
+        welcome = emptyList()
         enterSignedIn()
     }
 
@@ -828,6 +888,12 @@ class AppController(
     suspend fun setNotifyFriendAccept(on: Boolean): Boolean = sessions.authorized { api.saveNotificationSettings(it, friendAccept = on) } is ApiResult.Ok
 
     /** 대화 정보의 알림 스위치. 옛 서버면 null. */
+    /** 광고성 정보 수신. 옛 서버면 null. */
+    suspend fun marketing(): Boolean? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.settings?.marketing
+
+    suspend fun setMarketing(on: Boolean): Boolean = sessions.authorized { api.saveNotificationSettings(it, marketing = on) } is ApiResult.Ok
+
+    /** 대화 정보의 알림 스위치. 옛 서버면 null. */
     suspend fun notifyChat(): Boolean? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.settings?.notifyChat
 
     suspend fun setNotifyChat(on: Boolean): Boolean = sessions.authorized { api.saveNotificationSettings(it, chat = on) } is ApiResult.Ok
@@ -839,6 +905,7 @@ class AppController(
 
     /** 로그아웃: 서버 세션을 폐기하고(실패해도) 저장소를 비운 뒤 `next` 화면으로. */
     suspend fun signOut(next: Screen = Screen.Invite()) {
+        welcome = emptyList()
         leaveSession()
         sessions.signOut()
         store.setPendingVerifier(null)
@@ -911,6 +978,7 @@ class AppController(
                 store.setPendingInvite(null)
                 val session = res.value.session() ?: return failLogin(UiError.LoginFailed)
                 if (!sessions.signIn(session)) return failLogin(UiError.Network)
+                setWaitlistToken(null)
                 // 로그인 응답에는 피클 이름이 없다. /v1/me 로 이름과 단계를 함께 받는다(F7).
                 enterSignedIn()
             }
@@ -988,6 +1056,12 @@ class AppController(
             OnboardingStep.SETTING -> Screen.Setting(pickleName.orEmpty())
             else -> Screen.Chat(pickleName)
         }
+        // 가입 흐름이 남았으면 그 화면을 먼저 보인다. 세팅은 뒤에서 계속된다.
+        if (welcome.isNotEmpty() && (next is Screen.Setting || next is Screen.Chat)) {
+            _screen.value = Screen.Welcome(welcome.first(), pickleName.orEmpty(), inviterName)
+            chat.start()
+            return
+        }
         if (next is Screen.Setting) {
             if (_screen.value !is Screen.Setting) settingSince = now()
         } else if (_screen.value is Screen.Setting) {
@@ -1004,7 +1078,13 @@ class AppController(
         if (step == OnboardingStep.SETTING || _screen.value is Screen.Chat) chat.start()
     }
 
-    suspend fun agreeTerms(version: String) = submit({ Screen.Terms(it, busy = false) }, { Screen.Terms(busy = true) }) { t -> api.agreeTerms(t, version) }
+    suspend fun agreeTerms(version: String, marketing: Boolean = false) = submit({ Screen.Terms(it, busy = false) }, { Screen.Terms(busy = true) }) { t -> api.agreeTerms(t, version, marketing) }
+
+    /** 이름·생년월일과 약관을 한 화면에서 낸다. 서버의 단계는 약관 → 프로필 순서 그대로다. */
+    suspend fun signUpProfile(name: String, birthDate: String, version: String, marketing: Boolean) {
+        if (_screen.value is Screen.Terms) agreeTerms(version, marketing)
+        if (_screen.value is Screen.Profile) saveProfile(name, birthDate)
+    }
 
     suspend fun saveProfile(name: String, birthDate: String, country: String? = deviceRegion()) {
         val n = name.trim()
@@ -1016,25 +1096,59 @@ class AppController(
         submit({ Screen.Profile(it) }, { Screen.Profile(busy = true) }) { t -> api.saveProfile(t, n, birth, country) }
     }
 
-    suspend fun namePickle(name: String) {
+    suspend fun namePickle(name: String, voice: String? = null) {
         val n = name.trim()
         if (n.isEmpty() || n.length > 40) {
             _screen.value = Screen.PickleName(error = UiError.InvalidPickleName)
             return
         }
         pickleName = n
-        submit({ Screen.PickleName(it) }, { Screen.PickleName(busy = true) }) { t -> api.namePickle(t, n) }
+        submit({ Screen.PickleName(it) }, { Screen.PickleName(busy = true) }, onOk = { prepareWelcome(voice) }) { t -> api.namePickle(t, n) }
+    }
+
+    /** 피클이 생긴 직후: 고른 목소리를 두고 남은 단계를 정한다. 못 하는 것은 건너뛴다. */
+    private suspend fun prepareWelcome(voice: String?) {
+        if (voice != null) sessions.authorized { api.setPickleVoice(it, voice) }
+        inviterName = inviter?.let { id -> (sessions.authorized { api.addInviter(it, id) } as? ApiResult.Ok)?.value }
+        // 넣었으면 채팅에서 다시 묻지 않는다.
+        if (inviterName != null && _pendingContact.value == inviter) setPendingContact(null)
+        inviter = null
+        welcome = listOfNotNull(
+            // 광고성 정보 항목을 주지 않는 지난 서버는 세팅 중에 모습을 받지 않는다.
+            WelcomeStep.Look.takeIf { lookEnabled() && marketing() != null },
+            WelcomeStep.Intro,
+            WelcomeStep.Inviter.takeIf { inviterName != null },
+            WelcomeStep.Contacts,
+        )
+    }
+
+    /** 가입 흐름의 한 단계를 마치거나 건너뛰었다. */
+    suspend fun welcomeDone(step: WelcomeStep) {
+        if (welcome.firstOrNull() != step) return
+        welcome = welcome.drop(1)
+        val next = welcome.firstOrNull()
+        if (next != null) _screen.value = Screen.Welcome(next, pickleName.orEmpty(), inviterName) else enterSignedIn()
+    }
+
+    /** 「소개 만들기」의 저장. */
+    suspend fun saveIntro(bio: String): Boolean {
+        val mine = (sessions.authorized { api.myProfile(it) } as? ApiResult.Ok)?.value ?: return false
+        return sessions.authorized { api.saveProfile(it, ProfileEdit(mine.version, mine.name, mine.pronouns, bio.trim(), mine.lightIntro)) } is ApiResult.Ok
     }
 
     /** 온보딩 호출 하나. 서버가 409(단계 어긋남)로 답하면 서버의 현재 단계 화면으로 맞춘다. */
     private suspend fun submit(
         onError: (UiError) -> Screen,
         busy: () -> Screen,
+        onOk: suspend () -> Unit = {},
         call: suspend (String) -> ApiResult<app.pickleclone.protocol.StepResponse>,
     ) {
         _screen.value = busy()
         when (val r = sessions.authorized(call)) {
-            is ApiResult.Ok -> route(r.value.onboardingStep)
+            is ApiResult.Ok -> {
+                onOk()
+                route(r.value.onboardingStep)
+            }
             is ApiResult.Failure -> when {
                 r.status == 409 && r.error?.currentStep != null -> route(r.error?.currentStep.orEmpty())
                 r.status == 401 || r.error?.code == ACCOUNT_SUSPENDED -> enterSignedIn()

@@ -1,8 +1,8 @@
 // 전화번호 가입·로그인(명세 21 §16.27). 번호가 있는지는 코드를 통과하기 전에는 보지 않아 답과 걸리는 시간이 같다.
-import { randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { and, count, eq, gte, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { authIdentities, consumeInvite, smsSends, users, verifiedPhones, type Db } from '@pickle/db';
+import { authIdentities, consumeInvite, signupWaitlist, smsSends, users, verifiedPhones, type Db } from '@pickle/db';
 import { addBuiltinNever, kstDayStart, phoneCodeHmac, phoneIpHash, phoneMatchHash, saveMyPhoneNumber, sealVerifiedNumber, sendSms, SMS_SENDERS, type SmsSender } from '@pickle/events';
 import { localeOf, localize, mobileNumberOf, PHONE_CODE_LENGTH, DEFAULT_SMS_COUNTRIES } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
@@ -100,11 +100,9 @@ export function registerPhoneLoginRoutes(app: FastifyInstance, ctx: AppContext, 
     });
   }
 
-  app.post('/v1/auth/phone/login', async (req) => {
-    const b = (req.body ?? {}) as Record<string, unknown>;
-    const number = numberIn(b);
-    const device = deviceOf(b.device);
-    if (!device || typeof b.codeId !== 'string' || b.codeId.length > 64 || typeof b.code !== 'string') throw invalid();
+  /** 문자 코드를 확인하고 써 버린다. 번호의 해시를 돌려준다. */
+  async function verifyCode(b: Record<string, unknown>, number: string): Promise<string> {
+    if (typeof b.codeId !== 'string' || b.codeId.length > 64 || typeof b.code !== 'string') throw invalid();
     const numberHash = phoneMatchHash(secret, number);
     const flow = await redis.hgetall(key(b.codeId));
     if (!flow.c || flow.n !== numberHash) throw expired();
@@ -115,7 +113,42 @@ export function registerPhoneLoginRoutes(app: FastifyInstance, ctx: AppContext, 
     // 코드는 한 번만 쓴다.
     if ((await redis.del(key(b.codeId))) !== 1) throw expired();
     await db.update(smsSends).set({ outcome: 'verified' }).where(and(eq(smsSends.numberHash, numberHash), isNull(smsSends.userId), eq(smsSends.outcome, 'sent')));
+    return numberHash;
+  }
 
+  const withdrawMac = (numberHash: string) => createHmac('sha256', config.sessionJwtSecret).update(`waitlist:${numberHash}`).digest('base64url');
+
+  // 대기 신청. 이미 가입한 번호도 답이 같고, 그때는 아무것도 두지 않는다.
+  app.post('/v1/waitlist', async (req) => {
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const number = numberIn(b);
+    const numberHash = await verifyCode(b, number);
+    if (await ownerOf(numberHash)) await db.delete(signupWaitlist).where(eq(signupWaitlist.numberHash, numberHash));
+    else {
+      await db
+        .insert(signupWaitlist)
+        .values({ numberHash, record: sealVerifiedNumber({ secret, userId: numberHash, number }), locale: localeOf(req.headers['accept-language']), createdAt: new Date(now()) })
+        .onConflictDoNothing();
+    }
+    return { token: `${numberHash}.${withdrawMac(numberHash)}` };
+  });
+
+  app.delete('/v1/waitlist', async (req, reply) => {
+    const token = (req.body as { token?: unknown } | null)?.token;
+    const [numberHash, mac] = typeof token === 'string' && token.length < 200 ? token.split('.') : [];
+    const expected = Buffer.from(withdrawMac(numberHash ?? ''));
+    const given = Buffer.from(mac ?? '');
+    if (!numberHash || given.length !== expected.length || !timingSafeEqual(given, expected)) throw invalid();
+    await db.delete(signupWaitlist).where(eq(signupWaitlist.numberHash, numberHash));
+    return reply.status(204).send();
+  });
+
+  app.post('/v1/auth/phone/login', async (req) => {
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const number = numberIn(b);
+    const device = deviceOf(b.device);
+    if (!device) throw invalid();
+    const numberHash = await verifyCode(b, number);
     let userId = await ownerOf(numberHash);
     if (!userId) {
       userId = await signUp(number, numberHash, b.inviteToken, localeOf(req.headers['accept-language']));
@@ -126,6 +159,7 @@ export function registerPhoneLoginRoutes(app: FastifyInstance, ctx: AppContext, 
       // 잠그는 사이에 번호를 바꾸거나 지웠으면 이 번호로는 들어가지 않는다.
       const [still] = await tx.select({ userId: verifiedPhones.userId }).from(verifiedPhones).where(and(eq(verifiedPhones.userId, found), eq(verifiedPhones.numberHash, numberHash)));
       if (!still) throw expired();
+      await tx.delete(signupWaitlist).where(eq(signupWaitlist.numberHash, numberHash));
       const required = await needsSecondStep(ctx, tx, found, device.id);
       return signIn({ ...ctx, db: tx as unknown as Db }, found, device, 'phone', b.mfa === true, required);
     });

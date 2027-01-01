@@ -12,7 +12,7 @@ import { authorizeDevice, browserUrl, discoverUser, McpUserError, otherHost, pro
 import { dropUnconnected, findUserServer, isUserServerId, MCP_MAX_USER_SERVERS, newUserServerId, removeConnection, userServerConfig, userServerRows, type McpUserServerRow } from '@pickle/core/mcp/userServers.js';
 import { listTools, withMcpClient, type McpTool } from '@pickle/core/mcp/client.js';
 import { saveConnection, sealSecret } from '@pickle/core/mcp/connection.js';
-import { MCP_NODE_PROVIDER, mcpDefinitions, type NodeMcpRecord } from '@pickle/core/mcp/node.js';
+import { MCP_NODE_PROVIDER, mcpDefinitions, nodeBeginParams, type NodeMcpRecord } from '@pickle/core/mcp/node.js';
 import { NODE_FLOW } from '@pickle/core/connect/node.js';
 import { guardedFetch } from '@pickle/core/mcp/fetch.js';
 import { authorizationUrl, clientFor, discover, exchangeCode, type McpOAuth, type McpSecret } from '@pickle/core/mcp/oauth.js';
@@ -224,7 +224,7 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
     const definitions = node && mcpDefinitions(server, oauth, node);
     if (!node || !definitions) return null;
     try {
-      const begun = await node.oauthBegin({ userId, keyId, definitions, provider: MCP_NODE_PROVIDER, client: { clientId: oauth.client.client_id, redirectUri }, params: {}, operatorState: randomToken() });
+      const begun = await node.oauthBegin({ userId, keyId, definitions, provider: MCP_NODE_PROVIDER, client: { clientId: oauth.client.client_id, redirectUri }, params: nodeBeginParams(server), operatorState: randomToken() });
       return { url: begun.authorizationUrl, state: begun.state };
     } catch (e) {
       // 우리가 만든 정의를 받지 않는 노드(봉인 환경)는 토큰을 봉해 두는 방식으로 간다.

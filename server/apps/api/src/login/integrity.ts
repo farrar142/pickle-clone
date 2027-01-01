@@ -33,6 +33,7 @@ export const GUARDED = new Set([
   '/v1/auth/passkey/login',
   '/v1/auth/phone/codes',
   '/v1/auth/phone/login',
+  '/v1/waitlist',
   '/v1/auth/mfa/verify',
   '/v1/auth/mfa/approval/result',
 ]);

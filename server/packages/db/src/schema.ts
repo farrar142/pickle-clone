@@ -4,6 +4,7 @@ import {
   bigint,
   boolean,
   check,
+  customType,
   date,
   index,
   integer,
@@ -17,6 +18,12 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+
+/** 저장한 화면 언어. 이 서버가 모르는 값(더 새 서버가 적은 것)은 영어로 읽는다(명세 21 §10). */
+const screenLocale = customType<{ data: 'ko' | 'en' | 'ja'; driverData: string }>({
+  dataType: () => 'text',
+  fromDriver: (value) => (value === 'ko' || value === 'ja' ? value : 'en'),
+});
 
 /** 바깥 글 번호(명세 08 §10). `next_outside()` 가 쓴다(함수는 0023 마이그레이션). */
 export const outsideSeq = pgSequence('outside_seq');
@@ -39,6 +46,8 @@ export const users = pgTable('users', {
   termsVersion: text('terms_version'),
   termsAgreedAt: ts('terms_agreed_at'),
   onboardingStep: text('onboarding_step').notNull().default('invite'),
+  /** 광고성 정보 수신에 동의한 때. 동의하지 않았거나 거두었으면 null. */
+  marketingConsentAt: ts('marketing_consent_at'),
   /** 휴대폰 캘린더의 동작별 「허용/먼저 묻기」. 연결 행이 없어 사람에게 둔다. */
   phoneActions: jsonb('phone_actions').$type<Record<string, 'allow' | 'ask'>>().notNull().default({}),
   // 사용자별 이벤트 순번. appendEvent 가 한 트랜잭션에서 올린다.
@@ -67,7 +76,7 @@ export const users = pgTable('users', {
   /** 앱이 `X-Time-Zone` 으로 알려 주는 시간대(명세 06 §11). */
   timezone: text('timezone').notNull().default('Asia/Seoul'),
   /** 앱이 `Accept-Language` 로 알려 주는 화면 언어. 서버가 만드는 글을 이 언어로 낸다(명세 16 §10). */
-  locale: text('locale').$type<'ko' | 'en' | 'ja'>().notNull().default('ko'),
+  locale: screenLocale('locale').notNull().default('ko'),
   briefingState: text('briefing_state').$type<'due' | 'offered' | 'created' | 'removed'>(),
   /** 「티켓 자동 사용」(명세 21 §3). */
   ticketAuto: boolean('ticket_auto').notNull().default(false),
@@ -1790,6 +1799,21 @@ export const verifiedPhones = pgTable('verified_phones', {
   record: text('record').notNull(),
   discoverable: boolean('discoverable').notNull().default(true),
   verifiedAt: ts('verified_at').notNull().defaultNow(),
+});
+
+/** 가입 대기 신청(명세 21 §16.28). 번호 인증을 거친 것만 받고 계정이 생기거나 신청을 거두면 지운다. */
+export const signupWaitlist = pgTable('signup_waitlist', {
+  numberHash: text('number_hash').primaryKey(),
+  /** 봉인한 번호. 들어올 수 있게 됐다고 알릴 때만 연다. */
+  record: text('record').notNull(),
+  locale: screenLocale('locale').notNull(),
+  createdAt: createdAt(),
+  /** 초대를 보낸 때. */
+  invitedAt: ts('invited_at'),
+  /** 보낸 초대. 어느 가입 길로든 이 초대를 쓰면 신청을 지운다. */
+  inviteId: uuid('invite_id').references(() => invites.id, { onDelete: 'set null' }),
+  /** 보내지 못한 때. 못 보낸 번호가 뒤의 대기자를 막지 않게 뒤로 미룬다. */
+  failedAt: ts('failed_at'),
 });
 
 export const phoneCodes = pgTable(

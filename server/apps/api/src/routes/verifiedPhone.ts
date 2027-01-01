@@ -2,7 +2,7 @@
 import { randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { and, count, eq, gte, inArray, max, ne, sum, sql, type SQL } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { authIdentities, devices, phoneCodes, SELF_PROVIDER, sessions, smsSends, users, verifiedPhones, type DbExecutor } from '@pickle/db';
+import { authIdentities, devices, phoneCodes, SELF_PROVIDER, sessions, signupWaitlist, smsSends, users, verifiedPhones, type DbExecutor } from '@pickle/db';
 import {
   kstDayStart, openVerifiedNumber, phoneCodeHmac, phoneIpHash, phoneMatchHash, removeVerifiedPhone, saveMyPhoneNumber, sealVerifiedNumber, sendSms, SMS_SENDERS,
   userLocale, type SmsConfig, type SmsSender,
@@ -203,6 +203,8 @@ export function registerVerifiedPhoneRoutes(app: FastifyInstance, ctx: AppContex
       }
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`pickle:phone-number:${row.numberHash}`}))`);
       await tx.update(phoneCodes).set({ usedAt: now }).where(eq(phoneCodes.id, row.id));
+      // 번호가 확인됐으면 대기 신청은 더 두지 않는다.
+      await tx.delete(signupWaitlist).where(eq(signupWaitlist.numberHash, row.numberHash));
       const [owner] = await tx
         .select({ userId: verifiedPhones.userId, deletingAt: users.deletingAt, deletedAt: users.deletedAt })
         .from(verifiedPhones)

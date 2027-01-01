@@ -2,13 +2,18 @@
 import { randomUUID } from 'node:crypto';
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createModelRouter, loadLlmConfig, withUsageCharge } from '@pickle/agent';
 import { artifacts, messages, users } from '@pickle/db';
+import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { loadChatTools, loadTaskTools, type Features } from '@pickle/core/base/feature.js';
 import { imageFeatureOf, NO_IMAGE_GUIDE } from '@pickle/core/media/imageTools.js';
 import { STUB_IMAGE_MARK } from '@pickle/core/media/providers/imageStub.js';
 import { postMessage } from '@pickle/events';
+import { loadConnectSettings } from '@pickle/protocol';
 import { MemoryStore } from '@pickle/storage';
-import { seedTask } from '../computerHelpers.js';
+import { DEV_LLM_API_KEY, startDevLlm } from '../../../api/src/dev/devLlm.js';
+import { runTask } from '../../src/run/task.js';
+import { FakeComputer, seedTask } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 
 let e: Env;
@@ -75,6 +80,44 @@ describe('그림 만들기', () => {
     expect(made).toMatchObject({ name: '바다-2.png', mime: 'image/png', tainted: true });
     expect([...(await store.get(photo.objectKey))!]).toEqual([1, 2, 3]);
     expect(await e.t.db.select({ name: artifacts.name, deletedAt: artifacts.deletedAt }).from(artifacts).where(eq(artifacts.id, photo.id))).toEqual([{ name: '바다.jpg', deletedAt: null }]);
+  });
+
+  it('아무 값도 없는 서버(스텁 모델·스텁 업체)에서 방금 그 그림과 보관함의 그림을 말로 고친다', async () => {
+    const llm = await startDevLlm({ port: 0, shopUrl: 'http://shop.test', otherShopUrl: 'http://shop.test' });
+    const router = createModelRouter(loadLlmConfig({ ANTHROPIC_API_KEY: DEV_LLM_API_KEY, ANTHROPIC_BASE_URL: llm.url }), { log: () => {} });
+    const userId = await newSettingUser(e);
+    await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+    const f = features({ IMAGE_PROVIDER: 'stub', LAUNCHER_URL: 'http://launcher.test' });
+    f.deps = { ...f.deps, router, now: () => new Date(), queues: e.queues, connect: loadConnectSettings({}) } as never;
+    const queued: string[] = [];
+    const turn = createTurnRunner(router, { computerQueue: { enqueue: async (taskId) => void queued.push(taskId) }, features: f });
+    const deps = { db: e.t.db, redis: e.redis };
+    const say = async (text: string) => {
+      const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text } });
+      await withUsageCharge(async () => {}, () => turn(deps, userId, message.id));
+      for (const taskId of queued.splice(0)) await withUsageCharge(async () => {}, () => runTask({ ...deps, router, computer: new FakeComputer(), features: f }, taskId));
+    };
+    const pictures = async () => (await e.t.db.select({ name: artifacts.name }).from(artifacts).where(eq(artifacts.userId, userId)).orderBy(asc(artifacts.createdAt))).map((a) => a.name);
+    const lastSaid = async () => ((await e.t.db.select({ body: messages.body }).from(messages).where(eq(messages.userId, userId)).orderBy(asc(messages.seq))).at(-1)!.body as { text?: string }).text;
+    try {
+      // 대화에 없는 보관함의 그림은 찾아서 고친다.
+      const objectKey = `users/${userId}/uploads/old`;
+      await store.put(objectKey, new Uint8Array([1]), 'image/png');
+      await e.t.db.insert(artifacts).values({ userId, name: '옛사진.png', mime: 'image/png', size: 1, objectKey, createdAt: new Date(0) });
+      await say('보관함의 사진을 고쳐 줘');
+      expect(await pictures()).toEqual(['옛사진.png', '옛사진-2.png']);
+      await e.t.db.delete(artifacts).where(eq(artifacts.userId, userId));
+
+      await say('파란 바다 그림 만들어 줘');
+      expect(await pictures()).toEqual(['그림.png']);
+      await say('방금 그 그림 배경을 바꿔 줘');
+      expect(await pictures()).toEqual(['그림.png', '그림-2.png']);
+      // 둘 가운데 어느 것인지 말하지 않으면 되묻는다.
+      await say('그림 배경을 바꿔 줘');
+      expect(await lastSaid()).toBe('어느 그림을 고칠까요?');
+    } finally {
+      await llm.close();
+    }
   });
 
   it.each([
