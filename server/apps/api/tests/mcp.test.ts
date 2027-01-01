@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { mcpConnections, mcpFlows, vaultKeys } from '@pickle/db';
+import { mcpConnections, mcpFlows, vaultKeys, users } from '@pickle/db';
 import { openMcpAccess } from '@pickle/core/mcp/connection.js';
 import { guardedFetch } from '@pickle/core/mcp/fetch.js';
 import { loadMcpSettings } from '@pickle/core/mcp/servers.js';
@@ -119,7 +119,17 @@ describe('OAuth 연결', () => {
 
     jobs.length = 0;
     const revoked = mcp.state().revoked;
+    const share = (peerShare: string) => h.app.inject({ method: 'PATCH', url: '/v1/mcp/notion', headers: bearer(s), payload: { peerShare } });
+    expect((await rows(s))[0]!.peerShare).toBe('never');
+    expect([(await share('friends')).statusCode, (await share('by_level')).statusCode]).toEqual([400, 204]);
+    expect((await rows(s))[0]!.peerShare).toBe('by_level');
+    const version = async () => (await h.t.db.select({ v: users.shareVersion }).from(users).where(eq(users.id, s.user.id)))[0]!.v;
+    const versionBefore = await version();
+    expect((await share('never')).statusCode).toBe(204);
+    // 말해도 되게 둔 채 끊어도 보내려던 답은 다시 본다.
+    await share('by_level');
     expect((await h.app.inject({ method: 'DELETE', url: '/v1/mcp/notion', headers: bearer(s) })).statusCode).toBe(204);
+    expect(await version()).toBe(versionBefore + 2);
     expect(await rows(s)).toEqual([]);
     expect(jobs).toMatchObject([{ kind: 'mcp_release', userId: s.user.id, serverId: 'notion', revoke: true }]);
     await runJob(jobs[0]!);

@@ -162,6 +162,19 @@ describe('연결 바꾸기·끊기', () => {
     const list = await h.app.inject({ method: 'GET', url: '/v1/connections', headers: bearer(s) });
     expect(list.json()).toMatchObject({ available: ['google', 'naver'], connections: [{ id, status: 'disconnecting' }] });
   });
+
+  it('같은 서비스의 계정은 함께 끊고, 다른 서비스는 둔다', async () => {
+    const s = await newUser();
+    const first = await connectionOf(s);
+    const add = async (provider: 'google' | 'naver') => (await h.t.db.insert(connections).values({ userId: s.user.id, provider, accountEmail: 'second@example.test', accountKey: `${provider}:${s.user.id}-2` }).returning({ id: connections.id }))[0]!.id;
+    const second = await add('google');
+    const other = await add('naver');
+    jobs.length = 0;
+    expect((await h.app.inject({ method: 'DELETE', url: `/v1/connections/${first}`, headers: bearer(s) })).statusCode).toBe(202);
+    expect((jobs as Array<{ connectionId: string }>).map((j) => j.connectionId).sort()).toEqual([first, second].sort());
+    const rows = await h.t.db.select({ id: connections.id, status: connections.status }).from(connections).where(eq(connections.userId, s.user.id));
+    expect(rows.find((r) => r.id === other)!.status).toBe('connected');
+  });
 });
 
 describe('네이버', () => {

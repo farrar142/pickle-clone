@@ -323,14 +323,18 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
     if (!ctx.connect.enabled) throw notFound();
     const row = await mine(userId, idOf(req));
     const deleteMemories = (req.query as { memories?: string }).memories === 'delete';
-    // 여기서 바로 「끊는중」이 되어 이 연결을 쓰는 일이 멈춘다. 정리가 다시 넣을 수 있게 부탁을 행에 남긴다.
-    await db.transaction(async (tx) => {
-      await tx.update(connections).set({ status: 'disconnecting', cursors: { disconnect: { at: new Date(now()).toISOString(), deleteMemories } } }).where(eq(connections.id, row.id));
-      await tx.update(syncJobs).set({ status: 'cancelled', pendingIds: null }).where(and(eq(syncJobs.connectionId, row.id), inArray(syncJobs.status, ['queued', 'reading', 'stopped'])));
+    // 같은 서비스의 계정은 함께 끊는다. 여기서 바로 「끊는중」이 되어 이 연결을 쓰는 일이 멈추고, 정리가 다시 넣을 수 있게 부탁을 행에 남긴다.
+    const ids = await db.transaction(async (tx) => {
+      const same = (await tx.select({ id: connections.id }).from(connections).where(and(eq(connections.userId, userId), eq(connections.provider, row.provider))).orderBy(connections.id).for('update')).map((c) => c.id);
+      await tx.update(connections).set({ status: 'disconnecting', cursors: { disconnect: { at: new Date(now()).toISOString(), deleteMemories } } }).where(inArray(connections.id, same));
+      await tx.update(syncJobs).set({ status: 'cancelled', pendingIds: null }).where(and(inArray(syncJobs.connectionId, same), inArray(syncJobs.status, ['queued', 'reading', 'stopped'])));
       await bumpShareVersion(tx, userId);
+      return same;
     });
-    await emit(userId, row.id);
-    await ctx.connectQueue.add('disconnect', { kind: 'disconnect', userId, connectionId: row.id, deleteMemories }, { jobId: `disconnect-${row.id}` });
+    for (const connectionId of ids) {
+      await emit(userId, connectionId);
+      await ctx.connectQueue.add('disconnect', { kind: 'disconnect', userId, connectionId, deleteMemories }, { jobId: `disconnect-${connectionId}` });
+    }
     return reply.status(202).send({});
   });
 

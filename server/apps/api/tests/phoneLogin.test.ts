@@ -2,7 +2,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { authIdentities, verifiedPhones } from '@pickle/db';
+import { authIdentities, hashInviteCode, mfaBackupCodes, sessions, verifiedPhones } from '@pickle/db';
 import { phoneMatchHash, sealVerifiedNumber } from '@pickle/events';
 import { loadConfig } from '../src/config.js';
 import { GUARDED } from '../src/login/integrity.js';
@@ -196,5 +196,47 @@ describe('설정', () => {
     } finally {
       await on.close();
     }
+  });
+});
+
+describe('오래 쓰지 않은 계정의 번호 로그인', () => {
+  const longAfter = () => void (h.clock.now += (h.config.phoneLoginDormantDays + 1) * 86_400_000);
+
+  it('다른 로그인 수단이 있으면 그 방법을 알리고 세션을 만들지 않는다', async () => {
+    const a = await signUp();
+    const { userId, provider } = { userId: a.session.user.id, provider: h.config.oidc[0]!.subjectKey };
+    await h.t.db.insert(authIdentities).values({ userId, provider, subject: randomUUID() });
+    longAfter();
+    const res = await phoneLogin(a.number);
+    expect(error(res)).toEqual([403, 'number_login_other']);
+    expect(res.json().error.login).toBe(h.config.oidc[0]!.buttons[0]!.id);
+    expect(await h.t.db.select().from(sessions).where(eq(sessions.userId, userId))).toHaveLength(1);
+  });
+
+  it('번호뿐인 계정은 남은 복구 코드가 있으면 그것을 넣어야 들어온다', async () => {
+    const a = await signUp();
+    const userId = a.session.user.id;
+    await h.t.db.insert(mfaBackupCodes).values({ userId, codeHash: hashInviteCode('AAAA-BBBB') });
+    longAfter();
+    const dev = device();
+    const res = await phoneLogin(a.number, dev, { mfa: true });
+    expect(res.json()).toMatchObject({ status: 'mfa_required', mfa: { methods: [] } });
+    const done = await post('/v1/auth/mfa/verify', { token: res.json().mfa.token, backupCode: 'AAAA-BBBB', device: dev });
+    expect(done.json().user.id).toBe(userId);
+  });
+
+  it('번호뿐인 계정은 로그인한 다른 기기가 있으면 그 승인을 받는다', async () => {
+    const a = await signUp();
+    longAfter();
+    await h.t.db.update(sessions).set({ expiresAt: new Date(h.clock.now + 86_400_000) }).where(eq(sessions.userId, a.session.user.id));
+    const res = await phoneLogin(a.number, device(), { mfa: true });
+    expect(res.json()).toMatchObject({ status: 'mfa_required', mfa: { methods: [] } });
+  });
+
+  it('번호뿐이고 복구 코드도 로그인한 기기도 없으면 지금처럼 들어온다', async () => {
+    const a = await signUp();
+    longAfter();
+    const res = await phoneLogin(a.number, device(), { mfa: true });
+    expect(res.json().user.id).toBe(a.session.user.id);
   });
 });

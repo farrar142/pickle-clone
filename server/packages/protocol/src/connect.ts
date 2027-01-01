@@ -33,7 +33,41 @@ export const realNaver = (naverImap: { host: string }): boolean => naverImap.hos
 /** 네이버 연결 정보 기록의 `sites`. 앱이 `bind` 를 서명할 때도 이 값이다. */
 export const NAVER_SITE = 'naver.com';
 
+/** 연결한 계정을 읽는 건수 상한. */
+export interface ReadLimits {
+  /** 첫 읽기의 받은 메일·보낸 메일·일정. */
+  inbox: number;
+  sent: number;
+  events: number;
+  /** 밀린 읽기 한 번의 메일. */
+  catchup: number;
+  /** 읽기 한 번에 모델을 부르는 수. 위를 늘려도 이것을 넘는 몫은 읽지 않는다. */
+  firstCalls: number;
+  catchupCalls: number;
+  /** 물어서 찾아볼 때의 메일·일정. */
+  lookUpMails: number;
+  lookUpEvents: number;
+}
+
+export function loadReadLimits(env: Record<string, string | undefined>): ReadLimits {
+  const count = (key: string, fallback: number): number => {
+    const n = Number(env[key]?.trim() || fallback);
+    return Number.isInteger(n) && n > 0 ? n : fallback;
+  };
+  return {
+    inbox: count('CONNECT_READ_INBOX', 2000),
+    sent: count('CONNECT_READ_SENT', 500),
+    events: count('CONNECT_READ_EVENTS', 2000),
+    catchup: count('CONNECT_READ_CATCHUP', 500),
+    firstCalls: count('CONNECT_READ_CALLS', 400),
+    catchupCalls: count('CONNECT_READ_CATCHUP_CALLS', 60),
+    lookUpMails: count('CONNECT_LOOKUP_MAILS', 30),
+    lookUpEvents: count('CONNECT_LOOKUP_EVENTS', 200),
+  };
+}
+
 export interface ConnectSettings {
+  read: ReadLimits;
   /** 휴대폰의 답을 기다리는 시간. 시험만 바꾼다. */
   deviceWaitMs?: number;
   /** `CONNECTIONS_ENABLED=1` 이고 비밀 보관(`VAULT_GATE_URL`)이 있다. 꺼져 있으면 아무 서비스도 연결할 수 없다. */
@@ -59,6 +93,7 @@ export function loadConnectSettings(env: Record<string, string | undefined>): Co
   const smtpPort = Number(get('NAVER_SMTP_PORT', '465'));
   const smtpHost = get('NAVER_SMTP_HOST', NAVER_SMTP_DEFAULT_HOST);
   return {
+    read: loadReadLimits(env),
     enabled,
     google: clientId
       ? {

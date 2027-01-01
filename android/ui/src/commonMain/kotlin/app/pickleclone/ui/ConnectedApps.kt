@@ -1,5 +1,13 @@
 package app.pickleclone.ui
 
+import app.pickleclone.ui.call.PhoneVerifyHost
+import app.pickleclone.ui.peer.LocalContacts
+import app.pickleclone.ui.peer.PhonebookPage
+import app.pickleclone.ui.peer.rememberPhonebook
+import app.pickleclone.ui.resources.phonebook_allow
+import app.pickleclone.ui.resources.phonebook_read
+import app.pickleclone.ui.resources.phonebook_read_label
+import app.pickleclone.ui.resources.phonebook_title
 import app.pickleclone.vault.VaultStatus
 import app.pickleclone.ui.resources.vault_taken_by
 import app.pickleclone.ui.resources.vault_send
@@ -87,6 +95,7 @@ fun ConnectedApps(vault: Vault, editing: String?, onSignOut: () -> Unit = {}, on
     SecureScreen()
     val ready = LocalProactive.current.ready
     if (ready.connections && editing?.startsWith(CONNECT_PAGE) == true) return ConnectPage(vault, editing, onEdit)
+    if (editing == PHONE_CONTACTS_PAGE) return PhoneVerifyHost { LocalContacts.current?.phonebook?.let { PhonebookPage(it, rememberPhonebook(it)) } }
     if (editing == ACCESS_LOG) return AccessLogScreen(vault)
     if (editing == KEY_SEND) return KeySendScreen(vault, onClose = { onEdit(null) }, onSignOut = onSignOut)
     Box(Modifier.fillMaxSize()) {
@@ -104,6 +113,7 @@ fun ConnectedApps(vault: Vault, editing: String?, onSignOut: () -> Unit = {}, on
                         if (ready.connections) item { ConnectSection(vault, otherConnected = mcpConnected, onOpen = onEdit) }
                         item { McpSection(vault) { mcpConnected = it } }
                         if (ready.connections) item { PhoneCalendarSection() }
+                        item { PhoneContactsCard { onEdit(PHONE_CONTACTS_PAGE) } }
                         item { SectionTitle(stringResource(Res.string.vault_apps_logins)) }
                         if (s.value.isEmpty()) item {
                             Text(
@@ -122,6 +132,24 @@ fun ConnectedApps(vault: Vault, editing: String?, onSignOut: () -> Unit = {}, on
                     }
                 }
             }
+        }
+    }
+}
+
+/** 휴대폰 연락처의 접근 허용 카드. 연결한 뒤에는 그 화면으로 가는 줄이다. 서버가 켜지 않았으면 그리지 않는다. */
+@Composable
+private fun PhoneContactsCard(onOpen: () -> Unit) {
+    val ui = LocalContacts.current?.phonebook ?: return
+    val book = rememberPhonebook(ui).value ?: return
+    val connected = book.thisDevice != null
+    Column(Modifier.fillMaxWidth().padding(vertical = PickleTheme.spacing.sm), Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+        SectionTitle(stringResource(Res.string.phonebook_title))
+        if (connected) {
+            ListRow(stringResource(Res.string.phonebook_read_label), detail = stringResource(Res.string.phonebook_read), onClick = onOpen, trailing = { Chevron() })
+        } else {
+            val side = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal)
+            Text(stringResource(Res.string.phonebook_read), side, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            PickleButton(stringResource(Res.string.phonebook_allow), onOpen, side, ButtonKind.Outline)
         }
     }
 }
@@ -192,6 +220,9 @@ private fun EditLogin(vault: Vault, item: VaultItemView, onDone: () -> Unit) {
 }
 
 const val KEY_SEND = "send"
+
+/** 「연결된 앱」에서 연 휴대폰 연락처 화면. */
+const val PHONE_CONTACTS_PAGE = "phone-contacts"
 
 /** 「다른 기기에 보내기」(이 기기에 지금 키가 있을 때)와 마지막으로 키를 가져간 기기(명세 13). */
 @Composable

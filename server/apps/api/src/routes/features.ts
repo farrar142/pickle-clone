@@ -15,6 +15,7 @@ export function registerFeatureRoutes(app: FastifyInstance, ctx: AppContext, env
     pickleLook: true,
     taskProgress: true,
     vaultForgotId: true,
+    connectRequests: true,
     mcpUserServers: ctx.connect.enabled && !!ctx.vault && loadMcpSettings(env).user.enabled,
   };
   app.get('/v1/features', { preHandler: requireAuth(ctx) }, async () => features);

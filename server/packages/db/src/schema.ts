@@ -84,7 +84,10 @@ export const users = pgTable('users', {
   inviteLevel: text('invite_level').$type<ContactLevel>().notNull().default('stranger'),
   /** 주소록에서 온 사람의 기본 공개 범위. */
   phonebookLevel: text('phonebook_level').$type<ContactLevel>().notNull().default('stranger'),
+  /** 피클끼리 대화에서 휴대폰 연락처를 말해도 되는지. */
+  phoneContactsShare: text('phone_contacts_share').$type<'never' | 'by_level'>().notNull().default('never'),
 }, (t) => [
+  check('users_phone_contacts_share_check', sql`${t.phoneContactsShare} IN ('never', 'by_level')`),
   check('users_default_level_check', sql`${t.inviteLevel} IN ('stranger', 'acquaintance', 'close', 'all') AND ${t.phonebookLevel} IN ('stranger', 'acquaintance', 'close', 'all')`),
 ]);
 
@@ -926,9 +929,15 @@ export const mcpConnections = pgTable(
     bind: text('bind'),
     status: text('status').$type<'connected' | 'reconnect'>().notNull().default('connected'),
     tools: jsonb('tools'),
+    /** 피클끼리 대화에서 말해도 되는지(명세 21 §16.10). */
+    peerShare: text('peer_share').$type<'never' | 'by_level'>().notNull().default('never'),
     createdAt: createdAt(),
   },
-  (t) => [unique('mcp_connections_user_server_key').on(t.userId, t.serverId), check('mcp_connections_status_check', sql`${t.status} IN ('connected', 'reconnect')`)],
+  (t) => [
+    unique('mcp_connections_user_server_key').on(t.userId, t.serverId),
+    check('mcp_connections_status_check', sql`${t.status} IN ('connected', 'reconnect')`),
+    check('mcp_connections_peer_share_check', sql`${t.peerShare} IN ('never', 'by_level')`),
+  ],
 );
 
 /** OAuth 로 연결하는 중(명세 18 §9). 연결은 시작한 세션이 `ticket` 을 가져와야 생긴다. */
@@ -1762,8 +1771,9 @@ export const usageTickets = pgTable(
   {
     id: id(),
     userId: userRef('user_id').notNull(),
-    reason: text('reason').$type<'onboarding' | 'friends'>().notNull(),
-    /** `half` 는 사는 티켓(#1405)의 자리다. 지급·사용은 `full` 만 한다. */
+    reason: text('reason').$type<'onboarding' | 'friends' | 'invite' | 'review' | 'event' | 'purchase'>().notNull(),
+    /** 같은 이유로 여러 번 받는 것을 가르는 값: 초대·후기·구매의 id, 행사 이름. 한 번뿐인 이유는 빈 글이다. */
+    source: text('source').notNull().default(''),
     kind: text('kind').$type<'full' | 'half'>().notNull().default('full'),
     seq: integer('seq').notNull().default(0),
     usedAt: ts('used_at'),
@@ -1771,7 +1781,47 @@ export const usageTickets = pgTable(
     useKey: text('use_key'),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex('usage_tickets_grant_idx').on(t.userId, t.reason, t.seq), check('usage_tickets_reason_check', sql`${t.reason} IN ('onboarding', 'friends')`), check('usage_tickets_kind_check', sql`${t.kind} IN ('full', 'half')`)],
+  (t) => [uniqueIndex('usage_tickets_grant_idx').on(t.userId, t.reason, t.source, t.seq), check('usage_tickets_reason_check', sql`${t.reason} IN ('onboarding', 'friends', 'invite', 'review', 'event', 'purchase')`), check('usage_tickets_kind_check', sql`${t.kind} IN ('full', 'half')`)],
+);
+
+/** 티켓을 받으려고 낸 후기 링크. 운영자가 보고 지급하거나 돌려보낸다. */
+export const reviewSubmissions = pgTable(
+  'review_submissions',
+  {
+    id: id(),
+    userId: userRef('user_id').notNull(),
+    url: text('url').notNull(),
+    status: text('status').$type<'pending' | 'granted' | 'rejected'>().notNull().default('pending'),
+    decidedAt: ts('decided_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('review_submissions_open_idx').on(t.userId).where(sql`${t.status} <> 'rejected'`), check('review_submissions_status_check', sql`${t.status} IN ('pending', 'granted', 'rejected')`)],
+);
+
+/** 앱에서 산 티켓의 주문(단건 결제). */
+export const ticketPurchases = pgTable(
+  'ticket_purchases',
+  {
+    id: id(),
+    userId: userRef('user_id').notNull(),
+    kind: text('kind').$type<'full' | 'half'>().notNull(),
+    price: integer('price').notNull(),
+    status: text('status').$type<'pending' | 'paid' | 'refunded'>().notNull().default('pending'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('ticket_purchases_user_idx').on(t.userId), check('ticket_purchases_kind_check', sql`${t.kind} IN ('full', 'half')`), check('ticket_purchases_status_check', sql`${t.status} IN ('pending', 'paid', 'refunded')`)],
+);
+
+/** 주·월·년 한도의 셈. `resetAt` 이 지난 행은 다음에 셀 때 0 에서 다시 센다. */
+export const usagePeriods = pgTable(
+  'usage_periods',
+  {
+    userId: userRef('user_id').notNull(),
+    period: text('period').$type<'week' | 'month' | 'year'>().notNull(),
+    used: bigint('used', { mode: 'number' }).notNull().default(0),
+    resetAt: ts('reset_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.period] }), check('usage_periods_period_check', sql`${t.period} IN ('week', 'month', 'year')`)],
 );
 
 /** 2단계 인증(명세 21 §16.25). 비밀 키는 봉인해 둔다. */
@@ -1837,4 +1887,11 @@ export const seenUrls = pgTable(
   'seen_urls',
   { userId: userRef('user_id'), urlHash: text('url_hash').notNull() },
   (t) => [primaryKey({ columns: [t.userId, t.urlHash] })],
+);
+
+/** 연결 목록에 없어 연결을 부탁받은 서비스의 이름(명세 21 §16.10). */
+export const connectionRequests = pgTable(
+  'connection_requests',
+  { userId: userRef('user_id'), name: text('name').notNull(), createdAt: createdAt() },
+  (t) => [primaryKey({ columns: [t.userId, t.name] }), check('connection_requests_name_check', sql`length(${t.name}) BETWEEN 1 AND 50`)],
 );

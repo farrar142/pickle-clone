@@ -28,7 +28,7 @@ export function registerDeviceRoutes(app: FastifyInstance, ctx: AppContext): voi
       .from(devices)
       .where(and(eq(devices.userId, userId), exists(alive)))
       .orderBy(desc(devices.lastSeenAt), devices.id);
-    return { items: rows.map((d) => ({ ...d, lastSeenAt: d.lastSeenAt?.toISOString() ?? null, current: d.id === mine?.deviceId })) };
+    return { items: rows.map((d) => ({ ...d, lastSeenAt: d.lastSeenAt?.toISOString() ?? null, current: d.id === mine?.deviceId, removable: d.id !== mine?.deviceId })) };
   });
 
   /** `which` 에 맞는 내 기기를 로그아웃하고 끝낸 세션 수를 준다. */

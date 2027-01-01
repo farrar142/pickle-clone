@@ -23,7 +23,7 @@ describe('GET /v1/devices', () => {
   const list = async (s: { accessToken: string }) => {
     const res = await h.app.inject({ method: 'GET', url: '/v1/devices', headers: bearer(s) });
     expect(res.statusCode).toBe(200);
-    return (res.json() as { items: Array<{ id: string; model: string; appVersion: string; lastSeenAt: string; current: boolean }> }).items;
+    return (res.json() as { items: Array<{ id: string; model: string; appVersion: string; lastSeenAt: string; current: boolean; removable: boolean }> }).items;
   };
 
   it('내 기기만 보이고 요청한 기기에 current 가 붙는다', async () => {
@@ -33,6 +33,7 @@ describe('GET /v1/devices', () => {
 
     const mine = await list(a);
     expect(mine.map((d) => [d.id, d.current]).sort()).toEqual([[a.deviceId, true], [b.deviceId, false]].sort());
+    expect(mine.map((d) => [d.id, d.removable]).sort()).toEqual([[a.deviceId, false], [b.deviceId, true]].sort());
     expect(mine.find((d) => d.id === a.deviceId)).toMatchObject({ model: 'Pixel 9', appVersion: '0.1.7', lastSeenAt: new Date(h.clock.now).toISOString() });
     expect((await list(other)).map((d) => d.id)).toEqual([other.deviceId]);
   });

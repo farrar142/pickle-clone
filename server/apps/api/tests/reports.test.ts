@@ -78,7 +78,7 @@ describe('전체 알림', () => {
     const me = async () => (await h.app.inject({ method: 'GET', url: '/v1/me', headers: bearer(s) })).json().settings;
     expect(await me()).toMatchObject({ notifyAll: true });
     const r = await h.app.inject({ method: 'PUT', url: '/v1/settings/notifications', headers: bearer(s), payload: { all: false } });
-    expect(r.json()).toEqual({ all: false, taskDone: true, peer: expect.any(Boolean), progress: true, friendRequest: true, friendAccept: true, chat: true });
+    expect(r.json()).toEqual({ all: false, taskDone: true, peer: expect.any(Boolean), progress: true, friendRequest: true, friendAccept: true, chat: true, quiet: true, quietFrom: 23, quietTo: 8 });
     expect(await me()).toMatchObject({ notifyAll: false, notifyTaskDone: true });
     const [u] = await h.t.db.select({ all: users.notifyAll }).from(users).where(eq(users.id, s.user.id));
     expect(u!.all).toBe(false);
