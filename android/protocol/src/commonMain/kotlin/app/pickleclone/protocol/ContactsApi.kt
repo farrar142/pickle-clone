@@ -85,7 +85,15 @@ data class Contacts(val contacts: List<Contact>, val inboxCount: Int = 0, val as
 
 /** 새 연락처의 기본 공개 범위(명세 16 §8). */
 @Serializable
-data class SharingDefaults(val invite: String, val phonebook: String? = null)
+data class SharingDefaults(
+    val invite: String,
+    val phonebook: String? = null,
+    /** 「추천에 나 보이기」. 미성년·생년월일 없는 계정과 옛 서버에는 없다. */
+    val suggestMe: Boolean? = null,
+    /** 「생일을 친구에게 보이기」. 생년월일 없는 계정과 옛 서버에는 없다. */
+    val birthdayVisible: Boolean? = null,
+    val needsBirthDate: Boolean = false,
+)
 
 @Serializable
 data class BlockedPerson(val id: String, val name: String)
@@ -204,6 +212,9 @@ interface ContactsService {
     /** 「주소록에서 온 사람」의 기본 공개 범위. */
     suspend fun setPhonebookLevel(level: String): ApiResult<SharingDefaults>
 
+    suspend fun setSuggestMe(on: Boolean): ApiResult<SharingDefaults>
+    suspend fun setBirthdayVisible(on: Boolean): ApiResult<SharingDefaults>
+
     /** 「이 사람이 아니에요」: 연락처만 지우고 주소록의 번호는 남긴다. */
     suspend fun unlink(id: String): ApiResult<Unit>
     suspend fun answerAsk(id: String, accept: Boolean): ApiResult<Unit>
@@ -262,6 +273,12 @@ class ContactsApi(
 
     override suspend fun setPhonebookLevel(level: String) =
         call("PATCH", "v1/contacts/defaults", body("phonebook" to level)) { decode(SharingDefaults.serializer(), it) }
+
+    override suspend fun setSuggestMe(on: Boolean) =
+        call("PATCH", "v1/contacts/defaults", body("suggestMe" to on)) { decode(SharingDefaults.serializer(), it) }
+
+    override suspend fun setBirthdayVisible(on: Boolean) =
+        call("PATCH", "v1/contacts/defaults", body("birthdayVisible" to on)) { decode(SharingDefaults.serializer(), it) }
 
     override suspend fun unlink(id: String) = call("POST", "v1/contacts/$id/unlink", JsonObject(emptyMap())) { }
 

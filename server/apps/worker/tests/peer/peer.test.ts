@@ -246,7 +246,7 @@ describe('대화 차례', () => {
     for (const [id, u] of [[ids[0]!, never], [ids[1]!, gone]] as const) await turn(id, u.a, reply('돼?'));
     const [x, y] = [await card(ids[0]!, never.a), await card(ids[1]!, gone.a)];
     expect({ ...y, errandId: ids[0] }).toEqual(x);
-    expect(x).toMatchObject({ statusText: '아직 답이 없어요. 상대도 나를 추가해야 답이 와요', status: 'waiting' });
+    expect(x).toMatchObject({ statusText: '아직 답이 없어요. 서로 친구가 돼야 답이 와요', status: 'waiting' });
 
     now = new Date(now.getTime() + 25 * 60 * 60_000);
     for (let i = 0; i < 2; i++) await sweepPeer(deps, { notify });

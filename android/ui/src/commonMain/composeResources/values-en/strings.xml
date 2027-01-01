@@ -518,7 +518,7 @@
     <string name="invite_link_new">Link just created</string>
     <string name="invite_link_none">No invite links you can use</string>
     <string name="errand_agreed_at">%1$s · %2$s</string>
-    <string name="level_stranger_detail">My name and Pickle’s name</string>
+    <string name="level_stranger_detail">Public profile only</string>
     <string name="level_acquaintance_detail">Up to hobbies; for schedules, only whether a proposed time works</string>
     <string name="level_close_detail">Updates, hobbies and free times; no location or event details</string>
     <string name="level_all_detail">Also where I am and what I’m doing now, plus health, money and the like</string>

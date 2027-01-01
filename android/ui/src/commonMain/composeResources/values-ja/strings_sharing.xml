@@ -7,4 +7,8 @@
     <string name="sharing_default_invite">招待でつながった人</string>
     <string name="sharing_group_empty">誰もいません</string>
     <string name="sharing_default_phonebook">アドレス帳から追加した人</string>
+    <string name="sharing_find">友だち探しと誕生日</string>
+    <string name="sharing_suggest_me">おすすめに自分を表示</string>
+    <string name="sharing_birthday">友だちに誕生日を表示</string>
+    <string name="sharing_needs_birth">生年月日を入力すると使えます</string>
 </resources>

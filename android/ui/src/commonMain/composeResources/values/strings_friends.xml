@@ -3,7 +3,8 @@
     <string name="friend_not">친구가 아니에요</string>
     <string name="friend_waiting">친구 요청을 보내고 기다리는 중이에요</string>
     <string name="friend_waiting_short">기다리는 중</string>
-    <string name="friend_add">친구 추가</string>
+    <string name="friend_add">연락처에 추가</string>
+    <string name="friend_request_send">친구 요청 보내기</string>
     <string name="friend_now">%1$s 님과 친구가 됐어요</string>
     <string name="friend_open_talk">대화 보기</string>
     <string name="friend_birthdays">친구 생일</string>
