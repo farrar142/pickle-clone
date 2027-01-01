@@ -216,7 +216,6 @@ export interface ConnectionsResponse {
   phoneActions?: ActionModes;
 }
 
-export type PendingActionKind = 'connect' | 'calendar_add' | 'calendar_change' | 'calendar_delete' | 'mail_change' | 'mail_send' | 'phone_call' | 'automation_offer' | 'mcp_add' | 'profile_intro';
 /** 연결(과 휴대폰 캘린더)의 동작별 「허용」「먼저 묻기」(명세 21 §7). 저장에 없는 열쇠는 처음 값이다. */
 export const ACTION_DEFAULTS = { eventAdd: 'allow', eventChange: 'allow', eventDelete: 'allow', inviteReply: 'ask', mailOrganize: 'allow', mailTrash: 'ask', driveUpload: 'ask', driveEdit: 'ask' } as const satisfies Record<string, ActionMode>;
 export type ActionMode = 'allow' | 'ask';
@@ -398,13 +397,6 @@ export const NAVER_SETUP = 'naver_setup';
 export const NAVER_SETUP_TTL_SECONDS = 600;
 /** HPKE 의 `info`. 덧붙이는 값(AAD)은 `userId\ntaskId` 다. */
 export const NAVER_SETUP_SEAL_INFO = 'pickle.naver.setup.v1';
-
-/** `POST /v1/connections/naver/setup`. `publicKey` 는 부탁한 휴대폰의 한 번 쓰는 X25519 공개키(base64url). */
-export interface NaverSetupRequest {
-  publicKey: string;
-  connectionId?: string;
-  actionId?: string;
-}
 
 /** `publicKey` 는 그 작업이 비밀번호를 잠그는 키다. 다른 값이면 앞서 부탁한 휴대폰이 받는다. */
 export interface NaverSetupResponse {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { OpenPermission } from '../src/cards.js';
-import { canApprove, picksOnly, pointsAtOption } from '../src/gate.js';
+import { canApprove, pickOption, picksOnly, pointsAtOption } from '../src/gate.js';
 
 const card = (title: string, rows: [string, string][], labels = ['주문하기'], requestId = 'r1'): OpenPermission => ({
   requestId,
@@ -125,5 +125,54 @@ describe('선택지가 여럿인 카드', () => {
 
   it('카드가 여러 장이면 순서 말만으로는 고르지 않는다', () => {
     expect(picksOnly('두 번째', pay, [pay, card('쿠키 1개 주문', [], ['주문하기'], 'r2')])).toBe(false);
+  });
+});
+
+describe('말이 가리키는 선택지', () => {
+  const three = card('머그컵을 주문할까요?', [['수량', '1개']], ['카드 결제', '계좌 이체']);
+  const picked = (said: string, c = three) => {
+    const p = pickOption(said, c);
+    return p.kind === 'one' ? p.optionId : p.kind;
+  };
+
+  it.each([
+    ['두 번째', 'o1'],
+    ['첫째 걸로 해', 'o0'],
+    ['the second one', 'o1'],
+    ['二番目でお願いします', 'o1'],
+    ['第二個', 'o1'],
+    ['ikinci olan', 'o1'],
+    ['계좌 이체', 'o1'],
+    ['카드로 해', 'o0'],
+    ['세 번째', 'no'],
+    ['마지막 거', 'no'],
+    ['주문하지 않기', 'no'],
+  ])('「%s」 → %s', (said, id) => expect(picked(said)).toBe(id));
+
+  it.each(['응', '주문해 줘', '好的', 'evet'])('「%s」는 아무것도 가리키지 않는다', (said) => expect(picked(said)).toBe('none'));
+
+  it.each(['첫 번째랑 두 번째', '두 번째 말고', 'not the second one', '네 번째', '첫 번째 계좌 이체', '세 번째 가게에서 해', '마지막 거 얼마야?', '더 싼 거', '더 빠른 거'])('「%s」는 하나로 정할 수 없다', (said) => expect(picked(said)).toBe('unclear'));
+
+  it('두 선택지에 겹치는 낱말로는 정하지 않는다', () => {
+    const pizza = card('피자를 주문할까요?', [], ['치즈 라지', '감자 라지']);
+    expect(picked('라지로 해', pizza)).toBe('none');
+    expect(picked('감자로 해', pizza)).toBe('o1');
+  });
+
+  it('값이 선택지마다 있으면 더 싼 것과 더 빠른 것을 정한다', () => {
+    const priced = card('어느 것을 주문할까요?', [], ['보통 9,000원', '특급 12,000원']);
+    expect(picked('더 싼 거', priced)).toBe('o0');
+    expect(picked('the more expensive one', priced)).toBe('o1');
+    expect(picked('더 빠른 거', priced)).toBe('unclear');
+    const timed = card('어느 배송으로 할까요?', [['일반', '2일 뒤 도착'], ['퀵', '30분 뒤 도착']], ['일반', '퀵']);
+    expect(picked('더 빠른 거', timed)).toBe('o1');
+    expect(picked('더 싼 거', timed)).toBe('unclear');
+  });
+
+  it('간편결제 선택지는 말해야 고른다', () => {
+    const wallet: OpenPermission = { ...card('머그컵을 주문할까요?', [], ['주문하기']), options: [{ id: 'o1', label: '주문하기' }, { id: 'o2', label: '주문하지 않기', declines: true }, { id: 'o3', label: '바나나페이 결제', wallet: true }] };
+    expect(picked('응 주문해', wallet)).toBe('none');
+    expect(picked('바나나페이로 해', wallet)).toBe('o3');
+    expect(picked('세 번째', wallet)).toBe('o3');
   });
 });

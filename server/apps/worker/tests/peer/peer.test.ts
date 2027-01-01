@@ -357,6 +357,19 @@ describe('끝난 용건의 답', () => {
     expect([await bubbles(gone.a), await bubbles(gone.b)]).toEqual([[], []]);
     expect(scripted.seen).toEqual([]);
   });
+
+  it('알림은 말풍선을 낸 것만 하루 한도에 센다', async () => {
+    const { a, b, id } = await done();
+    const alerts = async () => (await env.t.db.select({ n: peerUsage.alerts }).from(peerUsage).where(and(eq(peerUsage.userId, b), eq(peerUsage.peerUserId, a)))).reduce((sum, r) => sum + r.n, 0);
+    const before = await alerts();
+    // 읽는 쪽이 깨져 말풍선을 내지 못한 실행.
+    const broken = { db: env.t.db, redis: env.redis, now: () => now, router: scripted.router, get personalDataProviders(): never { throw new Error('읽는 쪽 설정'); } };
+    await expect(reportErrand(broken, id)).rejects.toThrow('읽는 쪽 설정');
+    expect(await alerts()).toBe(before);
+    await report(id);
+    await report(id);
+    expect(await alerts()).toBe(before + 1);
+  });
 });
 
 describe('peer 큐', () => {

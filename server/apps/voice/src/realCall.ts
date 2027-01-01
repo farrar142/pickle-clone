@@ -721,6 +721,12 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
         check();
         if (!frames) blocked = true;
         if (cut || !frames) continue;
+        // 옮기지 못한 문장은 대신 하는 말만 하고, 말한 것으로 치지 않는다.
+        if (locale !== 'ko' && tts.missed?.(sentence)) {
+          blocked = true;
+          cut = !(await speak(UNSPOKEN[locale]));
+          continue;
+        }
         cut = !(await play(frames, sentence, 'normal'));
         if (!cut) full.push(maskCardNumbers(sentence));
         spoke = true;

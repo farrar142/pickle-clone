@@ -423,10 +423,11 @@ row MCP "$(state "$mcp")" MCP_SERVERS_FILE
 row 그림 "$(state "$image_provider")" "IMAGE_PROVIDER (실제 업체는 아직 없다)"
 row 읽기 "$(state "$reader_provider")" "MEDIA_READER_PROVIDER (실제 업체는 아직 없다)"
 row 금융 "$(state "$finance_provider")" "FINANCE_PROVIDER (실제 업체는 아직 없다)"
-row 간편결제 "$(state "$wallet_provider")" "WALLET_PROVIDER (실제 업체는 아직 없다)"
-# 실제 스토어 키가 있는 플랫폼은 실제 스토어가 판다.
-[ -z "$(get .env PLAY_BILLING_SERVICE_ACCOUNT_JSON)$(get .env APPSTORE_KEY_ID)" ] || ticket_store=real
-row 티켓구매 "$(state "$ticket_store")" "PLAY_BILLING_*·APPSTORE_* (docs/keys.md)"
+paid_by() { [ "$1" != stub ] || printf '결제 없이 된다 · 끄려면 %s=off · ' "$2"; }
+row 간편결제 "$(state "$wallet_provider")" "$(paid_by "$wallet_provider" WALLET_PROVIDER)WALLET_PROVIDER (실제 업체는 아직 없다)"
+# 실제 스토어 키가 있는 플랫폼은 실제 스토어가 판다. 스텁은 그 밖의 구매를 계속 결제 없이 받는다.
+[ "$ticket_store" = stub ] || [ -z "$(get .env PLAY_BILLING_SERVICE_ACCOUNT_JSON)$(get .env APPSTORE_KEY_ID)" ] || ticket_store=real
+row 티켓구매 "$(state "$ticket_store")" "$(paid_by "$ticket_store" TICKET_STORE_PROVIDER)PLAY_BILLING_*·APPSTORE_* (docs/keys.md)"
 case "$line" in
   sip) row 전화 실제 PHONE_LINE ;;
   *) row 전화 "연습 전화" "PHONE_LINE=sip 과 PHONE_SIP_* (docs/operations.md 「실제 전화」)" ;;

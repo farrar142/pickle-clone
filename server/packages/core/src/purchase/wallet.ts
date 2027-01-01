@@ -53,26 +53,40 @@ export async function approveWallet(wallet: PaymentWallet, userId: string, payme
   }
 }
 
-/** 시험·개발용. 연결은 메모리에만 있다. */
+/** 스텁 지갑이 연결한 계정을 두는 곳. */
+interface StubLinks {
+  has(userId: string): Promise<boolean>;
+  add(userId: string): Promise<unknown>;
+}
+
+const memoryLinks = (): StubLinks => {
+  const users = new Set<string>();
+  return { has: async (userId) => users.has(userId), add: async (userId) => users.add(userId) };
+};
+
+/** 시험·개발용. */
 export class StubPaymentWallet implements PaymentWallet {
-  readonly name = '간편결제 스텁';
   readonly asked: (WalletPayment & { userId: string })[] = [];
   /** 다음 승인의 답. */
   answer: 'approved' | 'declined' = 'approved';
-  private readonly users = new Set<string>();
   private readonly answered = new Map<string, 'approved' | 'declined'>();
 
+  constructor(
+    private readonly links: StubLinks = memoryLinks(),
+    readonly name = '간편결제 스텁',
+  ) {}
+
   async status(userId: string) {
-    return { connected: this.users.has(userId) };
+    return { connected: await this.links.has(userId) };
   }
 
   async connect(userId: string) {
-    this.users.add(userId);
+    await this.links.add(userId);
     return { url: null };
   }
 
   async approve(userId: string, payment: WalletPayment) {
-    if (!this.users.has(userId)) return 'not_connected' as const;
+    if (!(await this.links.has(userId))) return 'not_connected' as const;
     const key = `${userId}:${payment.requestId}`;
     const before = this.answered.get(key);
     if (before) return before;
@@ -82,19 +96,10 @@ export class StubPaymentWallet implements PaymentWallet {
   }
 }
 
-/** 시험·개발용(환경값). 연결을 Redis 에 두어 API 가 연결한 것을 worker 가 본다. */
+/** 환경값의 스텁은 연결을 Redis 에 두어 API 가 연결한 것을 worker 가 본다. */
 function redisStubWallet(redis: Redis): PaymentWallet {
   const key = 'wallet:stub:connected';
-  const connected = async (userId: string) => (await redis.sismember(key, userId)) === 1;
-  return {
-    name: 'Stub Pay',
-    status: async (userId) => ({ connected: await connected(userId) }),
-    connect: async (userId) => {
-      await redis.sadd(key, userId);
-      return { url: null };
-    },
-    approve: async (userId) => ((await connected(userId)) ? 'approved' : 'not_connected'),
-  };
+  return new StubPaymentWallet({ has: async (userId) => (await redis.sismember(key, userId)) === 1, add: (userId) => redis.sadd(key, userId) }, 'Stub Pay');
 }
 
 /** 환경값의 이름마다 하나. 업체를 더하면 여기에 이름을 더한다. */

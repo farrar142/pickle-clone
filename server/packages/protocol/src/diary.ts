@@ -18,9 +18,3 @@ export interface WireDiary {
 export interface DiariesResponse {
   diaries: WireDiary[];
 }
-
-/** `PATCH /v1/diaries/{id}`. */
-export interface DiaryPatchRequest {
-  title: string;
-  body: string;
-}
