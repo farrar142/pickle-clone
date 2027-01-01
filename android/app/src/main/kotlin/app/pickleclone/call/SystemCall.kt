@@ -21,14 +21,14 @@ class SystemCall(private val context: Context) {
     private var job: Job? = null
     private var control: CallControlScope? = null
 
-    fun start(name: String, onEnd: () -> Unit) {
+    fun start(name: String, onEnd: (reason: String) -> Unit) {
         if (job?.isActive == true) return
         job = scope.launch {
             try {
                 val manager = CallsManager(context)
                 manager.registerAppWithTelecom(CallsManager.CAPABILITY_BASELINE)
                 val attributes = CallAttributesCompat(name, Uri.fromParts("sip", "pickle", null), CallAttributesCompat.DIRECTION_OUTGOING, CallAttributesCompat.CALL_TYPE_AUDIO_CALL)
-                manager.addCall(attributes, onAnswer = {}, onDisconnect = { onEnd() }, onSetActive = {}, onSetInactive = { onEnd() }) {
+                manager.addCall(attributes, onAnswer = {}, onDisconnect = { onEnd(CallController.REASON_USER) }, onSetActive = {}, onSetInactive = { onEnd(CallController.REASON_PHONE) }) {
                     control = this
                     launch { setActive() }
                 }
