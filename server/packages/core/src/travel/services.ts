@@ -1,5 +1,6 @@
 // 날씨·길 찾기·지도 그림의 어댑터(명세 21 §16.37). 환경값으로 고르고, 고르지 않은 것은 없다.
 // 지도 그림은 서버가 받아 앱에 준다. 업체 키는 서버 밖으로 나가지 않는다.
+import type { Locale } from '@pickle/protocol';
 import { imageStub } from '../media/providers/imageStub.js';
 
 export interface LatLng {
@@ -10,7 +11,9 @@ export interface LatLng {
 /** 장소 이름·주소, 또는 좌표(현재 위치). */
 export type Spot = string | LatLng;
 
-export type Lang = 'ko' | 'en' | 'ja';
+export type Lang = Locale;
+/** Google 이 받는 언어 코드. 번체는 지역으로 적는다. */
+const googleLang = (lang: Lang): string => (lang === 'zh-Hant' ? 'zh-TW' : lang);
 
 export interface Weather {
   place: string;
@@ -134,7 +137,7 @@ interface Forecast {
 export function googleWeather(key: string, send: Send = fetch): WeatherService {
   const find = async (spot: Spot, lang: Lang): Promise<{ place: string; at: LatLng } | null> => {
     if (typeof spot !== 'string') return { place: '현재 위치', at: spot };
-    const q = new URLSearchParams({ address: spot, language: lang, key });
+    const q = new URLSearchParams({ address: spot, language: googleLang(lang), key });
     const found = (await json<Geocoded>(send, `https://maps.googleapis.com/maps/api/geocode/json?${q}`)).results?.[0];
     const lat = num(found?.geometry?.location?.lat);
     const lng = num(found?.geometry?.location?.lng);
@@ -145,7 +148,7 @@ export function googleWeather(key: string, send: Send = fetch): WeatherService {
     async read(spot, lang) {
       const found = await find(spot, lang);
       if (!found) return null;
-      const q = () => new URLSearchParams({ key, 'location.latitude': String(found.at.lat), 'location.longitude': String(found.at.lng), languageCode: lang });
+      const q = () => new URLSearchParams({ key, 'location.latitude': String(found.at.lat), 'location.longitude': String(found.at.lng), languageCode: googleLang(lang) });
       const days = q();
       days.set('days', String(DAYS));
       const [now, forecast] = await Promise.all([
@@ -207,7 +210,7 @@ export function googleRoute(key: string, send: Send = fetch): RouteService {
   return {
     source: 'Google',
     async route(from, to, mode, lang) {
-      const body = { origin: waypoint(from), destination: waypoint(to), travelMode: TRAVEL_MODE[mode], languageCode: lang, ...(mode === 'drive' ? { routingPreference: 'TRAFFIC_AWARE' } : {}) };
+      const body = { origin: waypoint(from), destination: waypoint(to), travelMode: TRAVEL_MODE[mode], languageCode: googleLang(lang), ...(mode === 'drive' ? { routingPreference: 'TRAFFIC_AWARE' } : {}) };
       const found = (
         await json<Computed>(send, 'https://routes.googleapis.com/directions/v2:computeRoutes', {
           method: 'POST',
@@ -240,7 +243,7 @@ export function googleRoute(key: string, send: Send = fetch): RouteService {
 export function googleMap(key: string, send: Send = fetch): MapService {
   return {
     async draw({ markers, line }, lang) {
-      const q = new URLSearchParams({ size: '640x400', scale: '2', language: lang, key });
+      const q = new URLSearchParams({ size: '640x400', scale: '2', language: googleLang(lang), key });
       for (const [i, m] of markers.entries()) q.append('markers', `label:${String.fromCharCode(65 + i)}|${m.lat},${m.lng}`);
       if (line) q.set('path', `weight:5|enc:${line}`);
       if (markers.length === 1) q.set('zoom', '12');

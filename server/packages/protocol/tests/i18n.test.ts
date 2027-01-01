@@ -89,7 +89,7 @@ describe('영어·일본어에서 남던 글', () => {
   });
 
   it('방금 쓴 말의 언어를 안다', () => {
-    expect(['What can you do?', '3万ウォン以下のライトを比較して', '「안녕하세요」 means what?', '서준이에게 전화해 줘', '02-123-4567'].map(languageOf)).toEqual(['en', 'ja', 'en', 'ko', null]);
+    expect(['What can you do?', '3万ウォン以下のライトを比較して', '「안녕하세요」 means what?', '서준이에게 전화해 줘', '02-123-4567'].map((said) => languageOf(said))).toEqual(['en', 'ja', 'en', 'ko', null]);
   });
 });
 

@@ -20,7 +20,7 @@ export const TRAVEL_TOOLS: readonly string[] = [GET_WEATHER, FIND_ROUTE, GET_TRA
 export type Here = (deps: FeatureDeps, userId: string) => Promise<LatLng | null>;
 
 const MODE_NAME: Record<RouteMode, string> = { walk: '걷기', transit: '대중교통', drive: '차' };
-const FILE_NAME: Record<Lang, string> = { ko: '지도', en: 'map', ja: '地図' };
+const FILE_NAME: Record<Lang, string> = { ko: '지도', en: 'map', ja: '地図', 'zh-Hant': '地圖', tr: 'harita' };
 
 const NOT_FOUND = '찾지 못했다. 수치나 경로를 지어내지 않는다. 웹에서 찾을 수 있으면 컴퓨터 도구로 찾고, 아니면 못 찾았다고 말한다.';
 const NO_PLACE = '장소를 모른다. 어디인지(길 찾기는 어디서 출발하는지) 묻는다. 짐작하지 않는다.';
@@ -115,7 +115,7 @@ export function createTravelFeature(services: TravelServices, here: Here = async
     const [done, fail] = LABEL[call.name]!;
     const failed = (text: string): Answer => ({ ok: false, label: fail, text });
     const input = (call.input ?? {}) as { place?: unknown; from?: unknown; to?: unknown; mode?: unknown };
-    const lang = (await userLocale(deps.db, o.userId)) as Lang;
+    const lang = await userLocale(deps.db, o.userId);
     const asked = spotText(call.name === GET_WEATHER ? input.place : input.from);
     const origin: Spot | null = asked || (await here(deps, o.userId));
     if (!origin) return failed(NO_PLACE);
