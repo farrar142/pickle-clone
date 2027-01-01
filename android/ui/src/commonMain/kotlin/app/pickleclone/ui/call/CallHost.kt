@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import org.jetbrains.compose.resources.stringResource
 import app.pickleclone.ui.elapsedMillis
+import app.pickleclone.ui.periodLimitText
 import app.pickleclone.ui.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
