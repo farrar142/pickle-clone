@@ -296,6 +296,7 @@ private fun MarkedRules(server: ProactiveServer, modifier: Modifier) {
 @Composable
 private fun sourceName(source: String): String = when (source) {
     "gmail" -> stringResource(Res.string.memories_source_gmail)
+    "outlook" -> "Outlook"
     "naver" -> stringResource(Res.string.memories_source_naver)
     "calendar" -> stringResource(Res.string.memories_source_calendar)
     else -> source

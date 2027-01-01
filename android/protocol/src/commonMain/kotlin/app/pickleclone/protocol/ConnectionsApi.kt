@@ -48,19 +48,19 @@ suspend fun PickleApi.connections(accessToken: String): ApiResult<Connections> =
     get("v1/connections", accessToken) { WireJson.decodeFromString<Connections>(it) }
 
 /** 열어야 하는 동의 주소. */
-suspend fun PickleApi.startGoogleConnect(accessToken: String, appChallenge: String, connectionId: String?, actionId: String?): ApiResult<String> {
+suspend fun PickleApi.startConnect(accessToken: String, provider: String, appChallenge: String, connectionId: String?, actionId: String?): ApiResult<String> {
     val body = buildJsonObject {
         put("appChallenge", appChallenge)
         connectionId?.let { put("connectionId", it) }
         actionId?.let { put("actionId", it) }
         platform?.let { put("platform", it) }
     }
-    return post("v1/connections/google/start", body.toString(), accessToken) { WireJson.decodeFromString<StartAnswer>(it).url }
+    return post("v1/connections/$provider/start", body.toString(), accessToken) { WireJson.decodeFromString<StartAnswer>(it).url }
 }
 
-suspend fun PickleApi.completeGoogleConnect(accessToken: String, ticket: String, appVerifier: String): ApiResult<Unit> {
+suspend fun PickleApi.completeConnect(accessToken: String, provider: String, ticket: String, appVerifier: String): ApiResult<Unit> {
     val body = buildJsonObject { put("ticket", ticket); put("appVerifier", appVerifier) }
-    return post("v1/connections/google/complete", body.toString(), accessToken) { }
+    return post("v1/connections/$provider/complete", body.toString(), accessToken) { }
 }
 
 suspend fun PickleApi.connectNaver(accessToken: String, email: String, record: JsonObject, bind: String, connectionId: String?, actionId: String?): ApiResult<Unit> {

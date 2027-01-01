@@ -463,7 +463,7 @@ private fun ChoiceCardView(choice: app.pickleclone.protocol.ChoiceCard, onPick: 
 private const val CHOICES_SHOWN = 4
 
 /** 답에 나오면 누를 수 있는 연결 앱 이름. */
-private val APP_NAMES = listOf("Gmail", "지메일", "Google 캘린더", "구글 캘린더", "Google Calendar", "Google カレンダー", "Googleカレンダー", "네이버 메일", "Naver Mail", "Naverメール")
+private val APP_NAMES = listOf("Gmail", "지메일", "Outlook", "Google 캘린더", "구글 캘린더", "Google Calendar", "Google カレンダー", "Googleカレンダー", "네이버 메일", "Naver Mail", "Naverメール")
 
 private const val COMPOSER_MAX_LINES = 6
 

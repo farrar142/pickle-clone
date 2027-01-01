@@ -9,7 +9,7 @@ import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { ConnectionClosed } from '@pickle/core/connect/google.js';
 import type { MailSummary } from './mail.js';
 import { attendeeList, resolveAttendees, variants } from './attendees.js';
-import { CHANGED_TEXT, DONE, EXPIRED_TEXT, FAILED_TEXT, modeOf, openWriter, saidNow, seeded, settle, UNDO_FAILED_TEXT, UNDONE_TEXT, writePhone, type LatestSaid, type Outcome, type Plan, type Settled } from './calendarRun.js';
+import { calendarConnection, calendarConnections, GOOGLE_NAME, CHANGED_TEXT, DONE, EXPIRED_TEXT, FAILED_TEXT, modeOf, openWriter, saidNow, seeded, settle, UNDO_FAILED_TEXT, UNDONE_TEXT, writePhone, type LatestSaid, type Outcome, type Plan, type Settled } from './calendarRun.js';
 import { DEVICE_FAILED_TEXT, DEVICE_NO_ANSWER_TEXT, DeviceCalendarSource, DeviceUnread, sameEvent, type PhoneEvent } from './deviceCalendar.js';
 import { APP_UPDATE_TEXT, ATTENDEES_TEXT, editOne, PICK_TEXT, type EditOp } from './editEvent.js';
 import { EventChanged } from './googleCalendar.js';
@@ -41,7 +41,6 @@ export const CALENDAR_OFF_TEXT = '캘린더를 꺼 두어 넣지 않았어요';
 export const NO_MAIL_EVENT_TEXT = '메일에서 일정으로 넣을 내용을 찾지 못했어요.';
 export const NO_CALENDAR_TEXT = '캘린더가 연결돼 있지 않아 넣지 못해요.';
 export const DUPLICATE_TEXT = '같은 일정이 이미 있어요';
-export const GOOGLE_NAME = 'Google 캘린더';
 const RETRY: Record<CalendarKind, string> = { calendar_add: RETRY_LABEL, calendar_change: '다시 바꾸기', calendar_delete: '다시 지우기' };
 /** 「휴대폰에」라고 한 것. */
 const PHONE_TARGET = /휴대폰|핸드폰|폰 ?캘린더|^폰$|phone/i;
@@ -60,17 +59,6 @@ const GUIDE = [
   '「되돌려」라고 하면 결과 카드의 「되돌리기」 단추를 누르라고 말한다. 대화 되돌리기 도구는 대화를 지우는 것에만 쓴다.',
   '일정 동작을 「묻지 마」「먼저 물어봐」처럼 바꿔 달라면 open_screen 으로 연결 화면을 연다.',
 ].join('\n');
-
-/** 일정을 넣을 연결: 캘린더를 켠 구글 연결. */
-export async function calendarConnection(deps: FeatureDeps, userId: string): Promise<string | null> {
-  const [row] = await deps.db
-    .select({ id: connections.id })
-    .from(connections)
-    .where(and(eq(connections.userId, userId), eq(connections.provider, 'google'), eq(connections.status, 'connected'), eq(connections.calendarOn, true)))
-    .orderBy(connections.createdAt)
-    .limit(1);
-  return row?.id ?? null;
-}
 
 /** 두 곳의 그날 일정에 같은 제목·시각이 있는가. 읽지 못한 곳은 빼고 본다. */
 async function alreadyThere(deps: FeatureDeps, userId: string, event: ProposedEvent, timeZone: string, phone: PhoneEvent[] | null): Promise<boolean> {
@@ -113,7 +101,7 @@ interface Proposal {
 async function propose(deps: FeatureDeps, o: Proposal): Promise<{ result: Proposed; why?: string; text?: string }> {
   const enabled = o.phone !== false && (await hasCalendarDevice(deps.db, o.userId));
   const wantsPhone = !!o.calendar && PHONE_TARGET.test(o.calendar);
-  const connectionId = wantsPhone ? null : await calendarConnection(deps, o.userId);
+  const connectionId = wantsPhone ? null : await calendarConnection(deps, o.userId, o.calendar);
   if (!connectionId && !enabled) return { result: 'none' };
   const invites = o.invites ?? [[]];
   const invited = invites[0]!.length > 0;
@@ -136,7 +124,7 @@ async function propose(deps: FeatureDeps, o: Proposal): Promise<{ result: Propos
   if (o.phone !== false && (await alreadyThere(deps, o.userId, o.event, o.timeZone, phoneEvents))) return { result: 'duplicate' };
 
   let device: PhoneTarget | undefined;
-  let calendarName = GOOGLE_NAME;
+  let calendarName = (await calendarConnections(deps, o.userId)).find((c) => c.id === connectionId)?.name ?? GOOGLE_NAME;
   if (!connectionId) {
     if (o.event.repeat && !source.series) return { result: 'app_update' };
     const writable = source.calendars.filter((c) => c.writable);
@@ -323,7 +311,7 @@ const PHONE_GUIDE = [
 async function available(deps: FeatureDeps, userId: string): Promise<{ phone: boolean; google: boolean } | null> {
   if (!deps.connect.enabled) return null;
   const phone = await hasCalendarDevice(deps.db, userId);
-  const google = !!deps.connect.google && (await calendarConnection(deps, userId)) !== null;
+  const google = (await calendarConnections(deps, userId)).some((c) => (c.provider === 'microsoft' ? deps.connect.microsoft : deps.connect.google));
   return phone || google ? { phone, google } : null;
 }
 

@@ -85,7 +85,7 @@ export async function missingConnection(tx: DbExecutor, userId: string, trigger:
   const needsCalendar = trigger.type === 'calendar' || action === 'event_card';
   if (trigger.type !== 'mail' && !needsCalendar) return null;
   const rows = await tx.select({ provider: connections.provider }).from(connections).where(and(eq(connections.userId, userId), ne(connections.status, 'disconnecting')));
-  if (needsCalendar && !rows.some((r) => r.provider === 'google')) return 'google';
+  if (needsCalendar && !rows.some((r) => r.provider === 'google' || r.provider === 'microsoft')) return 'google';
   return rows.length === 0 ? 'google' : null;
 }
 

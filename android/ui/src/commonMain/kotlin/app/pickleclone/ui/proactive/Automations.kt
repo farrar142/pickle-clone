@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -227,9 +228,10 @@ internal fun AutomationDetail(server: ProactiveServer, a: Automation, version: I
             }
             error?.let { ErrorBox(it) }
             if (needsConnection) {
-                // 일정은 구글에만 있다.
+                // 일정은 네이버에 없다. Microsoft 는 켠 서버에서만 보인다.
+                val available by produceState(emptyList<String>()) { value = server.connect.available() }
                 val mailOnly = a.triggerType == "mail" && a.action != "event_card"
-                for (provider in listOfNotNull(ConnectRequest.GOOGLE, ConnectRequest.NAVER.takeIf { mailOnly && NAVER_CONNECT_READY })) {
+                for (provider in listOfNotNull(ConnectRequest.GOOGLE, ConnectRequest.MICROSOFT.takeIf { it in available }, ConnectRequest.NAVER.takeIf { mailOnly && NAVER_CONNECT_READY })) {
                     PickleButton(stringResource(Res.string.connect_consent_title, stringResource(providerName(provider))), { server.connect.open(ConnectRequest(provider)) }, Modifier.fillMaxWidth(), ButtonKind.Outline)
                 }
             }

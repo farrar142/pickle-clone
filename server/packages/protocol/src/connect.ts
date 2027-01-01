@@ -2,8 +2,31 @@ import type { PeerShare } from './remaining.js';
 import type { AppPlatform } from './auth.js';
 // 메일·일정 연결의 설정·API·카드 상태(명세 06).
 
-export const CONNECT_PROVIDERS = ['google', 'naver'] as const;
+export const CONNECT_PROVIDERS = ['google', 'microsoft', 'naver'] as const;
 export type ConnectProvider = (typeof CONNECT_PROVIDERS)[number];
+/** 동의 화면으로 연결하고 메일·캘린더를 API 로 쓰는 서비스. */
+export const OAUTH_PROVIDERS = ['google', 'microsoft'] as const;
+export type OAuthProvider = (typeof OAUTH_PROVIDERS)[number];
+export const isOAuthProvider = (p: string): p is OAuthProvider => (OAUTH_PROVIDERS as readonly string[]).includes(p);
+
+export interface MicrosoftSettings {
+  clientId: string;
+  clientSecret: string;
+  authUrl: string;
+  tokenUrl: string;
+  /** Microsoft Graph 의 `/v1.0` 까지. */
+  graphUrl: string;
+  /** `{PUBLIC_BASE_URL}/connect/microsoft/callback`. */
+  redirectUri: string;
+}
+
+const GRAPH = 'https://graph.microsoft.com/';
+export const MICROSOFT_MAIL_SCOPES = ['Mail.ReadWrite', 'Mail.Send'] as const;
+export const MICROSOFT_CALENDAR_SCOPE = 'Calendars.ReadWrite';
+/** 라벨(범주)을 만들고 지우는 데에 `MailboxSettings.ReadWrite` 가 든다. */
+export const MICROSOFT_SCOPES = ['openid', 'email', 'profile', 'offline_access', ...[...MICROSOFT_MAIL_SCOPES, MICROSOFT_CALENDAR_SCOPE, 'MailboxSettings.ReadWrite'].map((s) => `${GRAPH}${s}`)];
+/** 받은 scope 는 주소를 붙여 오기도, 이름만 오기도 한다. */
+export const hasMicrosoftScope = (scopes: string[], name: string): boolean => scopes.some((s) => s === name || s === `${GRAPH}${name}`);
 
 export interface GoogleSettings {
   clientId: string;
@@ -79,6 +102,8 @@ export interface ConnectSettings {
   enabled: boolean;
   /** `GOOGLE_CLIENT_ID` 가 없으면 null. */
   google: GoogleSettings | null;
+  /** `MICROSOFT_CLIENT_ID` 가 없으면 없다. */
+  microsoft?: MicrosoftSettings | null;
   /** `plain` 은 가짜 IMAP 전용: `DEV_IMAP_ALLOW=1` 이고 네이버 주소가 아닐 때만 TLS 없이 붙는다. */
   naverImap: { host: string; port: number; plain: boolean };
   /** 처음부터 TLS(465). `plain` 은 가짜 SMTP 전용이고 조건은 IMAP 과 같다. */
@@ -113,6 +138,16 @@ export function loadConnectSettings(env: Record<string, string | undefined>): Co
           redirectUri: `${get('PUBLIC_BASE_URL').replace(/\/+$/, '')}/connect/google/callback`,
         }
       : null,
+    microsoft: get('MICROSOFT_CLIENT_ID')
+      ? {
+          clientId: get('MICROSOFT_CLIENT_ID'),
+          clientSecret: get('MICROSOFT_CLIENT_SECRET'),
+          authUrl: get('MICROSOFT_AUTH_URL', 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize'),
+          tokenUrl: get('MICROSOFT_TOKEN_URL', 'https://login.microsoftonline.com/common/oauth2/v2.0/token'),
+          graphUrl: get('GRAPH_API_URL', 'https://graph.microsoft.com/v1.0').replace(/\/+$/, ''),
+          redirectUri: `${get('PUBLIC_BASE_URL').replace(/\/+$/, '')}/connect/microsoft/callback`,
+        }
+      : null,
     naverImap: {
       host,
       port: Number.isInteger(port) && port > 0 ? port : 993,
@@ -142,7 +177,7 @@ export function loadConnectSettings(env: Record<string, string | undefined>): Co
 /** 지금 연결할 수 있는 서비스. */
 export function availableProviders(s: ConnectSettings): ConnectProvider[] {
   if (!s.enabled) return [];
-  return s.google ? ['google', 'naver'] : ['naver'];
+  return [...(s.google ? (['google'] as const) : []), ...(s.microsoft ? (['microsoft'] as const) : []), 'naver'];
 }
 
 export type ConnectionStatus = 'connected' | 'reconnect' | 'disconnecting';
