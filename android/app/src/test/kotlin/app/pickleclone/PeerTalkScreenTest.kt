@@ -1,5 +1,6 @@
 package app.pickleclone
 
+import app.pickleclone.ui.peer.PeerErrandScreen
 import androidx.compose.runtime.CompositionLocalProvider
 import app.pickleclone.protocol.Contact
 import app.pickleclone.ui.peer.ContactsUi
@@ -64,7 +65,9 @@ internal class FakePeerTalk : PeerTalk {
 
     private fun record(call: String) = answer.also { calls += call }
 
-    override suspend fun errand(id: String) = ApiResult.Ok(errand)
+    var errandFails = false
+
+    override suspend fun errand(id: String): ApiResult<PeerErrand> = if (errandFails) ApiResult.Failure(500, null) else ApiResult.Ok(errand)
 
     /** 답하는 동안 서버에서 바뀌는 모습. */
     var changeOnAnswer: PeerErrand? = null
@@ -428,5 +431,16 @@ class PeerTalkScreenTest {
         assertEquals("민수님 일로 확인이 필요해요", shown.notification.extras.getString(android.app.Notification.EXTRA_TITLE))
         PushNotifier(context).cancelSeen(setOf("c1"))
         assertTrue(manager.activeNotifications.isEmpty())
+    }
+
+    @Test
+    fun 대화를_열지_못하면_그_자리에서_대화하기로_다시_연다() {
+        talk.errandFails = true
+        rule.setContent { PickleTheme { PeerErrandScreen(talk, "e1") {} } }
+        rule.onNodeWithText("대화를 열지 못했어요").assertExists()
+        talk.errandFails = false
+        rule.onNodeWithText("대화하기").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("대화를 열지 못했어요").assertDoesNotExist()
     }
 }

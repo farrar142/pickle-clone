@@ -2,6 +2,7 @@ package app.pickleclone.ui.peer
 
 import app.pickleclone.ui.monthDay
 import app.pickleclone.ui.localOf
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -120,6 +121,19 @@ private fun InviteShare(out: ShareOut, url: String, modifier: Modifier) {
     val layer = rememberGraphicsLayer()
     val message = stringResource(Res.string.invite_message, url)
     val title = stringResource(Res.string.invite_card_title)
+    // 그림을 못 만들면 null 을 넘겨 말만 보낸다.
+    fun withCard(send: (ImageBitmap?) -> Unit) {
+        scope.launch {
+            val card = try {
+                layer.toImageBitmap()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            send(card)
+        }
+    }
     Column(modifier.fillMaxWidth().padding(top = PickleTheme.spacing.sm), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(
             Modifier
@@ -141,20 +155,9 @@ private fun InviteShare(out: ShareOut, url: String, modifier: Modifier) {
                     InviteApp.KakaoTalk -> Res.string.invite_kakao
                     InviteApp.Line -> Res.string.invite_line
                 }
-                PickleButton(stringResource(name), { out.send(app, message) }, kind = ButtonKind.Outline)
+                PickleButton(stringResource(name), { withCard { out.send(app, it, message) } }, kind = ButtonKind.Outline)
             }
-            PickleButton(stringResource(Res.string.invite_messenger), {
-                scope.launch {
-                    val card = try {
-                        layer.toImageBitmap()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        null
-                    }
-                    out.invite(card, message)
-                }
-            }, kind = ButtonKind.Outline)
+            PickleButton(stringResource(Res.string.invite_messenger), { withCard { out.invite(it, message) } }, kind = ButtonKind.Outline)
             PickleButton(stringResource(Res.string.invite_sms), { out.sms(message) }, kind = ButtonKind.Outline)
             PickleButton(stringResource(Res.string.invite_copy_link), { out.copy(url) }, kind = ButtonKind.Outline)
         }

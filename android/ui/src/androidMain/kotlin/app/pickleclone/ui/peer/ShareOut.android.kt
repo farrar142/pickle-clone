@@ -36,16 +36,21 @@ private class AndroidShareOut(private val context: Context) : ShareOut {
 
     override val apps = InviteApp.entries
 
-    override fun send(app: InviteApp, message: String) {
+    override fun send(app: InviteApp, card: ImageBitmap?, message: String) {
         try {
-            context.startActivity(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message).setPackage(app.id))
+            context.startActivity(cardIntent(card, message).setPackage(app.id))
         } catch (e: ActivityNotFoundException) {
-            share(message)
+            invite(card, message)
         }
     }
 
     override fun invite(card: ImageBitmap?, message: String) {
         if (card == null) return share(message)
+        context.startActivity(Intent.createChooser(cardIntent(card, message), null))
+    }
+
+    private fun cardIntent(card: ImageBitmap?, message: String): Intent {
+        if (card == null) return Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message)
         // 초대 코드가 든 그림이라 지난 것은 남기지 않는다.
         val file = File(context.cacheDir, "shared/invite").apply { deleteRecursively(); mkdirs() }.resolve("invite.png")
         file.outputStream().use { card.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -53,7 +58,7 @@ private class AndroidShareOut(private val context: Context) : ShareOut {
         val send = Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri).putExtra(Intent.EXTRA_TEXT, message)
         send.clipData = ClipData.newRawUri(null, uri)
         send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        context.startActivity(Intent.createChooser(send, null))
+        return send
     }
 
     override fun sms(message: String) {

@@ -38,7 +38,7 @@ import org.jetbrains.compose.resources.stringResource
 
 /** 보관함의 + 자리: 무엇을 만들지 묻는다(명세 21 §16.5). 고르거나 적으면 [onAsk] 로 내 말을 보낸다. */
 @Composable
-internal fun ArchiveAddMenu(onAsk: (String) -> Unit, modifier: Modifier = Modifier) {
+internal fun ArchiveAddMenu(pickleName: String, onAsk: (String) -> Unit, modifier: Modifier = Modifier) {
     val server = LocalProactive.current.server
     var features by remember { mutableStateOf(Features()) }
     LaunchedEffect(server) {
@@ -61,7 +61,7 @@ internal fun ArchiveAddMenu(onAsk: (String) -> Unit, modifier: Modifier = Modifi
         FloatingActionButton({ open = true }) { Icon(painterResource(PickleIcons.Add), contentDescription = stringResource(Res.string.archive_add)) }
         if (open) {
             PickleConfirmDialog(
-                stringResource(Res.string.archive_make_title),
+                stringResource(Res.string.archive_make_title, pickleName),
                 confirm = stringResource(Res.string.archive_make_send),
                 onConfirm = { ask(own.trim()) },
                 onDismiss = { open = false },

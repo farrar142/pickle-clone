@@ -21,6 +21,8 @@ class BackedUpMasterKeyStore(private val local: MasterKeyStore, private val bloc
         restored
     }
 
+    override fun holdsOnlyOthers(userId: String): Boolean = local.holdsOnlyOthers(userId)
+
     override fun syncedCopy(userId: String): ByteArray? = if (shared) lock.run { stored(userId) } else null
 
     private fun stored(userId: String) = blocks.get(entry(userId))?.takeIf { it.size == AccountKeys.MASTER_KEY_BYTES }

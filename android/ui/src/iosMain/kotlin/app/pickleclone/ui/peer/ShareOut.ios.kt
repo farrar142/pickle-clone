@@ -44,9 +44,10 @@ private val out = object : ShareOut {
 
     override val apps = InviteApp.entries
 
-    override fun send(app: InviteApp, message: String) {
-        // 카카오톡은 SDK 없이 글을 담아 바로 여는 공식 방법이 없어 공유 창이다.
-        if (app != InviteApp.Line) return share(message)
+    override fun send(app: InviteApp, card: ImageBitmap?, message: String) {
+        // 카카오톡은 SDK 없이 글을 담아 바로 여는 공식 방법이 없어 공유 창이다. 그림도 함께 간다.
+        if (app != InviteApp.Line) return invite(card, message)
+        // LINE 의 공유 URL 은 글만 받는다.
         val text = (message as NSString).stringByAddingPercentEncodingWithAllowedCharacters(NSCharacterSet.characterSetWithCharactersInString(UNRESERVED)) ?: return share(message)
         val url = NSURL.URLWithString("https://line.me/R/share?text=$text") ?: return share(message)
         // 앱이 없으면 웹을 열지 않고 공유 창으로 간다.

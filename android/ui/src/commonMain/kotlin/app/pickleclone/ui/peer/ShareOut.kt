@@ -19,8 +19,8 @@ internal interface ShareOut {
     /** 바로 열 수 있는 메신저. 앱을 골라 열 수 없는 기기는 비어 있다. */
     val apps: List<InviteApp> get() = emptyList()
 
-    /** [app] 에 [message] 를 보낸다. 링크가 빠지지 않게 글만 보낸다. 그 앱이 없으면 공유 창. */
-    fun send(app: InviteApp, message: String) = share(message)
+    /** [app] 에 [message] 와, 그 앱이 받으면 초대 카드 그림을 보낸다. 그 앱이 없으면 공유 창. */
+    fun send(app: InviteApp, card: ImageBitmap?, message: String) = invite(card, message)
 
     /** 문자 앱을 [message] 를 채워 연다. */
     fun sms(message: String)

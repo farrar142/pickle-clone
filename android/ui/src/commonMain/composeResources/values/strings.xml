@@ -147,7 +147,7 @@
     <string name="vault_irreversible">되돌릴 수 없어요.</string>
     <string name="confirm">확인</string>
     <string name="vault_log_title">접근 기록</string>
-    <string name="vault_log_protected">저장할 때 암호화해요</string>
+    <string name="vault_log_protected">지금 암호화로 보호하고 있어요</string>
     <string name="vault_log_week">최근 7일</string>
     <string name="vault_log_at_least">%1$d 이상</string>
     <string name="vault_log_state">로그인 상태를 불러왔어요</string>
@@ -1418,4 +1418,10 @@
     <string name="welcome_intro_failed">저장하지 못했어요</string>
     <string name="welcome_skip">건너뛰기</string>
     <string name="notifications_marketing">광고성 정보 받기</string>
+    <string name="vault_account_other">이 기기의 로그인 계정이 달라요. 로그아웃한 뒤 다시 로그인해 주세요.</string>
+    <string name="profile_draft_load_failed">소개 초안을 불러오지 못했어요</string>
+    <string name="vault_log_report_hint">계속 이렇게 나오면 나의 피클의 문제 신고로 알려 주세요.</string>
+    <string name="connect_memories_where">기억에 남은 일은 피클 프로필의 「함께한 추억」에서 지울 수 있어요.</string>
+    <string name="peer_open_failed">대화를 열지 못했어요</string>
+    <string name="peer_open_talk">대화하기</string>
 </resources>

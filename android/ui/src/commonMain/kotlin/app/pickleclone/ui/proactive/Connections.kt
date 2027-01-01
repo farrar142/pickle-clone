@@ -89,6 +89,7 @@ import app.pickleclone.ui.resources.connect_calendar
 import app.pickleclone.ui.resources.connect_change_failed
 import app.pickleclone.ui.resources.connect_consent_title
 import app.pickleclone.ui.resources.connect_delete_memories
+import app.pickleclone.ui.resources.connect_memories_where
 import app.pickleclone.ui.resources.connect_delete_memories_warning
 import app.pickleclone.ui.resources.connect_disconnect
 import app.pickleclone.ui.resources.connect_disconnect_chat_stays
@@ -447,6 +448,7 @@ private fun ConnectionRow(server: ProactiveServer, connection: Connection, sameS
                 Checkbox(checked = deleteMemories, onCheckedChange = null)
                 Text(stringResource(Res.string.connect_delete_memories), style = MaterialTheme.typography.bodyLarge)
             }
+            Text(stringResource(Res.string.connect_memories_where), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (deleteMemories) ErrorBox(stringResource(Res.string.connect_delete_memories_warning))
         }
     }

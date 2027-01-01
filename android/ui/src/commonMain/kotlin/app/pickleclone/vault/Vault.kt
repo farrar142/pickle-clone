@@ -25,7 +25,8 @@ import kotlinx.datetime.toLocalDateTime
 
 private const val NAVER_MAIL_PROVIDER = "naver_mail"
 
-class VaultStatus(val key: KeyState, val overview: VaultOverview)
+/** [otherAccount] 는 이 기기에 다른 계정의 키만 있는 것이다. */
+class VaultStatus(val key: KeyState, val overview: VaultOverview, val otherAccount: Boolean = false)
 
 /**
  * 접근 기록 화면이 보는 것. [setting] 이 null 이거나 꺼져 있으면 「접근이 꺼져 있어요」.
@@ -158,7 +159,7 @@ class Vault(
             is ApiResult.Ok -> r.value
             else -> return VaultResult.Failed(errorOf(r))
         }
-        val serverKey = overview.key ?: return VaultResult.Ok(VaultStatus(KeyState.NoServerKey, overview))
+        val serverKey = overview.key ?: return withContext(io) { VaultResult.Ok(VaultStatus(KeyState.NoServerKey, overview, keys.holdsOnlyOthers(userId))) }
         return withContext(io) {
             try {
                 var mine = loadKeys(userId)?.use { it.keyId }
@@ -174,7 +175,8 @@ class Vault(
                     }
                 }
                 if (mine == serverKey.keyId) keys.confirm(userId)
-                VaultResult.Ok(VaultStatus(if (mine == serverKey.keyId) KeyState.Ready else KeyState.Mismatch, overview))
+                val state = if (mine == serverKey.keyId) KeyState.Ready else KeyState.Mismatch
+                VaultResult.Ok(VaultStatus(state, overview, state != KeyState.Ready && keys.holdsOnlyOthers(userId)))
             } catch (_: Exception) {
                 VaultResult.Failed(VaultError.Device)
             }

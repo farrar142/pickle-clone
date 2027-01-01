@@ -147,7 +147,7 @@
     <string name="vault_irreversible">Bu geri alınamaz.</string>
     <string name="confirm">Tamam</string>
     <string name="vault_log_title">Erişim kaydı</string>
-    <string name="vault_log_protected">Kaydederken şifrelenir</string>
+    <string name="vault_log_protected">Şu anda şifrelemeyle korunuyor</string>
     <string name="vault_log_week">Son 7 gün</string>
     <string name="vault_log_at_least">%1$d ve üzeri</string>
     <string name="vault_log_state">Oturum durumu yüklendi</string>
@@ -1420,4 +1420,10 @@
     <string name="takeover_full">Yer açılır açılmaz kontrol sana geçer</string>
     <string name="call_expand">Genişlet</string>
     <string name="phone_status_ringing">Açılması bekleniyor</string>
+    <string name="vault_account_other">Bu cihazda farklı bir hesapla giriş yapılmış. Çıkış yapıp tekrar giriş yap.</string>
+    <string name="profile_draft_load_failed">Tanıtım taslağı yüklenemedi</string>
+    <string name="vault_log_report_hint">Bu sürekli görünüyorsa Pickle'ım içindeki Sorun bildir'den bize yaz.</string>
+    <string name="connect_memories_where">Hatırlananları Pickle'ının profilindeki “Ortak anılar”dan silebilirsin.</string>
+    <string name="peer_open_failed">Sohbet açılamadı</string>
+    <string name="peer_open_talk">Sohbet et</string>
 </resources>
