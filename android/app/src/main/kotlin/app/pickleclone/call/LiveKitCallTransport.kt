@@ -2,6 +2,8 @@ package app.pickleclone.call
 
 import android.content.Context
 import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
 import com.twilio.audioswitch.AudioDevice
 import io.livekit.android.AudioOptions
 import io.livekit.android.LiveKit
@@ -88,6 +90,11 @@ class LiveKitCallTransport(
         onEvent = {}
         scope.cancel()
         room.disconnect()
-        room.release()
+        // 연결 닫기는 다른 스레드에서 끝날 수 있고 이를 알리는 공개 사건이 없어, release 는 뒤로 미룬다.
+        Handler(Looper.getMainLooper()).postDelayed({ room.release() }, RELEASE_DELAY_MS)
+    }
+
+    private companion object {
+        const val RELEASE_DELAY_MS = 2_000L
     }
 }
