@@ -1,4 +1,6 @@
 // 구글 기본 캘린더에 쓰기(명세 21 §7). 넣기·고치기·지우기·초대 응답과 그 반대 동작.
+import type { AuthedFetch } from '@pickle/core/connect/authed.js';
+
 const TIMEOUT_MS = 20_000;
 
 /** 구글의 시각 칸. 종일과 시각 있는 것을 오갈 때는 안 쓰는 칸을 null 로 지운다. */
@@ -37,12 +39,12 @@ export interface GoogleEventFull {
 /** 앞서 본 일정이 그 사이에 바뀌었거나 없어졌다. */
 export class EventChanged extends Error {}
 
-export function googleCalendarWriter(baseUrl: string, accessToken: string) {
+export function googleCalendarWriter(baseUrl: string, authed: AuthedFetch) {
   const api = `${baseUrl.replace(/\/+$/, '')}/calendars/primary/events`;
   const call = async (method: string, path: string, o: { body?: object; etag?: string; notify?: boolean; ok?: number[] } = {}): Promise<GoogleEventFull | null> => {
-    const res = await fetch(`${api}${path}${o.notify ? '?sendUpdates=all' : ''}`, {
+    const res = await authed(`${api}${path}${o.notify ? '?sendUpdates=all' : ''}`, {
       method,
-      headers: { authorization: `Bearer ${accessToken}`, ...(o.body ? { 'content-type': 'application/json' } : {}), ...(o.etag ? { 'if-match': o.etag } : {}) },
+      headers: { ...(o.body ? { 'content-type': 'application/json' } : {}), ...(o.etag ? { 'if-match': o.etag } : {}) },
       ...(o.body ? { body: JSON.stringify(o.body) } : {}),
       redirect: 'error',
       signal: AbortSignal.timeout(TIMEOUT_MS),

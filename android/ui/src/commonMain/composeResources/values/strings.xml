@@ -712,7 +712,7 @@
     <string name="call_ended">통화가 끝났어요</string>
     <string name="call_ended_phone">전화가 와서 통화를 끝냈어요</string>
     <string name="call_ended_silence">말씀이 없어 통화를 끝냈어요</string>
-    <string name="call_ended_max_length">통화는 30분까지예요</string>
+    <string name="call_ended_max_length">통화 시간이 다 됐어요</string>
     <string name="call_ended_lost">연결이 끊겨 통화가 끝났어요</string>
     <string name="call_ended_not_joined">통화가 연결되지 않았어요</string>
     <string name="call_ended_restart">잠시 뒤에 다시 걸어 주세요</string>

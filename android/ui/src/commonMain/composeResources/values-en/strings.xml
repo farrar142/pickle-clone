@@ -713,7 +713,7 @@
     <string name="call_ended">The call ended</string>
     <string name="call_ended_phone">A phone call came in, so the call ended</string>
     <string name="call_ended_silence">The call ended because there was no speech</string>
-    <string name="call_ended_max_length">Calls are limited to 30 minutes</string>
+    <string name="call_ended_max_length">This call reached its time limit</string>
     <string name="call_ended_lost">The connection dropped and the call ended</string>
     <string name="call_ended_not_joined">The call did not connect</string>
     <string name="call_ended_restart">Please call again in a moment</string>

@@ -199,7 +199,7 @@ export const calendarWatcher: ConnectionWatcher = {
       const timeZone = user?.timezone ?? DEFAULT_TIME_ZONE;
       const secret = await watchSecret(deps, connection);
       if (secret.provider !== 'google') return { automations: [] };
-      const watch = googleCalendarWatch(deps.connect.google.calendarUrl, secret.token, timeZone);
+      const watch = googleCalendarWatch(deps.connect.google.calendarUrl, secret.call, timeZone);
 
       const changed = automations.filter((a) => triggerOfCalendar(a).when === 'changed');
       const before = automations.filter((a) => triggerOfCalendar(a).when === 'before');

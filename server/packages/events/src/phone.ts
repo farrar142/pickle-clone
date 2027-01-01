@@ -3,15 +3,14 @@ import { and, asc, count, eq, gt, gte, inArray, isNull, sql } from 'drizzle-orm'
 import { inboundRefused } from './inboundRefused.js';
 import { phoneCountedSince } from './usage.js';
 import { closePhoneCardBubbles } from './phoneCardBubble.js';
-import { cards, pendingActions, phoneCalls, phoneQuestions, userPhone, users, type DbExecutor } from '@pickle/db';
+import { cards, pendingActions, phoneCalls, phoneQuestions, userPhone, type DbExecutor } from '@pickle/db';
 import {
   isBookingKind,
   PHONE_SHARE_OFF_HINT,
   CALL_LIMITS,
-  DEFAULT_TIME_ZONE,
   formatPhoneNumber,
-  instantOf,
   isPhoneNight,
+  phoneDayStart,
   PHONE_APPROVE_LABELS,
   PHONE_CALL_CARD_REF,
   PHONE_REAL_CALL_CARD_REF,
@@ -20,7 +19,6 @@ import {
   phoneWhen,
   REAL_PHONE_CARD_TITLE,
   realPhoneRows,
-  wallTime,
   type PatchOp,
   type PhoneCallCardState,
   type PhoneQuestionCardState,
@@ -40,23 +38,16 @@ export const PHONE_TITLE = '연습 전화';
 const PHONE_CARD_TITLE = `${PHONE_TITLE}를 걸까요?`;
 export const PHONE_LIMIT_TEXT = '오늘 걸 수 있는 횟수를 다 썼어요';
 
-const HOUR = 60 * 60_000;
-const DAY = 24 * HOUR;
-/** 하루 횟수는 사용자 시간대의 새벽 4시에 새로 센다. */
-const DAY_STARTS = 4 * HOUR;
+export { phoneDayStart };
 
-export function phoneDayStart(now: Date, timeZone: string): Date {
-  const wall = wallTime(now, timeZone).getTime() - DAY_STARTS;
-  return instantOf(new Date(Math.floor(wall / DAY) * DAY + DAY_STARTS), timeZone);
-}
+const HOUR = 60 * 60_000;
 
 /** 거는 중이 된 연습 전화를 센다. 지운 것도 센다. 실제 전화의 통수는 `checkRealPhone` 이 따로 센다. */
 export async function phoneLimitReached(db: DbExecutor, userId: string, now: Date): Promise<boolean> {
-  const [user] = await db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId)).limit(1);
   const [row] = await db
     .select({ n: count() })
     .from(phoneCalls)
-    .where(and(eq(phoneCalls.userId, userId), eq(phoneCalls.practice, true), gte(phoneCalls.calledAt, await phoneCountedSince(db, userId, phoneDayStart(now, user?.timezone ?? DEFAULT_TIME_ZONE)))));
+    .where(and(eq(phoneCalls.userId, userId), eq(phoneCalls.practice, true), gte(phoneCalls.calledAt, await phoneCountedSince(db, userId, phoneDayStart(now)))));
   return row!.n >= CALL_LIMITS.phonePerDay;
 }
 

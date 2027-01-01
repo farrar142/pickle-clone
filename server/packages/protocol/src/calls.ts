@@ -130,7 +130,7 @@ export const CALL_KINDS = ['user', 'phone', 'inbound'] as const;
 export type CallKind = (typeof CALL_KINDS)[number];
 export const CALL_STATUSES = ['starting', 'active', 'ended'] as const;
 export type CallStatus = (typeof CALL_STATUSES)[number];
-export const CALL_END_REASONS = ['user', 'phone', 'silence', 'max_length', 'lost', 'not_joined', 'agent_lost', 'restart', 'voice_unavailable', 'model_stall'] as const;
+export const CALL_END_REASONS = ['user', 'phone', 'silence', 'max_length', 'lost', 'not_joined', 'agent_lost', 'restart', 'voice_unavailable', 'model_stall', 'usage_exhausted'] as const;
 export type CallEndReason = (typeof CALL_END_REASONS)[number];
 
 export type CallError = 'calls_busy' | 'voice_unavailable' | 'call_active' | 'rate_limited' | 'usage_exhausted';
