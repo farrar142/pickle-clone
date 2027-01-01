@@ -1,1 +1,0 @@
-ALTER TABLE "connections" ADD COLUMN "server_sealed" boolean DEFAULT false NOT NULL;
