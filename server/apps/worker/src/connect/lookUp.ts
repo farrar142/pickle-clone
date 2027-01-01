@@ -12,11 +12,9 @@ import { openCalendarSource, openMailSource, providerOf } from './sources.js';
 import { hasCalendarDevice } from '@pickle/events';
 import { DeviceCalendarSource, DeviceUnread, mergeEvents, nearest, PHONE_UNREAD_TEXT } from './deviceCalendar.js';
 
-export const MAIL_LIMIT = 10;
 export const BODY_LIMIT = 4_000;
 /** 본문을 다 합친 상한(로컬 모델의 문맥에 들어가는 크기). */
 const BODIES_LIMIT = 16_000;
-const EVENT_LIMIT = 50;
 const DAY = 24 * 60 * 60_000;
 const MAIL_DAYS = 90;
 const CALENDAR_AHEAD_DAYS = 30;
@@ -95,7 +93,7 @@ export async function searchConnections(deps: FeatureDeps, userId: string, args:
         naverQueried ||= !!args.query && (await providerOf(deps, request)) === 'naver';
         const source = await openMailSource(deps, request);
         try {
-          const ids = await source.list({ box: 'all', text: args.query, since: range.from ?? new Date(now.getTime() - MAIL_DAYS * DAY), until: range.to, limit: MAIL_LIMIT });
+          const ids = await source.list({ box: 'all', text: args.query, since: range.from ?? new Date(now.getTime() - MAIL_DAYS * DAY), until: range.to, limit: deps.connect.read.lookUpMails });
           for (const mailId of ids) {
             const mail = await source.message(mailId);
             if (mail) mails.push({ ...mail, connectionId: id });
@@ -107,7 +105,7 @@ export async function searchConnections(deps: FeatureDeps, userId: string, args:
         const source = await openCalendarSource(deps, request);
         const from = range.from ?? (range.to && range.to <= now ? new Date(range.to.getTime() - MAIL_DAYS * DAY) : new Date(now.getTime() - (args.query ? MAIL_DAYS * DAY : 0)));
         const to = range.to ?? new Date(Math.max(now.getTime(), from.getTime()) + (args.query ? MAIL_DAYS : CALENDAR_AHEAD_DAYS) * DAY);
-        events.push(...(await source.list({ from, to, text: args.query, limit: EVENT_LIMIT, timeZone })));
+        events.push(...(await source.list({ from, to, text: args.query, limit: deps.connect.read.lookUpEvents, timeZone })));
       }
       opened += 1;
     } catch (e) {
@@ -135,13 +133,13 @@ export async function searchConnections(deps: FeatureDeps, userId: string, args:
   }
   if (opened === 0) throw closed;
   if (args.kind === 'mail') {
-    const shown = mails.sort((a, b) => b.date.getTime() - a.date.getTime()).slice(0, MAIL_LIMIT);
+    const shown = mails.sort((a, b) => b.date.getTime() - a.date.getTime()).slice(0, deps.connect.read.lookUpMails);
     seen?.push(...shown);
     if (naverQueried && shown.length === 0) notes.push(NAVER_SCOPE_TEXT);
     return mailLines(shown, timeZone);
   }
   found?.push(...merged);
-  return [...eventLines(nearest(merged, EVENT_LIMIT, now), timeZone), ...(truncated ? ['(일정이 많아 지금에 가까운 것만 봤다)'] : [])];
+  return [...eventLines(nearest(merged, deps.connect.read.lookUpEvents, now), timeZone), ...(truncated ? ['(일정이 많아 지금에 가까운 것만 봤다)'] : [])];
 }
 
 /** 상대와 말하는 피클의 읽기: 공개 범위에 따르는 연결만 본다(명세 21 §4). */
@@ -169,5 +167,5 @@ async function availability(deps: FeatureDeps, userId: string, o: { at?: string;
     return [`${localTime(start, timeZone)}: ${busy ? '일정이 있다' : '비어 있다'}`];
   }
   if (!events.length) return ['(그 기간에는 일정이 없다)'];
-  return nearest(events, EVENT_LIMIT, deps.now()).map((ev) => `- ${ev.allDay ? `${localTime(ev.start, timeZone, true)} 종일` : `${localTime(ev.start, timeZone)} ~ ${localTime(ev.end, timeZone)}`} 일정 있음`);
+  return nearest(events, deps.connect.read.lookUpEvents, deps.now()).map((ev) => `- ${ev.allDay ? `${localTime(ev.start, timeZone, true)} 종일` : `${localTime(ev.start, timeZone)} ~ ${localTime(ev.end, timeZone)}`} 일정 있음`);
 }

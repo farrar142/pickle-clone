@@ -328,13 +328,14 @@
     <string name="connect_naver">Naver</string>
     <string name="connect_consent_title">Connect %1$s</string>
     <string name="connect_read_title">What is read</string>
-    <string name="connect_read_inbox">Received mail: sender, subject and preview of up to 400 messages from the last 90 days. Spam, trash, promotions and social are excluded.</string>
-    <string name="connect_read_sent">Sent mail: first 500 characters of up to 100 messages from the last 90 days</string>
-    <string name="connect_read_calendar">Primary calendar: title, time and place of up to 500 events within 90 days before and after</string>
+    <string name="connect_read_inbox">Received mail: sender, subject and preview from the last 90 days. Spam, trash, promotions and social are left out.</string>
+    <string name="connect_read_sent">Sent mail: the first 500 characters from the last 90 days</string>
+    <string name="connect_read_calendar">Calendar: title, time and place for 90 days back and ahead</string>
     <string name="connect_read_asked">When you ask about mail or events, it looks them up and reads the body then.</string>
     <string name="connect_memory_title">Memory</string>
     <string name="connect_memory_kept">Kept: people you often write to, interests, routines, upcoming events, work and school, places you often go</string>
     <string name="connect_memory_not_kept">Not kept: original mail and quotes, health, money, beliefs, passwords, verification codes, card and account numbers, addresses, phone numbers</string>
+    <string name="connect_memory_records">What is read may remain in chats, memories and task records.</string>
     <string name="connect_memory_after">Memories remain after you disconnect.</string>
     <string name="connect_memory_delete">To delete: My Pickle → What Pickle knows. You can also delete them when disconnecting.</string>
     <string name="connect_model_title">Model that reads mail and events</string>
@@ -376,7 +377,7 @@
     <string name="connect_failed_wrong_account">Choose the account you connected first.</string>
     <string name="connect_change_failed">Could not change it. Please try again.</string>
     <string name="connect_dismiss_failed">Could not close it.</string>
-    <string name="connect_read_inbox_naver">Received mail: sender, subject and preview of up to 400 messages from the last 90 days. Spam and trash are excluded.</string>
+    <string name="connect_read_inbox_naver">Received mail: sender, subject and preview from the last 90 days. Spam and trash are left out.</string>
     <string name="connect_read_asked_naver">When you ask about mail, it looks it up and reads the body then.</string>
     <string name="connect_does_naver">Read and send mail</string>
     <string name="connect_does_not_naver">What it doesn’t do: send mail without your tap, delete or move mail, change read status</string>

@@ -328,13 +328,14 @@
     <string name="connect_naver">Naver</string>
     <string name="connect_consent_title">%1$s を連携</string>
     <string name="connect_read_title">読み取る範囲</string>
-    <string name="connect_read_inbox">受信メール: 直近90日・400通までの差出人、件名、プレビュー。迷惑メール、ゴミ箱、プロモーション、ソーシャルは除きます。</string>
-    <string name="connect_read_sent">送信メール: 直近90日・100通までの本文の先頭500文字</string>
-    <string name="connect_read_calendar">メインカレンダー: 前後90日・500件までの件名、時刻、場所</string>
+    <string name="connect_read_inbox">受信メール：直近90日の差出人・件名・プレビュー。迷惑メール・ゴミ箱・プロモーション・ソーシャルは除きます。</string>
+    <string name="connect_read_sent">送信メール：直近90日の本文の先頭500文字</string>
+    <string name="connect_read_calendar">カレンダー：前後90日の件名・時刻・場所</string>
     <string name="connect_read_asked">メールや予定について聞くと、その時に探して本文を読みます。</string>
     <string name="connect_memory_title">記憶</string>
     <string name="connect_memory_kept">残るもの: よくやり取りする人、関心事、日課、近い予定、仕事・学校、よく行く場所</string>
     <string name="connect_memory_not_kept">残らないもの: メールの原文と引用、健康・お金・信条、パスワード・認証コード・カード・口座番号、住所・電話番号</string>
+    <string name="connect_memory_records">読んだ内容は会話・記憶・作業の記録に残ることがあります。</string>
     <string name="connect_memory_after">連携を解除しても記憶は残ります。</string>
     <string name="connect_memory_delete">削除する場所: マイPickle → Pickleが知っていること。連携解除のときに一緒に消すこともできます。</string>
     <string name="connect_model_title">メール・予定を読むモデル</string>
@@ -376,7 +377,7 @@
     <string name="connect_failed_wrong_account">最初に連携したアカウントを選んでください。</string>
     <string name="connect_change_failed">変更できませんでした。もう一度お試しください。</string>
     <string name="connect_dismiss_failed">閉じられませんでした。</string>
-    <string name="connect_read_inbox_naver">受信メール: 直近90日・400通までの差出人、件名、プレビュー。迷惑メールとゴミ箱は除きます。</string>
+    <string name="connect_read_inbox_naver">受信メール：直近90日の差出人・件名・プレビュー。迷惑メール・ゴミ箱は除きます。</string>
     <string name="connect_read_asked_naver">メールについて聞くと、その時に探して本文を読みます。</string>
     <string name="connect_does_naver">メールの閲覧・送信</string>
     <string name="connect_does_not_naver">しないこと: カードを押していないメールの送信、削除・移動、既読状態の変更</string>
