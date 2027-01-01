@@ -2,7 +2,7 @@
 import { desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectFlows, connections, events, vaultKeys } from '@pickle/db';
-import { GOOGLE_CALENDAR_SCOPE, GOOGLE_MAIL_SCOPE, loadConnectSettings } from '@pickle/protocol';
+import { GOOGLE_CALENDAR_SCOPE, GOOGLE_MAIL_SCOPE, GOOGLE_SCOPES, loadConnectSettings } from '@pickle/protocol';
 import { FakeConnectedVault } from '@pickle/vault/testing';
 import { linkFeature } from '@pickle/core/automation/link.js';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
@@ -26,7 +26,7 @@ beforeAll(async () => {
 });
 afterAll(() => e.close());
 
-async function consented(account: string, scope = `openid ${GOOGLE_MAIL_SCOPE} ${GOOGLE_CALENDAR_SCOPE}`) {
+async function consented(account: string, scope = GOOGLE_SCOPES.join(' ')) {
   const userId = await newSettingUser(e);
   const keyId = `fake-${userId}`;
   await e.t.db.insert(vaultKeys).values({ userId, keyId, signPk: 'x', logPk: 'x' });

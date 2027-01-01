@@ -371,7 +371,7 @@
     <string name="connect_failed">연결을 마치지 못했어요. 처음부터 다시 시도해 주세요.</string>
     <string name="connect_failed_denied">연결을 취소했어요.</string>
     <string name="connect_failed_expired">연결 시간이 지났어요. 다시 시도해 주세요.</string>
-    <string name="connect_failed_no_scope">메일과 일정을 둘 다 허용하지 않아 연결하지 않았어요.</string>
+    <string name="connect_failed_no_scope">요청한 권한을 모두 허용하지 않아 연결하지 않았어요.</string>
     <string name="connect_failed_in_use">이 계정은 다른 사용자에게 연결돼 있어요. 다른 계정으로 연결해 주세요.</string>
     <string name="connect_failed_wrong_account">처음 연결한 계정을 골라 주세요.</string>
     <string name="connect_change_failed">바꾸지 못했어요. 다시 시도해 주세요.</string>

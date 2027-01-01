@@ -371,7 +371,7 @@
     <string name="connect_failed">The connection did not finish. Please start over.</string>
     <string name="connect_failed_denied">You cancelled the connection.</string>
     <string name="connect_failed_expired">The connection timed out. Please try again.</string>
-    <string name="connect_failed_no_scope">Neither mail nor calendar was allowed, so nothing was connected.</string>
+    <string name="connect_failed_no_scope">Not all requested permissions were allowed, so it wasn’t connected.</string>
     <string name="connect_failed_in_use">This account is connected to another user. Please connect a different account.</string>
     <string name="connect_failed_wrong_account">Choose the account you connected first.</string>
     <string name="connect_change_failed">Could not change it. Please try again.</string>

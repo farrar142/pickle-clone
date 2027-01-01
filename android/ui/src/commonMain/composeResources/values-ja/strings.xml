@@ -371,7 +371,7 @@
     <string name="connect_failed">連携を完了できませんでした。最初からやり直してください。</string>
     <string name="connect_failed_denied">連携をキャンセルしました。</string>
     <string name="connect_failed_expired">連携の時間が切れました。もう一度お試しください。</string>
-    <string name="connect_failed_no_scope">メールと予定のどちらも許可されなかったため、連携しませんでした。</string>
+    <string name="connect_failed_no_scope">要求した権限がすべて許可されなかったため連携しませんでした。</string>
     <string name="connect_failed_in_use">このアカウントは別のユーザーに連携されています。別のアカウントを連携してください。</string>
     <string name="connect_failed_wrong_account">最初に連携したアカウントを選んでください。</string>
     <string name="connect_change_failed">変更できませんでした。もう一度お試しください。</string>
