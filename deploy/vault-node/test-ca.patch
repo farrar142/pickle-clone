@@ -1,0 +1,33 @@
+diff --git a/enclave/src/egress.rs b/enclave/src/egress.rs
+index e2938f9..67b30c6 100644
+--- a/enclave/src/egress.rs
++++ b/enclave/src/egress.rs
+@@ -762,12 +762,28 @@ pub struct Egress {
+     pub provider_failures: AtomicU64,
+ }
+ 
++/// TEST IMAGE ONLY: trusts the certificate authorities of the PEM file that
++/// `CREDENTIAL_ENCLAVE_TEST_CA_FILE` names in addition to the public ones, so that stand-in
++/// providers can be reached. Without the value nothing is added.
++fn add_test_roots(roots: &mut RootCertStore) {
++    use rustls::pki_types::pem::PemObject;
++    let Some(path) = std::env::var_os("CREDENTIAL_ENCLAVE_TEST_CA_FILE") else {
++        return;
++    };
++    let Ok(pem) = std::fs::read(path) else {
++        return;
++    };
++    let certificates = rustls::pki_types::CertificateDer::pem_slice_iter(&pem);
++    roots.add_parsable_certificates(certificates.filter_map(Result::ok));
++}
++
+ impl Egress {
+     /// The TLS client of a running node: it trusts the public certificate authorities of
+     /// `webpki-roots` compiled into the binary.
+     pub fn new(clock: Arc<Clock>) -> Egress {
+         let mut roots = RootCertStore::empty();
+         roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
++        add_test_roots(&mut roots);
+         Egress::build(clock, roots)
+     }
+ 

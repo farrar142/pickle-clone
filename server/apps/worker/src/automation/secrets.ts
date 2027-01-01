@@ -5,7 +5,7 @@ import { and, eq } from 'drizzle-orm';
 import { connections, vaultKeys } from '@pickle/db';
 import type { VaultRecord } from '@pickle/vault';
 import { ConnectionClosed, openGoogle } from '@pickle/core/connect/google.js';
-import { openNaverPassword } from '@pickle/core/connect/imap.js';
+import { openNaverPassword, type NaverRecord } from '@pickle/core/connect/imap.js';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import type { ConnectionRow } from '@pickle/core/base/automationContract.js';
 
@@ -41,6 +41,7 @@ export async function watchSecret(deps: FeatureDeps, connection: Pick<Connection
   const request = { ...o, context: WATCH_CONTEXT };
   const secret: WatchSecret =
     row.provider === 'google' ? { provider: 'google', call: await openGoogle(deps, request) } : { provider: 'naver', ...(await openNaverPassword(deps, request)) };
-  held.set(o.connectionId, { secret, print, until: now + SECRET_TTL_MS });
+  // 노드를 거치는 서버에서 옛 앱이 만든 연결(`release`)은 요청마다 꺼내 기록을 남긴다(명세 03 §11). 들고 있지 않는다.
+  if (!(record as NaverRecord | null)?.release) held.set(o.connectionId, { secret, print, until: now + SECRET_TTL_MS });
   return secret;
 }

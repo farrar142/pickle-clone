@@ -63,6 +63,8 @@ export interface MailAnswer {
 
 /** 노드가 토큰을 받아 들고, 붙여서 보내는 호출(명세 03 §11). 기록은 보내기 전에 노드가 남긴다. */
 export interface ConnectedVault {
+  /** 폰이 여는 동의 주소를 정의에 적을 https 주소로 바꾼다. 바꿀 것이 없는 배포는 두지 않는다. */
+  definedAuthorizeUrl?(url: string): string;
   oauthBegin(o: Omit<ConnectedCall, 'context'> & { keyId: string; provider: string; client: OAuthClient; params: Record<string, string>; operatorState: string }): Promise<{ authorizationUrl: string; state: string }>;
   oauthComplete(o: ConnectedCall & { state: string; code: string; client: OAuthClient & { clientSecret: string } }): Promise<ConnectedRecord>;
   refresh(o: ConnectedCall & { record: VaultRecord; client: { clientId: string; clientSecret: string } }): Promise<ConnectedRecord>;
