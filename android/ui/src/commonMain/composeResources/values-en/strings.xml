@@ -890,7 +890,7 @@
     <string name="call_muted_state">On · you can’t be heard</string>
     <string name="call_close">Close</string>
     <string name="call_busy">All call lines are busy. Please call again in a moment</string>
-    <string name="call_practice_active">You can’t call during a practice call</string>
+    <string name="call_practice_active">You’re already on a call</string>
     <string name="call_rate_limited">Please call again in a moment</string>
     <string name="call_mic_denied">Allow the microphone to call</string>
     <string name="call_open_settings">Open settings</string>
