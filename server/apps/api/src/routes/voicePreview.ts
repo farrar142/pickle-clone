@@ -51,7 +51,7 @@ export function registerVoicePreviewRoutes(app: FastifyInstance, ctx: AppContext
   app.get<{ Params: { voice: string }; Querystring: { lang?: string } }>('/v1/pickle/voice/:voice/preview', { preHandler: requireAuth(ctx) }, async (req, reply) => {
     const lang = req.query.lang;
     if (!(LOCALES as readonly string[]).includes(lang ?? '')) return sendError(reply, new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.'));
-    const voice = (await pickleVoices(ctx))?.shown.find((v) => v.id === req.params.voice);
+    const voice = (await pickleVoices(ctx, req.auth!.userId))?.shown.find((v) => v.id === req.params.voice);
     if (!voice) return sendError(reply, new ApiError(404, 'not_found', '목소리를 확인해 주세요.'));
     // 그 언어를 못 읽는 목소리는 제 언어의 견본을 낸다(id 앞 두 글자).
     const prefix = voice.id.slice(0, 2);
