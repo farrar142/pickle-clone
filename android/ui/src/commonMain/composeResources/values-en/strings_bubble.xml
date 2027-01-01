@@ -1,0 +1,22 @@
+<resources>
+    <string name="bubble_copy">Copy</string>
+    <string name="bubble_copied">Copied</string>
+    <string name="bubble_select">Select text</string>
+    <string name="bubble_select_close">Close</string>
+    <string name="emoji_title">Emoji</string>
+    <string name="emoji_more">More emoji</string>
+    <string name="emoji_type">Type an emoji</string>
+    <string name="emoji_add">Add</string>
+    <string name="emoji_remove">Remove %1$s reaction</string>
+    <string name="reaction_failed">Could not save the reaction</string>
+    <string name="reply_to_me">Reply to me</string>
+    <string name="reply_to_name">Reply to %1$s</string>
+    <string name="chat_time_now">Just now</string>
+    <string name="chat_time_minutes">%1$d min ago</string>
+    <string name="chat_day_today">Today</string>
+    <string name="chat_day_yesterday">Yesterday</string>
+    <string name="conversation_info">Chat info</string>
+    <string name="conversation_info_files">Files and photos</string>
+    <string name="conversation_info_empty">No files shared yet</string>
+    <string name="conversation_info_more">Show more</string>
+</resources>

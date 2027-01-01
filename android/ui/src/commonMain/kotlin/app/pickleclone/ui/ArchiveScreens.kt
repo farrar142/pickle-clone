@@ -123,10 +123,10 @@ class ArchiveActions(
     val onFetch: suspend (Artifact) -> String? = { null },
 )
 
-private val Artifact.isMedia: Boolean get() = mime.startsWith("image/") || mime.startsWith("video/")
+internal val Artifact.isMedia: Boolean get() = mime.startsWith("image/") || mime.startsWith("video/")
 
 /** 글은 md 시트가 펴 보이고 나머지는 시스템 앱이 연다. */
-private fun ArchiveActions.open(a: Artifact) = if (a.mime.startsWith("text/")) onOpen(a.id, a.name) else onOpenOutside(a)
+internal fun ArchiveActions.open(a: Artifact) = if (a.mime.startsWith("text/")) onOpen(a.id, a.name) else onOpenOutside(a)
 
 private fun dayOf(a: Artifact): String? = localOf(a.createdAt)?.date?.monthDayWithYear()
 
@@ -178,7 +178,7 @@ private fun MediaLine(line: List<Artifact>, onView: (Artifact) -> Unit) {
 }
 
 @Composable
-private fun MediaTile(a: Artifact, modifier: Modifier, onClick: () -> Unit) {
+internal fun MediaTile(a: Artifact, modifier: Modifier, onClick: () -> Unit) {
     val library = LocalAttachments.current?.library
     val image by produceState<ImageBitmap?>(null, a.id, library) {
         value = (library?.thumbnail(a.id) as? Thumbnail.Ready)?.let { decodeImage(it.bytes, TILE_SIDE) }

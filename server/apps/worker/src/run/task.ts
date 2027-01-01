@@ -5,7 +5,7 @@ import { peerErrands, type Db, tasks } from '@pickle/db';
 import { logFailure, isComputerToolName, type ModelRouter } from '@pickle/agent';
 import type { LoginStateStore, SecretVault } from '@pickle/vault';
 import type { ObjectStore } from '@pickle/storage';
-import { publishStatus, reportPeerTask, isConnected } from '@pickle/events';
+import { isSuspended, publishStatus, reportPeerTask, isConnected } from '@pickle/events';
 import type { ComputerProvider } from '../computer/computer.js';
 import { STARTING_LABEL } from '@pickle/core/base/texts.js';
 import { pendingInterrupt, takeCancel, type ResumeQueue } from '@pickle/core/task/interrupt.js';
@@ -164,6 +164,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     !pcMode &&
     engine === GRAPH_ENGINE &&
     !broken &&
+    // 정지한 계정의 작업은 자리도 컴퓨터도 잡지 않고 닫는다(명세 21 §16.22).
+    !(await isSuspended(db, userId)) &&
     (resumeRequestId ? await usedComputer(db, taskId) : d.runId === null && !!d.handoff?.calls[0] && isComputerToolName(d.handoff.calls[0].name));
   // 칸이 없으면 상태와 카드를 건드리지 않고 기다린다.
   const noSeat = opensFirst && busy ? await busy.take() : null;
