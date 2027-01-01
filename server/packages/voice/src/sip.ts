@@ -8,7 +8,8 @@ type Failed = Exclude<DialResult, { kind: 'answered' }>;
 const NETWORK: Failed = { kind: 'failed', reason: 'network' };
 
 function outcome(sipStatus: number): Failed {
-  if (sipStatus === 486 || sipStatus === 600 || sipStatus === 603) return { kind: 'declined' };
+  if (sipStatus === 486 || sipStatus === 600) return { kind: 'declined', busy: true };
+  if (sipStatus === 603) return { kind: 'declined' };
   if (sipStatus === 408 || sipStatus === 480 || sipStatus === 487) return { kind: 'no_answer' };
   if (sipStatus === 404 || sipStatus === 410 || sipStatus === 484 || sipStatus === 604) return { kind: 'failed', reason: 'unknown_number' };
   if (sipStatus === 401 || sipStatus === 403 || sipStatus === 407) return { kind: 'failed', reason: 'auth' };

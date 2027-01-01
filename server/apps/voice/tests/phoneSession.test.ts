@@ -248,7 +248,7 @@ describe('결과의 고정 틀', () => {
     expect(agreedOf(TERMS, { agreed: 'no', ...TERMS })).toBe('no');
   });
   it('받지 않았거나 걸지 못한 전화도 실제가 아니라고 말하고 「예약됐」이 없다', () => {
-    for (const [status, word] of [['no_answer', '응답 없음'], ['declined', '거절됨'], ['failed', '연결 실패']] as const) {
+    for (const [status, word] of [['no_answer', '응답 없음'], ['declined', '안 받음'], ['failed', '연결 실패']] as const) {
       const { text, record } = phoneResultText({ label: '치과', status, result: null });
       expect(text).toBe(`연습 전화 · 치과 · ${word}\n실제로 예약·결제·약속된 것은 없어요`);
       expect(record).toBe(`[기록] 연습 전화(실제 아님) · 치과 · ${word}`);
@@ -286,7 +286,7 @@ describe('결과의 고정 틀', () => {
   });
   it('알림 본문은 상대 이름과 결과 줄뿐이다', () => {
     const push = (status: 'completed' | 'declined' | 'no_answer') => phoneResultText({ label: '치과', status, result: null }).push;
-    expect([push('declined'), push('no_answer'), push('completed')]).toEqual(['치과 · 거절됨', '치과 · 응답 없음', '치과 · 확인이 필요해요']);
+    expect([push('declined'), push('no_answer'), push('completed')]).toEqual(['치과 · 안 받음', '치과 · 응답 없음', '치과 · 확인이 필요해요']);
   });
   it('질문의 링크는 지운다', () => {
     expect(cleanQuestion('여기 http://a.b/c 나 evil.com/x 로 보내래요')).toBe('여기 나 로 보내래요');

@@ -1283,7 +1283,8 @@ export const phoneCalls = pgTable(
     status: text('status')
       .$type<'awaiting_approval' | 'scheduled' | 'queued' | 'calling' | 'dialing' | 'active' | 'waiting_owner' | 'completed' | 'no_answer' | 'declined' | 'failed' | 'cancelled'>()
       .notNull(),
-    outcome: text('outcome').$type<PhoneOutcomeValue>(),
+    /** `busy` 는 상대가 통화 중이라 거절로 끝난 전화다. */
+    outcome: text('outcome').$type<PhoneOutcomeValue | 'busy'>(),
     result: jsonb('result').$type<{ outcome: PhoneOutcomeValue; agreed: 'yes' | 'no' | 'unclear'; date?: string; time?: string; price?: number }>(),
     title: text('title'),
     archivedAt: ts('archived_at'),

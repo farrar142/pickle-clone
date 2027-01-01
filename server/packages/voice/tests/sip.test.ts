@@ -20,7 +20,7 @@ function line(create: () => Promise<unknown>) {
 
 describe('SipLine', () => {
   it.each([
-    [486, { kind: 'declined' }],
+    [486, { kind: 'declined', busy: true }],
     [603, { kind: 'declined' }],
     [408, { kind: 'no_answer' }],
     [480, { kind: 'no_answer' }],

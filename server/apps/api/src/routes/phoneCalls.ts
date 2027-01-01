@@ -64,7 +64,7 @@ const toWire = (r: Row, locale: Locale): WirePhoneCall => ({
   purpose: localize(locale, phonePurpose({ purpose: r.purpose, terms: r.terms ?? {} })),
   status: r.status,
   result: r.result,
-  resultLabel: phoneResultLabel({ kind: r.kind, status: r.status, result: r.result, answered: !!r.answeredAt }),
+  resultLabel: phoneResultLabel({ kind: r.kind, status: r.status, result: r.result, answered: !!r.answeredAt, busy: r.outcome === 'busy' }),
   practice: r.practice,
   archived: r.archivedAt !== null,
   number: r.number ? formatPhoneNumber(r.number) : null,

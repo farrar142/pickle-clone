@@ -1734,7 +1734,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
           .set({
             endedAt: now,
             ...(unanswered
-              ? { status: unanswered.kind, ...(unanswered.kind === 'failed' && unanswered.reason === 'unknown_number' ? { outcome: 'wrong_number' as const } : {}) }
+              ? { status: unanswered.kind, ...(unanswered.kind === 'failed' && unanswered.reason === 'unknown_number' ? { outcome: 'wrong_number' as const } : {}), ...(unanswered.kind === 'declined' && unanswered.busy ? { outcome: 'busy' as const } : {}) }
               : failed
                 ? { status: 'failed' as const }
                 : { status: 'completed' as const, outcome: result.outcome, result }),

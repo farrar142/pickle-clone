@@ -3,6 +3,9 @@ package app.pickleclone.ui.call
 import org.jetbrains.compose.resources.painterResource
 import app.pickleclone.ui.resources.chat_menu
 import app.pickleclone.designsystem.PickleIcons
+import app.pickleclone.designsystem.ButtonKind
+import app.pickleclone.designsystem.PickleButton
+import app.pickleclone.ui.resources.call_expand
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.material3.IconButton
@@ -31,7 +34,7 @@ import org.jetbrains.compose.resources.stringResource
 /** 왼쪽 메뉴를 연다. 메뉴가 없는 자리에서는 null. */
 val LocalOpenMenu = compositionLocalOf<(() -> Unit)?> { null }
 
-/** 접은 통화: 채팅 위쪽의 띠. 이름 자리를 누르면 통화 화면으로 돌아간다. */
+/** 접은 통화: 채팅 위쪽의 띠. 「펼치기」나 이름 자리를 누르면 통화 화면으로 돌아간다. */
 @Composable
 fun CollapsedCallCard() {
     val entry = LocalCall.current ?: return
@@ -56,6 +59,7 @@ fun CollapsedCallCard() {
                         color = scheme.onSurfaceVariant,
                     )
                 }
+                PickleButton(stringResource(Res.string.call_expand), entry.calls::expand, kind = ButtonKind.Text)
                 LocalOpenMenu.current?.let { open ->
                     IconButton(open) { Icon(painterResource(PickleIcons.Menu), contentDescription = stringResource(Res.string.chat_menu)) }
                 }
