@@ -133,7 +133,10 @@ const members = Object.entries(c.services).filter(([, s]) => "vault-node" in (s.
 if (members.join() !== "vault-gate,vault-node") fail("vault-node 네트워크에는 vault-gate 와 vault-node 만: " + members);
 if (c.networks["vault-node"]?.internal !== true) fail("vault-node 네트워크는 internal 이어야 한다");
 const node = c.services["vault-node"];
-if (Object.keys(node.networks).join() !== "vault-node" || node.network_mode) fail("vault-node 는 internal 네트워크에만 있어야 한다");
+if (Object.keys(node.networks).sort().join() !== "vault-node,vault-out" || node.network_mode) fail("vault-node 는 노드 네트워크와 바깥으로 나가는 네트워크에만 있어야 한다");
+const out = Object.entries(c.services).filter(([, s]) => "vault-out" in (s.networks ?? {})).map(([n]) => n);
+if (out.join() !== "vault-node") fail("vault-out 네트워크에는 vault-node 만: " + out);
+if (c.networks["vault-out"]?.internal === true) fail("노드가 바깥에 닿아야 한다");
 if (node.image !== process.argv[2]) fail("vault-node 이미지가 deploy/vault-node/image 와 다르다");
 
 // 비밀값의 표지가 정해진 서비스 밖에 있으면 안 된다.

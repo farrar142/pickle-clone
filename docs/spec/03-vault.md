@@ -571,7 +571,7 @@ worker 가 지킨다. 항목이 `kind=card` 면 `field` 가 무엇이든 이 확
 | api | `GET /v4/health`·`/v4/attestation`, `POST /v4/challenge`·`/v4/commands`·`/v4/delegations/query`·`/v4/log/list`·`/v4/store`(MCP 토큰을 봉하기만 한다, 명세 18 §9), `POST /v4/definitions`·`/v4/oauth/begin`·`/v4/oauth/complete`(연결한 앱의 로그인과 교환, §11) |
 | worker | `GET /v4/attestation`, `POST /v4/delegations/query`(접근이 켜져 있는지), `POST /v4/vault/release`·`/v4/vault/discard`·`/v4/store`, `POST /v4/definitions`·`/v4/oauth/complete`·`/v4/refresh`·`/v4/revoke`·`/v4/forward`(연결한 앱, §11), `POST /v4/mail/verify`·`/read`·`/submit`(네이버 메일, §11) |
 
-- **네트워크**: `vault-node` 내부 네트워크(`internal: true`)에는 vault-node 와 vault-gate 만 붙는다. api·worker·minio 는 노드에 직접 닿지 못한다. vault-gate 는 default 네트워크에도 붙는다. 노드는 포트를 호스트에 열지 않는다. 개발·e2e compose 만 vault-gate 를 `127.0.0.1` 에 연다.
+- **네트워크**: `vault-node` 내부 네트워크(`internal: true`)에는 vault-node 와 vault-gate 만 붙는다. api·worker·minio 는 노드에 직접 닿지 못한다. vault-gate 는 default 네트워크에도 붙는다. 노드는 포트를 호스트에 열지 않는다. 연결한 앱·메일의 요청을 노드가 직접 보내므로(§11) vault-node 는 자기만 붙는 `vault-out` 네트워크로 바깥에 나간다. 개발·e2e compose 만 vault-gate 를 `127.0.0.1` 에 연다.
 - **배포 스크립트**: `deploy/deploy.sh` 는 서비스 이름을 나열해 올리므로 vault-gate·vault-node 와 버킷 생성 단계를 더한다.
 
 ### MinIO
