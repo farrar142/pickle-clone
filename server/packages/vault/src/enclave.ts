@@ -55,11 +55,11 @@ const NODE_CODES: Record<Exclude<VaultErrorCode, 'unreachable'>, true> = {
 
 /** 실패한 답의 상태와 본문을 `VaultError` 로. gate 의 코드(`node_unreachable` 등)도 여기서 바꾼다. */
 export function vaultErrorOf(status: number, body: unknown): VaultError {
-  const { code, used } = (body ?? {}) as { code?: unknown; used?: unknown };
+  const { code, used, provider_error: said } = (body ?? {}) as { code?: unknown; used?: unknown; provider_error?: unknown };
   if (typeof code === 'string') {
     if (code === 'node_unreachable') return new VaultError('unreachable');
     if (code === 'body_too_large') return new VaultError('too_large');
-    if (Object.hasOwn(NODE_CODES, code)) return new VaultError(code as VaultErrorCode, used === true);
+    if (Object.hasOwn(NODE_CODES, code)) return new VaultError(code as VaultErrorCode, used === true, typeof said === 'string' && said ? said : null);
     return new VaultError('internal', used === true);
   }
   return new VaultError(status === 502 || status === 503 || status === 504 ? 'unreachable' : 'internal');

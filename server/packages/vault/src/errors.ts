@@ -43,6 +43,8 @@ export class VaultError extends Error {
     readonly code: VaultErrorCode,
     /** 값이 담긴 바이트가 노드 밖으로 나가기 시작했는가. */
     readonly used = false,
+    /** 토큰 요청에 제공자가 답한 말(`invalid_grant` 등, 노드가 아는 목록의 것). */
+    readonly providerError: string | null = null,
   ) {
     super(`vault: ${code}`);
     this.name = 'VaultError';

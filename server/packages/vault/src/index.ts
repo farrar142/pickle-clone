@@ -12,3 +12,4 @@ export * from './loginState.js';
 export * from './loginStateRows.js';
 export * from './loginStateRevocations.js';
 export * from './fromEnv.js';
+export * from './connectedDefinitions.js';
