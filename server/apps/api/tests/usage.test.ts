@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, inArray } from 'drizzle-orm';
 import { invites, messages, phoneCalls, pickles, usageTickets, users } from '@pickle/db';
-import { StubTicketStore } from '@pickle/core/purchase/ticketStore.js';
+import { StubTicketStore, type AppTicketStore } from '@pickle/core/purchase/ticketStore.js';
 import { changeAutonomyTx, chargeUsage, decideReview, ensureUsage, pendingReviews, phoneLimitReached, usageSettings } from '@pickle/events';
 import { CALL_LIMITS } from '@pickle/protocol';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
@@ -275,5 +275,33 @@ describe('티켓 구매(스텁 스토어)', () => {
     await notify(half.id, 'paid');
     expect(await usage()).toMatchObject({ tickets: 1, halfTickets: 0 });
     expect((await notify('00000000-0000-0000-0000-000000000000', 'paid')).statusCode).toBe(404);
+  });
+});
+
+describe('앱 스토어 구매 확인', () => {
+  let h: Harness;
+  // 영수증이 곧 주문 id 인 가짜 스토어.
+  const play: AppTicketStore = {
+    platform: 'android',
+    productOf: (kind) => `ticket_${kind}`,
+    check: async ({ receipt }) => ({ store: 'play', ref: `ref-${receipt}`, orderId: receipt, kind: null, state: 'paid' }),
+    notified: () => null,
+  };
+  beforeAll(async () => {
+    h = await createHarness({}, { appStores: [play] });
+  });
+  afterAll(async () => {
+    await h.close();
+  });
+
+  it('다른 계정의 구매는 주문한 계정에 주고, 확인한 앱에는 그렇게 답한다', async () => {
+    const [a, b] = [await newSession(h), await newSession(h)];
+    const call = (s: typeof a, method: 'GET' | 'POST', url: string, payload?: object) => h.app.inject({ method, url, headers: bearer(s), ...(payload ? { payload } : {}) });
+    const order = (await call(a, 'POST', '/v1/usage/purchases', { kind: 'full', platform: 'android' })).json();
+    const confirm = async (s: typeof a) => (await call(s, 'POST', '/v1/usage/purchases/receipt', { platform: 'android', receipt: order.id, productId: 'ticket_full' })).json();
+    expect(await confirm(b)).toEqual({ status: 'paid', mine: false });
+    expect(await confirm(a)).toEqual({ status: 'paid' });
+    expect((await call(a, 'GET', '/v1/usage')).json()).toMatchObject({ tickets: 1 });
+    expect((await call(b, 'GET', '/v1/usage')).json()).toMatchObject({ tickets: 0 });
   });
 });

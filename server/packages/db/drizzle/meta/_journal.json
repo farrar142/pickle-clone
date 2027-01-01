@@ -722,6 +722,13 @@
       "when": 1798812785826,
       "tag": "0102_ticket_purchase_keep",
       "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1798813458258,
+      "tag": "0103_wipe_deleted_phone_secrets",
+      "breakpoints": true
     }
   ]
 }

@@ -60,7 +60,7 @@ private fun CallNoticeBar(calls: CallController, ui: CallUi) {
         }
     }
     CallEndedLine(
-        stringResource(noticeText(ui.notice ?: CallNotice.Ended)),
+        periodLimitText()?.takeIf { ui.notice == CallNotice.UsageExhausted } ?: stringResource(noticeText(ui.notice ?: CallNotice.Ended)),
         calls::dismiss,
         onSettings = if (blocked) mic::openSettings else null,
     )

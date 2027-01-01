@@ -1,6 +1,6 @@
 /** 계정 삭제 job(명세 16 §7). 시각은 `now` 로 당기고, 철회·launcher·저장소는 가짜다. */
 import { randomUUID } from 'node:crypto';
-import { eq, sql } from 'drizzle-orm';
+import { eq, sql, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { accountDeletions, calls, connections, contacts, financeConnections, friendRequests, invites, mcpConnections, messages, pcs, peerErrands, peerProposals, permissionRequests, tasks, ticketPurchases, users, vaultKeys } from '@pickle/db';
 import { NO_PEER_TASKS, openErrand, contactNames, PC_REQUEST_CHANNEL, peerNameOf, sessionCutChannel, settlePurchase, transferKey } from '@pickle/events';
@@ -230,7 +230,7 @@ describe('계정 삭제 job', () => {
     expect(await runDeletion(deps, userId)).toBe('done');
   });
 
-  it('결제한 구매 기록은 계정 없이 남고 결제 전 주문은 지운다', async () => {
+  it('구매 기록은 계정 없이 남는다', async () => {
     const { deps } = setup();
     const userId = await newSettingUser(e);
     const ref = `ref-${userId}`;
@@ -241,6 +241,8 @@ describe('계정 삭제 job', () => {
     await request(deps, userId);
     await runDeletion(deps, userId);
     expect(await e.t.db.select({ status: ticketPurchases.status, userId: ticketPurchases.userId }).from(ticketPurchases).where(eq(ticketPurchases.storeRef, ref))).toEqual([{ status: 'paid', userId: null }]);
+    // 결제 확인이 늦게 오는 주문도 남는다.
+    expect(await e.t.db.select().from(ticketPurchases).where(isNull(ticketPurchases.userId))).toContainEqual(expect.objectContaining({ status: 'pending', kind: 'half' }));
     expect(await e.t.db.select().from(ticketPurchases).where(eq(ticketPurchases.userId, userId))).toEqual([]);
     // 환불 알림은 계정이 없어도 기록에 반영한다.
     const [row] = await e.t.db.select({ id: ticketPurchases.id }).from(ticketPurchases).where(eq(ticketPurchases.storeRef, ref));

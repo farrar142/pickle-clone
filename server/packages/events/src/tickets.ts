@@ -111,16 +111,16 @@ export interface ConfirmedPurchase {
 
 /**
  * 스토어에 확인한 구매를 주문에 이어 반영한다. 영수증 확인과 알림이 몇 번 와도 스토어의 결제 하나는 한 번만 센다.
- * `buyer` 가 있으면 그 사람의 주문만이다. 이을 주문이 없으면 null.
+ * 다른 계정(또는 지운 계정)의 주문이면 그 주문에 반영하고 `mine` 을 false 로 답한다. `buyer` 가 없으면 알림이다. 이을 주문이 없으면 null.
  */
-export async function settleStorePurchase(db: Db, redis: Redis, bought: ConfirmedPurchase, buyer: string | null, prices: Record<TicketKind, number>, now: Date = new Date()): Promise<'paid' | 'refunded' | 'pending' | null> {
+export async function settleStorePurchase(db: Db, redis: Redis, bought: ConfirmedPurchase, buyer: string | null, prices: Record<TicketKind, number>, now: Date = new Date()): Promise<{ status: 'paid' | 'refunded' | 'pending'; mine: boolean } | null> {
   const columns = { id: ticketPurchases.id, userId: ticketPurchases.userId, kind: ticketPurchases.kind };
   const ofRef = async () => (await db.select(columns).from(ticketPurchases).where(and(eq(ticketPurchases.store, bought.store), eq(ticketPurchases.storeRef, bought.ref))))[0];
   let row = await ofRef();
   if (!row) {
     if (!bought.orderId || !/^[0-9a-f-]{36}$/i.test(bought.orderId)) return null;
     const [order] = await db.select(columns).from(ticketPurchases).where(eq(ticketPurchases.id, bought.orderId));
-    if (!order || (buyer && order.userId !== buyer)) return null;
+    if (!order) return null;
     const kind = bought.kind ?? order.kind;
     const claimed = { store: bought.store, storeRef: bought.ref, kind, price: prices[kind] };
     [row] = await db.update(ticketPurchases).set(claimed).where(and(eq(ticketPurchases.id, order.id), isNull(ticketPurchases.storeRef))).returning(columns);
@@ -129,9 +129,9 @@ export async function settleStorePurchase(db: Db, redis: Redis, bought: Confirme
     row ??= await ofRef();
     if (!row) return null;
   }
-  if (buyer && row.userId !== buyer) return null;
-  if (bought.state === 'pending') return 'pending';
-  return settlePurchase(db, redis, row.id, bought.state, now);
+  const mine = !buyer || row.userId === buyer;
+  const status = bought.state === 'pending' ? 'pending' : await settlePurchase(db, redis, row.id, bought.state, now);
+  return status && { status, mine };
 }
 
 /**

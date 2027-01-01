@@ -359,14 +359,18 @@ export async function insertPhoneRedial(
   const answer = o.answer ?? '';
   const added = [...maskNumberLike(answer)].slice(0, DISCLOSE_ITEM_MAX).join('');
   const carried = !!answer && !o.proposed && !asksForSecret(answer) && !isSecretFact(answer);
+  const changed = !!o.proposed && JSON.stringify(o.proposed) !== JSON.stringify(base.terms);
+  // 바뀐 조건에는 앞의 시각이 든 옮긴 용건을 잇지 않는다. 통화에서는 용건을 그때 옮긴다.
+  const renewed = { ...(o.proposed ?? base.terms) } as PhoneTerms;
+  delete renewed.spoken;
   const [again] = await tx
     .insert(phoneCalls)
     .values({
       ...carriedPhone(phone),
       userId: o.userId,
       // 답으로 시각이 바뀌면 용건에 적힌 앞의 시각은 뺀다.
-      purpose: o.proposed && JSON.stringify(o.proposed) !== JSON.stringify(base.terms) ? withoutClock(phone.purpose) : phone.purpose,
-      terms: o.proposed ?? base.terms,
+      purpose: changed ? withoutClock(phone.purpose) : phone.purpose,
+      terms: changed ? renewed : base.terms,
       disclose: carried ? [...disclose, added].slice(-DISCLOSE_MAX) : disclose,
       secrets: base.secrets.map(({ id, label }) => ({ id, label })),
       status: 'awaiting_approval',

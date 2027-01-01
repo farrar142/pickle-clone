@@ -53,7 +53,7 @@ private data class TicketReceiptRequest(val platform: String, val receipt: Strin
 
 /** 영수증 확인의 답. `paid`·`refunded` 면 구매를 끝낸다. */
 @Serializable
-data class TicketReceipt(val status: String = "")
+data class TicketReceipt(val status: String = "", /** false 면 다른 계정의 주문이다. */ val mine: Boolean = true)
 
 @Serializable
 private data class ReviewRequest(val url: String)

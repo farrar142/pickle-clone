@@ -18,10 +18,18 @@ export const UNSPOKEN: Record<Translated, string> = {
 /** 상대에게 보낼 옮긴 글을 검사한다. `from` 은 옮기기 전 글이다. null 이면 보내지 않는다. */
 export type SpokenCheck = (said: string, from: string) => Promise<string | null>;
 
-export function ttsIn(tts: TextToSpeech, router: () => ModelRouter, locale: Locale, check: SpokenCheck): TextToSpeech {
+export type SpokenTextToSpeech = TextToSpeech & {
+  /** 이 말을 통화 언어로 할 수 있는가. 못 하면 `UNSPOKEN` 을 한다. */
+  sayable?(text: string): Promise<boolean>;
+  /** 이 말 대신 `UNSPOKEN` 소리를 냈는가. 그 소리는 이 말의 것으로 담아 두지 않는다. */
+  missed?(text: string): boolean;
+};
+
+export function ttsIn(tts: TextToSpeech, router: () => ModelRouter, locale: Locale, check: SpokenCheck): SpokenTextToSpeech {
   if (locale === 'ko') return tts;
   /** 같은 말은 한 통화에서 한 번 옮기고 검사한다. */
   const made = new Map<string, Promise<string>>();
+  const failed = new Set<string>();
   const translate = (text: string) => {
     let out = made.get(text);
     if (!out) {
@@ -33,7 +41,11 @@ export function ttsIn(tts: TextToSpeech, router: () => ModelRouter, locale: Loca
           return null;
         })
         .then((said) => {
-          if (said !== null) return said;
+          if (said !== null) {
+            failed.delete(text);
+            return said;
+          }
+          failed.add(text);
           made.delete(text);
           return UNSPOKEN[locale];
         });
@@ -43,6 +55,8 @@ export function ttsIn(tts: TextToSpeech, router: () => ModelRouter, locale: Loca
   };
   return {
     voices: () => tts.voices(),
+    sayable: async (text) => !HANGUL.test(text) || (await translate(text)) !== UNSPOKEN[locale],
+    missed: (text) => failed.has(text),
     async *synth(text, voice, signal) {
       const said = HANGUL.test(text) ? await translate(text) : text;
       yield* tts.synth(said, voice ?? VOICES[locale], signal);
@@ -63,8 +77,8 @@ export function callWords(router: () => ModelRouter, call: Locale, owner: Locale
       return null;
     }
   };
-  /** 한국어 글은 한국어를 쓰는 쪽에 그대로 간다. */
-  const readable = (text: string, by: Locale) => call === owner || (by === 'ko' && HANGUL.test(text));
+  /** 한국어 글은 한국어를 쓰는 쪽에만 그대로 간다. 다른 글은 통화와 사용자의 언어가 같으면 그대로다. */
+  const readable = (text: string, by: Locale) => (HANGUL.test(text) ? by === 'ko' : call === owner);
   return {
     forOwner: async (text: string): Promise<string | null> => (readable(text, owner) ? null : into(text, owner)),
     forThem: async (text: string): Promise<string | null> => (readable(text, call) ? text : into(text, call)),

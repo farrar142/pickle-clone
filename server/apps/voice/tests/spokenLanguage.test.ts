@@ -1,7 +1,9 @@
 // 대신 거는 전화는 사용자의 언어로 말한다(명세 21 §16.8).
 import { describe, expect, it } from 'vitest';
+import { MockLanguageModelV4 } from 'ai/test';
+import { textReply } from '../../worker/tests/computerHelpers.js';
 import type { TextToSpeech } from '@pickle/voice';
-import { ttsIn, UNSPOKEN, type SpokenCheck } from '../src/spokenLanguage.js';
+import { callWords, ttsIn, UNSPOKEN, type SpokenCheck } from '../src/spokenLanguage.js';
 
 describe('통화에서 말하는 언어', () => {
   const spoken: Array<[string, string | null]> = [];
@@ -20,7 +22,7 @@ describe('통화에서 말하는 언어', () => {
   };
 
   const pass: SpokenCheck = async (said) => said;
-  const translating = (said: string) => () => ({ generate: async () => ({ text: said }) }) as never;
+  const translating = (said: string) => () => ({ model: () => new MockLanguageModelV4({ doGenerate: async () => textReply(JSON.stringify({ said })) }) }) as never;
 
   it('한국어 통화는 그대로다', () => expect(ttsIn(tts, noRouter, 'ko', pass)).toBe(tts));
 
@@ -47,5 +49,12 @@ describe('통화에서 말하는 언어', () => {
     await drain(ttsIn(tts, translating('Hello'), 'en', check).synth('안녕하세요', null, new AbortController().signal));
     expect(spoken.map(([text]) => text)).toEqual([UNSPOKEN.en]);
     spoken.length = 0;
+  });
+
+  it('통화와 사용자의 언어가 같아도 한국어 글은 사용자의 언어로 옮겨 보인다', async () => {
+    const words = callWords(translating('予約できますか'), 'ja', 'ja');
+    expect(await words.forOwner('예약할 수 있을까요?')).toBe('予約できますか');
+    expect(await words.forOwner('はい')).toBeNull();
+    expect(await words.forThem('はい')).toBe('はい');
   });
 });

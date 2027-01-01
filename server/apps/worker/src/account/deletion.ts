@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { accountDeletions, connections, contacts, financeConnections, financeFlows, invites, mcpConnections, mcpDeviceFlows, mcpFlows, mcpUserServers, pcPairings, pcs, peerErrands, peerMessages, peerProposals, phoneCalls, sessions, tasks, ticketPurchases, users, vaultKeys, type Db, type DbExecutor } from '@pickle/db';
+import { accountDeletions, connections, contacts, financeConnections, financeFlows, invites, mcpConnections, mcpDeviceFlows, mcpFlows, mcpUserServers, pcPairings, pcs, peerErrands, peerMessages, peerProposals, phoneCalls, sessions, tasks, users, vaultKeys, type Db, type DbExecutor } from '@pickle/db';
 import { cancelErrand, closeSessionCalls, cutLive, LEDGER_PREFIX, ledgerKey, PC_REQUEST_CHANNEL, postMessage, publishSessionCut, putLedger, runPeer, transferKey, type CallDeps, type LedgerEntry, type PcRequest, type PeerDeps } from '@pickle/events';
 import type { Launcher } from '@pickle/computer';
 import { LockBusy, UserLock } from '@pickle/core/base/userLock.js';
@@ -214,8 +214,6 @@ async function removeRows(deps: DeletionDeps, userId: string): Promise<void> {
     if (user.step !== 'done') await tx.update(invites).set({ usedBy: null, usedAt: null }).where(eq(invites.usedBy, userId));
     await tx.update(invites).set({ revokedAt: at }).where(and(eq(invites.inviterUserId, userId), isNull(invites.usedAt), isNull(invites.revokedAt)));
     await tx.delete(pcPairings).where(sql`${pcPairings.approval}->>'userId' = ${userId}`);
-    // 결제한 구매 기록은 계정만 비우고 남고, 결제 전 주문은 지운다.
-    await tx.delete(ticketPurchases).where(and(eq(ticketPurchases.userId, userId), eq(ticketPurchases.status, 'pending')));
     await tx.delete(users).where(eq(users.id, userId));
     await sweepTombstones(tx);
   });

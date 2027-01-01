@@ -1149,7 +1149,7 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['전화 상대가 이 값을 받아요', 'The person or system you call receives this value', '電話の相手がこの値を受け取ります'],
   ['통화에서 할 말', 'To be said on the call', '通話で伝える内容'],
   ['통화 언어', 'Call language', '通話の言語'],
-  ['통화에서 할 말: {0}', 'Said in Korean: {0}', '韓国語で伝える内容: {0}'],
+  ['통화에서 할 말: {0}', 'To be said on the call: {0}', '通話で伝える内容: {0}'],
   ['번호', 'Number', '番号'],
   ['출처', 'Source', '出典'],
   ['전에 걸려 온 전화에서 다시 걸지 말라고 했어요.', 'They asked in an earlier call not to be called again.', '以前の通話で、二度とかけないでほしいと言われました。'],

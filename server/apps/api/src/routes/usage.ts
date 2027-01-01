@@ -90,9 +90,9 @@ export function registerUsageRoutes(app: FastifyInstance, ctx: AppContext): void
     if (!store) return sendError(reply, noStore());
     if (typeof receipt !== 'string' || !receipt || receipt.length > 4000 || (productId !== undefined && typeof productId !== 'string')) return sendError(reply, unreadable());
     const bought = await store.check({ receipt, ...(productId ? { productId } : {}) });
-    const status = bought && (await settleStorePurchase(ctx.db, ctx.redis, bought, req.auth!.userId, prices(), new Date(ctx.now())));
-    if (status === 'paid') await acknowledge(store, { receipt, ...(productId ? { productId } : {}) });
-    return status ? { status } : sendError(reply, new ApiError(400, 'invalid_receipt', '결제를 확인하지 못했어요.'));
+    const settled = bought && (await settleStorePurchase(ctx.db, ctx.redis, bought, req.auth!.userId, prices(), new Date(ctx.now())));
+    if (settled?.status === 'paid') await acknowledge(store, { receipt, ...(productId ? { productId } : {}) });
+    return settled ? { status: settled.status, ...(settled.mine ? {} : { mine: false }) } : sendError(reply, new ApiError(400, 'invalid_receipt', '결제를 확인하지 못했어요.'));
   });
 
   /** 스토어의 결제·환불 알림. 앱 스토어의 것은 내용을 믿지 않고 스토어에 다시 묻는다. */
@@ -107,7 +107,7 @@ export function registerUsageRoutes(app: FastifyInstance, ctx: AppContext): void
         // 환불 목록에 아직 없으면 알림을 다시 받는다.
         if (!bought && one.voided) return sendError(reply, new ApiError(503, 'not_yet', '결제를 확인하지 못했어요.'));
         if (!bought) continue;
-        if ((await settleStorePurchase(ctx.db, ctx.redis, bought, null, prices(), new Date(ctx.now()))) === 'paid') await acknowledge(store, one);
+        if ((await settleStorePurchase(ctx.db, ctx.redis, bought, null, prices(), new Date(ctx.now())))?.status === 'paid') await acknowledge(store, one);
       }
       return { ok: true };
     }

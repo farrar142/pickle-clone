@@ -100,7 +100,7 @@ import { callbackWords, asksForNumber, mentionsContact,
   acceptsCancel,
 } from '@pickle/core/phone/realRules.js';
 import type { PhoneSessionDeps } from './phoneSession.js';
-import { callWords, ttsIn } from './spokenLanguage.js';
+import { callWords, ttsIn, UNSPOKEN } from './spokenLanguage.js';
 import { BLOCKED_TEXT, cleanQuestion, heardPart, SaySentences, SentenceBuffer, WAKE_BYE_TEXT, WAKE_OFF_TEXT, wakeText } from './text.js';
 import { bufferedSound, hasSwitched } from './tts.js';
 import { END_SILENCE_MS } from './vad.js';
@@ -434,7 +434,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
         signal.throwIfAborted();
         const switched = hasSwitched(tts);
         // 만드는 도중에 갈아탔으면 두 목소리가 섞였을 수 있어 담지 않는다.
-        if (!over && switched === switchedBefore) made.set(text, { frames, outside: !switched });
+        if (!over && switched === switchedBefore && !tts.missed?.(text)) made.set(text, { frames, outside: !switched });
         if (switched && !switchedBefore) void remake();
         return frames;
       })
@@ -670,6 +670,11 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
   /** 서버의 말 하나. 만든 것이 있으면 그것을, 없으면 검사하고 만든다. 검사를 못 지나면 말하지 않는다. */
   async function speak(text: string, mode: PlayMode = 'normal'): Promise<boolean> {
     check();
+    // 통화 언어로 할 수 없는 말은 짧은 정해 둔 말로 바꾸고, 말한 것으로 치지 않는다.
+    if (locale !== 'ko' && tts.sayable && !(await tts.sayable(text))) {
+      await speak(UNSPOKEN[locale], mode);
+      return false;
+    }
     await making.get(text)?.all.catch(() => null);
     const frames = await sounding(text);
     return frames ? play(frames, text, mode) : false;

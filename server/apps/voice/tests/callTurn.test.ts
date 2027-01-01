@@ -14,7 +14,7 @@ import { CALL_CARD_TEXT, phoneFeature } from '@pickle/core/phone/phoneFeature.js
 import { createTravelFeature } from '@pickle/core/travel/feature.js';
 import { stubWeather } from '@pickle/core/travel/services.js';
 import { CALL_ALLOWED_TOOLS } from '../src/tools.js';
-import { BUSY_TEXT, BYE_TEXT, createCallTurn, GIVE_UP_TEXT, REFUSED_TEXT, STARTED_TEXT, STOPPED_TEXT, USAGE_BYE_TEXT, USAGE_PERIOD_BYE_TEXT, type CallTurnDeps, type CallTurnInput } from '../src/turn.js';
+import { BUSY_TEXT, BYE_TEXT, createCallTurn, GIVE_UP_TEXT, REFUSED_TEXT, STARTED_TEXT, STOPPED_TEXT, USAGE_BYE_TEXT, type CallTurnDeps, type CallTurnInput } from '../src/turn.js';
 import { deferred, FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply } from '../../worker/tests/computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../../worker/tests/helpers.js';
 

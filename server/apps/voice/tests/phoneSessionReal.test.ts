@@ -1,4 +1,5 @@
 // 실제 전화의 통화(명세 14 §7·§8): 발신, 첫 말, 확정, ARS, 질문. 회선은 시험이 답을 정하고 모델은 목, 시계는 주입한다.
+import { UNSPOKEN } from '../src/spokenLanguage.js';
 import { FakeSecretVault } from '@pickle/vault/testing';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -2252,5 +2253,29 @@ describe('이 번호로 연락할 수 없는 통화', () => {
     await c.clock.advance(120_000);
     await running;
     expect((await c.said()).slice(-2)).toEqual([`pickle:${REAL_LATER_TEXT}`, `pickle:${NO_BOOKING_YET_TEXT}`]);
+  });
+
+  it('되읽기를 옮긴 말로 할 수 없으면 짧은 말을 하고 확정하지 않는다', async () => {
+    const c = await setup({
+      terms: { ...BOOK, language: 'en' },
+      never: '[English] 확인할게요',
+      model: (last) => {
+        if (last.includes('됩니다')) return tool('confirm_back', BOOK);
+        if (last.includes('맞아요')) return tool('end_call', { outcome: 'done', agreed: 'yes' });
+        return textReply(OPENING);
+      },
+    });
+    const { running } = await c.greeted('Hello?');
+    await c.say('네');
+    await c.waitLine(OPENING);
+    await c.say('그때 됩니다');
+    await c.waitLine(UNSPOKEN.en);
+    await c.say('네 맞아요');
+    // 한 번 더 읽으려 해도 짧은 말이고, 그다음 말에는 확정 없이 끝낸다.
+    await vi.waitFor(async () => expect((await c.said()).filter((l) => l.endsWith(UNSPOKEN.en))).toHaveLength(2));
+    await c.say('네');
+    await running;
+    expect(await c.said()).not.toContain(`pickle:${READ_BACK}`);
+    expect((await c.read()).result).toMatchObject({ agreed: 'unclear' });
   });
 });
