@@ -212,7 +212,7 @@ async function withoutNever(c: PeerToolContext, text: string, never: string[]): 
 
 const NO_RECIPIENT_TEXT = 'quote 나 받는 사람이 사용자의 말에서 확인되지 않아 보내지 않았다. 사용자에게 누구에게 무엇을 물을지 되묻는다.';
 
-const LIMIT_NOTICES: Record<OpenRefusal, (alias: string) => string> = {
+export const LIMIT_NOTICES: Record<OpenRefusal, (alias: string) => string> = {
   unavailable: (alias) => `${alias}님에게는 지금 보낼 수 없어요.`,
   concurrent: (alias) => `${alias}님과 진행 중인 용건이 3개라 보내지 않았어요. 하나가 끝나면 다시 말해 주세요.`,
   daily: (alias) => `${alias}님께 하루에 물을 수 있는 횟수를 다 써서 보내지 않았어요. 내일 다시 말해 주세요.`,

@@ -45,7 +45,7 @@ async function deletion(sub: string, peerSub: string, invites: string[], fresh: 
   const peer = {
     call: async (method: string, path: string) => {
       if (path === '/v1/invite-links') return { code: (await issueInvites(h.t.db, 1, 'link'))[0] };
-      if (path === '/v1/contacts') return { contacts: [{ id: 'contact', alias: '지은' }] };
+      if (path === '/v1/contacts') return { contacts: [{ id: 'contact', alias: DELETED_USER_NAME }] };
       if (method === 'DELETE') return {};
       return { messages: [{ mine: true }, { mine: false }], contactName: DELETED_USER_NAME };
     },

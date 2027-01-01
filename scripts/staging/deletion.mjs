@@ -81,9 +81,12 @@ export async function deletionCheck({ api, sub, peer, signal, befriend, talk, co
     const old = new Set(JSON.parse(before)[1]);
     check((await again.call('GET', '/v1/messages?limit=100')).messages.every((m) => !old.has(m.id)), '새 계정에 옛 대화가 있다');
 
-    check((await peer.call('GET', '/v1/contacts')).contacts.some((c) => c.id === contactId && c.alias === '지은'), '상대의 연락처가 사라졌다');
+    // 상대의 연락처는 남고, 정한 별명이 있어도 「탈퇴한 사용자」로 보인다(명세 16 §7).
+    const kept = (await peer.call('GET', '/v1/contacts')).contacts.find((c) => c.id === contactId);
+    check(kept, '상대의 연락처가 사라졌다');
+    check(kept.alias === DELETED_USER_NAME, `상대의 연락처에 지운 계정이 「${kept.alias}」 로 보인다`);
     check(JSON.stringify((await errand()).messages) === JSON.stringify(said), '상대의 용건 대화가 달라졌다');
-    // 연락처가 있으면 상대가 정한 별명이 보인다. 지우면 이름 자리가 드러난다.
+    // 연락처를 지워도 용건의 이름 자리는 같다.
     await peer.call('DELETE', `/v1/contacts/${contactId}`);
     const { contactName } = await errand();
     check(contactName === DELETED_USER_NAME, `지운 계정의 이름 자리가 「${contactName}」 이다`);
