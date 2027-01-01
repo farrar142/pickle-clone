@@ -73,6 +73,7 @@ import app.pickleclone.designsystem.Progress
 import app.pickleclone.designsystem.SectionTitle
 import app.pickleclone.designsystem.SwitchRow
 import app.pickleclone.designsystem.Text
+import app.pickleclone.protocol.QuietHours
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.LoggedInDevice
 import app.pickleclone.ui.peer.PhonebookPage
@@ -143,6 +144,7 @@ import app.pickleclone.protocol.myPhoneNumber
 import app.pickleclone.protocol.deleteMyPhoneNumber
 import app.pickleclone.ui.resources.notifications_device_off
 import app.pickleclone.ui.resources.notifications_error
+import app.pickleclone.ui.resources.notifications_hide_content
 import app.pickleclone.ui.resources.notifications_friend_accept
 import app.pickleclone.ui.resources.notifications_friend_request
 import app.pickleclone.ui.resources.notifications_peer
@@ -267,6 +269,9 @@ class NotificationSetting(
     /** 대화 정보의 알림 스위치. null 이면 그 줄을 두지 않는다. */
     val loadChat: suspend () -> Boolean? = { null },
     val saveChat: suspend (Boolean) -> Boolean = { true },
+    /** 「조용한 시간」. null 이면 그 줄을 두지 않는다. */
+    val loadQuiet: suspend () -> QuietHours? = { null },
+    val saveQuiet: suspend (QuietHours) -> Boolean = { true },
 )
 
 /** 구역과 줄 순서는 명세 02 「나의 피클 탭」. */
@@ -763,7 +768,7 @@ private fun DeviceRow(d: LoggedInDevice, onSignOut: (() -> Unit)?) {
 private sealed interface SettingState {
     data object Loading : SettingState
     data object Failed : SettingState
-    data class Loaded(val on: Boolean, val peer: Boolean?, val all: Boolean?, val progress: Boolean?, val friendRequest: Boolean?, val friendAccept: Boolean?) : SettingState
+    data class Loaded(val on: Boolean, val peer: Boolean?, val all: Boolean?, val progress: Boolean?, val friendRequest: Boolean?, val friendAccept: Boolean?, val quiet: QuietHours?) : SettingState
 }
 
 /** 「작업 끝」·「작업 진행」·「피클 대화」 켜기·끄기. */
@@ -774,7 +779,7 @@ private fun NotificationPage(setting: NotificationSetting, pickleName: String) {
     val showsProgress = LocalNotifier.current.showsTaskProgress
     LaunchedEffect(attempt) {
         state = SettingState.Loading
-        state = setting.load()?.let { SettingState.Loaded(it, setting.loadPeer(), setting.loadAll(), if (showsProgress) setting.loadProgress() else null, setting.loadFriendRequest(), setting.loadFriendAccept()) } ?: SettingState.Failed
+        state = setting.load()?.let { SettingState.Loaded(it, setting.loadPeer(), setting.loadAll(), if (showsProgress) setting.loadProgress() else null, setting.loadFriendRequest(), setting.loadFriendAccept(), setting.loadQuiet()) } ?: SettingState.Failed
     }
     Box(Modifier.fillMaxSize()) {
         when (val s = state) {
@@ -788,6 +793,8 @@ private fun NotificationPage(setting: NotificationSetting, pickleName: String) {
                 s.peer?.let { NotificationSwitch(Res.string.notifications_peer, NotificationKind.Peer, it, setting.savePeer, all, pickleName) }
                 s.friendRequest?.let { NotificationSwitch(Res.string.notifications_friend_request, NotificationKind.Friend, it, setting.saveFriendRequest, all) }
                 s.friendAccept?.let { NotificationSwitch(Res.string.notifications_friend_accept, NotificationKind.Friend, it, setting.saveFriendAccept, all) }
+                s.quiet?.let { QuietHoursRows(it, setting.saveQuiet) }
+                LocalAppLock.current?.let { lock -> SwitchRow(stringResource(Res.string.notifications_hide_content), checked = lock.hideNotifications || lock.enabled, onCheckedChange = lock::chooseHideNotifications, enabled = !lock.enabled) }
             }
         }
     }

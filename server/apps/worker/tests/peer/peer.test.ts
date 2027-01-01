@@ -1,10 +1,10 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { blocks, cards, contacts, events, messages, peerErrands, peerMessages, peerProposals, peerUsage, pickles, users } from '@pickle/db';
-import { PEER_LIMITS, chargeUsage, usageSettings, answerProposal, cancelAppointment, cancelErrand, getCardSnapshot, onDisconnected, postMessage, openErrand, runPeer, type PeerChange, type PeerDeps, type Speaker, type SpeakerAction } from '@pickle/events';
+import { PEER_LIMITS, chargeUsage, usageSettings, answerProposal, cancelAppointment, cancelErrand, getCardSnapshot, onDisconnected, postMessage, openErrand, onConnected, runPeer, type PeerChange, type PeerDeps, type Speaker, type SpeakerAction } from '@pickle/events';
 import { PEER_CARD_REF, PEER_RESULT_CARD_REF, type PeerCardState, type PeerResultCardState } from '@pickle/protocol';
 import { PEER_TURNS_PER_PEER, runPeerTurn, sweepPeer } from '../../src/peer/engine.js';
-import { ASK_ALERTS_PER_DAY, kstDay, sendPeerPush, syncPeerCards, type PeerNotifyDeps } from '../../src/peer/cards.js';
+import { ASK_ALERTS_PER_DAY, kstDay, sendPeerPush, syncPeerCards, type PeerNotifyDeps, sendPeerStartPush } from '../../src/peer/cards.js';
 import { noopPush, type PeerPush } from '@pickle/core/notify/push.js';
 import { startWorkers } from '../../src/workers.js';
 import { reportErrand } from '../../src/peer/report.js';
@@ -97,7 +97,9 @@ describe('대화 차례', () => {
     expect(await card(id, a)).toMatchObject(open1);
     expect(await card(id, b)).toMatchObject({ ...open1, title: '지은', firstLine: '토요일 저녁 돼?' });
     expect(pushedTo(a)).toEqual(['민수님 일로 확인이 필요해요']);
-    expect(pushedTo(b)).toEqual(['지은님 일로 확인이 필요해요']);
+    // 상대의 첫 말이 닿은 때 대화가 시작됐다고 한 번 알린다(명세 21 §16.21).
+    expect(pushedTo(b)).toEqual(['지은님 피클과 대화를 시작했어요', '지은님 일로 확인이 필요해요']);
+    expect(pushes.find((p) => p.userId === b && p.kind === 'start')).toMatchObject({ cardId: '', errandId: id });
     // 확인 알림은 답을 기다리는 마감까지만 산다.
     expect(pushes.find((p) => p.userId === a && p.kind === 'ask')?.ttlMs).toBe(PEER_LIMITS.ownerWaitMs);
 
@@ -105,7 +107,7 @@ describe('대화 차례', () => {
     await answerProposal(deps, a, p.id, { version: p.version, approve: true });
     await sync();
     expect(await card(id, a)).toMatchObject({ status: 'waiting', statusText: '상대 확인을 기다리는 중' });
-    expect(pushedTo(b)).toHaveLength(1);
+    expect(pushedTo(b)).toHaveLength(2);
     await chat(a);
     await answerProposal(deps, b, p.id, { version: p.version, approve: true });
     await sync();
@@ -119,7 +121,7 @@ describe('대화 차례', () => {
     expect(await card(id, a)).toMatchObject({ statusText: '취소한 약속' });
     expect((await result(id, a))!.outcome).toBe('취소한 약속');
     expect(pushedTo(a).at(-1)).toBe('민수님과의 약속이 취소됐어요');
-    expect(pushedTo(b)).toHaveLength(1);
+    expect(pushedTo(b)).toHaveLength(2);
   });
 
   it('영어 사용자의 카드는 원문으로 견줘, 다시 맞춰도 patch 와 푸시가 되풀이되지 않는다', async () => {
@@ -283,6 +285,22 @@ describe('대화 차례', () => {
     await env.t.db.update(users).set({ notifyPeer: false }).where(eq(users.id, a));
     await sendPeerPush(notify, e, { ...push, kind: 'result' });
     expect(pushedTo(a)).toHaveLength(ASK_ALERTS_PER_DAY);
+  });
+});
+
+describe('대화 시작 알림', () => {
+  it('연결을 기다리는 동안은 알리지 않고, 이어지면 상대에게 알린다', async () => {
+    const { a, b } = await pair(false);
+    const id = await open(a, b);
+    await turn(id, a, reply('돼?'));
+    expect(pushedTo(b)).toEqual([]);
+    await add(b, a, '지은');
+    await runPeer(deps, (w) => onConnected(w, a, b));
+    await sync();
+    expect(pushedTo(b)).toEqual(['지은님 피클과 대화를 시작했어요']);
+    // 같은 계기가 다시 와도 용건마다 한 번이다.
+    await sendPeerStartPush(deps, { id, requesterId: a, responderId: b });
+    expect(pushedTo(b)).toHaveLength(1);
   });
 });
 

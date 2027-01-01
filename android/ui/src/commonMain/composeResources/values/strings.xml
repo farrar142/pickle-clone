@@ -828,6 +828,10 @@
     <string name="notifications_device_off">기기에서 꺼짐</string>
     <string name="notifications_error">알림 설정을 불러오지 못했어요</string>
     <string name="notifications_save_error">저장하지 못했어요. 다시 눌러 주세요.</string>
+    <string name="notifications_quiet">조용한 시간</string>
+    <string name="notifications_quiet_from">시작</string>
+    <string name="notifications_quiet_to">끝</string>
+    <string name="notifications_hide_content">알림 내용 숨기기</string>
     <string name="devices_current">이 기기</string>
     <string name="devices_unknown">알 수 없는 기기</string>
     <string name="devices_app_version">앱 %1$s</string>

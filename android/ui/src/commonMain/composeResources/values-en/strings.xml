@@ -829,6 +829,10 @@
     <string name="notifications_device_off">Off on this device</string>
     <string name="notifications_error">Could not load notification settings</string>
     <string name="notifications_save_error">Could not save. Please tap again.</string>
+    <string name="notifications_quiet">Quiet hours</string>
+    <string name="notifications_quiet_from">From</string>
+    <string name="notifications_quiet_to">To</string>
+    <string name="notifications_hide_content">Hide notification content</string>
     <string name="devices_current">This device</string>
     <string name="devices_unknown">Unknown device</string>
     <string name="devices_app_version">App %1$s</string>
