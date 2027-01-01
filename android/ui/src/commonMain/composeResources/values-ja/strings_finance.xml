@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="finance_title">金融口座</string>
+    <string name="finance_add">口座を連携</string>
+    <string name="finance_disconnect_confirm">%1$sの連携を解除しますか？</string>
+    <string name="finance_bank">銀行</string>
+    <string name="finance_card">カード</string>
+    <string name="finance_investment">投資</string>
+    <string name="finance_failed">口座を連携できませんでした</string>
+</resources>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="finance_title">Financial accounts</string>
+    <string name="finance_add">Connect account</string>
+    <string name="finance_disconnect_confirm">Disconnect %1$s?</string>
+    <string name="finance_bank">Bank</string>
+    <string name="finance_card">Card</string>
+    <string name="finance_investment">Investment</string>
+    <string name="finance_failed">Couldn’t connect the account</string>
+</resources>

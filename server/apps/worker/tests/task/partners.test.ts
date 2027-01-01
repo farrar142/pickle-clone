@@ -51,7 +51,7 @@ async function waiting() {
   const { taskId } = await seedTask(e, userId, [{ id: 'p1', name: 'partner_order', input: { kind: 'consult', itemId: 'consult-2', details: '저녁 시간' } }]);
   await runTask(taskDeps(), taskId);
   const [request] = await requestsOf(taskId);
-  return { userId, taskId, request: request! };
+  return { userId, taskId, request: request! as NonNullable<typeof request> & { rows: { label: string; value: string }[] } };
 }
 
 async function approve(taskId: string) {

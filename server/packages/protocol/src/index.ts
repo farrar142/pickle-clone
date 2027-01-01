@@ -14,6 +14,7 @@ export * from './peerBundles.js';
 export * from './permissionText.js';
 export * from './invites.js';
 export * from './connect.js';
+export * from './finance.js';
 export * from './deviceCalendar.js';
 export * from './calls.js';
 export * from './callBundles.js';
