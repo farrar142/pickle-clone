@@ -102,7 +102,7 @@ export function oneLine(text: string, max = 80): string {
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
 
-interface ServiceAccount {
+export interface ServiceAccount {
   project_id: string;
   client_email: string;
   private_key: string;
@@ -112,14 +112,14 @@ interface ServiceAccount {
 const b64u = (b: Buffer | string) => Buffer.from(b).toString('base64url');
 
 /** 서비스 계정 JSON 이 비었으면 null(푸시 안 함). 깨졌으면 로그만 남기고 null. */
-export function parseServiceAccount(raw: string | undefined): ServiceAccount | null {
+export function parseServiceAccount(raw: string | undefined, name = 'FCM_SERVICE_ACCOUNT_JSON'): ServiceAccount | null {
   if (!raw || !raw.trim()) return null;
   try {
     const j = JSON.parse(raw.trim().startsWith('{') ? raw : Buffer.from(raw, 'base64').toString('utf8')) as Partial<ServiceAccount>;
     if (!j.project_id || !j.client_email || !j.private_key) throw new Error('필드 부족');
     return j as ServiceAccount;
   } catch (e) {
-    console.warn('[worker] FCM_SERVICE_ACCOUNT_JSON 을 읽지 못했다 — 푸시를 보내지 않는다', e instanceof Error ? e.message : e);
+    console.warn(`[push] ${name} 을 읽지 못했다 — 쓰지 않는다`, e instanceof Error ? e.message : e);
     return null;
   }
 }

@@ -173,7 +173,7 @@ describe.each(['en', 'ja'] as const)('%s 사용자의 길', (locale) => {
     expect(JSON.stringify(responses.cards)).toContain(say.purpose);
     expect(pushes.length).toBeGreaterThan(2);
     // 통화에서 할 말은 카드와 기록에 한국어 그대로 보인다.
-    const label = locale === 'en' ? 'Said in Korean' : '韓国語で伝える内容';
+    const label = locale === 'en' ? 'To be said on the call' : '通話で伝える内容';
     expect(JSON.stringify(responses.cards)).toContain(`{"label":"${label}","value":"검진 예약"}`);
     expect(JSON.stringify(responses.phoneCalls)).toContain(`${say.purpose}\\n${label}: 검진 예약`);
     const spoken = <T>(v: T): T => JSON.parse(JSON.stringify(v).replaceAll('"value":"검진 예약"', '"value":""').replaceAll(`${label}: 검진 예약`, ''));

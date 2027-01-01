@@ -68,11 +68,12 @@ export interface TicketShopResponse {
   currency: 'KRW';
   items: { kind: TicketKind; price: number }[];
 }
-/** `POST /v1/usage/purchases`. `url` 이 있으면 사용자가 거기서 결제를 마친다. */
+/** `POST /v1/usage/purchases`. `url` 이 있으면 사용자가 거기서, `productId` 가 있으면 앱의 구매 창에서 결제를 마친다. */
 export interface TicketPurchaseResponse {
   id: string;
-  status: 'pending' | 'paid';
+  status: 'pending' | 'paid' | 'refunded';
   url: string | null;
+  productId?: string;
 }
 
 export const HALF_TICKET_USED_TEXT = '절반 티켓 1장을 사용했어요';
@@ -167,6 +168,11 @@ export function nextPeriodReset(now: Date, timeZone: string, period: UsagePeriod
 }
 
 const PERIOD_WORDS: Record<UsagePeriod, string> = { week: '이번 주', month: '이번 달', year: '올해' };
+
+/** 닿은 한도와 다시 쓸 수 있는 때(명세 21 §3). */
+export function usageLimitText(resetAt: Date, now: Date, period?: UsagePeriod): string {
+  return usageExhaustedText(resetAt, now, period).split('\n')[0]!;
+}
 
 /** 소진 중에 온 말의 고정 말풍선(명세 21 §3). 지난 앱도 이 글을 본다. */
 export function usageExhaustedText(resetAt: Date, now: Date, period?: UsagePeriod): string {

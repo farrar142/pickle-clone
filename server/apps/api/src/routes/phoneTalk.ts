@@ -2,7 +2,7 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { pendingActions, phoneBlocks, phoneCalls, phoneQuestions, type DbExecutor } from '@pickle/db';
-import { answerPhoneQuestion, closeSamePhoneCards, insertPhoneCallCard, insertPhoneRedial, phoneAnsweringKey, phoneScriptKey, publishEnvelope, publishEvent, type Envelope } from '@pickle/events';
+import { answerPhoneQuestion, closeSamePhoneCards, insertPhoneCallCard, insertPhoneRedial, carriedPhone, phoneAnsweringKey, phoneScriptKey, publishEnvelope, publishEvent, type Envelope } from '@pickle/events';
 import { asksForSecret, asPhoneAnswer, checkPhoneNumber, isSecretFact, maskCardNumbers, PHONE_AGREE_ANSWER, PHONE_SCRIPTS, PHONE_UNAVAILABLE_TEXT, phoneBlockedText, REAL_PHONE_LIMITS, type PhoneCallStatus, type PhoneScript, type PhoneTerms } from '@pickle/protocol';
 import { logErrorKind, foreignAnswer } from '@pickle/agent';
 import type { AppContext } from '../app.js';
@@ -30,6 +30,7 @@ export function registerPhoneTalkRoutes(app: FastifyInstance, ctx: AppContext): 
   async function redialWithAnswer(tx: DbExecutor, o: { userId: string; phone: typeof phoneCalls.$inferSelect; questionId: string; text: string; at: Date; envs: Envelope[] }) {
     const { phone } = o;
     if (ctx.calls.phoneLine !== 'sip') throw notFound();
+    if (phone.numberSource === 'phonebook' && !phone.phonebookEntryId) throw new ApiError(409, 'blocked_number', '번호를 적어 주세요.');
     const checked = checkPhoneNumber(phone.number ?? '', phone.numberSource ?? 'user', ctx.calls.phoneSip?.number);
     if (!checked.ok) throw new ApiError(409, 'blocked_number', phoneBlockedText(checked.reason, checked.number));
     const [blocked] = phone.numberHash ? await tx.select().from(phoneBlocks).where(eq(phoneBlocks.numberHash, phone.numberHash)).limit(1) : [];
@@ -106,9 +107,9 @@ export function registerPhoneTalkRoutes(app: FastifyInstance, ctx: AppContext): 
       };
       const [again] = await tx
         .insert(phoneCalls)
-        .values({ ...values, userId, contactId: phone.contactId, status: 'awaiting_approval', createdAt: at })
+        .values({ ...carriedPhone(phone), ...values, userId, status: 'awaiting_approval', createdAt: at })
         .returning({ id: phoneCalls.id });
-      envs.push(...(await insertPhoneCallCard(tx, { userId, phoneCallId: again!.id, values, now: at, body: RECALL_BODY })));
+      envs.push(...(await insertPhoneCallCard(tx, { userId, phoneCallId: again!.id, values, now: at, body: RECALL_BODY, ...(phone.phonebookEntryId ? { phonebookId: phone.phonebookEntryId } : {}) })));
       return { envs, changed: { phoneCallId: again!.id, status: 'awaiting_approval' as const } };
     });
   }

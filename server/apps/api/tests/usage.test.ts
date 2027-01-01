@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, inArray } from 'drizzle-orm';
 import { invites, messages, phoneCalls, pickles, usageTickets, users } from '@pickle/db';
-import { StubTicketStore } from '@pickle/core/purchase/ticketStore.js';
+import { StubTicketStore, type AppTicketStore } from '@pickle/core/purchase/ticketStore.js';
 import { changeAutonomyTx, chargeUsage, decideReview, ensureUsage, pendingReviews, phoneLimitReached, usageSettings } from '@pickle/events';
 import { CALL_LIMITS } from '@pickle/protocol';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
@@ -25,6 +25,14 @@ describe('사용량 API', () => {
 
     await chargeUsage(h.t.db, h.redis, userId, usageSettings().dailyUnits * 2, new Date(h.clock.now));
     expect(await read()).toMatchObject({ percent: 100, exhausted: true, resetAt: expect.any(String) });
+  });
+
+  it('같은 키로 다시 센 사용량은 한 번만 더한다', async () => {
+    const s = await newSession(h);
+    const charge = () => chargeUsage(h.t.db, h.redis, s.user.id, usageSettings().dailyUnits / 4, new Date(h.clock.now), usageSettings(), 'call:a:1');
+    await charge();
+    await charge();
+    expect((await h.app.inject({ method: 'GET', url: '/v1/usage', headers: bearer(s) })).json()).toMatchObject({ percent: 25 });
   });
 
   let ip = 0;
@@ -158,12 +166,14 @@ describe('사용량 API', () => {
     await a.spend(daily * 1.6);
     const start = () => ensureUsage(h.t.db, h.redis, a.id, new Date(h.clock.now));
     expect(await start()).toBe(false);
-    expect((await a.usage()).halfTickets).toBe(1);
+    expect(await a.usage()).toMatchObject({ exhausted: true, halfTickets: 1 });
 
     const b = await person();
     await h.t.db.insert(usageTickets).values({ userId: b.id, reason: 'purchase', source: 'auto-b', kind: 'half' });
     await b.call('PUT', '/v1/usage/auto', { auto: true });
     await b.spend(daily * 1.2);
+    // 시작하면 풀리므로 입력을 막지 않게 소진으로 답하지 않는다.
+    expect(await b.usage()).toMatchObject({ percent: 100, exhausted: false, halfTickets: 1 });
     expect(await ensureUsage(h.t.db, h.redis, b.id, new Date(h.clock.now))).toBe(true);
     expect(await b.usage()).toMatchObject({ percent: 70, halfTickets: 0 });
   });
@@ -232,6 +242,15 @@ describe('티켓 구매(스텁 스토어)', () => {
     await h.close();
   });
 
+  it('같은 키의 구매 요청은 다시 보내도 한 번만 산다', async () => {
+    const s = await newSession(h);
+    const call = (method: 'GET' | 'POST', url: string, payload?: object) => h.app.inject({ method, url, headers: bearer(s), ...(payload ? { payload } : {}) });
+    const buy = async () => (await call('POST', '/v1/usage/purchases', { kind: 'full', key: 'again' })).json();
+    const first = await buy();
+    expect(await buy()).toMatchObject({ id: first.id, status: 'paid' });
+    expect((await call('GET', '/v1/usage')).json()).toMatchObject({ tickets: 1 });
+  });
+
   it('값을 보이고, 결제가 확인되면 한 장을 주고, 환불하면 안 쓴 티켓을 지운다', async () => {
     const s = await newSession(h);
     const call = (method: 'GET' | 'POST', url: string, payload?: object, headers = {}) => h.app.inject({ method, url, headers: { ...bearer(s), ...headers }, ...(payload ? { payload } : {}) });
@@ -256,5 +275,33 @@ describe('티켓 구매(스텁 스토어)', () => {
     await notify(half.id, 'paid');
     expect(await usage()).toMatchObject({ tickets: 1, halfTickets: 0 });
     expect((await notify('00000000-0000-0000-0000-000000000000', 'paid')).statusCode).toBe(404);
+  });
+});
+
+describe('앱 스토어 구매 확인', () => {
+  let h: Harness;
+  // 영수증이 곧 주문 id 인 가짜 스토어.
+  const play: AppTicketStore = {
+    platform: 'android',
+    productOf: (kind) => `ticket_${kind}`,
+    check: async ({ receipt }) => ({ store: 'play', ref: `ref-${receipt}`, orderId: receipt, kind: null, state: 'paid' }),
+    notified: () => null,
+  };
+  beforeAll(async () => {
+    h = await createHarness({}, { appStores: [play] });
+  });
+  afterAll(async () => {
+    await h.close();
+  });
+
+  it('다른 계정의 구매는 주문한 계정에 주고, 확인한 앱에는 그렇게 답한다', async () => {
+    const [a, b] = [await newSession(h), await newSession(h)];
+    const call = (s: typeof a, method: 'GET' | 'POST', url: string, payload?: object) => h.app.inject({ method, url, headers: bearer(s), ...(payload ? { payload } : {}) });
+    const order = (await call(a, 'POST', '/v1/usage/purchases', { kind: 'full', platform: 'android' })).json();
+    const confirm = async (s: typeof a) => (await call(s, 'POST', '/v1/usage/purchases/receipt', { platform: 'android', receipt: order.id, productId: 'ticket_full' })).json();
+    expect(await confirm(b)).toEqual({ status: 'paid', mine: false });
+    expect(await confirm(a)).toEqual({ status: 'paid' });
+    expect((await call(a, 'GET', '/v1/usage')).json()).toMatchObject({ tickets: 1 });
+    expect((await call(b, 'GET', '/v1/usage')).json()).toMatchObject({ tickets: 0 });
   });
 });

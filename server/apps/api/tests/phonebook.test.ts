@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cards, pendingActions, phoneCalls, phonebookEntries, phonebookSyncs, users } from '@pickle/db';
-import { insertRealPhoneCallCard, openPhonebookText } from '@pickle/events';
+import { insertPhoneRedial, insertRealPhoneCallCard, openPhonebookText, reaskRealPhone } from '@pickle/events';
 import { appPair, bearer, createHarness, login, newInvite, newSession, TEST_ENV, type Harness } from './helpers.js';
 
 type S = Awaited<ReturnType<typeof newSession>>;
@@ -163,6 +163,30 @@ describe('번호 연락처', () => {
     expect(action!.state).toBe('expired');
     const [card] = await h.t.db.select().from(cards).where(eq(cards.userId, s.user.id));
     expect(JSON.stringify(card)).not.toContain('하나');
+  });
+
+  it('다시 묻는 전화 카드도 연락처를 따라가 함께 닫히고 번호가 지워진다', async () => {
+    const s = await newSession(h);
+    await sync(s, [who('a', '하나', '01011111111')]);
+    const entry = (await list(s)).items[0]!;
+    const userId = s.user.id;
+    const now = new Date(h.clock.now);
+    const mine = () => h.t.db.select().from(phoneCalls).where(eq(phoneCalls.userId, userId));
+    const [queued] = await h.t.db
+      .insert(phoneCalls)
+      .values({ userId, practice: false, label: '하나', purpose: '안부', kind: 'ask', number: '01011111111', numberSource: 'phonebook', numberHash: 'h', phonebookEntryId: entry.id, status: 'queued', queuedAt: now })
+      .returning();
+    const plan = { monthlyMinutes: 50, perDay: 3, planName: '요금제', billingAnchor: null, lines: 2 };
+    expect(await reaskRealPhone({ db: h.t.db, redis: h.redis }, { phoneCallId: queued!.id, userId, now, text: '다시 여쭤요', plan })).toBe(true);
+    const asked = (await mine()).find((c) => c.status === 'awaiting_approval')!;
+    const again = await h.t.db.transaction((tx) => insertPhoneRedial(tx, { userId, phone: asked, answer: '그렇게 해요', at: now }));
+    const [latest] = await h.t.db.select().from(phoneCalls).where(eq(phoneCalls.id, again.phoneCallId));
+    expect(latest).toMatchObject({ phonebookEntryId: entry.id, status: 'awaiting_approval' });
+    await call(s, 'DELETE', `/v1/phonebook/entries/${entry.id}`);
+    const after = (await mine()).find((c) => c.id === again.phoneCallId);
+    expect(after).toMatchObject({ status: 'cancelled', number: null, numberHash: null, label: '' });
+    const actions = await h.t.db.select().from(pendingActions).where(eq(pendingActions.userId, userId));
+    expect(actions.every((a) => a.state !== 'open' && (a.payload as { phonebookId?: string }).phonebookId === entry.id)).toBe(true);
   });
 
   it('10,000명을 넘기지 않고, 넘친 동기화는 지우지 않는다', async () => {

@@ -4,7 +4,7 @@ import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { calls, phoneCalls, phoneUsage, users, type DbExecutor } from '@pickle/db';
-import { closeCall, forgetBlockEvidence, lockCallSlots, openCalls, publishEvent, settleDeadPhoneUsage, staleCall, ensureUsage, readUsage } from '@pickle/events';
+import { closeCall, forgetBlockEvidence, lockCallSlots, openCalls, publishEvent, settleDeadPhoneUsage, staleCall, ensureUsage, periodStopText } from '@pickle/events';
 import type { CallAvailability, CallError, CallJoinResponse } from '@pickle/protocol';
 import { userIdentity, VoiceGatewayStatusError, type VoiceGateway, type VoiceHealth } from '@pickle/voice';
 import type { AppContext } from '../app.js';
@@ -125,16 +125,7 @@ export function registerCallRoutes(app: FastifyInstance, ctx: AppContext): void 
   });
   app.addHook('onClose', async () => clearInterval(timer));
 
-  app.get('/v1/calls/availability', { preHandler: auth }, async (req): Promise<CallAvailability> => {
-    if (!on) return { enabled: false, blocked: null };
-    const voice = await gatewayUp(on.gateway);
-    // 자동 사용으로 이어질 통화는 막지 않는다.
-    const usage = await readUsage(db, req.auth!.userId, new Date(now()));
-    let blocked: CallError | null = usage.exhausted && !(usage.auto && usage.tickets > 0) ? 'usage_exhausted' : null;
-    blocked ??= await slotBlock(db, req.auth!.userId, ctx.calls.maxConcurrent, voice);
-    blocked ??= voice ? null : 'voice_unavailable';
-    return { enabled: true, blocked };
-  });
+  app.get('/v1/calls/availability', { preHandler: auth }, async (): Promise<CallAvailability> => ({ enabled: !!on }));
 
   app.post('/v1/calls', { preHandler: auth }, async (req, reply) => {
     if (!on) return notFound(reply);
@@ -160,7 +151,10 @@ export function registerCallRoutes(app: FastifyInstance, ctx: AppContext): void 
       return slotBlock(tx, userId, ctx.calls.maxConcurrent, voice);
     });
     if (full) return callError(reply, full);
-    if (!(await ensureUsage(db, redis, userId, new Date(now())))) return callError(reply, 'usage_exhausted');
+    if (!(await ensureUsage(db, redis, userId, new Date(now())))) {
+      const stop = await periodStopText(db, userId, new Date(now()));
+      return stop ? sendError(reply, new ApiError(429, 'usage_exhausted', stop)) : callError(reply, 'usage_exhausted');
+    }
 
     const made = await db.transaction(async (tx) => {
       await lockCallSlots(tx);

@@ -40,6 +40,8 @@ import type { FeatureDeps } from '../base/feature.js';
 
 const PUSH_TITLE = '전화 대행';
 
+const CONTACT_GONE_TEXT = '연락처를 지워서 전화를 걸지 않았어요.';
+
 export function realDialer(opts: { settings: CallSettings; queues: Pick<Queues, 'phone' | 'voice'>; gateway: VoiceGateway | null }) {
   const { settings, queues, gateway } = opts;
   const sip = settings.phoneSip;
@@ -54,6 +56,9 @@ export function realDialer(opts: { settings: CallSettings; queues: Pick<Queues, 
 
   /** 걸지 않고 새 카드로 다시 묻는다. */
   async function reask(deps: FeatureDeps, job: PhoneJob, text: string): Promise<void> {
+    // 지운 연락처의 번호로는 카드를 되살리지 않는다.
+    const [call] = await deps.db.select({ source: phoneCalls.numberSource, entryId: phoneCalls.phonebookEntryId }).from(phoneCalls).where(eq(phoneCalls.id, job.phoneCallId));
+    if (call?.source === 'phonebook' && !call.entryId) return cancel(deps, job, CONTACT_GONE_TEXT);
     if (!(await reaskRealPhone(deps, { ...job, now: deps.now(), text, plan: config.plan }))) return;
     await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: PUSH_TITLE, body: text });
   }

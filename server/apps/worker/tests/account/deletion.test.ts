@@ -1,9 +1,9 @@
 /** 계정 삭제 job(명세 16 §7). 시각은 `now` 로 당기고, 철회·launcher·저장소는 가짜다. */
 import { randomUUID } from 'node:crypto';
-import { eq, sql } from 'drizzle-orm';
+import { eq, sql, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { accountDeletions, calls, connections, contacts, financeConnections, friendRequests, invites, mcpConnections, messages, pcs, peerErrands, peerProposals, permissionRequests, tasks, users, vaultKeys } from '@pickle/db';
-import { NO_PEER_TASKS, openErrand, contactNames, PC_REQUEST_CHANNEL, peerNameOf, sessionCutChannel, transferKey } from '@pickle/events';
+import { accountDeletions, calls, connections, contacts, financeConnections, friendRequests, invites, mcpConnections, messages, pcs, peerErrands, peerProposals, permissionRequests, tasks, ticketPurchases, users, vaultKeys } from '@pickle/db';
+import { NO_PEER_TASKS, openErrand, contactNames, PC_REQUEST_CHANNEL, peerNameOf, sessionCutChannel, settlePurchase, transferKey } from '@pickle/events';
 import { DELETED_USER_NAME, LIVE_KILL_CHANNEL } from '@pickle/protocol';
 import { QUEUE_COMPUTER } from '@pickle/queues';
 import { MemoryStore } from '@pickle/storage';
@@ -165,7 +165,8 @@ const ledgerRow = async (userId: string) => (await e.t.db.select().from(accountD
 const ALLOWED = {
   // 비워지고 행은 남는다: 「쓰인 초대」, 묘비로 옮긴 뒤의 취소한 사람.
   // 발송 기록은 30일 상한을 세려고 계정만 비우고 남긴다.
-  fk: ['invites.inviter_user_id', 'invites.used_by', 'peer_proposals.cancelled_by', 'sms_sends.user_id'],
+  // 결제한 구매 기록은 회계·법적 의무로 계정만 비우고 남긴다.
+  fk: ['invites.inviter_user_id', 'invites.used_by', 'peer_proposals.cancelled_by', 'sms_sends.user_id', 'ticket_purchases.user_id'],
   // FK 가 없는 사용자 열: 삭제 장부. `username` 은 저장한 로그인의 아이디다(행이 cascade).
   // `user_code` 는 기기 로그인 흐름의 확인 글자다(행이 cascade).
   column: ['account_deletions.user_id', 'mcp_device_flows.user_code', 'staff_access_logs.target_user_id', 'vault_items.username'],
@@ -179,6 +180,7 @@ const ALLOWED = {
     'phone_blocks', 'phone_usage', // 명세상 남긴다
     'partner_applications', // 업체의 등록 신청. 사용자의 것이 아니다
     'sms_sends', // 30일 뒤 worker 가 지운다
+    'ticket_purchases', // 결제 기록. 계정만 비우고 남긴다
     'signup_waitlist', // 가입 전 번호의 대기 신청. 계정이 생기거나 거두면 지운다
     'staff_access_logs', // 열람 책임 기록. 1년 뒤 worker 가 지운다
     'users',
@@ -226,6 +228,25 @@ describe('계정 삭제 job', () => {
     expect(removed).toContain(`volume:${userId}`);
     expect((await ledgerRow(userId))!.doneAt).not.toBeNull();
     expect(await runDeletion(deps, userId)).toBe('done');
+  });
+
+  it('구매 기록은 계정 없이 남는다', async () => {
+    const { deps } = setup();
+    const userId = await newSettingUser(e);
+    const ref = `ref-${userId}`;
+    await e.t.db.insert(ticketPurchases).values([
+      { userId, kind: 'full', price: 1000, status: 'paid', store: 'play', storeRef: ref },
+      { userId, kind: 'half', price: 500 },
+    ]);
+    await request(deps, userId);
+    await runDeletion(deps, userId);
+    expect(await e.t.db.select({ status: ticketPurchases.status, userId: ticketPurchases.userId }).from(ticketPurchases).where(eq(ticketPurchases.storeRef, ref))).toEqual([{ status: 'paid', userId: null }]);
+    // 결제 확인이 늦게 오는 주문도 남는다.
+    expect(await e.t.db.select().from(ticketPurchases).where(isNull(ticketPurchases.userId))).toContainEqual(expect.objectContaining({ status: 'pending', kind: 'half' }));
+    expect(await e.t.db.select().from(ticketPurchases).where(eq(ticketPurchases.userId, userId))).toEqual([]);
+    // 환불 알림은 계정이 없어도 기록에 반영한다.
+    const [row] = await e.t.db.select({ id: ticketPurchases.id }).from(ticketPurchases).where(eq(ticketPurchases.storeRef, ref));
+    expect(await settlePurchase(e.t.db, e.redis, row!.id, 'refunded')).toBe('refunded');
   });
 
   it('상대의 대화·약속·연락처는 남고 이름 자리는 묘비다', async () => {

@@ -46,7 +46,7 @@ class CallService : Service() {
             .addAction(0, getString(R.string.call_end), end)
             .build()
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-        systemCall.start(name) { endAll() }
+        systemCall.start(name, ::endAll)
         return START_NOT_STICKY
     }
 
@@ -59,9 +59,9 @@ class CallService : Service() {
     override fun onTaskRemoved(rootIntent: Intent?) = endAll()
 
     /** 통화나 받은 연습 전화. 둘은 겹치지 않는다. */
-    private fun endAll() {
+    private fun endAll(reason: String = CallController.REASON_USER) {
         val entry = (application as PickleApp).calls
-        entry.calls.end()
+        entry.calls.end(reason)
         entry.phone?.hangUp()
         stopSelf()
     }

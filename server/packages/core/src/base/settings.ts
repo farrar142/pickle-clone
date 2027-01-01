@@ -2,7 +2,7 @@ import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { AUTONOMY_NOTICES, autonomyName, isBlanketDelegation, parseLevelInput, parseRuleInput, PERMISSION_RULE_LIMIT, SET_AUTONOMY_LEVEL, SET_PERMISSION_RULE, parseSpeechInput, saysStyle, SET_SPEECH_STYLE, mergeLook, parseLookInput, saysLook, SET_PICKLE_LOOK, speechWord, type AgentCall } from '@pickle/agent';
 import { permissionRules, pickles, users, type Db } from '@pickle/db';
-import { changeAutonomyTx, postMessageTx, publishEnvelope } from '@pickle/events';
+import { changeAutonomyTx, postMessageTx, publishEnvelope, tellInviter, type InviteNoticeQueue } from '@pickle/events';
 import { readLook, saveLook } from './look.js';
 import { markColumns, NO_MARKS, type Marks } from './marks.js';
 
@@ -39,6 +39,8 @@ export async function addRule(db: Db, userId: string, text: string, marks: Marks
 }
 
 export interface SettingContext {
+  /** 채팅으로 가입을 마쳤을 때 초대한 사람의 알림을 맡긴다. */
+  noticeQueue?: InviteNoticeQueue;
   db: Db;
   redis: Redis;
   userId: string;
@@ -68,13 +70,15 @@ export const NOTICE_SENT_TEXT = '알림 말풍선은 서버가 이미 냈다. �
 
 /** 값·이벤트·알림 말풍선을 한 트랜잭션에 쓰고 커밋 뒤 발행한다. 이미 그 값이면 false. */
 async function applyLevel(c: SettingContext, level: keyof typeof AUTONOMY_NOTICES): Promise<boolean> {
+  let inviter: string | undefined;
   const envs = await c.db.transaction(async (tx) => {
-    const changed = await changeAutonomyTx(tx, c.userId, level);
+    const changed = await changeAutonomyTx(tx, c.userId, level, (id) => (inviter = id));
     if (!changed) return [];
     const notice = await postMessageTx(tx, { userId: c.userId, role: 'pickle', kind: 'text', body: { text: AUTONOMY_NOTICES[level] }, clientId: `autonomy:${c.messageId}:${level}` });
     return [changed, ...(notice.env ? [notice.env] : [])];
   });
   for (const env of envs) await publishEnvelope(c.redis, c.userId, env);
+  if (inviter) await tellInviter(c.db, c.redis, c.noticeQueue, inviter, c.userId);
   return envs.length > 0;
 }
 
