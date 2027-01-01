@@ -68,11 +68,12 @@ export interface TicketShopResponse {
   currency: 'KRW';
   items: { kind: TicketKind; price: number }[];
 }
-/** `POST /v1/usage/purchases`. `url` 이 있으면 사용자가 거기서 결제를 마친다. */
+/** `POST /v1/usage/purchases`. `url` 이 있으면 사용자가 거기서, `productId` 가 있으면 앱의 구매 창에서 결제를 마친다. */
 export interface TicketPurchaseResponse {
   id: string;
-  status: 'pending' | 'paid';
+  status: 'pending' | 'paid' | 'refunded';
   url: string | null;
+  productId?: string;
 }
 
 export const HALF_TICKET_USED_TEXT = '절반 티켓 1장을 사용했어요';

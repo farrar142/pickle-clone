@@ -239,6 +239,7 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
             clock,
             now: deps.now,
             userId,
+            callId,
             settings,
             warn: () => void talk.say(localize(locale, PHRASES.warn)),
             // 하던 답은 마친다. 말이 이어지면 잠깐만 더 기다린다.

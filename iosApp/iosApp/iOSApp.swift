@@ -28,7 +28,8 @@ struct iOSApp: App {
             vaultNodeTrust: setting("PickleVaultNodeTrust"),
             keySync: setting("PickleKeySync"),
             alarms: PickleAlarms(),
-            push: push
+            push: push,
+            checkout: StoreKitCheckout()
         )
         self.pickle = pickle
         PickleAppDelegate.open = { pickle.openNotification(type: $0, cardId: $1, phoneCallId: $2) }

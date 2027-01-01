@@ -41,12 +41,19 @@ data class TicketShop(val items: List<TicketPrice> = emptyList())
 @Serializable
 data class TicketPrice(val kind: String, val price: Int)
 
-/** `POST /v1/usage/purchases`. [url] 이 있으면 거기서 결제를 마친다. */
+/** `POST /v1/usage/purchases`. [url] 이 있으면 거기서, [productId] 가 있으면 앱의 구매 창에서 결제를 마친다. */
 @Serializable
-data class TicketPurchase(val status: String = "", val url: String? = null)
+data class TicketPurchase(val status: String = "", val url: String? = null, val id: String = "", val productId: String? = null)
 
 @Serializable
-private data class TicketPurchaseRequest(val kind: String)
+private data class TicketPurchaseRequest(val kind: String, val key: String, val platform: String?)
+
+@Serializable
+private data class TicketReceiptRequest(val platform: String, val receipt: String, val productId: String)
+
+/** 영수증 확인의 답. `paid`·`refunded` 면 구매를 끝낸다. */
+@Serializable
+data class TicketReceipt(val status: String = "")
 
 @Serializable
 private data class ReviewRequest(val url: String)
@@ -65,11 +72,15 @@ suspend fun PickleApi.setTicketAuto(accessToken: String, auto: Boolean): ApiResu
     put("v1/usage/auto", WireJson.encodeToString(TicketAutoRequest(auto)), accessToken) { WireJson.decodeFromString<UsageState>(it) }
 
 /** 스토어 결제가 없는 서버는 404 다. */
-suspend fun PickleApi.ticketShop(accessToken: String): ApiResult<TicketShop> =
-    get("v1/usage/shop", accessToken) { WireJson.decodeFromString<TicketShop>(it) }
+suspend fun PickleApi.ticketShop(accessToken: String, platform: String? = null): ApiResult<TicketShop> =
+    get("v1/usage/shop${if (platform == null) "" else "?platform=$platform"}", accessToken) { WireJson.decodeFromString<TicketShop>(it) }
 
-suspend fun PickleApi.buyTicket(accessToken: String, kind: String): ApiResult<TicketPurchase> =
-    post("v1/usage/purchases", WireJson.encodeToString(TicketPurchaseRequest(kind)), accessToken) { WireJson.decodeFromString<TicketPurchase>(it) }
+/** 같은 [key] 로는 주문이 하나다. */
+suspend fun PickleApi.buyTicket(accessToken: String, kind: String, key: String, platform: String? = null): ApiResult<TicketPurchase> =
+    post("v1/usage/purchases", WireJson.encodeToString(TicketPurchaseRequest(kind, key, platform)), accessToken) { WireJson.decodeFromString<TicketPurchase>(it) }
+
+suspend fun PickleApi.confirmTicket(accessToken: String, platform: String, receipt: String, productId: String): ApiResult<TicketReceipt> =
+    post("v1/usage/purchases/receipt", WireJson.encodeToString(TicketReceiptRequest(platform, receipt, productId)), accessToken) { WireJson.decodeFromString<TicketReceipt>(it) }
 
 suspend fun PickleApi.submitReview(accessToken: String, url: String): ApiResult<UsageState> =
     post("v1/usage/reviews", WireJson.encodeToString(ReviewRequest(url)), accessToken) { WireJson.decodeFromString<UsageState>(it) }

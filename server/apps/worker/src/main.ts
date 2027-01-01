@@ -145,7 +145,7 @@ const workers = startWorkers({
   ...(pc ? { pc, pcQueue: queues.pcQueue } : {}),
   computer: launcher ? new LauncherComputer({ launcher, ...(store ? { outputsFor: (u) => storeOutputs(store, u) } : {}) }) : unavailableComputer,
   ...(launcher ? { workspace: launcherWorkspace(launcher) } : {}),
-  runTurn: createTurnRunner(router, { peer, vault: !!vault, ...(process.env.ACCOUNT_DELETION_ENABLED === '1' ? { accountDeletion: true } : {}), ...(store ? { files: { store, ...(extractor ? { extractor } : {}) } } : {}), features, ...(launcher ? { computerQueue: queues.computerQueue } : {}), ...(pc ? { pc: true } : {}) }),
+  runTurn: createTurnRunner(router, { peer, noticeQueue: queues.notice, vault: !!vault, ...(process.env.ACCOUNT_DELETION_ENABLED === '1' ? { accountDeletion: true } : {}), ...(store ? { files: { store, ...(extractor ? { extractor } : {}) } } : {}), features, ...(launcher ? { computerQueue: queues.computerQueue } : {}), ...(pc ? { pc: true } : {}) }),
 });
 
 // 용건의 만료·24시간 알림·빠진 차례(명세 05 §5).

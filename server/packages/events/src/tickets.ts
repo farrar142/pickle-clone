@@ -35,13 +35,29 @@ async function grant(tx: DbExecutor, userId: string, reason: TicketRow['reason']
   return made.length > 0;
 }
 
-/** 온보딩을 마친 트랜잭션에서 부른다. 초대 링크로 왔으면 초대한 사람과 함께 한 장씩 더 받는다. */
-export async function grantOnboardingTicket(tx: DbExecutor, userId: string): Promise<void> {
+/** 온보딩을 마친 트랜잭션에서 부른다. 초대 링크로 왔으면 초대한 사람과 함께 한 장씩 더 받는다. 초대한 사람이 새로 받았으면 그 사람의 id 를 돌려준다. */
+export async function grantOnboardingTicket(tx: DbExecutor, userId: string): Promise<string | null> {
   await grant(tx, userId, 'onboarding', 1);
   const [invite] = await tx.select({ id: invites.id, inviter: invites.inviterUserId }).from(invites).where(and(eq(invites.usedBy, userId), isNotNull(invites.inviterUserId))).limit(1);
-  if (!invite?.inviter || invite.inviter === userId) return;
+  if (!invite?.inviter || invite.inviter === userId) return null;
   await grant(tx, userId, 'invite', 1, invite.id);
-  await grant(tx, invite.inviter, 'invite', 1, invite.id);
+  return (await grant(tx, invite.inviter, 'invite', 1, invite.id)) ? invite.inviter : null;
+}
+
+/** 알림 job 을 맡기는 큐(`@pickle/queues` 의 notice). */
+export interface InviteNoticeQueue {
+  add(name: 'friend', job: { kind: 'friend'; what: 'invite'; userId: string; peerId: string }): Promise<unknown>;
+}
+
+/**
+ * 초대받은 사람의 가입이 커밋된 뒤에 부른다. 초대한 사람의 화면을 새로 고치고 알림을 맡긴다.
+ * 여기서 실패해도 가입은 끝난 것이라 던지지 않는다.
+ */
+export async function tellInviter(db: Db, redis: Redis, queue: InviteNoticeQueue | undefined, inviterId: string, joinedId: string): Promise<void> {
+  if (usageSettings().dailyUnits === 0) return;
+  await Promise.all([publishUsage(db, redis, inviterId), queue?.add('friend', { kind: 'friend', what: 'invite', userId: inviterId, peerId: joinedId })]).catch((e: unknown) =>
+    console.error(JSON.stringify({ event: 'invite_notice_failed', error: (e as Error).name })),
+  );
 }
 
 /** 기간 행사 중이면 한 번 준다. */
@@ -75,16 +91,54 @@ export async function decideReview(db: Db, redis: Redis, id: string, grantIt: bo
   return userId !== undefined;
 }
 
-export async function createPurchase(db: Db, userId: string, kind: TicketKind, price: number): Promise<string> {
-  const [row] = await db.insert(ticketPurchases).values({ userId, kind, price }).returning({ id: ticketPurchases.id });
-  return row!.id;
+/** 같은 `key` 로 다시 오면 처음 만든 주문을 돌려준다. */
+export async function createPurchase(db: Db, userId: string, kind: TicketKind, price: number, key: string | null = null): Promise<{ id: string; kind: TicketKind; status: 'pending' | 'paid' | 'refunded' }> {
+  const columns = { id: ticketPurchases.id, kind: ticketPurchases.kind, status: ticketPurchases.status };
+  const [made] = await db.insert(ticketPurchases).values({ userId, kind, price, key }).onConflictDoNothing().returning(columns);
+  if (made) return made;
+  const [same] = await db.select(columns).from(ticketPurchases).where(and(eq(ticketPurchases.userId, userId), eq(ticketPurchases.key, key!)));
+  return same!;
+}
+
+/** 스토어에 확인한 앱 안 구매(`StorePurchase`). */
+export interface ConfirmedPurchase {
+  store: 'play' | 'appstore';
+  ref: string;
+  orderId: string | null;
+  kind: TicketKind | null;
+  state: 'paid' | 'refunded' | 'pending';
+}
+
+/**
+ * 스토어에 확인한 구매를 주문에 이어 반영한다. 영수증 확인과 알림이 몇 번 와도 스토어의 결제 하나는 한 번만 센다.
+ * `buyer` 가 있으면 그 사람의 주문만이다. 이을 주문이 없으면 null.
+ */
+export async function settleStorePurchase(db: Db, redis: Redis, bought: ConfirmedPurchase, buyer: string | null, prices: Record<TicketKind, number>, now: Date = new Date()): Promise<'paid' | 'refunded' | 'pending' | null> {
+  const columns = { id: ticketPurchases.id, userId: ticketPurchases.userId, kind: ticketPurchases.kind };
+  const ofRef = async () => (await db.select(columns).from(ticketPurchases).where(and(eq(ticketPurchases.store, bought.store), eq(ticketPurchases.storeRef, bought.ref))))[0];
+  let row = await ofRef();
+  if (!row) {
+    if (!bought.orderId || !/^[0-9a-f-]{36}$/i.test(bought.orderId)) return null;
+    const [order] = await db.select(columns).from(ticketPurchases).where(eq(ticketPurchases.id, bought.orderId));
+    if (!order || (buyer && order.userId !== buyer)) return null;
+    const kind = bought.kind ?? order.kind;
+    const claimed = { store: bought.store, storeRef: bought.ref, kind, price: prices[kind] };
+    [row] = await db.update(ticketPurchases).set(claimed).where(and(eq(ticketPurchases.id, order.id), isNull(ticketPurchases.storeRef))).returning(columns);
+    // 그 주문에 이미 다른 결제가 이어졌으면 돈을 또 낸 것이라 주문을 하나 더 만든다.
+    if (!row) await db.insert(ticketPurchases).values({ userId: order.userId, ...claimed }).onConflictDoNothing();
+    row ??= await ofRef();
+    if (!row) return null;
+  }
+  if (buyer && row.userId !== buyer) return null;
+  if (bought.state === 'pending') return 'pending';
+  return settlePurchase(db, redis, row.id, bought.state, now);
 }
 
 /**
  * 스토어가 알린 결제(`paid`)·환불(`refunded`)을 반영한다. 같은 알림이 다시 와도 한 장이다.
  * 환불하면 그 구매의 안 쓴 티켓을 지운다. 환불이 먼저 온 주문은 결제가 뒤에 와도 주지 않는다.
  */
-export async function settlePurchase(db: Db, redis: Redis, orderId: string, type: 'paid' | 'refunded', now: Date = new Date(), settings: UsageSettings = usageSettings()): Promise<TicketPurchaseResponse['status'] | 'refunded' | null> {
+export async function settlePurchase(db: Db, redis: Redis, orderId: string, type: 'paid' | 'refunded', now: Date = new Date(), settings: UsageSettings = usageSettings()): Promise<TicketPurchaseResponse['status'] | null> {
   if (!/^[0-9a-f-]{36}$/i.test(orderId)) return null;
   const done = await db.transaction(async (tx) => {
     const [row] = await tx

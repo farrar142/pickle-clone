@@ -43,6 +43,8 @@ import app.pickleclone.ui.DisplayTheme
 import app.pickleclone.ui.FileDisplayStore
 import app.pickleclone.ui.LocalNotYet
 import app.pickleclone.ui.LocalPairScanner
+import app.pickleclone.ui.LocalStoreCheckout
+import app.pickleclone.ui.StoreCheckout
 import app.pickleclone.ui.NotYet
 import app.pickleclone.ui.IosNotifications
 import app.pickleclone.ui.answeredRequests
@@ -144,6 +146,7 @@ class IosApp(
     keySync: String,
     alarms: AlarmBridge? = null,
     private val push: PushBridge? = null,
+    private val checkout: StoreCheckout? = null,
 ) {
     /** 공유 확장(`PickleShare`)이 담아 두는 곳. App Group 이 없는 구성에는 없다. */
     private val shareInbox: String? = widgetGroup.takeIf { it.isNotEmpty() }
@@ -396,7 +399,7 @@ class IosApp(
         FollowSystemTextSize {
             DisplayTheme(display) {
                 LaunchedEffect(display.theme) { keyWindow().apply(display.theme) }
-                CompositionLocalProvider(LocalNotYet provides NOT_YET, LocalPairScanner provides scanner) {
+                CompositionLocalProvider(LocalNotYet provides NOT_YET, LocalPairScanner provides scanner, LocalStoreCheckout provides checkout) {
                     // 아이폰 키보드에는 닫는 키가 없다. 누를 것이 없는 곳을 누르면 닫는다.
                     val focus = LocalFocusManager.current
                     Box(Modifier.pointerInput(focus) { detectTapGestures { focus.clearFocus() } }) {

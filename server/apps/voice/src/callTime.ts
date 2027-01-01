@@ -16,6 +16,8 @@ export interface CallMeter {
   clock: Clock;
   now: () => Date;
   userId: string;
+  /** 분마다의 셈을 한 번만 더하는 값. */
+  callId: string;
   settings: UsageSettings;
   /** 끊기 1분 전. */
   warn: () => void;
@@ -31,6 +33,7 @@ export function meterCall(o: CallMeter): () => Promise<void> {
   const perMinute = settings.callMinuteUnits;
   const startedAt = clock.now();
   let chargedUntil = startedAt;
+  let chargedMinutes = 0;
   let warned = false;
   let done = false;
   let lane: Promise<void> = Promise.resolve();
@@ -50,8 +53,12 @@ export function meterCall(o: CallMeter): () => Promise<void> {
   const charge = async () => {
     // 1분 미만은 올린다. 미리 셈한 분 안에서는 더하지 않는다.
     const minutes = Math.max(0, Math.ceil((clock.now() - chargedUntil) / MINUTE));
-    chargedUntil += minutes * MINUTE;
-    if (minutes > 0) await chargeUsage(db, redis, userId, minutes * perMinute, o.now(), settings);
+    // 분 하나씩 더하고 더해진 만큼만 넘어간다. 실패한 분은 다음에 다시 더한다.
+    for (let i = 0; i < minutes; i += 1) {
+      await chargeUsage(db, redis, userId, perMinute, o.now(), settings, `call:${o.callId}:${chargedMinutes}`);
+      chargedMinutes += 1;
+      chargedUntil += MINUTE;
+    }
   };
 
   const warn = async (byUsage: boolean) => {

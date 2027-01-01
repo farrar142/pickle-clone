@@ -98,7 +98,7 @@ import {
 import { material } from '@pickle/agent';
 import { isText, languageOf, localize, PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, PHONE_NIGHT_CARD_TEXT, PHONE_CARD_CLOSED_TEXT, PHONE_NUMBER_CHANGED_CARD_TEXT, PHONE_NUMBERS_CARD_REF, SCREEN_CARD_REF, MCP_ADD_CARD_REF, PROFILE_INTRO_CARD_REF, type ProfileIntroCardState, quotableText, saidText, type McpAddCardState, type ScreenCardState, UNANSWERED_MARK, usageExhaustedText } from '@pickle/protocol';
 import type { VaultCardState } from '@pickle/vault';
-import { clearPending, createTaskCard, hasOpenPhoneCard, identityKey, markPending, closeTask, postMessage, ensureUsage, publishReceipt, publishStatus, quoteText, readUsage, STATUS_TTL_SECONDS, usagePromptLine, usageStanding, userLocale, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
+import { clearPending, type InviteNoticeQueue, createTaskCard, hasOpenPhoneCard, identityKey, markPending, closeTask, postMessage, ensureUsage, publishReceipt, publishStatus, quoteText, readUsage, STATUS_TTL_SECONDS, usagePromptLine, usageStanding, userLocale, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
 import { attachmentSession, seesOf, withAttachments, withoutAttachmentFiles, type AttachmentDeps } from './attachmentContent.js';
 import { readNow } from '../base/marks.js';
@@ -171,6 +171,7 @@ const CHAT_STEPS = new Set(['autonomy', 'done']);
  * 모델 호출이 안 되면(자격 없음·오류) 그 이유를 말풍선으로 알린다(`body.system` — 이력에는 넣지 않는다).
  */
 export interface TurnOptions {
+  noticeQueue?: InviteNoticeQueue;
   /** 있으면 컴퓨터 도구를 모델에 보이고, 첫 호출에서 차례를 끝내고 작업을 넘긴다. 없으면 도구 없이 답만 한다. */
   computerQueue?: {
     enqueue(taskId: string, userId: string): Promise<void>;
@@ -569,7 +570,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           }
           const places = appointments.flatMap((a) => a.place ?? []);
           const settingResults = [
-            ...(await runSettingTools({ db, redis, userId, messageId, userText: quotable, places, marks }, settingCalls)),
+            ...(await runSettingTools({ db, redis, userId, messageId, userText: quotable, places, marks, ...(opts.noticeQueue ? { noticeQueue: opts.noticeQueue } : {}) }, settingCalls)),
             ...(await runScreenTools({ db, redis, userId, said: pendingText }, step.calls.filter((c) => c.name === OPEN_SCREEN))),
           ];
           styleSet ||= settingResults.some((r) => r.ok && r.call.name === SET_SPEECH_STYLE);

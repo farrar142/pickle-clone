@@ -27,6 +27,14 @@ describe('사용량 API', () => {
     expect(await read()).toMatchObject({ percent: 100, exhausted: true, resetAt: expect.any(String) });
   });
 
+  it('같은 키로 다시 센 사용량은 한 번만 더한다', async () => {
+    const s = await newSession(h);
+    const charge = () => chargeUsage(h.t.db, h.redis, s.user.id, usageSettings().dailyUnits / 4, new Date(h.clock.now), usageSettings(), 'call:a:1');
+    await charge();
+    await charge();
+    expect((await h.app.inject({ method: 'GET', url: '/v1/usage', headers: bearer(s) })).json()).toMatchObject({ percent: 25 });
+  });
+
   let ip = 0;
   /** 온보딩 마지막 단계의 사람. */
   async function person() {

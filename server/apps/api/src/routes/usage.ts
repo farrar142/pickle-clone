@@ -1,8 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { eq } from 'drizzle-orm';
 import { users } from '@pickle/db';
-import { createPurchase, grantEventTickets, publishUsage, readUsage, settlePurchase, submitReview, usageSettings, useTicket } from '@pickle/events';
-import { TICKET_PRICE_DEFAULT, type TicketKind, type TicketPurchaseResponse, type TicketShopResponse, type TicketUseResponse } from '@pickle/protocol';
+import { createPurchase, grantEventTickets, publishUsage, readUsage, settlePurchase, settleStorePurchase, submitReview, usageSettings, useTicket } from '@pickle/events';
+import { TICKET_PRICE_DEFAULT, type TicketPurchaseResponse, type TicketShopResponse, type TicketUseResponse } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
@@ -42,30 +42,63 @@ export function registerUsageRoutes(app: FastifyInstance, ctx: AppContext): void
   });
 
   // 스토어 결제가 없거나 한도를 끈 서버는 404 라 앱에 구매가 없다.
-  const store = () => (usageSettings().dailyUnits > 0 ? ctx.ticketStore : null);
+  const enabled = () => usageSettings().dailyUnits > 0;
+  const appStore = (platform: unknown) => (enabled() ? ctx.appStores.find((s) => s.platform === platform) : undefined);
+  const webStore = () => (enabled() ? ctx.ticketStore : null);
   const noStore = () => new ApiError(404, 'shop_unavailable', '티켓을 살 수 없어요.');
-  const priceOf = (kind: TicketKind) => (usageSettings().ticketPrices ?? TICKET_PRICE_DEFAULT)[kind];
+  const unreadable = () => new ApiError(400, 'bad_request', '요청을 읽지 못했어요.');
+  const prices = () => usageSettings().ticketPrices ?? TICKET_PRICE_DEFAULT;
 
-  app.get('/v1/usage/shop', auth, async (_req, reply) => {
-    if (!store()) return sendError(reply, noStore());
-    return { currency: 'KRW', items: (['half', 'full'] as const).map((kind) => ({ kind, price: priceOf(kind) })) } satisfies TicketShopResponse;
+  app.get('/v1/usage/shop', auth, async (req, reply) => {
+    if (!appStore((req.query as { platform?: unknown }).platform) && !webStore()) return sendError(reply, noStore());
+    return { currency: 'KRW', items: (['half', 'full'] as const).map((kind) => ({ kind, price: prices()[kind] })) } satisfies TicketShopResponse;
   });
 
+  /**
+   * 주문을 만든다. 같은 `key` 로는 주문이 하나라 두 번 눌러도 한 번만 산다.
+   * 앱 스토어가 있으면 앱이 `productId` 로 구매 창을 열고 주문 id 를 실어 보낸다.
+   */
   app.post('/v1/usage/purchases', auth, async (req, reply) => {
-    const shop = store();
-    if (!shop) return sendError(reply, noStore());
-    const kind = (req.body as { kind?: unknown } | null)?.kind;
-    if (kind !== 'full' && kind !== 'half') return sendError(reply, new ApiError(400, 'bad_request', '요청을 읽지 못했어요.'));
+    const { kind, key, platform } = (req.body ?? {}) as { kind?: unknown; key?: unknown; platform?: unknown };
+    const inApp = appStore(platform);
+    const web = webStore();
+    if (!inApp && !web) return sendError(reply, noStore());
+    if ((kind !== 'full' && kind !== 'half') || (key !== undefined && (typeof key !== 'string' || !/^[\w-]{1,100}$/.test(key)))) return sendError(reply, unreadable());
     const userId = req.auth!.userId;
-    const price = priceOf(kind);
-    const id = await createPurchase(ctx.db, userId, kind, price);
-    const { paid, url } = await shop.checkout({ id, userId, kind, price });
+    const price = prices()[kind];
+    const order = await createPurchase(ctx.db, userId, kind, price, key ?? null);
+    if (order.kind !== kind) return sendError(reply, unreadable());
+    const { id, status } = order;
+    if (status !== 'pending') return { id, status, url: null } satisfies TicketPurchaseResponse;
+    if (inApp) return { id, status, url: null, productId: inApp.productOf(kind) } satisfies TicketPurchaseResponse;
+    // 아직 끝나지 않은 주문은 다시 시작한다. 스토어는 같은 주문 id 를 결제 하나로 본다.
+    const { paid, url } = await web!.checkout({ id, userId, kind, price });
     if (paid) await settlePurchase(ctx.db, ctx.redis, id, 'paid', new Date(ctx.now()));
     return { id, status: paid ? 'paid' : 'pending', url } satisfies TicketPurchaseResponse;
   });
 
-  /** 스토어의 결제·환불 알림. 보낸 쪽의 확인은 스토어 구현이 한다. */
+  /** 앱이 구매 창에서 받은 영수증을 확인한다. `paid`·`refunded` 면 앱이 그 구매를 끝낸다(소모). */
+  app.post('/v1/usage/purchases/receipt', auth, async (req, reply) => {
+    const { platform, receipt, productId } = (req.body ?? {}) as { platform?: unknown; receipt?: unknown; productId?: unknown };
+    const store = appStore(platform);
+    if (!store) return sendError(reply, noStore());
+    if (typeof receipt !== 'string' || !receipt || receipt.length > 4000 || (productId !== undefined && typeof productId !== 'string')) return sendError(reply, unreadable());
+    const bought = await store.check({ receipt, ...(productId ? { productId } : {}) });
+    const status = bought && (await settleStorePurchase(ctx.db, ctx.redis, bought, req.auth!.userId, prices(), new Date(ctx.now())));
+    return status ? { status } : sendError(reply, new ApiError(400, 'invalid_receipt', '결제를 확인하지 못했어요.'));
+  });
+
+  /** 스토어의 결제·환불 알림. 앱 스토어의 것은 내용을 믿지 않고 스토어에 다시 묻는다. */
   app.post('/v1/usage/purchases/notify', async (req, reply) => {
+    for (const store of ctx.appStores) {
+      const asked = store.notified(req.body);
+      if (!asked) continue;
+      for (const one of asked) {
+        const bought = await store.check(one);
+        if (bought) await settleStorePurchase(ctx.db, ctx.redis, bought, null, prices(), new Date(ctx.now()));
+      }
+      return { ok: true };
+    }
     const told = await ctx.ticketStore?.notification(req.headers, req.body);
     if (!told) return sendError(reply, noStore());
     const status = await settlePurchase(ctx.db, ctx.redis, told.orderId, told.type, new Date(ctx.now()));

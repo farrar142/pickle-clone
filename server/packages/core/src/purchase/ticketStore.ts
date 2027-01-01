@@ -33,3 +33,33 @@ export class StubTicketStore implements TicketStore {
     return { orderId, type } as const;
   }
 }
+
+export type StorePlatform = 'android' | 'ios';
+
+/** 스토어에 다시 물어 확인한 구매 하나. `ref` 는 스토어에서 그 결제를 가리키는 값이라 한 번만 센다. */
+export interface StorePurchase {
+  store: 'play' | 'appstore';
+  ref: string;
+  /** 앱이 구매 창에 실어 보낸 우리 주문 id. 환불 목록처럼 알 수 없으면 null. */
+  orderId: string | null;
+  kind: TicketKind | null;
+  state: 'paid' | 'refunded' | 'pending';
+}
+
+/** 스토어에 물어볼 거리. 안드로이드는 구매 토큰과 상품 id, 아이폰은 거래 id 다. */
+export interface StoreReceipt {
+  receipt: string;
+  productId?: string;
+  /** 환불 목록에서 확인한다. */
+  voided?: boolean;
+}
+
+/** 앱 안의 구매 창으로 파는 스토어의 서버 확인. */
+export interface AppTicketStore {
+  platform: StorePlatform;
+  productOf(kind: TicketKind): string;
+  /** 스토어에 그런 구매가 없으면 null. 스토어에 닿지 못하면 던진다. */
+  check(receipt: StoreReceipt): Promise<StorePurchase | null>;
+  /** 스토어가 보낸 알림에서 다시 확인할 것을 꺼낸다. 이 스토어의 알림이 아니면 null. 알림의 내용은 믿지 않는다. */
+  notified(body: unknown): StoreReceipt[] | null;
+}

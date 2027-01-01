@@ -533,6 +533,8 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['답을 기다리는 중', 'Waiting for a reply', '返事を待っています'],
   ['{0} 님이 친구가 되고 싶어 해요', '{0} wants to be friends', '{0}さんが友達になりたがっています'],
   ['{0} 님이 친구 요청을 수락했어요', '{0} accepted your friend request', '{0}さんが友達リクエストを承認しました'],
+  ['결제를 확인하지 못했어요.', 'We couldn’t confirm the payment.', '支払いを確認できませんでした。'],
+  ['{0} 님이 가입해서 티켓을 받았어요', '{0} joined and you got a ticket', '{0}さんが登録して、チケットを受け取りました'],
   ['오늘은 {0} 님의 생일이에요', "Today is {0}'s birthday", '今日は{0}さんの誕生日です'],
   ['{0}님 피클과 대화를 시작했어요', 'A conversation with {0}’s pickle has started', '{0}さんのピクルとの会話が始まりました'],
   ['{0}님 일로 확인이 필요해요', 'Please check something about {0}', '{0}さんの件で確認が必要です'],
