@@ -39,6 +39,8 @@ import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.invite_card_title
 import app.pickleclone.ui.resources.invite_copy_link
 import app.pickleclone.ui.resources.invite_message
+import app.pickleclone.ui.resources.invite_kakao
+import app.pickleclone.ui.resources.invite_line
 import app.pickleclone.ui.resources.invite_messenger
 import app.pickleclone.ui.resources.invite_sms
 import app.pickleclone.ui.resources.error_save_failed
@@ -134,6 +136,13 @@ private fun InviteShare(out: ShareOut, url: String, modifier: Modifier) {
             QrImage(url, title)
         }
         FlowRow(Modifier.padding(top = PickleTheme.spacing.sm), horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+            for (app in out.apps) {
+                val name = when (app) {
+                    InviteApp.KakaoTalk -> Res.string.invite_kakao
+                    InviteApp.Line -> Res.string.invite_line
+                }
+                PickleButton(stringResource(name), { out.send(app, message) }, kind = ButtonKind.Outline)
+            }
             PickleButton(stringResource(Res.string.invite_messenger), {
                 scope.launch {
                     val card = try {
