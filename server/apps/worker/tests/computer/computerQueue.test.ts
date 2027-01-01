@@ -55,7 +55,8 @@ describe('컴퓨터 칸', () => {
     const t = await seedTask(e, userId);
     await e.t.db.update(users).set({ suspendedAt: new Date() }).where(eq(users.id, userId));
     await e.queues.computerQueue.enqueue(t.taskId, userId);
-    await until(async () => (await status(t.taskId)) === 'failed');
+    await until(() => started.some((j) => j.taskId === t.taskId) && activeByUser.get(userId) === 0);
+    expect(await status(t.taskId)).toBe('failed');
     expect(await e.t.db.select().from(taskSteps).where(eq(taskSteps.taskId, t.taskId))).toEqual([]);
   });
 
