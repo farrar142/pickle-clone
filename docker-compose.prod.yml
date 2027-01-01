@@ -69,6 +69,7 @@ services:
       MINIO_ENDPOINT: minio:9000
       # 첨부를 받기 전 객체 저장소 볼륨의 남은 디스크를 잰다(명세 15 §3.2).
       ATTACHMENT_DISK_PATH: /minio-data
+      PICKLE_KEYS_DIR: /var/lib/pickle-keys
       # 값이 있는지만 본다(`GET /v1/features` 의 documents).
       EXTRACTOR_URL: http://extractor:8096
       LAUNCHER_URL: http://launcher:8090
@@ -85,6 +86,7 @@ services:
       DEV_VOICE_ALLOW: ""
     volumes:
       - miniodata:/minio-data:ro
+      - appkeys:/var/lib/pickle-keys
       - ${MCP_SERVERS_FILE:-/dev/null}:/etc/pickle/mcp-servers.json:ro
     depends_on:
       db:
@@ -116,6 +118,7 @@ services:
       - path: .env.stub
         required: false
     environment:
+      PICKLE_KEYS_DIR: /var/lib/pickle-keys
       DB_HOST: db
       DB_PORT: "5432"
       MINIO_ENDPOINT: minio:9000
@@ -135,6 +138,7 @@ services:
       PHONE_STUB_TOKEN: ""
       DEV_VOICE_ALLOW: ""
     volumes:
+      - appkeys:/var/lib/pickle-keys
       - ${MCP_SERVERS_FILE:-/dev/null}:/etc/pickle/mcp-servers.json:ro
     depends_on:
       db:
@@ -387,6 +391,7 @@ networks:
         - subnet: ${FETCHER_SUBNET:-10.241.1.0/24}
 
 volumes:
+  appkeys:
   pgdata:
   redisdata:
   miniodata:

@@ -139,6 +139,9 @@ const progressSender = setInterval(() => void reconcileTaskProgress({ db: handle
 const peerSweeper = setInterval(() => void workers.sweepPeer().catch((e) => console.error('[worker] 용건 정리 실패', e)), 60_000);
 peerSweeper.unref();
 
+const birthdaySweeper = setInterval(() => void workers.sweepBirthdays().catch((e) => console.error('[worker] 생일 알림 실패', (e as Error).name)), 10 * 60_000);
+birthdaySweeper.unref();
+
 // 시험 시계(DEV_CLOCK_ALLOW)를 켠 곳은 당긴 예약을 바로 집게 간격을 줄일 수 있다.
 const sweepMs = (process.env.DEV_CLOCK_ALLOW === '1' && Number(process.env.FEATURE_SWEEP_MS)) || 30_000;
 const featureSweeper = setInterval(() => void workers.sweepFeatures(), sweepMs);

@@ -2,8 +2,8 @@
 import { randomInt } from 'node:crypto';
 import { and, asc, count, desc, eq, inArray, isNull, ne, notExists, or, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { blocks, contactGroupMembers, contactGroups, contacts, invites, neverItems, peerErrands, peerMessages, pickles, users, type DbExecutor } from '@pickle/db';
-import { addBuiltinNever, isBuiltinNever, neverList, contactNeverList, answerPhonebookAsk, bumpShareVersion, forgetUnlinked, linkedPhonebook, lockPhonebook, phonebookAsks, publishEnvelope, unlinkPeer, isGone, lockPeerPair, onConnected, onDisconnected, peerAlias, publishEvent, runPeer, type ContactFinder, declineFriendRequest, noteDirectAdd, pendingFriendRequests, type FriendNotice, type PeerWork } from '@pickle/events';
+import { blocks, contactGroupMembers, contactGroups, contacts, dismissedSuggestions, friendRequests, invites, neverItems, peerErrands, peerMessages, pickles, users, type DbExecutor } from '@pickle/db';
+import { addBuiltinNever, isBuiltinNever, neverList, contactNeverList, answerPhonebookAsk, bumpShareVersion, forgetUnlinked, linkedPhonebook, lockPhonebook, phonebookAsks, publishEnvelope, unlinkPeer, isGone, lockPeerPair, onConnected, onDisconnected, peerAlias, publishEvent, runPeer, type ContactFinder, declineFriendRequest, noteDirectAdd, pendingFriendRequests, type FriendNotice, type PeerWork, friendBirthdays, friendSuggestions } from '@pickle/events';
 import { DELETED_USER_NAME,
   CONTACT_LEVELS,
   GROUPS_MAX,
@@ -14,8 +14,11 @@ import { DELETED_USER_NAME,
   type ContactLevel,
   type ContactsResponse,
   type FriendRequestDto,
+  type FriendBirthdayDto,
+  type FriendSuggestionDto,
   type InboxItemDto,
   type NeverItemDto,
+  localDay,
   localeOf,
   localize,
 } from '@pickle/protocol';
@@ -222,7 +225,8 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
       .where(eq(contacts.userId, userId))
       .orderBy(asc(contacts.alias), asc(contacts.id));
     const looks = await looksFor(userId, found.map((r) => r.peerId));
-    const rows = found.map(({ peerId, deletedAt, ...r }) => ({ ...r, ...(deletedAt ? { alias: localize(localeOf(req.headers['accept-language']), DELETED_USER_NAME) } : {}), ...(looks.get(peerId) ? { look: looks.get(peerId)! } : {}) }));
+    const states = await notFriends(userId, found.map((r) => r.peerId));
+    const rows = found.map(({ peerId, deletedAt, ...r }) => ({ ...r, ...(!deletedAt && states.has(peerId) ? { friend: states.get(peerId)! } : {}), ...(deletedAt ? { alias: localize(localeOf(req.headers['accept-language']), DELETED_USER_NAME) } : {}), ...(looks.get(peerId) ? { look: looks.get(peerId)! } : {}) }));
     const inboxCount = (await inbox(userId)).length;
     if (!identity) return { contacts: rows, inboxCount };
     const linked = await linkedPhonebook(db, identity.secret, userId);
@@ -312,6 +316,77 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
       req.log.error({ error: (e as Error).name }, '친구 알림을 맡기지 못함'),
     );
   }
+
+  /**
+   * 아직 친구가 아닌 상대. 내가 보낸 요청이 남아 있으면 `pending` 이다(거절과 차단도 같다).
+   * 상대의 차단은 보지 않는다 — 봐서 달라지면 차단이 드러난다.
+   */
+  async function notFriends(userId: string, peerIds: string[]): Promise<Map<string, 'pending' | 'none'>> {
+    if (!peerIds.length) return new Map();
+    const back = await db.select({ id: contacts.userId }).from(contacts).where(and(eq(contacts.peerUserId, userId), inArray(contacts.userId, peerIds)));
+    const asked = await db
+      .select({ id: friendRequests.toUserId })
+      .from(friendRequests)
+      .where(and(eq(friendRequests.fromUserId, userId), inArray(friendRequests.toUserId, peerIds), ne(friendRequests.state, 'accepted')));
+    const friends = new Set(back.map((r) => r.id));
+    const waiting = new Set(asked.map((r) => r.id));
+    return new Map(peerIds.filter((id) => !friends.has(id)).map((id) => [id, waiting.has(id) ? 'pending' : 'none']));
+  }
+
+  // 「친구 추가」: 내 연락처에는 있는데 친구가 아닌 상대에게 다시 요청한다.
+  route('POST', '/v1/contacts/:id/request', async (req, reply, userId) => {
+    const id = uuid((req.params as { id: string }).id);
+    const [found] = await db.select({ peerId: contacts.peerUserId, alias: contacts.alias }).from(contacts).where(and(eq(contacts.id, id), eq(contacts.userId, userId)));
+    if (!found) throw notFound();
+    const { notice } = await runPeer(ctx.peer, async (w) => {
+      await lockPeerPair(w.tx, userId, found.peerId);
+      return addDirect(w, { userId, peerId: found.peerId, alias: found.alias, groups: [] });
+    });
+    announce(req, notice);
+    return reply.status(204).send();
+  });
+
+  route('GET', '/v1/friends/birthdays', async (_req, _reply, userId) => {
+    const [me] = await db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId));
+    const items: FriendBirthdayDto[] = await friendBirthdays(db, userId, localDay(ctx.now(), me!.timezone));
+    return { items };
+  });
+
+  route('GET', '/v1/friends/suggestions', async (_req, _reply, userId) => {
+    const found = await friendSuggestions(db, userId);
+    const looks = await looksFor(userId, found.map((r) => r.userId));
+    const items: FriendSuggestionDto[] = found.map((r) => ({
+      id: r.userId,
+      name: peerAlias(r.name, r.contactId ?? r.userId.toUpperCase()),
+      mutual: r.mutual,
+      ...(looks.get(r.userId) ? { look: looks.get(r.userId)! } : {}),
+    }));
+    return { items };
+  });
+
+  /** 지금도 추천에 있는 사람만 넣거나 넘길 수 있다. */
+  async function suggested(userId: string, raw: unknown): Promise<string> {
+    const peerId = uuid(raw);
+    if (!(await friendSuggestions(db, userId)).some((r) => r.userId === peerId)) throw notFound();
+    return peerId;
+  }
+
+  route('POST', '/v1/friends/suggestions/:id/add', async (req, reply, userId) => {
+    const peerId = await suggested(userId, (req.params as { id: string }).id);
+    const { contact, notice } = await runPeer(ctx.peer, async (w) => {
+      await lockPeerPair(w.tx, userId, peerId);
+      return addDirect(w, { userId, peerId, alias: await peerName(w.tx, peerId), groups: [] });
+    });
+    announce(req, notice);
+    if (config.sms) await ctx.phonebookQueue.add('match', { owner: userId });
+    return reply.status(201).send(contact);
+  });
+
+  route('DELETE', '/v1/friends/suggestions/:id', async (req, reply, userId) => {
+    const peerId = await suggested(userId, (req.params as { id: string }).id);
+    await db.insert(dismissedSuggestions).values({ userId, peerUserId: peerId }).onConflictDoNothing();
+    return reply.status(204).send();
+  });
 
   route('GET', '/v1/friend-requests', async (_req, _reply, userId) => {
     const pending = await pendingFriendRequests(db, userId);

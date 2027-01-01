@@ -1,6 +1,6 @@
 import { and, eq, isNull, lt, or } from 'drizzle-orm';
 import { contacts, pickles, users, vaultKeys, type Db } from '@pickle/db';
-import { isGone, peerAlias, pendingFriendRequests, transferTakenAt } from '@pickle/events';
+import { birthdaysDue, isGone, peerAlias, pendingFriendRequests, transferTakenAt } from '@pickle/events';
 import type { NoticeJob } from '@pickle/queues';
 import type { Redis } from 'ioredis';
 import type { PushSender } from '@pickle/core/notify/push.js';
@@ -20,12 +20,30 @@ export async function runNoticeJob(o: { db: Db; redis: Redis; push?: PushSender 
     .where(and(eq(vaultKeys.userId, job.userId), eq(vaultKeys.keyId, job.keyId), or(isNull(vaultKeys.takenAt), lt(vaultKeys.takenAt, takenAt))));
 }
 
+/** 이미 알린 생일을 적어 두는 시간. 하루가 지나면 다시 걸리지 않는다. */
+const BIRTHDAY_SENT_S = 3 * 24 * 60 * 60;
+
+/** 오늘 생일인 친구를 한 번씩 알린다(명세 21 §16.16). */
+export async function sweepBirthdays(o: { db: Db; redis: Redis; push?: PushSender }, now: Date): Promise<void> {
+  for (const due of await birthdaysDue(o.db, now)) {
+    const key = `birthday:${due.userId}:${due.peerId}:${due.year}`;
+    if (!(await o.redis.set(key, '1', 'EX', BIRTHDAY_SENT_S, 'NX'))) continue;
+    try {
+      await friendNotice(o, { kind: 'friend', what: 'birthday', userId: due.userId, peerId: due.peerId });
+    } catch (e) {
+      // 다음 정리에서 다시 보낸다.
+      await o.redis.del(key);
+      throw e;
+    }
+  }
+}
+
 /** 「새 친구 요청」·「친구 요청 수락됨」(명세 21 §6). 설정과 지금도 알릴 일인지는 보내는 때에 본다. */
 async function friendNotice(o: { db: Db; push?: PushSender }, job: Extract<NoticeJob, { kind: 'friend' }>): Promise<void> {
   const { db } = o;
   const request = job.what === 'request';
   const [me] = await db.select({ request: users.notifyFriendRequest, accept: users.notifyFriendAccept }).from(users).where(eq(users.id, job.userId));
-  if (!me || !(request ? me.request : me.accept) || (await isGone(db, job.peerId))) return;
+  if (!me || (job.what !== 'birthday' && !(request ? me.request : me.accept)) || (await isGone(db, job.peerId))) return;
   // 수락은 내가 그 사람을 부르는 별명으로, 요청은 상대의 이름에 별명 규칙을 걸어 부른다.
   const [mine] = await db.select({ alias: contacts.alias }).from(contacts).where(and(eq(contacts.userId, job.userId), eq(contacts.peerUserId, job.peerId)));
   if (request ? !(await pendingFriendRequests(db, job.userId)).some((r) => r.fromUserId === job.peerId) : !mine) return;
@@ -33,6 +51,10 @@ async function friendNotice(o: { db: Db; push?: PushSender }, job: Extract<Notic
   if (!name) {
     const [peer] = await db.select({ name: users.name, contactId: pickles.contactId }).from(users).leftJoin(pickles, eq(pickles.userId, users.id)).where(eq(users.id, job.peerId));
     name = peerAlias(peer?.name ?? null, peer?.contactId ?? job.peerId.toUpperCase());
+  }
+  if (job.what === 'birthday') {
+    await o.push?.sendNotice?.(job.userId, { type: 'friend_birthday', title: `오늘은 ${name} 님의 생일이에요` });
+    return;
   }
   await o.push?.sendNotice?.(
     job.userId,

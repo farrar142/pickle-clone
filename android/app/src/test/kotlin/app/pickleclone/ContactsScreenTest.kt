@@ -1,5 +1,11 @@
 package app.pickleclone
 
+import android.app.Application
+import android.content.ClipboardManager
+import android.content.Intent
+import org.junit.Assert.assertNull
+import org.robolectric.Shadows.shadowOf
+import androidx.test.core.app.ApplicationProvider
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.performSemanticsAction
@@ -32,6 +38,8 @@ import app.pickleclone.protocol.ContactLookup
 import app.pickleclone.protocol.Contacts
 import app.pickleclone.protocol.ContactsService
 import app.pickleclone.protocol.FriendRequest
+import app.pickleclone.protocol.FriendBirthday
+import app.pickleclone.protocol.FriendSuggestion
 import app.pickleclone.protocol.CreatedInviteLink
 import app.pickleclone.protocol.InviteLink
 import app.pickleclone.protocol.InviteLinks
@@ -110,7 +118,16 @@ internal class FakeContacts(var list: List<Contact> = emptyList(), val missing: 
     override suspend fun answerAsk(id: String, accept: Boolean) = done("ask $id $accept").also { asks = asks.filterNot { it.id == id } }
     var requests = emptyList<FriendRequest>()
     override suspend fun friendRequests() = read(requests)
-    override suspend fun answerFriendRequest(id: String, accept: Boolean) = done("friend $id $accept").also { requests = requests.filterNot { it.id == id } }
+    var accepted: Contact? = null
+    override suspend fun answerFriendRequest(id: String, accept: Boolean): ApiResult<Contact?> =
+        ApiResult.Ok(accepted.takeIf { accept }).also { calls += "friend $id $accept"; requests = requests.filterNot { it.id == id } }
+    override suspend fun requestFriend(id: String) = done("request $id").also { list = list.map { if (it.id == id) it.copy(friend = "pending") else it } }
+    var birthdayList = emptyList<FriendBirthday>()
+    override suspend fun birthdays() = read(birthdayList)
+    var suggested = emptyList<FriendSuggestion>()
+    override suspend fun suggestions() = read(suggested)
+    override suspend fun addSuggestion(id: String) = done("suggestion add $id").also { suggested = suggested.filterNot { it.id == id } }
+    override suspend fun dismissSuggestion(id: String) = done("suggestion skip $id").also { suggested = suggested.filterNot { it.id == id } }
     override suspend fun setInviteLevel(level: String) = ApiResult.Ok(SharingDefaults(level)).also { inviteLevel = level; calls += "invite level $level" }
 }
 
@@ -204,6 +221,69 @@ class ContactsScreenTest {
     }
 
     @Test
+    fun 친구가_아닌_상대는_안내와_친구_추가를_보이고_보내면_기다리는_중이_된다() {
+        val service = FakeContacts(listOf(Contact("c1", "민수", "stranger", friend = "none")))
+        show(service)
+        rule.tab("연락처")
+        rule.onNodeWithText("친구가 아니에요", substring = true).assertExists()
+        tap("민수")
+        tap("친구 추가")
+        rule.waitForIdle()
+        rule.onNodeWithText("친구 요청을 보내고 기다리는 중이에요").assertExists()
+        rule.onNodeWithText("친구 추가").assertDoesNotExist()
+        assertEquals(listOf("request c1"), service.calls)
+        back()
+        rule.onNodeWithText("기다리는 중", substring = true).assertExists()
+    }
+
+    @Test
+    fun 친구_요청을_수락하면_그_자리에서_부탁하기가_나온다() {
+        val service = FakeContacts()
+        service.requests = listOf(FriendRequest("r1", "지은"))
+        service.accepted = Contact("c9", "지은", "stranger")
+        show(service)
+        rule.tab("연락처")
+        tap("수락")
+        rule.waitForIdle()
+        rule.onNodeWithText("지은 님과 친구가 됐어요").assertExists()
+        rule.onNodeWithText("부탁하기", substring = true).assertExists()
+    }
+
+    @Test
+    fun 친구_생일을_목록으로_본다() {
+        val service = FakeContacts(listOf(Contact("c1", "민수", "stranger")))
+        service.birthdayList = listOf(FriendBirthday("c1", "민수", 3, 14))
+        show(service)
+        rule.tab("연락처")
+        tap("친구 생일")
+        rule.waitForIdle()
+        rule.onNodeWithText("3월 14일", substring = true).assertExists()
+    }
+
+    @Test
+    fun 추천_친구는_추가하거나_넘긴다() {
+        val service = FakeContacts(listOf(Contact("c1", "민수", "stranger")))
+        service.suggested = listOf(FriendSuggestion("u1", "하늘", 2), FriendSuggestion("u2", "보라", 1))
+        show(service)
+        rule.tab("연락처")
+        rule.onNodeWithText("함께 아는 친구 2명").assertExists()
+        rule.onAllNodesWithText("넘기기")[0].performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("하늘").assertDoesNotExist()
+        rule.onAllNodesWithText("친구 추가")[0].performScrollTo().performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("suggestion skip u1", "suggestion add u2"), service.calls)
+    }
+
+    @Test
+    fun 연락처가_없으면_친구가_되면_좋은_점을_안내한다() {
+        show(FakeContacts())
+        rule.tab("연락처")
+        rule.onNodeWithText("친구가 되면").assertExists()
+        rule.onNodeWithText("친구 생일을 챙길 수 있어요").assertExists()
+    }
+
+    @Test
     fun 빈_상대_ID_칸에_안내_글이_있다() {
         show(FakeContacts())
         rule.tab("연락처")
@@ -237,9 +317,23 @@ class ContactsScreenTest {
         rule.onNodeWithText("초대 링크 만들기").performScrollTo().performClick()
         rule.onNodeWithText("남은 초대 4").assertExists()
         tap("초대 링크 만들기")
-        rule.onNodeWithText("다시 공유").assertExists()
-        rule.onNodeWithText("복사").assertExists()
-        tap("취소")
+        rule.onNodeWithText("피클에서 친구해요").assertExists()
+        val link = "https://pickle.example.test/join/AAAABBBBCCCC"
+        val app = shadowOf(ApplicationProvider.getApplicationContext<Application>())
+        // 만들기만 해서는 아무 데도 보내지 않는다.
+        assertNull(app.nextStartedActivity)
+        rule.onNodeWithText("메신저").performScrollTo().performClick()
+        rule.waitForIdle()
+        val shared = app.nextStartedActivity.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)!!
+        assertEquals("피클에서 친구해요 $link", shared.getStringExtra(Intent.EXTRA_TEXT))
+        rule.onNodeWithText("문자").performScrollTo().performClick()
+        val sms = app.nextStartedActivity
+        assertEquals("smsto:", sms.data.toString())
+        assertEquals("피클에서 친구해요 $link", sms.getStringExtra("sms_body"))
+        rule.onNodeWithText("링크 복사").performScrollTo().performClick()
+        val clipboard = ApplicationProvider.getApplicationContext<Application>().getSystemService(ClipboardManager::class.java)
+        assertEquals(link, clipboard.primaryClip!!.getItemAt(0).text.toString())
+        rule.onNodeWithText("취소").performScrollTo().performClick()
         assertEquals(listOf("invite", "revoke i1"), service.calls)
     }
 
@@ -414,12 +508,12 @@ class ContactsScreenTest {
 
     @Test
     fun 초대를_만들_수_없으면_까닭을_보이고_버튼을_끈다() {
-        val service = FakeContacts().apply { inviteBlocked = "invite_too_new" }
+        val service = FakeContacts().apply { inviteBlocked = "invite_limit" }
         show(service)
         rule.tab("연락처")
         tap("연락처 추가")
         rule.onNodeWithText("초대 링크 만들기").performScrollTo().performClick()
-        rule.onNodeWithText("초대 링크로 가입하면 30일 뒤부터 만들 수 있어요").assertExists()
+        rule.onNodeWithText("초대 링크를 더 만들 수 없어요").assertExists()
         rule.onNodeWithText("초대 링크 만들기").assertIsNotEnabled()
     }
 

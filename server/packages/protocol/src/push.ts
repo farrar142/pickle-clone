@@ -5,6 +5,7 @@ export type NoticePushData =
   // 새 친구 요청·요청 수락(명세 21 §6). 누르면 연락처 화면이다. 지난 앱은 버린다.
   | { type: 'friend_request'; title: string }
   | { type: 'friend_accept'; title: string }
+  | { type: 'friend_birthday'; title: string }
   | { type: 'briefing'; title: string }
   | { type: 'schedule'; scheduleId: string; title: string }
   | { type: 'connection'; connectionId: string; title: string }

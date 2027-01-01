@@ -97,14 +97,12 @@ describe('초대 링크', () => {
     }
   });
 
-  it('링크로 가입한 계정은 30일 뒤부터 만든다', async () => {
+  it('링크로 가입한 계정도 바로 만든다', async () => {
     const a = await member();
     const made = (await create(a)).json() as CreatedInviteLink;
     const b = await member();
     await consumeInvite(h.t.db, await inviteId(made.code), b.id, new Date(h.clock.now));
-    expect((await create(b)).statusCode).toBe(403);
-    expect(await list(b)).toMatchObject({ remaining: 0, blockedReason: 'invite_too_new' });
-    h.clock.now += 30 * DAY;
+    expect(await list(b)).toMatchObject({ remaining: 5, blockedReason: null });
     expect((await create(b)).statusCode).toBe(201);
   });
 

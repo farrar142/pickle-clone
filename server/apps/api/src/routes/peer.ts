@@ -88,7 +88,9 @@ export function registerPeerRoutes(app: FastifyInstance, ctx: AppContext): void 
     // 응답자가 끝내면 요청자에게 결과 알림이 간다. 요청자가 끝낼 때는 승인해 둔 약속이 깨지는 상대에게만 간다(worker 의 syncPeerCards).
     const last = proposals.at(-1);
     const stopNotifies = !mine || (last?.kind === 'appointment' && last.status === 'open' && last.responderAnswer === 'approve');
+    const [known] = await db.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.userId, userId), eq(contacts.peerUserId, mine ? e.responderId : e.requesterId)));
     const out: ErrandDetailDto = {
+      ...(known ? { contactId: known.id } : {}),
       ...(e.state === 'closed' ? {} : { stopNotifies }),
       ...(await summary(e, userId, localeOf(req.headers['accept-language']))),
       contactName: await peerNameOf(db, userId, mine ? e.responderId : e.requesterId),

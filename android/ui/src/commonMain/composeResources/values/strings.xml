@@ -220,9 +220,7 @@
     <string name="invite_link_remaining">남은 초대 %1$d</string>
     <string name="invite_link_until">%1$s까지</string>
     <string name="invite_link_revoke">취소</string>
-    <string name="invite_link_too_new">초대 링크로 가입하면 30일 뒤부터 만들 수 있어요</string>
     <string name="invite_link_limit">초대 링크를 더 만들 수 없어요</string>
-    <string name="invite_link_share_again">다시 공유</string>
     <string name="invite_link_failed">초대 링크를 만들지 못했어요</string>
     <string name="contact_scan">QR 찍기</string>
     <string name="contact_scan_unavailable">%1$s. 상대의 ID 를 넣어 주세요</string>

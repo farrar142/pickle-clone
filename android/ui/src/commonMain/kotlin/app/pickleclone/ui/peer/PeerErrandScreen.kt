@@ -67,6 +67,9 @@ import app.pickleclone.ui.resources.peer_closed_expired
 import app.pickleclone.ui.resources.peer_closed_failed
 import app.pickleclone.ui.resources.peer_closed_limit
 import app.pickleclone.ui.resources.peer_dismiss
+import app.pickleclone.ui.resources.peer_block
+import app.pickleclone.ui.resources.peer_block_message
+import app.pickleclone.ui.resources.peer_block_title
 import app.pickleclone.ui.resources.peer_keep
 import app.pickleclone.ui.resources.peer_mine
 import app.pickleclone.ui.resources.peer_of
@@ -108,6 +111,8 @@ fun PeerErrandScreen(talk: PeerTalk, errandId: String, onBack: () -> Unit) {
     var rejecting by remember { mutableStateOf<PeerProposal?>(null) }
     var cancelling by remember { mutableStateOf<PeerProposal?>(null) }
     var stopping by remember { mutableStateOf(false) }
+    var blocking by remember { mutableStateOf(false) }
+    var profile by rememberSaveable(errandId) { mutableStateOf(false) }
     LaunchedEffect(errand != null) {
         if (errand != null && asking == null) asking = errand.question != null
     }
@@ -133,6 +138,17 @@ fun PeerErrandScreen(talk: PeerTalk, errandId: String, onBack: () -> Unit) {
         PeerPage("", onBack) { LoadingOrFailed(loaded.failure, loaded.reload) }
         return
     }
+    // 위의 이름을 누르면 연락처면 프로필(차단이 있다)로, 아니면 차단할지 묻는다.
+    val contacts = LocalContacts.current
+    val contactId = errand.contactId.takeIf { contacts != null }
+    if (profile && contactId != null) {
+        BackHandler { profile = false }
+        ContactDetail(contacts!!, contactId, onErrand = null, onBack = { profile = false }, onRemoved = {
+            profile = false
+            onBack()
+        })
+        return
+    }
     val question = errand.question
     if (asking == true && question != null) {
         BackHandler { asking = false }
@@ -148,6 +164,7 @@ fun PeerErrandScreen(talk: PeerTalk, errandId: String, onBack: () -> Unit) {
                     PickleButton(stringResource(Res.string.peer_stop), { stopping = true }, kind = ButtonKind.TextDanger, enabled = !busy)
                 }
             },
+            onTitle = { if (contactId != null) profile = true else blocking = true },
         ) {
             Conversation(
                 errand,
@@ -202,6 +219,23 @@ fun PeerErrandScreen(talk: PeerTalk, errandId: String, onBack: () -> Unit) {
             onConfirm = {
                 stopping = false
                 run { talk.cancelErrand(errand.id) }
+            },
+        )
+    }
+    if (blocking) {
+        PickleConfirmDialog(
+            title = stringResource(Res.string.peer_block_title, errand.contactName),
+            message = stringResource(Res.string.peer_block_message),
+            confirm = stringResource(Res.string.peer_block),
+            dismiss = stringResource(Res.string.peer_dismiss),
+            danger = true,
+            onDismiss = { blocking = false },
+            onConfirm = {
+                blocking = false
+                scope.launch {
+                    failure = talk.blockFromInbox(errandId).failure()
+                    if (failure == null) onBack()
+                }
             },
         )
     }

@@ -220,9 +220,7 @@
     <string name="invite_link_remaining">残りの招待 %1$d</string>
     <string name="invite_link_until">%1$sまで</string>
     <string name="invite_link_revoke">取り消し</string>
-    <string name="invite_link_too_new">招待リンクで登録した場合、30日後から作成できます</string>
     <string name="invite_link_limit">招待リンクはこれ以上作れません</string>
-    <string name="invite_link_share_again">もう一度共有</string>
     <string name="invite_link_failed">招待リンクを作れませんでした</string>
     <string name="contact_scan">QRを読み取る</string>
     <string name="contact_scan_unavailable">%1$s。相手のIDを入力してください</string>

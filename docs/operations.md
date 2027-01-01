@@ -172,11 +172,11 @@ Testing 인 동안 사용자가 「액세스 차단됨」을 보면 그 구글 �
 
 ## 번호 연락처
 
-`.env`: `PHONEBOOK_KEY=$(openssl rand -hex 32)`. 비우면 번호 연락처를 끈다. 바꾸면 저장한 연락처를 읽지 못하므로 DB 와 함께 백업한다.
+`.env`: `PHONEBOOK_KEY=$(openssl rand -hex 32)`. 비우면 첫 기동 때 만들어 `appkeys` 볼륨의 `phonebook.key` 에 둔다. 바꾸거나 잃으면 저장한 연락처를 읽지 못하므로 DB 와 함께 백업한다.
 
 ## 번호 인증
 
-`SMS_PROVIDER` 와 `PHONEBOOK_KEY` 가 둘 다 있으면 켠다. 비우면 끈다.
+`SMS_PROVIDER` 가 있으면 켠다(연락처 해시 키는 위 「번호 연락처」). 비우면 끈다.
 
 ### 스텁
 
