@@ -1010,6 +1010,7 @@ flowchart TD
 | `TMAP_APP_KEY` | 국내 길 찾기를 끈다 | TMAP 앱 키 | §16.37 |
 | `FILE_SCANNER_PROVIDER` | 검사하지 않는다 | 첨부 파일 검사 업체 | §16.5 |
 | `FINANCE_PROVIDER` | 끄고 화면에도 없다 | 금융 계좌 읽기 업체 | §16.36 |
+| `WALLET_PROVIDER` | 끄고 화면에도 없다 | 외부 간편결제 업체 | §9 |
 | `USAGE_DAILY_UNITS` | 10000000 (`0` 은 끈다) | 하루 사용량 한도 | §3 |
 | `USAGE_MODEL_WEIGHTS` | `haiku=1,sonnet=3,opus=5` | 모델 가중치 | §3 |
 | `USAGE_CALL_MINUTE_UNITS` | 50000 | 앱 안 통화 1분의 양 | §3 |

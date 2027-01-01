@@ -1,3 +1,5 @@
+import type { Redis } from 'ioredis';
+
 /** 외부 간편결제(명세 21 §9). 카드는 그 서비스가 갖고 있고 번호는 서버에 오지 않는다. 구현이 없으면 화면에 내놓지 않는다. */
 export interface PaymentWallet {
   /** 화면에 보이는 서비스 이름. */
@@ -78,4 +80,28 @@ export class StubPaymentWallet implements PaymentWallet {
     this.answered.set(key, this.answer);
     return this.answer;
   }
+}
+
+/** 시험·개발용(환경값). 연결을 Redis 에 두어 API 가 연결한 것을 worker 가 본다. */
+function redisStubWallet(redis: Redis): PaymentWallet {
+  const key = 'wallet:stub:connected';
+  const connected = async (userId: string) => (await redis.sismember(key, userId)) === 1;
+  return {
+    name: 'Stub Pay',
+    status: async (userId) => ({ connected: await connected(userId) }),
+    connect: async (userId) => {
+      await redis.sadd(key, userId);
+      return { url: null };
+    },
+    approve: async (userId) => ((await connected(userId)) ? 'approved' : 'not_connected'),
+  };
+}
+
+/** 환경값의 이름마다 하나. 업체를 더하면 여기에 이름을 더한다. */
+const PROVIDERS: Record<string, (env: NodeJS.ProcessEnv, redis: Redis) => PaymentWallet> = { stub: (_, redis) => redisStubWallet(redis) };
+
+/** `WALLET_PROVIDER` 가 없거나 모르는 이름이면 undefined 이고, 간편결제는 보이지 않는다. */
+export function walletProvider(env: NodeJS.ProcessEnv, redis: Redis): PaymentWallet | undefined {
+  const name = env.WALLET_PROVIDER?.trim() ?? '';
+  return Object.hasOwn(PROVIDERS, name) ? PROVIDERS[name]!(env, redis) : undefined;
 }

@@ -136,7 +136,7 @@ export interface AppDeps {
   deletionLedger?: ObjectStore;
   /** 없으면(`VAULT_GATE_URL` 없는 배포) `/v1/vault/*` 는 404. */
   vault?: VaultAdapters;
-  /** 외부 간편결제. 실제 구현이 없어 배포는 넣지 않는다. 없으면 `/v1/wallet` 은 404. */
+  /** 외부 간편결제. `WALLET_PROVIDER` 의 구현이다. 없으면 `/v1/wallet` 은 404. */
   wallet?: PaymentWallet;
   /** 티켓 단건 결제의 스토어. 실제 구현이 없어 배포는 넣지 않는다. 없으면 구매가 보이지 않는다. */
   ticketStore?: TicketStore;

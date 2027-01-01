@@ -48,6 +48,7 @@ import { guardedFetch } from '@pickle/core/mcp/fetch.js';
 import { findUserServer, isUserServerId, userServerConfig } from '@pickle/core/mcp/userServers.js';
 import { mcpSettings } from '@pickle/core/mcp/tools.js';
 import { financeProvider } from '@pickle/core/connect/finance/index.js';
+import { walletProvider } from '@pickle/core/purchase/wallet.js';
 import { peerFinance } from '@pickle/core/connect/finance/peer.js';
 import { revokeFinance } from '@pickle/core/connect/finance/token.js';
 import { listedServers } from '@pickle/core/mcp/listed.js';
@@ -109,6 +110,7 @@ const pc = pcDirectory ? { directory: pcDirectory } : undefined;
 const connect = loadConnectSettings(process.env);
 // 금융 계좌는 업체를 고른 배포에만(명세 21 §16.36).
 const finance = financeProvider(process.env);
+const wallet = walletProvider(process.env, redis);
 const calls = loadCallSettings(process.env);
 if (calls.phoneInvalid.length > 0) console.warn(`[phone] 회선 값이 빠졌거나 틀려 전화를 끕니다: ${calls.phoneInvalid.join(', ')}`);
 // 자동화는 연결과 같은 배포에만 올린다. 끈 채로도 올려야 안 끝난 실행을 닫는다(명세 11 §14).
@@ -122,6 +124,7 @@ const features: Features = { list: featureList, deps: { db: handle.db, redis, no
 const workers = startWorkers({
   db: handle.db,
   redis,
+  ...(wallet ? { wallet } : {}),
   chatConcurrency: config.chatConcurrency,
   push,
   features,
