@@ -5,6 +5,7 @@ import app.pickleclone.protocol.ConnectionState
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.drop
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.Lifecycle
 import app.pickleclone.interpreter.LocalFileKind
 import kotlinx.coroutines.launch
@@ -65,6 +66,7 @@ import app.pickleclone.ui.peer.ContactsUi
 import app.pickleclone.ui.peer.LocalContacts
 import app.pickleclone.ui.proactive.ConnectOverlay
 import app.pickleclone.ui.proactive.LocalPhoneCalendar
+import app.pickleclone.ui.proactive.LocalPhoneData
 import app.pickleclone.ui.proactive.LocalProactive
 import app.pickleclone.ui.proactive.ProactiveUi
 import app.pickleclone.vault.Vault
@@ -76,6 +78,13 @@ const val TERMS_VERSION = "2026-12-21"
 fun PickleRoot(controller: AppController, notifier: Notifier, vault: Vault? = null, contacts: ContactsUi? = null, onLeaveApp: () -> Unit = rememberLeaveApp(), calls: CallEntry? = null, pcs: PcUi? = null, lock: AppLock? = null, review: StoreReview? = null, passkeys: Passkeys? = null) =
     SideSafeArea {
         val screen by controller.screen.collectAsState()
+        // 피클 사용 시간은 앞에 켜 둔 동안만 센다.
+        controller.phoneDataUi?.let { data ->
+            LifecycleStartEffect(data) {
+                data.appTime.foreground()
+                onStopOrDispose { data.appTime.background() }
+            }
+        }
         val phone = calls?.phone
         val ringing = phone?.state?.collectAsState()?.value != null
         if (lock != null) SideEffect { lock.busy = { callInFront(controller, calls) } }
@@ -150,7 +159,7 @@ private fun Screens(controller: AppController, notifier: Notifier, vault: Vault?
         is Screen.PickleName -> { BackHandler(onBack = onLeaveApp); PickleNameScreen(s.error, s.busy) { name -> controller.launch { namePickle(name) } } }
         is Screen.Setting -> { BackHandler(onBack = onLeaveApp); SettingScreen(s.pickleName) { controller.launch { signOut() } } }
         Screen.Offline -> OfflineScreen { controller.launch { retryConnect() } }
-        is Screen.Chat -> CompositionLocalProvider(LocalLinkPreviews provides controller.linkPreviews::preview, LocalFeedbackEmail provides produceState<String?>(null, controller) { value = controller.feedbackEmail() }.value, LocalContacts provides contacts, LocalReports provides rememberReports(controller), LocalNotifier provides notifier, LocalAppVersion provides controller.appVersion, LocalProactive provides ProactiveUi(server = controller.proactive, keepAccess = keepAccess), LocalUsage provides rememberUsage(controller.proactive), LocalPhoneCalendar provides controller.phoneCalendar, LocalCall provides calls, LocalDictation provides remember(controller) { DictationUi(controller.dictationServer) }, LocalPcs provides pcs, LocalAccountProfile provides remember(controller) { AccountProfileUi(controller::account, controller::saveAccount) }, LocalAccountDeletion provides remember(controller) { controller.accountDeletionUi() }, LocalSignInReturn provides controller.signInReturn, LocalAccountLogin provides AccountLoginUi(controller.accountLogin) { controller.launch { signOut(Screen.Login(inviteToken = null)) } }, LocalTwoStep provides TwoStepUi(controller.twoStep) { controller.launch { signOut(Screen.Login(inviteToken = null)) } }, LocalDeviceSignOut provides remember(controller) { controller::signOutDevice }) {
+        is Screen.Chat -> CompositionLocalProvider(LocalLinkPreviews provides controller.linkPreviews::preview, LocalFeedbackEmail provides produceState<String?>(null, controller) { value = controller.feedbackEmail() }.value, LocalContacts provides contacts, LocalReports provides rememberReports(controller), LocalNotifier provides notifier, LocalAppVersion provides controller.appVersion, LocalProactive provides ProactiveUi(server = controller.proactive, keepAccess = keepAccess), LocalUsage provides rememberUsage(controller.proactive), LocalPhoneCalendar provides controller.phoneCalendar, LocalPhoneData provides controller.phoneDataUi, LocalCall provides calls, LocalDictation provides remember(controller) { DictationUi(controller.dictationServer) }, LocalPcs provides pcs, LocalAccountProfile provides remember(controller) { AccountProfileUi(controller::account, controller::saveAccount) }, LocalAccountDeletion provides remember(controller) { controller.accountDeletionUi() }, LocalSignInReturn provides controller.signInReturn, LocalAccountLogin provides AccountLoginUi(controller.accountLogin) { controller.launch { signOut(Screen.Login(inviteToken = null)) } }, LocalTwoStep provides TwoStepUi(controller.twoStep) { controller.launch { signOut(Screen.Login(inviteToken = null)) } }, LocalDeviceSignOut provides remember(controller) { controller::signOutDevice }) {
             SecurityPolicy(LocalAppLock.current, controller::accountSecurity)
             Box {
             // 잠긴 채로는 승인하지 못한다: 덮개를 푼 뒤에 뜬다.

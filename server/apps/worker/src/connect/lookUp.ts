@@ -2,7 +2,8 @@
 import { and, eq } from 'drizzle-orm';
 import { connections, users } from '@pickle/db';
 import { material } from '@pickle/agent';
-import { DEFAULT_TIME_ZONE, instantOf, wallTime } from '@pickle/protocol';
+import { DEFAULT_TIME_ZONE, instantOf, PHONE_LOOK_KINDS, wallTime, type PhoneLookKind } from '@pickle/protocol';
+import { isPhoneShared, phoneLines, readPhone } from '@pickle/core/connect/phoneData.js';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import type { ConnectedRead } from '@pickle/core/connect/read.js';
 import { ConnectionClosed } from '@pickle/core/connect/google.js';
@@ -20,7 +21,7 @@ const MAIL_DAYS = 90;
 const CALENDAR_AHEAD_DAYS = 30;
 
 export interface LookUpArgs {
-  kind: 'mail' | 'calendar';
+  kind: 'mail' | 'calendar' | PhoneLookKind;
   query?: string;
   from?: string;
   to?: string;
@@ -32,13 +33,14 @@ export interface LookUpArgs {
 export const NAVER_SCOPE_TEXT = '네이버 메일은 보낸이·제목·날짜로만 찾았고 본문 낱말로는 찾지 못해요. 보낸이나 제목, 받은 때를 알려 주시면 메일을 읽어 볼게요.';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const isPhoneLook = (kind: unknown): kind is PhoneLookKind => PHONE_LOOK_KINDS.includes(kind as PhoneLookKind);
 
 export function parseLookUp(input: unknown): LookUpArgs | null {
   const i = (input ?? {}) as Record<string, unknown>;
-  if (i.kind !== 'mail' && i.kind !== 'calendar') return null;
+  if (i.kind !== 'mail' && i.kind !== 'calendar' && !isPhoneLook(i.kind)) return null;
   const date = (v: unknown) => (typeof v === 'string' && DATE.test(v) && !Number.isNaN(Date.parse(v)) ? v : undefined);
   const query = typeof i.query === 'string' ? i.query.trim().slice(0, 100) : '';
-  return { kind: i.kind, ...(query ? { query } : {}), ...(date(i.from) ? { from: date(i.from) } : {}), ...(date(i.to) ? { to: date(i.to) } : {}), ...(i.purpose === 'add_event' && i.kind === 'mail' ? { purpose: 'add_event' as const } : {}) };
+  return { kind: i.kind as LookUpArgs['kind'], ...(query ? { query } : {}), ...(date(i.from) ? { from: date(i.from) } : {}), ...(date(i.to) ? { to: date(i.to) } : {}), ...(i.purpose === 'add_event' && i.kind === 'mail' ? { purpose: 'add_event' as const } : {}) };
 }
 
 /** 사용자 시간대의 날짜 범위를 시각으로. 비운 쪽은 undefined. */
@@ -74,10 +76,15 @@ export const eventLines = (events: CalendarEvent[], timeZone: string): string[] 
  * 답 끝에 서버가 붙일 말은 [notes] 에 더한다.
  */
 export async function searchConnections(deps: FeatureDeps, userId: string, args: LookUpArgs, timeZone: string, seen?: CheckableMail[], notes: string[] = [], forPeer = false, found?: CalendarEvent[]): Promise<string[]> {
+  if (isPhoneLook(args.kind)) {
+    const got = await readPhone(deps, userId, args.kind, args);
+    if (got.status !== 'done') throw new DeviceUnread(got.status, true);
+    return phoneLines(args.kind, got.items, timeZone);
+  }
   const on = args.kind === 'mail' ? connections.mailOn : connections.calendarOn;
   const rows = await deps.db.select({ id: connections.id }).from(connections).where(and(eq(connections.userId, userId), eq(connections.status, 'connected'), eq(on, true), ...(forPeer ? [eq(connections.peerShare, 'by_level')] : [])));
-  // 휴대폰 일정에는 상대에게 말해도 되는지의 설정이 없다.
-  const phone = !forPeer && args.kind === 'calendar' && (await hasCalendarDevice(deps.db, userId));
+  // 상대에게는 주인이 「공개 범위에 따라」로 둔 휴대폰 일정만 읽는다.
+  const phone = args.kind === 'calendar' && (!forPeer || (await isPhoneShared(deps.db, userId, 'calendar'))) && (await hasCalendarDevice(deps.db, userId));
   if (rows.length === 0 && !phone) throw new ConnectionClosed('gone');
   const now = deps.now();
   const range = rangeOf(args, timeZone);

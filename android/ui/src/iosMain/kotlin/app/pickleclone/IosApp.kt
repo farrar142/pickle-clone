@@ -54,7 +54,9 @@ import app.pickleclone.ui.peer.ContactsUi
 import app.pickleclone.ui.peer.IosPhonebook
 import app.pickleclone.ui.peer.IosQrScanner
 import app.pickleclone.ui.peer.PhonebookUi
+import app.pickleclone.ui.proactive.AlarmBridge
 import app.pickleclone.ui.proactive.IosPhoneCalendar
+import app.pickleclone.ui.proactive.IosPhoneData
 import app.pickleclone.ui.useLanguage
 import app.pickleclone.ui.widget.FolderWidgetStore
 import app.pickleclone.ui.widget.IosWidgetPin
@@ -126,6 +128,7 @@ class IosApp(
     liveUrl: String,
     vaultNodeTrust: String,
     keySync: String,
+    alarms: AlarmBridge? = null,
 ) {
     /** 공유 확장(`PickleShare`)이 담아 두는 곳. App Group 이 없는 구성에는 없다. */
     private val shareInbox: String? = widgetGroup.takeIf { it.isNotEmpty() }
@@ -192,6 +195,7 @@ class IosApp(
         scope = scope,
         takeovers = Takeovers(api, sessions, scope, live, ::elapsedMillis),
         phoneCalendar = IosPhoneCalendar(),
+        phoneData = IosPhoneData(alarms),
         widget = if (hasWidget) IosWidgetSnapshot(widgets, widgetReloader) else null,
         widgetPin = IosWidgetPin.takeIf { hasWidget },
         chat = ChatEngine(

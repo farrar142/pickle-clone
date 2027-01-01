@@ -1,4 +1,5 @@
 import { lt } from 'drizzle-orm';
+import { joinPeerApps, peerPhoneData } from '@pickle/core/peer/phoneData.js';
 import { createDb, databaseUrlFromEnv, isPcTask, staffAccessLogs } from '@pickle/db';
 import { checkLlmBaseUrl, checkLlmConfig, createModelRouter, loadLlmConfig, loadModelProviders } from '@pickle/agent';
 import { createPeerTasks, createRedis, WsPcDirectory, NO_PEER_TASKS, type PeerDeps, openStagingModels, smsSenderDaysLeft, sweepAttachments, sweepPhonebook, sweepPhoneRecords } from '@pickle/events';
@@ -14,6 +15,7 @@ import { httpFileExtractor } from '@pickle/core/base/httpFileExtractor.js';
 import type { Features } from '@pickle/core/base/feature.js';
 import { scheduledListFeature } from '@pickle/core/chat/scheduledList.js';
 import { automationFeature } from './automation/feature.js';
+import { lookUpFeature } from './chat/lookUp.js';
 import { FEATURES, TOOL_FEATURES } from './features.js';
 import { unavailableComputer } from './computer/computer.js';
 import { LauncherComputer, launcherWorkspace } from './computer/launcherComputer.js';
@@ -105,7 +107,7 @@ const automations = connect.enabled ? [automationFeature({ enabled: process.env.
 // 번호 연락처는 연결·통화와 따로 켠다(명세 15 §6).
 const phonebookKey = process.env.PHONEBOOK_KEY?.trim() || undefined;
 // 목록은 예약·자동화 뒤에 둔다: 같은 응답에서 만들고 지운 것이 담긴다.
-const featureList = [...(connect.enabled ? [...FEATURES, ...automations, scheduledListFeature] : []), ...(phonebookKey ? [phonebookFeature(phonebookKey)] : []), ...(calls.enabled ? callFeatures({ settings: calls, queues, computer: !!launcher, ...(phonebookKey ? { phonebookKey } : {}) }) : []), ...TOOL_FEATURES];
+const featureList = [...(connect.enabled ? [...FEATURES, ...automations, scheduledListFeature] : [lookUpFeature]), ...(phonebookKey ? [phonebookFeature(phonebookKey)] : []), ...(calls.enabled ? callFeatures({ settings: calls, queues, computer: !!launcher, ...(phonebookKey ? { phonebookKey } : {}) }) : []), ...TOOL_FEATURES];
 const features: Features = { list: featureList, deps: { db: handle.db, redis, now: () => new Date(), router, push, connect, queues, phonebook: !!phonebookKey, ...(vault ? { vault } : {}), ...(store ? { store } : {}), ...(extractor ? { extractor } : {}) } };
 const workers = startWorkers({
   db: handle.db,
@@ -121,7 +123,7 @@ const workers = startWorkers({
     db: handle.db,
     redis,
     router,
-    ...(connect.enabled ? { connected: { providers: connect.personalDataProviders, read: (userId, args) => peerLookUp(features.deps, userId, args), apps: peerMcpApps(features.deps, mcpSettings), ...(phonebookKey ? { contacts: peerPhoneContacts(handle.db, phonebookKey) } : {}) } } : {}),
+    ...(connect.enabled ? { connected: { providers: connect.personalDataProviders, read: (userId, args) => peerLookUp(features.deps, userId, args), apps: joinPeerApps(peerMcpApps(features.deps, mcpSettings), peerPhoneData(features.deps)), ...(phonebookKey ? { contacts: peerPhoneContacts(handle.db, phonebookKey) } : {}) } } : {}),
   }),
   peerTasks,
   ...(phonebookKey && phoneIdentityOn(process.env) ? { phoneIdentityKey: phonebookKey } : {}),

@@ -267,7 +267,7 @@ private fun imageAt(path: String): UIImage? = runCatching { UIImage(contentsOfFi
 
 /** 사진을 긴 변 1600px JPEG 로 다시 그려 위치·기기 정보를 없앤다. 못 읽으면 null(원본을 올리지 않는다). */
 @OptIn(ExperimentalForeignApi::class)
-private fun shrink(path: String, name: String): PickedFile? {
+internal fun shrink(path: String, name: String): PickedFile? {
     val image = imageAt(path) ?: return null
     val drawn = redraw(image, LONG_SIDE) ?: return null
     val data = jpeg(drawn, PHOTO_BYTES) ?: return null

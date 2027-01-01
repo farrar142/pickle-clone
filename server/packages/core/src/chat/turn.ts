@@ -86,6 +86,7 @@ import {
   settingToolSet,
   speechStyleToolSet,
   lookToolSet,
+  OPEN_ATTACHMENT,
   OPEN_SCREEN,
   appScreenToolSet,
   toolResultMessage,
@@ -612,6 +613,22 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             ...unasked.map((call) => ({ call, ok: false, text: '지금 있는 것을 찾아 달라는 말이 없어 찾지 않았다. 찾았다거나 없다고 말하지 않는다.' })),
             ...unlisted.map((call) => ({ call, ok: true, answersAll: true, text: '목록을 묻지 않아 내지 않았다.' })),
           ];
+          // 도구가 가져온 첨부는 같은 결과에 내용까지 싣는다: 따로 열면 답할 호출이 남지 않는다.
+          const toOpen = featureResults.filter((r) => r.opens?.length);
+          const opener = toOpen.length > 0 && opts.files ? (attachments ?? (await attachmentSession({ db, ...opts.files }, userId, seesOf(router, shared, provider)))) : null;
+          if (opener) {
+            for (const r of toOpen) {
+              for (const id of r.opens!) {
+                const got = await opener.run({ id: `open:${id}`, name: OPEN_ATTACHMENT, input: { id } });
+                r.text += `\n${got.text}`;
+                if (got.files) r.files = [...(r.files ?? []), ...got.files];
+              }
+            }
+            latest.read = true;
+            marks = joinMarks(marks, await readNow(db));
+            Object.assign(toolMarks, marks);
+            keepProvider();
+          }
           // 연락처의 이름·별명은 바깥 글이다(명세 15 §4).
           // MCP 결과도 바깥 글이다(명세 18 §9).
           if (featureResults.some((r) => r.call.name.startsWith('mcp__'))) latest.read = true;

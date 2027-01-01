@@ -49,6 +49,7 @@ import app.pickleclone.ui.proactive.CONNECT_PAGE
 import app.pickleclone.ui.proactive.ConnectPage
 import app.pickleclone.ui.proactive.ConnectSection
 import app.pickleclone.ui.proactive.PhoneCalendarSection
+import app.pickleclone.ui.proactive.PhoneDataSection
 import app.pickleclone.ui.proactive.LocalProactive
 import app.pickleclone.ui.proactive.McpSection
 import app.pickleclone.ui.resources.Res
@@ -113,6 +114,7 @@ fun ConnectedApps(vault: Vault, editing: String?, onSignOut: () -> Unit = {}, on
                         if (ready.connections) item { ConnectSection(vault, otherConnected = mcpConnected, onOpen = onEdit) }
                         item { McpSection(vault) { mcpConnected = it } }
                         if (ready.connections) item { PhoneCalendarSection() }
+                        item { PhoneDataSection() }
                         item { PhoneContactsCard { onEdit(PHONE_CONTACTS_PAGE) } }
                         item { SectionTitle(stringResource(Res.string.vault_apps_logins)) }
                         if (s.value.isEmpty()) item {

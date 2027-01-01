@@ -1942,3 +1942,35 @@ export const connectionRequests = pgTable(
   { userId: userRef('user_id'), name: text('name').notNull(), createdAt: createdAt() },
   (t) => [primaryKey({ columns: [t.userId, t.name] }), check('connection_requests_name_check', sql`length(${t.name}) BETWEEN 1 AND 50`)],
 );
+
+/** 휴대폰 데이터를 켠 기기(명세 21 §16.31). 읽은 것은 저장하지 않는다. */
+export const phoneDataDevices = pgTable(
+  'phone_data_devices',
+  {
+    deviceId: uuid('device_id')
+      .notNull()
+      .references(() => devices.id, { onDelete: 'cascade' }),
+    userId: userRef('user_id'),
+    kind: text('kind').notNull(),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.deviceId, t.kind] }),
+    index('phone_data_devices_user_idx').on(t.userId, t.kind),
+    check('phone_data_devices_kind_check', sql`${t.kind} IN ('alarm', 'reminders', 'photos', 'music', 'steps', 'screen_time')`),
+  ],
+);
+
+/** 휴대폰 데이터 가운데 남에게 말해도 되게 둔 것. 행이 없으면 말하지 않는다. */
+export const phoneShares = pgTable(
+  'phone_shares',
+  {
+    userId: userRef('user_id'),
+    kind: text('kind').notNull(),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.kind] }),
+    check('phone_shares_kind_check', sql`${t.kind} IN ('calendar', 'reminders', 'photos', 'music', 'steps', 'screen_time')`),
+  ],
+);
