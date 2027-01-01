@@ -36,6 +36,8 @@ export interface Route {
   rides: string[];
   /** 지도 업체가 읽는 경로선. */
   line: string | null;
+  /** 업체 조건으로 하루 안에 지워야 하는 결과. */
+  temporary?: boolean;
   /** 어댑터의 `source` 와 다른 업체가 답했을 때 그 이름. */
   source?: string;
 }

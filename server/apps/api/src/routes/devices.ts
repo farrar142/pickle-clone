@@ -1,7 +1,7 @@
 import { and, desc, eq, exists, gt, inArray, isNull, lt, ne, sql, type SQL } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { connections, devices, liveActivities, sessions, trustedDevices, vaultItems } from '@pickle/db';
-import { cutLive, publishSessionCut } from '@pickle/events';
+import { cutLive, forgetLocation, publishSessionCut } from '@pickle/events';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { closeCutCalls } from '../callCut.js';
@@ -44,6 +44,7 @@ export function registerDeviceRoutes(app: FastifyInstance, ctx: AppContext): voi
       if (ids.length > 0) {
         await tx.update(devices).set({ fcmToken: null }).where(and(eq(devices.userId, userId), inArray(devices.id, ids)));
         await tx.delete(trustedDevices).where(and(eq(trustedDevices.userId, userId), inArray(trustedDevices.deviceId, ids)));
+        await forgetLocation(tx, userId, ids);
       }
       return rows.map((r) => r.id);
     });

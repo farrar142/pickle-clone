@@ -1,5 +1,5 @@
 // 첨부 지우기와 남은 것 정리(명세 15 §3.3, §9.2). API 와 worker 가 함께 쓴다.
-import { and, eq, isNotNull, isNull, lt, ne, or } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, like, lt, ne, or } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { appendEvent, artifacts, uploadReservations, type Db } from '@pickle/db';
 import { publishEnvelope, type Envelope } from './bus.js';
@@ -49,6 +49,11 @@ export async function deleteArtifact(o: { db: Db; redis: Redis; store: ObjectRem
   return true;
 }
 
+/** 선을 하루만 둘 수 있는 지도 그림의 객체 폴더 이름. */
+export const TEMPORARY_MAP = 'route24';
+/** 정리가 늦어도 24시간을 넘기지 않게 한 시간 앞서 지운다. */
+const TEMPORARY_MS = 23 * 60 * 60_000;
+
 /** 24시간 붙지 않은 올리기, 죽은 올리기의 예약, 지우지 못한 객체를 거둔다. 하나가 실패해도 나머지를 한다. */
 export async function sweepAttachments(o: { db: Db; redis: Redis; store: ObjectRemover }, now: Date): Promise<void> {
   const { db, store } = o;
@@ -60,6 +65,11 @@ export async function sweepAttachments(o: { db: Db; redis: Redis; store: ObjectR
   for (const e of expired) {
     await db.update(artifacts).set({ deletedAt: now }).where(and(eq(artifacts.id, e.id), isNull(artifacts.messageId), isNull(artifacts.reportId), isNull(artifacts.deletedAt)));
   }
+  const old = await db
+    .select({ id: artifacts.id, userId: artifacts.userId })
+    .from(artifacts)
+    .where(and(like(artifacts.objectKey, `%/tasks/${TEMPORARY_MAP}-%`), isNull(artifacts.deletedAt), lt(artifacts.createdAt, new Date(now.getTime() - TEMPORARY_MS))));
+  for (const o2 of old) await deleteArtifact(o, o2.userId, o2.id, now);
   const dead = await db.delete(uploadReservations).where(lt(uploadReservations.createdAt, new Date(now.getTime() - RESERVATION_STALE_MS))).returning();
   for (const r of dead) {
     await store.abort(r.objectKey).catch(() => undefined);

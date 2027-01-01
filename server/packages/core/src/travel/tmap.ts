@@ -1,5 +1,5 @@
 // 국내 길 찾기(명세 21 §16.37): TMAP 공개 API. 키 하나(`appKey` 헤더)로 차·걷기·대중교통을 읽는다.
-// 조회에 필요한 좌표만 보낸다. 업체 자료는 오래 두지 않아야 해서 경로선은 지도에 싣지 않는다.
+// 조회에 필요한 좌표만 보낸다. 업체 자료는 24시간 넘게 쓸 수 없어, 선을 그린 지도는 그 안에 지운다.
 import type { LatLng, Route, RouteMode, RouteService, Spot } from './services.js';
 
 const BASE = 'https://apis.openapi.sk.com';
@@ -15,7 +15,7 @@ interface Pois {
 }
 
 interface Path {
-  features?: Array<{ properties?: { totalDistance?: number; totalTime?: number } }>;
+  features?: Array<{ properties?: { totalDistance?: number; totalTime?: number }; geometry?: { type?: string; coordinates?: unknown[] } }>;
 }
 
 interface Stop {
@@ -28,11 +28,39 @@ interface Transit {
       itineraries?: Array<{
         totalTime?: number;
         totalDistance?: number;
-        legs?: Array<{ mode?: string; route?: string; start?: Stop; end?: Stop; passStopList?: { stationList?: unknown[]; stations?: unknown[] } }>;
+        legs?: Array<{ mode?: string; route?: string; start?: Stop; end?: Stop; passShape?: { linestring?: string }; steps?: Array<{ linestring?: string }>; passStopList?: { stationList?: unknown[]; stations?: unknown[] } }>;
       }>;
     };
   };
 }
+
+/** 지도 그림의 주소에 실을 수 있게 줄인 점의 수. */
+const LINE_POINTS = 200;
+
+/** `[경도, 위도]` 점들을 Google 의 인코딩 경로선으로. 점이 둘이 안 되면 null. */
+function encodeLine(all: Array<[number, number]>): string | null {
+  const step = Math.max(Math.ceil((all.length - 1) / (LINE_POINTS - 1)), 1);
+  const points = all.filter((_, i) => i % step === 0 || i === all.length - 1);
+  if (points.length < 2) return null;
+  let out = '';
+  const push = (delta: number) => {
+    let v = delta < 0 ? ~(delta << 1) : delta << 1;
+    for (; v >= 0x20; v >>= 5) out += String.fromCharCode((0x20 | (v & 0x1f)) + 63);
+    out += String.fromCharCode(v + 63);
+  };
+  let last = [0, 0];
+  for (const [lng, lat] of points) {
+    const at = [Math.round(lat * 1e5), Math.round(lng * 1e5)];
+    push(at[0]! - last[0]!);
+    push(at[1]! - last[1]!);
+    last = at;
+  }
+  return out;
+}
+
+/** 대중교통 구간의 선은 `경도,위도 경도,위도` 글이다. */
+const linePoints = (text: string | undefined): Array<[number, number]> =>
+  (text ?? '').split(' ').map((p) => p.split(',').map(Number)).filter((p): p is [number, number] => p.length === 2 && p.every(Number.isFinite));
 
 export function tmapRoute(key: string, send: typeof fetch = fetch): RouteService {
   /** 결과가 없으면(204) null. */
@@ -66,7 +94,8 @@ export function tmapRoute(key: string, send: typeof fetch = fetch): RouteService
         const stops = (l.passStopList?.stationList ?? l.passStopList?.stations)?.length ?? 0;
         return [l.route ?? '', `${l.start?.name ?? ''} → ${l.end?.name ?? ''}`, stops > 1 ? `${stops - 1}정거장` : ''].filter(Boolean).join(' · ');
       });
-      return { meters: num(best.totalDistance) ?? 0, seconds, rides };
+      const shape = (best.legs ?? []).flatMap((l) => (l.passShape ? linePoints(l.passShape.linestring) : (l.steps ?? []).flatMap((s) => linePoints(s.linestring))));
+      return { meters: num(best.totalDistance) ?? 0, seconds, rides, line: encodeLine(shape) };
     }
     const coords = { ...ends, reqCoordType: 'WGS84GEO', resCoordType: 'WGS84GEO' };
     // 걷기는 두 끝의 이름을 요구한다. 장소 이름 대신 고정한 말을 보낸다.
@@ -76,7 +105,8 @@ export function tmapRoute(key: string, send: typeof fetch = fetch): RouteService
     );
     const total = found?.features?.[0]?.properties;
     const seconds = num(total?.totalTime);
-    return seconds === null ? null : { meters: num(total?.totalDistance) ?? 0, seconds, rides: [] };
+    const shape = (found?.features ?? []).flatMap((f) => (f.geometry?.type === 'LineString' ? (f.geometry.coordinates as Array<[number, number]>) : []));
+    return seconds === null ? null : { meters: num(total?.totalDistance) ?? 0, seconds, rides: [], line: encodeLine(shape) };
   };
   return {
     source: 'TMAP',
@@ -84,7 +114,7 @@ export function tmapRoute(key: string, send: typeof fetch = fetch): RouteService
       const [a, b] = [await locate(from), await locate(to)];
       if (!a || !b) return null;
       const found = await path(a, b, mode);
-      return found && { ...found, ends: [a, b], freeSeconds: null, line: null };
+      return found && { ...found, ends: [a, b], freeSeconds: null, temporary: true };
     },
   };
 }

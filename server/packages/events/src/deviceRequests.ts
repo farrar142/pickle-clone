@@ -1,6 +1,6 @@
-import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, lt, notExists, or, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { calendarDevices, cards, deviceRequests, devices, pendingActions, phoneDataDevices, sessions, type Db, type DbExecutor } from '@pickle/db';
+import { calendarDevices, cards, deviceRequests, devices, pendingActions, phoneDataDevices, sessions, userLocations, type Db, type DbExecutor } from '@pickle/db';
 import type { PatchOp, PhoneKind } from '@pickle/protocol';
 import { eventChannel, type Envelope } from './bus.js';
 import { patchCardTx } from './cards.js';
@@ -212,4 +212,22 @@ export async function disablePhoneData(db: DbExecutor, userId: string, deviceId:
       .set({ state: 'expired' })
       .where(and(eq(deviceRequests.userId, userId), eq(deviceRequests.deviceId, deviceId), eq(deviceRequests.state, 'open'), asked));
   });
+}
+
+/** 새 위치가 오지 않으면 이만큼 뒤에 지운다. */
+export const LOCATION_KEEP_MS = 24 * 60 * 60_000;
+
+/** 로그아웃한 휴대폰이 올린 위치를 지운다. */
+export async function forgetLocation(db: DbExecutor, userId: string, deviceIds: string[]): Promise<void> {
+  if (deviceIds.length === 0) return;
+  await db.delete(userLocations).where(and(eq(userLocations.userId, userId), inArray(userLocations.deviceId, deviceIds)));
+}
+
+/** 오래된 위치와, 다른 길로 로그아웃된 휴대폰의 위치를 지운다. */
+export async function sweepLocations(db: DbExecutor, now: Date): Promise<void> {
+  const signedIn = db
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(and(eq(sessions.userId, userLocations.userId), eq(sessions.deviceId, userLocations.deviceId), isNull(sessions.revokedAt), gt(sessions.expiresAt, now)));
+  await db.delete(userLocations).where(or(lt(userLocations.at, new Date(now.getTime() - LOCATION_KEEP_MS)), notExists(signedIn)));
 }
