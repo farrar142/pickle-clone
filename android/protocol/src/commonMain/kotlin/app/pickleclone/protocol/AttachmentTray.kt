@@ -86,13 +86,29 @@ class AttachmentTray(
     /** 서버의 사용자당 동시 올리기 한도. */
     private val slots = Semaphore(2)
 
+    private var policyKnown = false
+
     fun refreshPolicy() {
-        scope.launch {
-            when (val r = sessions.authorized { api.attachmentPolicy(it) }) {
-                is ApiResult.Ok -> _state.update { it.copy(policy = r.value, supported = true) }
-                is ApiResult.Failure -> if (r.status == 404) _state.update { it.copy(supported = false) }
-                is ApiResult.NetworkError -> Unit
+        scope.launch { fetchPolicy() }
+    }
+
+    private suspend fun fetchPolicy() {
+        when (val r = sessions.authorized { api.attachmentPolicy(it) }) {
+            is ApiResult.Ok -> {
+                policyKnown = true
+                _state.update { it.copy(policy = r.value, supported = true) }
             }
+            is ApiResult.Failure -> if (r.status == 404) _state.update { it.copy(supported = false) }
+            is ApiResult.NetworkError -> Unit
+        }
+    }
+
+    /** 다른 앱에서 받은 것. 앱을 막 켠 때라 정책을 아직 못 받았으면 받은 뒤에 붙인다(동영상이 버려지지 않게). */
+    fun addShared(sources: List<PickSource>) {
+        if (policyKnown) return add(sources)
+        scope.launch {
+            fetchPolicy()
+            add(sources)
         }
     }
 
@@ -150,6 +166,7 @@ class AttachmentTray(
         jobs.values.forEach { it.cancel() }
         jobs.clear()
         _state.value.items.forEach { p -> p.file?.let(::discard) }
+        policyKnown = false
         _state.value = TrayState(limit = limit)
     }
 

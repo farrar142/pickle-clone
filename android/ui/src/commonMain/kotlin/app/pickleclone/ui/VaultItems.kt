@@ -1,6 +1,5 @@
 package app.pickleclone.ui
 
-import org.jetbrains.compose.resources.StringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,8 +11,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -23,11 +24,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import app.pickleclone.designsystem.SwitchRow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import app.pickleclone.designsystem.AddButton
 import app.pickleclone.designsystem.BottomDock
 import app.pickleclone.designsystem.ButtonKind
@@ -40,6 +43,7 @@ import app.pickleclone.designsystem.PickleIcons
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.Progress
 import app.pickleclone.designsystem.SectionTitle
+import app.pickleclone.designsystem.SwitchRow
 import app.pickleclone.designsystem.Text
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.cancel
@@ -50,8 +54,8 @@ import app.pickleclone.ui.resources.vault_card_delete_confirm
 import app.pickleclone.ui.resources.vault_card_expired_on
 import app.pickleclone.ui.resources.vault_card_expiry
 import app.pickleclone.ui.resources.vault_card_holder
-import app.pickleclone.ui.resources.vault_card_zip
 import app.pickleclone.ui.resources.vault_card_tail
+import app.pickleclone.ui.resources.vault_card_zip
 import app.pickleclone.ui.resources.vault_info_add
 import app.pickleclone.ui.resources.vault_info_delete
 import app.pickleclone.ui.resources.vault_info_delete_confirm
@@ -62,6 +66,7 @@ import app.pickleclone.ui.resources.vault_info_value
 import app.pickleclone.ui.resources.vault_irreversible
 import app.pickleclone.ui.resources.vault_load_failed
 import app.pickleclone.ui.resources.vault_log_title
+import app.pickleclone.ui.resources.vault_only_sites
 import app.pickleclone.ui.resources.vault_payments_empty
 import app.pickleclone.ui.resources.vault_reveal
 import app.pickleclone.ui.resources.vault_save_failed
@@ -77,7 +82,6 @@ import app.pickleclone.ui.resources.vault_site_add
 import app.pickleclone.ui.resources.vault_site_remove
 import app.pickleclone.ui.resources.vault_site_remove_note
 import app.pickleclone.ui.resources.vault_site_wrong
-import app.pickleclone.ui.resources.vault_only_sites
 import app.pickleclone.ui.resources.vault_sites
 import app.pickleclone.ui.resources.vault_sites_missing
 import app.pickleclone.ui.resources.vault_update
@@ -85,6 +89,9 @@ import app.pickleclone.ui.resources.vault_value
 import app.pickleclone.ui.resources.vault_value_hidden
 import app.pickleclone.ui.resources.vault_value_missing
 import app.pickleclone.ui.resources.vault_value_wrong
+import app.pickleclone.ui.resources.vault_wallet_connect
+import app.pickleclone.ui.resources.vault_wallet_connect_failed
+import app.pickleclone.ui.resources.vault_wallet_connected
 import app.pickleclone.vault.KeyState
 import app.pickleclone.vault.SetupSubject
 import app.pickleclone.vault.Vault
@@ -92,8 +99,10 @@ import app.pickleclone.vault.VaultError
 import app.pickleclone.vault.VaultItemView
 import app.pickleclone.vault.VaultResult
 import app.pickleclone.vault.VaultValues
+import app.pickleclone.vault.WalletView
 import app.pickleclone.vault.siteOf
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 /** 새로 넣는 화면을 여는 `editing` 값. 서버의 id 와 겹치지 않는다. */
@@ -103,6 +112,7 @@ private const val MAX_SITES = 8
 /** 「연결된 결제 수단」. [editing] 은 연 항목의 id 나 [NEW_ITEM]. */
 @Composable
 fun PaymentMethods(vault: Vault, editing: String?, onEdit: (String?) -> Unit) {
+    var walletConnected by remember { mutableStateOf(false) }
     VaultItemList(
         vault = vault,
         kind = "card",
@@ -115,6 +125,50 @@ fun PaymentMethods(vault: Vault, editing: String?, onEdit: (String?) -> Unit) {
         subtitle = { item -> item.card?.let { expiryText(vault, it.exp) } },
         newItem = { done -> AddCard(vault, done) },
         openItem = { item, done -> CardDetail(vault, item, done) },
+        header = { WalletRow(vault) { walletConnected = it } },
+        showEmpty = !walletConnected,
+    )
+}
+
+/** 외부 간편결제. 서버에 구현이 있을 때만 보인다. 카드 번호는 그 서비스에만 있다. */
+@Composable
+private fun WalletRow(vault: Vault, onConnected: (Boolean) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val uris = LocalUriHandler.current
+    var attempt by remember { mutableIntStateOf(0) }
+    var wallet by remember { mutableStateOf<WalletView?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(attempt) { wallet = vault.wallet() }
+    // 바깥에서 연결을 마치고 돌아오면 다시 읽는다.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { attempt++ }
+    val shown = wallet ?: return
+    SideEffect { onConnected(shown.connected) }
+    ListRow(
+        shown.name,
+        detail = when {
+            shown.connected -> stringResource(Res.string.vault_wallet_connected)
+            failed -> stringResource(Res.string.vault_wallet_connect_failed)
+            else -> null
+        },
+        trailing = if (shown.connected) null else {
+            {
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        busy = true
+                        failed = false
+                        scope.launch {
+                            val started = vault.connectWallet()
+                            val url = started?.url
+                            failed = started == null || (url != null && runCatching { uris.openUri(url) }.isFailure)
+                            busy = false
+                            attempt++
+                        }
+                    },
+                ) { Text(stringResource(Res.string.vault_wallet_connect)) }
+            }
+        },
     )
 }
 
@@ -171,6 +225,8 @@ private fun VaultItemList(
     subtitle: @Composable (VaultItemView) -> String?,
     newItem: @Composable (done: () -> Unit) -> Unit,
     openItem: @Composable (VaultItemView, done: () -> Unit) -> Unit,
+    header: @Composable () -> Unit = {},
+    showEmpty: Boolean = true,
 ) {
     val revision by vault.revision.collectAsState()
     var attempt by remember { mutableIntStateOf(0) }
@@ -199,7 +255,8 @@ private fun VaultItemList(
                     editing == NEW_ITEM -> KeyGate(vault, subject, Modifier.padding(PickleTheme.spacing.screenHorizontal)) { newItem(done) }
                     item != null -> KeyGate(vault, subject, Modifier.padding(PickleTheme.spacing.screenHorizontal)) { openItem(item, done) }
                     else -> Form {
-                        if (s.value.isEmpty()) {
+                        header()
+                        if (s.value.isEmpty() && showEmpty) {
                             Text(
                                 stringResource(empty),
                                 Modifier.fillMaxWidth().padding(vertical = PickleTheme.spacing.xxxl),

@@ -115,6 +115,14 @@ class AttachmentTrayTest {
     }
 
     @Test
+    fun 앱을_막_켜며_받은_동영상은_정책을_받은_뒤에_붙인다() = wait {
+        upload = { MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE) }
+        tray.addShared(listOf(PickSource("v.mp4", "video/mp4", video = { null }) { null }))
+        until { it.notice == AttachmentNotice.Unreadable }
+        assertEquals("GET /v1/attachments/policy", request().first)
+    }
+
+    @Test
     fun 동영상은_정책대로_줄인_것을_올리고_길거나_줄여도_크면_붙이지_않는다() = wait {
         tray.refreshPolicy()
         until { it.policy.video != null }

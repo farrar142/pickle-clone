@@ -55,6 +55,9 @@ data class ChatItem(
     /** 연락처에 없는 사람을 부탁받은 말. 아래에 「초대 링크 만들기」가 붙는다(명세 05 §4). */
     val offersInvite: Boolean get() = role == "pickle" && (body["invite"] as? JsonPrimitive)?.content == "true"
 
+    /** 피클끼리 용건에서 온 말. 아래에 「용건 보기」가 붙는다. */
+    val errandId: String? get() = if (role == "pickle") (body["errandId"] as? JsonPrimitive)?.content else null
+
     val choice: ChoiceCard? get() = if (kind == "choice") WireMessage(messageId ?: key, seq, role, kind, body).choiceCard() else null
 }
 

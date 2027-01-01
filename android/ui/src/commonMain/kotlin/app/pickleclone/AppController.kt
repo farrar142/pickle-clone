@@ -1,5 +1,7 @@
 package app.pickleclone
 
+import app.pickleclone.ui.Incoming
+import app.pickleclone.protocol.DeepLink
 import app.pickleclone.designsystem.pickleLookPng
 import app.pickleclone.protocol.PickleLook
 import app.pickleclone.protocol.WireJson
@@ -19,6 +21,7 @@ import kotlinx.datetime.todayIn
 import kotlin.time.Clock
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.CoroutineStart
@@ -126,6 +129,21 @@ class AppController(
     val look: StateFlow<PickleLook?> = _look
 
     val widgetRequests = WidgetRequests()
+
+    private val _incoming = MutableStateFlow<Incoming?>(null)
+
+    /** 화면이 한 번 쓰고 [consumed] 로 비운다. */
+    val incoming: StateFlow<Incoming?> = _incoming.asStateFlow()
+
+    /** 로그인해 있지 않으면 버린다. */
+    fun receive(incoming: Incoming) {
+        val current = _screen.value
+        if (current is Screen.Chat || current == Screen.Loading || current == Screen.Offline) _incoming.value = incoming
+    }
+
+    fun consumed(incoming: Incoming) {
+        _incoming.compareAndSet(incoming, null)
+    }
 
     private fun applyLook(look: PickleLook?) {
         store.setPickleLookCache(look?.let { WireJson.encodeToString(PickleLook.serializer(), it) })
@@ -238,6 +256,7 @@ class AppController(
         sessions.addOnCleared {
             _look.value = null
             widgetRequests.clear()
+            _incoming.value = null
             widget?.clear()
         }
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -248,7 +267,10 @@ class AppController(
             }
         }
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            _screen.collect { if (it !is Screen.Chat && it != Screen.Loading && it != Screen.Offline) widgetRequests.clear() }
+            _screen.collect { if (it !is Screen.Chat && it != Screen.Loading && it != Screen.Offline) {
+                widgetRequests.clear()
+                _incoming.value = null
+            } }
         }
         widget?.let { snapshot ->
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -598,6 +620,13 @@ class AppController(
     /** App Link 로 돌아왔을 때(또는 `/app/ticket` 페이지의 「앱에서 열기」). 로그인 복귀 주소가 아니면 무시한다. */
     suspend fun onLink(url: String?) {
         if (proactive.connect.onLink(url)) return
+        when (val link = DeepLink.parse(url)) {
+            DeepLink.Chat -> return receive(Incoming.Chat)
+            DeepLink.Call -> return receive(Incoming.Call)
+            DeepLink.Account -> return receive(Incoming.Account)
+            is DeepLink.Draft -> return receive(Incoming.Draft(link.text))
+            null -> Unit
+        }
         ContactLink.parse(url, serverBaseUrl)?.let { return setPendingContact(it) }
         JoinLink.parse(url, serverBaseUrl)?.let { return onJoinLink(it) }
         when (val link = AuthLink.parse(url, serverBaseUrl)) {

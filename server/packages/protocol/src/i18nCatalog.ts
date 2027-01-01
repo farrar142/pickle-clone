@@ -252,6 +252,7 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['작업', 'Task', '作業'],
   ['이미 끝나서 취소하지 못했어요.', 'It had already finished, so it couldn’t be cancelled.', 'すでに終わっていたためキャンセルできませんでした。'],
   ['지금은 비밀 보관을 쓸 수 없어요.', 'Secret storage isn’t available right now.', '現在、秘密の保管は使えません。'],
+  ['간편결제를 쓸 수 없어요.', 'Easy pay isn’t available.', 'かんたん決済は使えません。'],
   ['보안 서버가 요청을 처리하지 못했어요.', 'The security server couldn’t process the request.', 'セキュリティサーバーがリクエストを処理できませんでした。'],
   ['키를 확인하지 못했어요.', 'Couldn’t verify the key.', '鍵を確認できませんでした。'],
   ['옮기기 요청이 끝났어요.', 'The transfer request has ended.', '移行リクエストは終了しました。'],

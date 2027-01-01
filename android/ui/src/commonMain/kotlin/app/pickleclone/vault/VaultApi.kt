@@ -29,6 +29,14 @@ data class VaultKeyView(val keyId: String, val signPk: String = "", val logPk: S
 @Serializable
 data class KeyTakenBy(val model: String, val at: String)
 
+/** `GET /v1/wallet`. 외부 간편결제의 이름과 연결 상태. 카드 정보는 없다. */
+@Serializable
+data class WalletView(val name: String, val connected: Boolean)
+
+/** `POST /v1/wallet/connect`. [url] 이 있으면 거기서 마친다. */
+@Serializable
+data class WalletConnect(val url: String? = null)
+
 @Serializable
 data class TransferCreated(val requestId: String)
 
@@ -138,6 +146,11 @@ class VaultApi(baseUrl: String, private val http: HttpClient = pickleHttpClient(
     private val base = Url(baseUrl)
 
     suspend fun overview(token: String): ApiResult<VaultOverview> = get(token, "v1/vault", serializer())
+
+    suspend fun wallet(token: String): ApiResult<WalletView> = get(token, "v1/wallet", serializer())
+
+    suspend fun connectWallet(token: String): ApiResult<WalletConnect> =
+        post(token, "v1/wallet/connect", "{}", serializer())
 
     suspend fun features(token: String): ApiResult<Features> = get(token, "v1/features", serializer())
 

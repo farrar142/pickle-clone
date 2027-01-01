@@ -46,16 +46,19 @@
 	<string>$(PICKLE_LIVE_URL)</string>
 	<key>PickleAppScheme</key>
 	<string>$(PICKLE_APP_SCHEME)</string>
-#if DEBUG
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
 			<key>CFBundleURLSchemes</key>
 			<array>
+				<string>pickle</string>
+#if DEBUG
 				<string>$(PICKLE_APP_SCHEME)</string>
+#endif
 			</array>
 		</dict>
 	</array>
+#if DEBUG
 	<key>NSAppTransportSecurity</key>
 	<dict>
 #if DEVICE_TEST

@@ -122,6 +122,9 @@
     <string name="vault_refused">入力しませんでした</string>
     <string name="vault_payments_empty">連携した支払い方法はありません</string>
     <string name="vault_card_add">カードを追加</string>
+    <string name="vault_wallet_connect">接続</string>
+    <string name="vault_wallet_connected">接続済み</string>
+    <string name="vault_wallet_connect_failed">接続できませんでした</string>
     <string name="vault_card_delete">カードを削除</string>
     <string name="vault_card_delete_confirm">末尾 %1$s のカードを削除しますか？</string>
     <string name="vault_secrets_empty">追加の秘密情報はありません</string>
@@ -1246,6 +1249,13 @@
     <string name="phonebook_use_linked">自分の連絡先一覧、電話の依頼、Pickleを使っている人の検索</string>
     <string name="open_no_app">このファイルを開けるアプリがありません</string>
     <string name="connect_key_required">接続するには暗号化キーの作成が必要です</string>
+    <string name="bubble_share">共有</string>
+    <string name="bubble_share_files">ファイルを共有</string>
+    <string name="bubble_share_screen">画面キャプチャを共有</string>
+    <string name="incoming_call_ask">%1$sに電話しますか？</string>
+    <string name="incoming_call_confirm">電話</string>
+    <string name="incoming_call_cancel">キャンセル</string>
+    <string name="account_share_profile_link">プロフィールリンクを共有</string>
     <string name="usage_title">1日の利用上限</string>
     <string name="usage_reset_daily">毎日午前4時にリセット</string>
     <string name="usage_exhausted">今日の上限に達しました。%1$s後にまた使えます。</string>
