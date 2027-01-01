@@ -59,8 +59,10 @@ import app.pickleclone.protocol.ChatState
 import app.pickleclone.protocol.ConnectionState
 import app.pickleclone.protocol.OlderHistory
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.performTextReplacement
 import app.pickleclone.ui.CardsUi
 import app.pickleclone.ui.SendRejections
+import app.pickleclone.protocol.ChatMemory
 import app.pickleclone.protocol.RECEIPT_DELIVERED
 import app.pickleclone.protocol.RECEIPT_READ
 import app.pickleclone.ui.ChatHomeScreen
@@ -243,6 +245,48 @@ class ChatScreenTest {
         rule.onNodeWithText("메시지를 보내지 못했어요. 글은 입력창에 있어요.").assertExists()
         rule.onNode(hasSetTextAction()).assertTextContains("거절된 글")
         assertEquals(listOf("c1"), returned)
+    }
+
+    private class Memory(var kept: String = "", var read: Long = 0) : ChatMemory {
+        override fun draft() = kept
+
+        override fun saveDraft(text: String) {
+            kept = text
+        }
+
+        override fun readSeq() = read
+
+        override fun saveReadSeq(seq: Long) {
+            read = seq
+        }
+    }
+
+    @Test
+    fun 쓰던_글은_다시_켜도_남고_안_읽은_말_앞에_구분선을_긋는다() {
+        val memory = Memory(kept = "쓰다 만 글", read = 1)
+        val items = listOf(
+            ChatItem("m:1", "1", null, "pickle", "text", JsonObject(mapOf("text" to JsonPrimitive("본 말"))), 1),
+            ChatItem("m:2", "2", null, "pickle", "text", JsonObject(mapOf("text" to JsonPrimitive("새 말"))), 2),
+        )
+        rule.setContent { WithNotifier { PickleTheme { ChatHomeScreen("삐뺘", ChatState(items = items, connection = ConnectionState.Online, loaded = true), {}, { _, _ -> }, {}, memory = memory) } } }
+        rule.onNode(hasSetTextAction()).assertTextContains("쓰다 만 글")
+        rule.onNodeWithText("여기부터 읽지 않음").assertExists()
+        rule.onNode(hasSetTextAction()).performTextReplacement("고친 글")
+        rule.waitForIdle()
+        assertEquals("고친 글", memory.kept)
+        assertEquals(2L, memory.read)
+    }
+
+    @Test
+    fun 빈_채팅의_추천은_누르면_보내고_끊긴_답은_이어서_답하게_한다() {
+        val sent = mutableListOf<String>()
+        var state by mutableStateOf(ChatState(connection = ConnectionState.Online, loaded = true))
+        rule.setContent { WithNotifier { PickleTheme { ChatHomeScreen("삐뺘", state, { sent += it }, { _, _ -> }, {}) } } }
+        rule.onNodeWithText("오늘 저녁 메뉴를 추천해 줘").performClick()
+        state = state.copy(items = listOf(ChatItem("m:1", "1", null, "pickle", "text", JsonObject(mapOf("text" to JsonPrimitive("문제가 생겼어요"), "interrupted" to JsonPrimitive(true))), 1)))
+        rule.onNodeWithText("답변이 중단됐어요").assertExists()
+        rule.onNodeWithText("이어서 답하기").performClick()
+        assertEquals(listOf("오늘 저녁 메뉴를 추천해 줘", "이어서 답해 줘"), sent)
     }
 
     @Test
