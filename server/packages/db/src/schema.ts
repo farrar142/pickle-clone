@@ -6,6 +6,8 @@ import {
   check,
   customType,
   date,
+  doublePrecision,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -2073,7 +2075,32 @@ export const phoneDataDevices = pgTable(
   (t) => [
     primaryKey({ columns: [t.deviceId, t.kind] }),
     index('phone_data_devices_user_idx').on(t.userId, t.kind),
-    check('phone_data_devices_kind_check', sql`${t.kind} IN ('alarm', 'reminders', 'photos', 'music', 'steps', 'screen_time')`),
+    check('phone_data_devices_kind_check', sql`${t.kind} IN ('alarm', 'reminders', 'photos', 'music', 'steps', 'screen_time', 'location', 'location_background')`),
+  ],
+);
+
+/**
+ * 가장 최근의 위치 하나(명세 21 §16.29). 지난 곳은 두지 않는다.
+ * 위치 연결을 끄거나 기기가 지워지면 켠 행을 따라 함께 지워진다.
+ */
+export const userLocations = pgTable(
+  'user_locations',
+  {
+    userId: userRef('user_id').primaryKey(),
+    deviceId: uuid('device_id').notNull(),
+    kind: text('kind').notNull().default('location'),
+    lat: doublePrecision('lat').notNull(),
+    lng: doublePrecision('lng').notNull(),
+    accuracy: doublePrecision('accuracy'),
+    at: ts('at').notNull(),
+    /** 마지막으로 말을 건 자리. 같은 곳에서 되풀이하지 않는 데만 쓴다. */
+    spokenLat: doublePrecision('spoken_lat'),
+    spokenLng: doublePrecision('spoken_lng'),
+    spokenAt: ts('spoken_at'),
+  },
+  (t) => [
+    foreignKey({ columns: [t.deviceId, t.kind], foreignColumns: [phoneDataDevices.deviceId, phoneDataDevices.kind] }).onDelete('cascade'),
+    check('user_locations_kind_check', sql`${t.kind} = 'location'`),
   ],
 );
 

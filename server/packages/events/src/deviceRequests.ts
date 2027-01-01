@@ -202,8 +202,10 @@ export async function askPhoneDevices(
 
 /** 기기에서 한 가지를 끈다. 그 종류를 기다리는 요청은 닫는다. */
 export async function disablePhoneData(db: DbExecutor, userId: string, deviceId: string, kind: PhoneKind): Promise<void> {
+  // 위치를 끄면 백그라운드 위치도 꺼진다. 저장한 위치는 켠 행을 따라 지워진다.
+  const gone: PhoneKind[] = kind === 'location' ? ['location', 'location_background'] : [kind];
   await db.transaction(async (tx) => {
-    await tx.delete(phoneDataDevices).where(and(eq(phoneDataDevices.userId, userId), eq(phoneDataDevices.deviceId, deviceId), eq(phoneDataDevices.kind, kind)));
+    await tx.delete(phoneDataDevices).where(and(eq(phoneDataDevices.userId, userId), eq(phoneDataDevices.deviceId, deviceId), inArray(phoneDataDevices.kind, gone)));
     const asked = kind === 'alarm' ? sql`${deviceRequests.kind} = 'phone.clock'` : sql`${deviceRequests.kind} = 'phone.read' AND ${deviceRequests.params}->>'kind' = ${kind}`;
     await tx
       .update(deviceRequests)

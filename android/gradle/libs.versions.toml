@@ -55,6 +55,7 @@ kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-t
 firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebaseBom" }
 play-services-auth-blockstore = { module = "com.google.android.gms:play-services-auth-blockstore", version = "16.4.0" }
 firebase-messaging = { module = "com.google.firebase:firebase-messaging" }
+play-services-location = { module = "com.google.android.gms:play-services-location", version = "21.3.0" }
 play-services-auth-api-phone = { module = "com.google.android.gms:play-services-auth-api-phone", version = "18.2.0" }
 androidx-credentials = { module = "androidx.credentials:credentials", version = "1.5.0" }
 androidx-credentials-play = { module = "androidx.credentials:credentials-play-services-auth", version = "1.5.0" }

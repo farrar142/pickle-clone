@@ -25,8 +25,9 @@ const val PHONE_PHOTO_KIND = "photos"
 const val PHONE_MUSIC = "music"
 const val PHONE_STEPS = "steps"
 const val PHONE_SCREEN_TIME = "screen_time"
+const val PHONE_LOCATION = "location"
 /** 화면에 두는 순서. */
-val PHONE_KINDS = listOf(PHONE_ALARM, PHONE_REMINDERS, PHONE_PHOTO_KIND, PHONE_MUSIC, PHONE_STEPS, PHONE_SCREEN_TIME)
+val PHONE_KINDS = listOf(PHONE_ALARM, PHONE_REMINDERS, PHONE_PHOTO_KIND, PHONE_MUSIC, PHONE_STEPS, PHONE_SCREEN_TIME, PHONE_LOCATION)
 
 const val PHONE_READ = "phone.read"
 const val PHONE_CLOCK = "phone.clock"
@@ -40,6 +41,9 @@ data class PhoneItem(
     /** ISO 순간이나 `YYYY-MM-DD`. */
     val at: String? = null,
 )
+
+@Serializable
+data class PhoneLocation(val lat: Double, val lng: Double, val accuracy: Double? = null)
 
 data class PhoneItems(val items: List<PhoneItem>, val truncated: Boolean = false)
 
@@ -81,6 +85,9 @@ interface PhoneDataStore {
 
     /** 오늘 기기 전체를 쓴 시간. 주지 않는 플랫폼·권한이 없으면 null. */
     suspend fun deviceScreenMillis(): Long? = null
+
+    /** 지금 위치. 알 수 없으면 null. */
+    suspend fun location(): PhoneLocation? = null
 
     /** 고른 사진을 위치 정보 없이 다시 쓴 사본. */
     suspend fun photos(ids: List<String>): List<PickedFile>
@@ -176,6 +183,10 @@ fun phoneDataTasks(
         val params = WireJson.decodeFromJsonElement<PhoneReadParams>(raw)
         if (params.kind == PHONE_ALARM) return@DeviceTask DeviceAnswer(false)
         off(params.kind)?.let { return@DeviceTask it }
+        if (params.kind == PHONE_LOCATION) {
+            val here = store.location() ?: return@DeviceTask refused("unavailable")
+            return@DeviceTask DeviceAnswer(true, WireJson.encodeToJsonElement(PhoneLocation.serializer(), here) as JsonObject)
+        }
         val found = if (params.kind == PHONE_SCREEN_TIME) {
             val device = store.deviceScreenMillis()?.let { PhoneItem(title = "기기 전체 사용 시간 ${durationText(it)}") }
             PhoneItems(listOfNotNull(appTime.item(), device))

@@ -17,6 +17,7 @@ afterAll(async () => {
   await e.close();
 });
 
+const NOBODY = '00000000-0000-0000-0000-000000000000';
 const store = new MemoryStore();
 const NOW = new Date('2027-01-01T05:05:00Z');
 const stubs: TravelServices = { weather: stubWeather(), route: stubRoute(), map: stubMap() };
@@ -26,10 +27,10 @@ const maps = (userId: string) => e.t.db.select({ body: messages.body }).from(mes
 describe('날씨·길 찾기·교통', () => {
   it('값이 없으면 도구가 없다. stub 과 키 있는 google 만 켠다', async () => {
     const off = features(loadTravel({ WEATHER_PROVIDER: 'google', ROUTE_PROVIDER: 'other' }));
-    expect(Object.keys((await loadChatTools(off, { userId: 'u', messageId: 'm', userText: '날씨' })).tools)).toEqual([]);
-    expect(Object.keys((await loadTaskTools(off, { userId: 'u', taskId: 't' })).tools)).toEqual([]);
+    expect(Object.keys((await loadChatTools(off, { userId: NOBODY, messageId: 'm', userText: '날씨' })).tools)).toEqual([]);
+    expect(Object.keys((await loadTaskTools(off, { userId: NOBODY, taskId: 't' })).tools)).toEqual([]);
     const on = features(loadTravel({ WEATHER_PROVIDER: 'stub', ROUTE_PROVIDER: 'google', GOOGLE_MAPS_API_KEY: 'k' }));
-    expect(Object.keys((await loadChatTools(on, { userId: 'u', messageId: 'm', userText: '날씨' })).tools)).toEqual(['get_weather', 'find_route', 'get_traffic']);
+    expect(Object.keys((await loadChatTools(on, { userId: NOBODY, messageId: 'm', userText: '날씨' })).tools)).toEqual(['get_weather', 'find_route', 'get_traffic']);
   });
 
   it('작업에서 찾으면 출처와 조회 시각을 붙이고 지도를 대화에 한 번만 올린다', async () => {

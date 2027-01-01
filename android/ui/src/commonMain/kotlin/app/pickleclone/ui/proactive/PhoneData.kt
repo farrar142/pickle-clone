@@ -26,6 +26,7 @@ import app.pickleclone.designsystem.SectionTitle
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.PHONE_ALARM
 import app.pickleclone.protocol.PHONE_KINDS
+import app.pickleclone.protocol.PHONE_LOCATION
 import app.pickleclone.protocol.PHONE_MUSIC
 import app.pickleclone.protocol.PHONE_PHOTO_KIND
 import app.pickleclone.protocol.PHONE_REMINDERS
@@ -45,8 +46,10 @@ import app.pickleclone.ui.resources.phone_data_allow
 import app.pickleclone.ui.resources.phone_data_allow_title
 import app.pickleclone.ui.resources.phone_data_notice
 import app.pickleclone.ui.resources.phone_data_notice_alarm
+import app.pickleclone.ui.resources.phone_data_notice_location
 import app.pickleclone.ui.resources.phone_data_title
 import app.pickleclone.ui.resources.phone_kind_alarm
+import app.pickleclone.ui.resources.phone_kind_location
 import app.pickleclone.ui.resources.phone_kind_music
 import app.pickleclone.ui.resources.phone_kind_photos
 import app.pickleclone.ui.resources.phone_kind_reminders
@@ -80,6 +83,7 @@ private fun kindName(kind: String): StringResource = when (kind) {
     PHONE_PHOTO_KIND -> Res.string.phone_kind_photos
     PHONE_MUSIC -> Res.string.phone_kind_music
     PHONE_STEPS -> Res.string.phone_kind_steps
+    PHONE_LOCATION -> Res.string.phone_kind_location
     else -> Res.string.phone_kind_screen_time
 }
 
@@ -146,7 +150,8 @@ fun PhoneDataSection() {
                     PickleButton(stringResource(Res.string.phone_data_allow), { asking = kind }, kind = ButtonKind.Text, enabled = !busy)
                 }
             })
-            if (on && kind != PHONE_ALARM) {
+            // 위치를 말하는 범위는 공개 범위와 말하지 않는 것이 정한다.
+            if (on && kind != PHONE_ALARM && kind != PHONE_LOCATION) {
                 PeerShareRow(if (kind in shown.shared) "by_level" else "never", !busy, side) { share ->
                     change { server.api.setPhoneShare(it, kind, share) }
                 }
@@ -170,7 +175,13 @@ fun PhoneDataSection() {
     asking?.let { kind ->
         PickleConfirmDialog(
             title = stringResource(Res.string.phone_data_allow_title, stringResource(kindName(kind))),
-            message = stringResource(if (kind == PHONE_ALARM) Res.string.phone_data_notice_alarm else Res.string.phone_data_notice),
+            message = stringResource(
+                when (kind) {
+                    PHONE_ALARM -> Res.string.phone_data_notice_alarm
+                    PHONE_LOCATION -> Res.string.phone_data_notice_location
+                    else -> Res.string.phone_data_notice
+                },
+            ),
             confirm = stringResource(Res.string.phone_data_allow),
             dismiss = stringResource(Res.string.cancel),
             danger = false,
