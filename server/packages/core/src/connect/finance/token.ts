@@ -1,7 +1,7 @@
 // 업체 토큰은 연결 토큰과 같은 금고에 둔다.
 import { VaultError, type SecretVault, type VaultRecord } from '@pickle/vault';
-import { ConnectionClosed } from '../connect/google.js';
-import type { FinanceProvider } from './types.js';
+import { ConnectionClosed } from '../google.js';
+import type { FinanceProvider } from '../../base/financeContract.js';
 
 export async function openFinanceToken(vault: SecretVault | undefined, provider: FinanceProvider, row: { userId: string; keyRecord: unknown }, context: string): Promise<string> {
   if (!vault) throw new ConnectionClosed('error');

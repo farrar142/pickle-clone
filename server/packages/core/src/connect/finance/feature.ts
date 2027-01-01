@@ -5,12 +5,12 @@ import { financeConnections, financeFlows, vaultKeys } from '@pickle/db';
 import { postMessage } from '@pickle/events';
 import { VaultError } from '@pickle/vault';
 import type { ConnectJob } from '@pickle/queues';
-import type { FeatureDeps, WorkerFeature } from '../base/feature.js';
-import { emit } from '../connect/events.js';
-import { ConnectionClosed } from '../connect/google.js';
+import type { FeatureDeps, WorkerFeature } from '../../base/feature.js';
+import { emit } from '../events.js';
+import { ConnectionClosed } from '../google.js';
 import { last4 } from './read.js';
 import { openFinanceToken } from './token.js';
-import type { FinanceLink } from './types.js';
+import type { FinanceLink } from '../../base/financeContract.js';
 
 export const FINANCE_FAILED_TEXT = '금융 계좌를 연결하지 못했어요. 잠시 뒤에 다시 해 주세요.';
 export const FINANCE_ACCESS_OFF_TEXT = '접근이 꺼져 있어 금융 계좌를 연결하지 못했어요. 앱을 연 뒤 다시 연결해 주세요.';

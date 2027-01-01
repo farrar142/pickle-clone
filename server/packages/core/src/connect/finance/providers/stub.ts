@@ -1,6 +1,6 @@
 // 개발·시험용 업체. 연결 화면 없이 곧장 돌아오고, 정해 둔 계좌·거래를 준다.
 import { randomUUID } from 'node:crypto';
-import { FinanceError, type FinanceAccount, type FinanceProvider } from '../types.js';
+import { FinanceError, type FinanceAccount, type FinanceProvider } from '../../../base/financeContract.js';
 
 const ACCOUNTS: FinanceAccount[] = [
   { id: 'checking', name: '입출금 통장', kind: 'bank', number: '11022334455', currency: 'KRW', balance: 1_234_500 },

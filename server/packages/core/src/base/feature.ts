@@ -9,7 +9,7 @@ import type { AutomationJob, ConnectJob, Queues, ReadJob, ScheduleJob, SyncJob }
 import type { SecretVault } from '@pickle/vault';
 import type { ObjectStore } from '@pickle/storage';
 import type { FileExtractor } from './fileExtractor.js';
-import type { FinanceProvider } from '../finance/types.js';
+import type { FinanceProvider } from './financeContract.js';
 import type { Watcher } from './automationContract.js';
 import { joinMarks, NO_MARKS, type Marks } from './marks.js';
 import type { PushSender } from '../notify/push.js';

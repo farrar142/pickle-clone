@@ -4,7 +4,7 @@ import { connections, users } from '@pickle/db';
 import { material } from '@pickle/agent';
 import { DEFAULT_TIME_ZONE, FINANCE_LOOK_KINDS, instantOf, PHONE_LOOK_KINDS, wallTime, type FinanceLookKind, type PhoneLookKind } from '@pickle/protocol';
 import { isPhoneShared, phoneLines, readPhone } from '@pickle/core/connect/phoneData.js';
-import { financeLines } from '@pickle/core/finance/read.js';
+import { financeLines } from '@pickle/core/connect/finance/read.js';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import type { ConnectedRead } from '@pickle/core/connect/read.js';
 import { ConnectionClosed } from '@pickle/core/connect/google.js';

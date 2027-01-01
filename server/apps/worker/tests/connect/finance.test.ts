@@ -5,9 +5,9 @@ import { financeConnections, financeFlows, messages, sessions, vaultKeys } from 
 import { loadConnectSettings } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
-import { financeFeature, FINANCE_FAILED_TEXT } from '@pickle/core/finance/feature.js';
-import { peerFinance } from '@pickle/core/finance/peer.js';
-import { stubFinance } from '@pickle/core/finance/providers/stub.js';
+import { financeFeature, FINANCE_FAILED_TEXT } from '@pickle/core/connect/finance/feature.js';
+import { peerFinance } from '@pickle/core/connect/finance/peer.js';
+import { stubFinance } from '@pickle/core/connect/finance/providers/stub.js';
 import { answerLookUp, lookUpFeature } from '../../src/chat/lookUp.js';
 import { searchConnections } from '../../src/connect/lookUp.js';
 import { scriptedRouter, textReply } from '../computerHelpers.js';

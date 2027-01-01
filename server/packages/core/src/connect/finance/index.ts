@@ -1,7 +1,7 @@
 import { stubFinance } from './providers/stub.js';
-import type { FinanceProvider } from './types.js';
+import type { FinanceProvider } from '../../base/financeContract.js';
 
-export * from './types.js';
+export * from '../../base/financeContract.js';
 
 /** 환경값의 이름마다 하나. 업체를 더하면 여기에 이름을 더한다. */
 const PROVIDERS: Record<string, (env: NodeJS.ProcessEnv) => FinanceProvider | null> = { stub: () => stubFinance() };

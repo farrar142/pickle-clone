@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { financeConnections, users, vaultKeys } from '@pickle/db';
-import { stubFinance } from '@pickle/core/finance/providers/stub.js';
+import { stubFinance } from '@pickle/core/connect/finance/providers/stub.js';
 import type { ConnectJob } from '@pickle/queues';
 import { FakeLoginStateStore, FakeSecretVault, FakeUseLogReader } from '@pickle/vault/testing';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';

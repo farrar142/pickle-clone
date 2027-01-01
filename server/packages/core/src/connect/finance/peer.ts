@@ -2,8 +2,8 @@
 import { and, eq } from 'drizzle-orm';
 import { financeConnections } from '@pickle/db';
 import { FINANCE_LOOK_KINDS, type FinanceLookKind } from '@pickle/protocol';
-import type { FeatureDeps } from '../base/feature.js';
-import type { PeerApps } from '../mcp/peer.js';
+import type { FeatureDeps } from '../../base/feature.js';
+import type { PeerApps } from '../../mcp/peer.js';
 import { financeLines } from './read.js';
 
 const NAMES: Record<FinanceLookKind, string> = { balances: '잔액', transactions: '거래', recurring: '반복 결제' };

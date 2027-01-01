@@ -3,12 +3,12 @@ import { and, asc, eq } from 'drizzle-orm';
 import { financeConnections } from '@pickle/db';
 import { material } from '@pickle/agent';
 import type { FinanceLookKind } from '@pickle/protocol';
-import type { FeatureDeps } from '../base/feature.js';
-import { emit } from '../connect/events.js';
-import { ConnectionClosed } from '../connect/google.js';
-import { outsideLine } from '../connect/mask.js';
+import type { FeatureDeps } from '../../base/feature.js';
+import { emit } from '../events.js';
+import { ConnectionClosed } from '../google.js';
+import { outsideLine } from '../mask.js';
 import { openFinanceToken } from './token.js';
-import { FinanceError } from './types.js';
+import { FinanceError } from '../../base/financeContract.js';
 
 const DAY = 24 * 60 * 60_000;
 const DEFAULT_DAYS = 30;
