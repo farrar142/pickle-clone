@@ -366,6 +366,7 @@
     <string name="connect_again">再連携</string>
     <string name="connect_disconnect">連携解除</string>
     <string name="connect_disconnect_confirm">%1$s の連携を解除しますか？</string>
+    <string name="connect_disconnect_all_confirm">%1$sのアカウント%2$d件をすべて解除しますか？</string>
     <string name="connect_disconnect_chat_stays">チャットに届いた内容は残ります。</string>
     <string name="connect_delete_memories">記憶も消す</string>
     <string name="connect_failed_network">サーバーに接続できませんでした。もう一度お試しください。</string>

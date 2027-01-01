@@ -366,6 +366,7 @@
     <string name="connect_again">Reconnect</string>
     <string name="connect_disconnect">Disconnect</string>
     <string name="connect_disconnect_confirm">Disconnect %1$s?</string>
+    <string name="connect_disconnect_all_confirm">Disconnect all %2$d %1$s accounts?</string>
     <string name="connect_disconnect_chat_stays">Messages already in chat remain.</string>
     <string name="connect_delete_memories">Also delete memories</string>
     <string name="connect_failed_network">Could not reach the server. Please try again.</string>

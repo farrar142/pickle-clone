@@ -104,6 +104,7 @@ import app.pickleclone.ui.resources.connect_status_disconnecting
 import app.pickleclone.ui.resources.connect_status_reconnect
 import app.pickleclone.ui.resources.connect_stop_reading
 import app.pickleclone.ui.resources.connect_title
+import app.pickleclone.ui.resources.connect_disconnect_all_confirm
 import app.pickleclone.ui.resources.connections_empty
 import app.pickleclone.vault.Vault
 import app.pickleclone.vault.VaultError
@@ -174,7 +175,7 @@ fun ConnectSection(vault: Vault, naverReady: Boolean = NAVER_CONNECT_READY, othe
         }
         if (shown.connections.isEmpty() && !otherConnected) Text(stringResource(Res.string.connections_empty), side, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         for (connection in shown.connections) {
-            ConnectionRow(server, connection, naverReady, onReconnect = { onOpen(consentPage(connection.provider, connection.id, connection.accountEmail)) }) { attempt++ }
+            ConnectionRow(server, connection, shown.connections.filter { it.provider == connection.provider }.map { it.id }, naverReady, onReconnect = { onOpen(consentPage(connection.provider, connection.id, connection.accountEmail)) }) { attempt++ }
         }
         val addable = shown.available.filter { it == ConnectRequest.GOOGLE || (naverReady && it == ConnectRequest.NAVER) }
         if (addable.isNotEmpty() || userServers) AddConnection(vault, addable, shown.connections, mcp.takeIf { userServers }, { attempt++ }) { onOpen(consentPage(it)) }
@@ -261,7 +262,7 @@ internal fun ConnectPage(vault: Vault, page: String, onOpen: (String?) -> Unit) 
 }
 
 @Composable
-private fun ConnectionRow(server: ProactiveServer, connection: Connection, naverReady: Boolean, onReconnect: () -> Unit, onChanged: () -> Unit) {
+private fun ConnectionRow(server: ProactiveServer, connection: Connection, sameService: List<String>, naverReady: Boolean, onReconnect: () -> Unit, onChanged: () -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
@@ -373,7 +374,7 @@ private fun ConnectionRow(server: ProactiveServer, connection: Connection, naver
     if (confirming) {
         var deleteMemories by remember { mutableStateOf(false) }
         PickleConfirmDialog(
-            title = stringResource(Res.string.connect_disconnect_confirm, connection.accountEmail),
+            title = if (sameService.size > 1) stringResource(Res.string.connect_disconnect_all_confirm, stringResource(providerName(connection.provider)), sameService.size) else stringResource(Res.string.connect_disconnect_confirm, connection.accountEmail),
             message = stringResource(Res.string.connect_disconnect_chat_stays),
             dismiss = stringResource(Res.string.cancel),
             confirm = stringResource(Res.string.connect_disconnect),
@@ -382,7 +383,12 @@ private fun ConnectionRow(server: ProactiveServer, connection: Connection, naver
             onConfirm = {
                 confirming = false
                 val delete = deleteMemories
-                run { server.api.disconnect(it, connection.id, delete) }
+                // 같은 서비스의 계정은 함께 끊는다. 함께 끊지 않는 서버도 있어 하나씩 부른다.
+                run { token ->
+                    var last = server.api.disconnect(token, connection.id, delete)
+                    for (id in sameService - connection.id) if (last is ApiResult.Ok) last = server.api.disconnect(token, id, delete)
+                    last
+                }
             },
         ) {
             Row(
