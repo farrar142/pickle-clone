@@ -6,8 +6,10 @@ import PickleShared
 /// 거는 통화를 CallKit 의 시스템 통화로 올린다. 올린 동안 오디오 세션은 시스템이 켜고 끈다.
 /// 모든 호출은 메인에서 한다.
 final class PickleSystemCall: NSObject, SystemCallDevice, CXProviderDelegate, @unchecked Sendable {
+    nonisolated(unsafe) private static let audio = SystemCallAudio(session: LiveKitAudioSession())
+
     /// 시스템 통화가 오디오를 쥐고 있다.
-    nonisolated(unsafe) private(set) static var holdsAudio = false
+    static var holdsAudio: Bool { audio.holds }
 
     private lazy var provider: CXProvider = {
         let configuration = CXProviderConfiguration()
@@ -27,9 +29,7 @@ final class PickleSystemCall: NSObject, SystemCallDevice, CXProviderDelegate, @u
     private var muted = false
 
     static func releaseAudio() {
-        holdsAudio = false
-        AudioManager.shared.audioSession.isAutomaticConfigurationEnabled = true
-        try? AudioManager.shared.setEngineAvailability(.default)
+        LiveKitAudioSession().release()
     }
 
     func start(name: String, listener: SystemCallListener) {
@@ -42,16 +42,14 @@ final class PickleSystemCall: NSObject, SystemCallDevice, CXProviderDelegate, @u
         self.listener = listener
         muted = false
         // 시스템이 세션을 켜기 전에는 소리를 시작하지 않는다.
-        Self.holdsAudio = true
-        AudioManager.shared.audioSession.isAutomaticConfigurationEnabled = false
-        try? AudioManager.shared.setEngineAvailability(.none)
+        Self.audio.starting()
         let action = CXStartCallAction(call: id, handle: CXHandle(type: .generic, value: "pickle"))
         action.contactIdentifier = name
         request(action) { [weak self] in
             guard let self, call == id else { return }
             // 올리지 못해도 통화는 이어진다.
             call = nil
-            Self.releaseAudio()
+            Self.audio.ended()
         }
         #endif
     }
@@ -68,6 +66,7 @@ final class PickleSystemCall: NSObject, SystemCallDevice, CXProviderDelegate, @u
 
     func end() {
         listener = nil
+        Self.audio.ended()
         guard let id = call else { return }
         call = nil
         request(CXEndCallAction(call: id)) { [weak self] in
@@ -88,11 +87,13 @@ final class PickleSystemCall: NSObject, SystemCallDevice, CXProviderDelegate, @u
         let told = listener
         call = nil
         listener = nil
+        Self.audio.ended()
         told?.ended(otherCall: otherCall)
     }
 
     func providerDidReset(_: CXProvider) {
         if call != nil { endedBySystem(otherCall: true) }
+        Self.audio.ended()
     }
 
     func provider(_ provider: CXProvider, perform action: CXStartCallAction) {
@@ -136,10 +137,27 @@ final class PickleSystemCall: NSObject, SystemCallDevice, CXProviderDelegate, @u
     }
 
     func provider(_: CXProvider, didActivate _: AVAudioSession) {
-        try? AudioManager.shared.setEngineAvailability(.default)
+        Self.audio.activated()
     }
 
     func provider(_: CXProvider, didDeactivate _: AVAudioSession) {
-        if Self.holdsAudio { try? AudioManager.shared.setEngineAvailability(.none) }
+        Self.audio.deactivated()
+    }
+}
+
+/// LiveKit 의 오디오 세션.
+private final class LiveKitAudioSession: CallAudioSession {
+    func take() {
+        AudioManager.shared.audioSession.isAutomaticConfigurationEnabled = false
+        try? AudioManager.shared.setEngineAvailability(.none)
+    }
+
+    func release() {
+        AudioManager.shared.audioSession.isAutomaticConfigurationEnabled = true
+        try? AudioManager.shared.setEngineAvailability(.default)
+    }
+
+    func setRunning(running: Bool) {
+        try? AudioManager.shared.setEngineAvailability(running ? .default : .none)
     }
 }

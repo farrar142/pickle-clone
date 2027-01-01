@@ -68,7 +68,14 @@ class IosSoundOutput : SoundOutput {
         }
     }
 
+    private var calling = false
+
+    override fun inCall(on: Boolean) {
+        calling = on
+    }
+
     override fun release() {
+        if (calling) return
         // 끊겼던 다른 앱이 이어 튼다.
         AVAudioSession.sharedInstance().setActive(false, AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation, null)
     }
@@ -79,6 +86,7 @@ class IosSoundOutput : SoundOutput {
     }
 
     private fun activate(mix: Boolean) {
+        if (calling) return
         val session = AVAudioSession.sharedInstance()
         session.setCategory(AVAudioSessionCategoryPlayback, if (mix) AVAudioSessionCategoryOptionMixWithOthers else 0u, null)
         session.setActive(true, null)
