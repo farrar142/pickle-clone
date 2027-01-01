@@ -147,7 +147,7 @@ describe('네이버 메일 설정 맡기기', () => {
 
   it('비밀번호를 만드는 사이에 취소하면 연결하지 않고, 만든 비밀번호를 지우라고 알린다', async () => {
     const make = script.createAppPassword;
-    let cancel = async (): Promise<unknown> => {};
+    let cancel = async (): Promise<unknown> => undefined;
     script.createAppPassword = async (name) => (await cancel(), make(name));
     page.loggedOut = true;
     const { userId, said } = await run(async ({ userId, taskId, requestId }) => {

@@ -9,9 +9,9 @@ import { takeCancel } from '@pickle/core/task/interrupt.js';
 import { DEFAULT_PERMISSION_LIMITS } from '@pickle/core/task/permission.js';
 import { transitionTask } from '@pickle/core/task/taskState.js';
 import type { ConnectionFailedReason } from '@pickle/protocol';
-import { StoppedError } from '../run/loop/base.js';
-import type { Desk } from '../run/loop/desk.js';
-import type { State } from '../run/loop/state.js';
+import { StoppedError } from './loop/base.js';
+import type { Desk } from './loop/desk.js';
+import type { State } from './loop/state.js';
 import { viewOf } from '../task/liveView.js';
 import { awaitTakeover, endTakeover, forgetLive, openTakeover } from '../task/takeover.js';
 

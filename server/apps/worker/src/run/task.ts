@@ -15,7 +15,7 @@ import { loadTaskTools, type Features } from '@pickle/core/base/feature.js';
 import type { PaymentWallet } from '@pickle/core/purchase/wallet.js';
 import type { FileExtractor } from '@pickle/core/base/fileExtractor.js';
 import { isResumable, markReleased, type PermissionLimits } from '@pickle/core/task/permission.js';
-import { runNaverSetup } from '../connect/naverSetup.js';
+import { runNaverSetup } from './naverSetup.js';
 import { releasePc, type PcDeps } from '../pc/pc.js';
 import { discardOneTime } from '../purchase/vaultFill.js';
 import type { PushSender } from '@pickle/core/notify/push.js';
