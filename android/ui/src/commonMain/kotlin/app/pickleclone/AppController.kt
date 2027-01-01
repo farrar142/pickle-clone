@@ -69,6 +69,10 @@ import app.pickleclone.protocol.AuthLinkResult
 import app.pickleclone.protocol.ChatEngine
 import app.pickleclone.protocol.DeviceRequests
 import app.pickleclone.protocol.calendarTasks
+import app.pickleclone.protocol.PhoneAppTime
+import app.pickleclone.protocol.phoneDataTasks
+import app.pickleclone.ui.proactive.PhoneDataPlatform
+import app.pickleclone.ui.proactive.PhoneDataUi
 import app.pickleclone.ui.proactive.PhoneCalendarPlatform
 import app.pickleclone.protocol.ChatEvent
 import app.pickleclone.protocol.ConnectFlow
@@ -123,6 +127,8 @@ class AppController(
     /** 휴대폰 캘린더. 서버가 시키는 읽기·쓰기를 한다. */
     val phoneCalendar: PhoneCalendarPlatform? = null,
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    /** 휴대폰 데이터와 알람. 서버가 시키는 읽기와 알람을 한다. */
+    phoneData: PhoneDataPlatform? = null,
     /** 세팅 화면을 남은 만큼만 더 보일 때 쓴다(시험은 바꿔 끼운다). */
     private val pause: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
     /** 위젯이 읽는 사본을 쓰는 곳. 위젯이 없는 빌드는 null. */
@@ -131,6 +137,8 @@ class AppController(
     private val renderLook: (PickleLook) -> ByteArray = { pickleLookPng(it) },
 ) {
     val appVersion: String get() = install.appVersion
+
+    val phoneDataUi: PhoneDataUi? = phoneData?.let { PhoneDataUi(it, PhoneAppTime(it, now)) }
 
     private val _updateRequired = MutableStateFlow<UpdateRequired?>(null)
     val updateRequired: StateFlow<UpdateRequired?> = _updateRequired
@@ -283,7 +291,8 @@ class AppController(
     init {
         scope.launch(start = CoroutineStart.UNDISPATCHED) { sessions.accountDeleted.collect { if (it) leaveDeleted() } }
         scope.launch(start = CoroutineStart.UNDISPATCHED) { chat.artifacts.collect { archive.onCreated(it) } }
-        val deviceRequests = DeviceRequests(api, sessions, store, scope, phoneCalendar?.let { calendarTasks(it) }.orEmpty())
+        val tasks = phoneCalendar?.let { calendarTasks(it) }.orEmpty() + phoneDataUi?.let { phoneDataTasks(it.platform, it.appTime, api, sessions) }.orEmpty()
+        val deviceRequests = DeviceRequests(api, sessions, store, scope, tasks)
         scope.launch(start = CoroutineStart.UNDISPATCHED) { chat.deviceRequests.collect(deviceRequests::handle) }
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             chat.deletedArtifacts.collect {
@@ -296,6 +305,10 @@ class AppController(
             widgetRequests.clear()
             _incoming.value = null
             widget?.clear()
+            phoneDataUi?.let {
+                it.platform.enabled = emptySet()
+                it.appTime.clear()
+            }
         }
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             chat.proactive.collect { ev ->
