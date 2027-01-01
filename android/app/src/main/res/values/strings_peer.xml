@@ -7,5 +7,9 @@
 
 
 
+    <string name="peer_start_channel">다른 피클과의 대화 시작</string>
+    <string name="push_reply">답장</string>
+    <string name="push_reply_failed">답장을 보내지 못했어요</string>
+    <string name="general_channel">일반 알림</string>
     <string name="login_request_channel">로그인 요청</string>
 </resources>

@@ -7,7 +7,7 @@ import { wallTime, type AutomationTrigger } from '@pickle/protocol';
 import type { FeatureDeps, WorkerFeature } from '../base/feature.js';
 import { markColumns, NO_MARKS, readNow } from '../base/marks.js';
 import { takeHeld } from '../notify/heldNotices.js';
-import { inBriefingWindow, isQuiet, isTimed, ringsAtNight } from '../notify/quiet.js';
+import { inBriefingWindow, isQuiet, isTimed, ringsAtNight, type QuietHours } from '../notify/quiet.js';
 
 export const DAILY_NOTICE_MAX = 20;
 export const BUNDLE_LINES = 10;
@@ -95,14 +95,15 @@ async function flushBundles(deps: FeatureDeps): Promise<void> {
   }
 }
 
-/** 오늘 08:00~08:10 에 갈 브리핑이 아직 안 갔다. */
-async function briefingComing(db: DbExecutor, userId: string, now: Date, timeZone: string): Promise<boolean> {
+/** 조용한 시간이 끝난 뒤 10분 안에 갈 브리핑이 아직 안 갔다. */
+async function briefingComing(db: DbExecutor, userId: string, now: Date, user: QuietHours & { timezone: string }): Promise<boolean> {
+  const timeZone = user.timezone;
   const rows = await db
     .select({ deliverAt: scheduleRuns.deliverAt })
     .from(scheduleRuns)
     .innerJoin(schedules, eq(schedules.id, scheduleRuns.scheduleId))
     .where(and(eq(schedules.userId, userId), eq(schedules.kind, 'briefing'), ne(schedules.state, 'paused'), isNull(schedules.deletedAt), inArray(scheduleRuns.status, UNFINISHED_RUNS), gt(scheduleRuns.deliverAt, new Date(now.getTime() - HOUR))));
-  return rows.some((r) => inBriefingWindow(r.deliverAt!, timeZone) && localDay(r.deliverAt!, timeZone) === localDay(now, timeZone));
+  return rows.some((r) => inBriefingWindow(r.deliverAt!, timeZone, user) && localDay(r.deliverAt!, timeZone) === localDay(now, timeZone));
 }
 
 /** 조용한 시간이 끝난 사람의 모은 것을 알림 하나로 보낸다. */
@@ -112,9 +113,9 @@ async function flushHeld(deps: FeatureDeps): Promise<void> {
     const held = await deps.db.transaction(async (tx) => {
       const user = await lockScheduleOwner(tx, userId);
       const now = deps.now();
-      if (!user || isQuiet(now, user.timezone)) return null;
+      if (!user || isQuiet(now, user.timezone, user)) return null;
       // 브리핑이 곧 가면 그 끝에 붙는다. 08:10 까지 못 가면 여기서 보낸다.
-      if (inBriefingWindow(now, user.timezone) && (await briefingComing(tx, userId, now, user.timezone))) return null;
+      if (inBriefingWindow(now, user.timezone, user) && (await briefingComing(tx, userId, now, user))) return null;
       return takeHeld(tx, userId);
     });
     if (held?.automationId) await deps.push.sendNotice?.(userId, { type: 'schedule', scheduleId: held.automationId, title: heldPushTitle(held.count) }, held.asks ? { chatPost: false } : undefined);

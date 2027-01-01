@@ -27,8 +27,8 @@ export function gatedPush(db: Db, inner: PushSender, now: () => Date = () => new
 
   const quietFor = async (a: { userId: string; trigger: unknown; options: unknown }): Promise<boolean> => {
     if (ringsAtNight(a)) return false;
-    const [u] = await db.select({ timezone: users.timezone }).from(users).where(eq(users.id, a.userId));
-    return !!u && isQuiet(now(), u.timezone);
+    const [u] = await db.select({ timezone: users.timezone, quietOn: users.quietOn, quietFrom: users.quietFrom, quietTo: users.quietTo }).from(users).where(eq(users.id, a.userId));
+    return !!u && isQuiet(now(), u.timezone, u);
   };
 
   /** 작업을 낳은 자동화 실행. 자동화의 것이 아니면 undefined. */

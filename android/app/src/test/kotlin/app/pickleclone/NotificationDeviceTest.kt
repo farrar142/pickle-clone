@@ -15,10 +15,15 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.Lifecycle
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.protocol.ChatState
+import app.pickleclone.protocol.QuietHours
+import app.pickleclone.ui.AppLock
+import app.pickleclone.ui.DisplayStore
+import app.pickleclone.ui.LocalAppLock
 import app.pickleclone.push.PushNotifier
 import app.pickleclone.ui.ChatHomeScreen
 import app.pickleclone.ui.NotificationSetting
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -90,5 +95,38 @@ class NotificationDeviceTest {
         rule.waitForIdle()
         assertEquals(0, offRows())
         assertEquals(2, rule.onAllNodes(isToggleable()).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun 조용한_시간은_끄거나_바꾸고_알림_내용_숨기기를_따로_켠다() {
+        val saved = mutableListOf<QuietHours>()
+        val lock = AppLock(MemoryDisplayStore()) { 0L }
+        rule.setContent {
+            CompositionLocalProvider(LocalNotifier provides PushNotifier(rule.activity), LocalAppLock provides lock) {
+                PickleTheme {
+                    ChatHomeScreen(
+                        "삐뺘", ChatState(), {}, { _, _ -> }, {},
+                        notifications = NotificationSetting(load = { true }, loadQuiet = { QuietHours(true, 23, 8) }, saveQuiet = { saved += it; true }),
+                    )
+                }
+            }
+        }
+        rule.tab("나의 피클")
+        rule.onNodeWithText("알림 설정").performScrollTo().performClick()
+        rule.onNodeWithText("시작").performScrollTo().performClick()
+        rule.onNodeWithText("22:00").performScrollTo().performClick()
+        rule.onNodeWithText("조용한 시간").performScrollTo().performClick()
+        assertEquals(listOf(QuietHours(true, 22, 8), QuietHours(false, 22, 8)), saved)
+        rule.onNodeWithText("끝").assertDoesNotExist()
+        rule.onNodeWithText("알림 내용 숨기기").performScrollTo().performClick()
+        assertTrue(lock.hideNotifications)
+    }
+}
+
+private class MemoryDisplayStore : DisplayStore {
+    private val values = mutableMapOf<String, String>()
+    override fun get(key: String) = values[key]
+    override fun put(key: String, value: String) {
+        values[key] = value
     }
 }

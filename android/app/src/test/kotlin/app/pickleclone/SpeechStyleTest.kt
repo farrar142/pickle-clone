@@ -19,7 +19,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** 말투: 고르면 예시 대화를 보이고, 「적용하기」를 눌러야 보낸다. */
+/** 말투: 고르면 예시 대화를 보이고, 「(말투) 적용하기」를 눌러야 보낸다. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class SpeechStyleTest {
@@ -34,7 +34,7 @@ class SpeechStyleTest {
             CompositionLocalProvider(LocalAccountProfile provides account) { PickleTheme { PickleProfile("삐뺘", {}, { sent += it }) } }
         }
         rule.onNodeWithText("말투").performClick()
-        rule.onNodeWithText("적용하기").assertIsNotEnabled()
+        rule.onNodeWithText("존댓말 적용하기").assertIsNotEnabled()
 
         rule.onNodeWithText("반말").performClick()
         rule.onNodeWithText("반말").assertIsSelected()
@@ -42,8 +42,8 @@ class SpeechStyleTest {
         rule.onNodeWithText("내일 3시에 일정 있어. 알려 줄까?").assertExists()
         assertEquals(emptyList<String>(), sent)
 
-        rule.onNodeWithText("적용하기").performClick()
-        rule.onNodeWithText("적용하기").performClick()
+        rule.onNodeWithText("반말 적용하기").performClick()
+        rule.onNodeWithText("반말 적용하기").performClick()
         assertEquals(listOf("편하게 말해 줘"), sent)
     }
 }

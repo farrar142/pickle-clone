@@ -302,7 +302,7 @@ export async function deliverBriefing(deps: FeatureDeps, runId: string): Promise
   const hint = alone ? CONNECT_NOTE : null;
 
   const out = await deps.db.transaction(async (tx) => {
-    await lockScheduleOwner(tx, userId);
+    const user = await lockScheduleOwner(tx, userId);
     const [live] = await tx
       .select({ status: scheduleRuns.status, summary: scheduleRuns.summary })
       .from(scheduleRuns)
@@ -332,8 +332,8 @@ export async function deliverBriefing(deps: FeatureDeps, runId: string): Promise
     }
     if (decisions.length > 0) sections.push({ title: '결정할 일', lines: decisions });
     if (scheduled && scheduled.lines.length > 0) sections.push({ title: '오늘의 예약한 작업', lines: scheduled.lines, ...(scheduled.external ? { external: true } : {}) });
-    // 08:00~08:10 에 가는 브리핑은 밤사이 모은 것의 알림을 대신한다(명세 11 §11).
-    const taken = inBriefingWindow(deps.now(), timeZone) ? await takeHeld(tx, userId) : null;
+    // 조용한 시간이 끝난 뒤 10분 안에 가는 브리핑은 밤사이 모은 것의 알림을 대신한다(명세 11 §11).
+    const taken = user && inBriefingWindow(deps.now(), timeZone, user) ? await takeHeld(tx, userId) : null;
     const held = taken?.count ?? 0;
     const read = locked ? LOCKED_NOTE : mails?.failed || events?.failed ? UNREAD_NOTE : sections.length === 0 && held === 0 ? EMPTY_NOTE : null;
     const note = [read, hint, ...(phone && phone.items === null ? [PHONE_UNREAD_TEXT] : []), ...(held > 0 ? [heldBriefingLine(held)] : [])].filter(Boolean).join('\n') || null;

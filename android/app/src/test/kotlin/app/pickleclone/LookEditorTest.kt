@@ -29,7 +29,7 @@ class LookEditorTest {
     private val saved = mutableListOf<PickleLook?>()
 
     private fun open(country: String) = rule.setContent {
-        PickleTheme { LookEditor(LookEditorUi({ true }, { saved.add(it) }), country) {} }
+        PickleTheme { LookEditor(LookEditorUi({ true }, { saved.add(it) }), country, "편집", {}) }
     }
 
     @Test
@@ -58,7 +58,7 @@ class LookEditorTest {
     @Test
     fun 저장_전에_뒤로_가면_바뀌지_않는다() {
         var backed = false
-        rule.setContent { PickleTheme { LookEditor(LookEditorUi({ true }, { saved.add(it) }), "KR") { backed = true } } }
+        rule.setContent { PickleTheme { LookEditor(LookEditorUi({ true }, { saved.add(it) }), "KR", "편집", { backed = true }) } }
         rule.onNodeWithText("단색").performClick()
         rule.onNodeWithContentDescription("파랑").performScrollTo().performClick()
         rule.onNodeWithContentDescription("뒤로").performClick()
@@ -70,7 +70,7 @@ class LookEditorTest {
     fun 국가_목록_밖_모양을_쓰고_있으면_두_목록을_다_보인다() {
         rule.setContent {
             CompositionLocalProvider(LocalPickleLook provides PickleLook("shape", "green", "ㅎ", "matte")) {
-                PickleTheme { LookEditor(LookEditorUi({ true }, { true }), "US") {} }
+                PickleTheme { LookEditor(LookEditorUi({ true }, { true }), "US", "편집", {}) }
             }
         }
         rule.onNodeWithText("모양").performClick()

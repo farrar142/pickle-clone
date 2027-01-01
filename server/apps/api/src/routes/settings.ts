@@ -46,16 +46,24 @@ export function registerSettingsRoutes(app: FastifyInstance, ctx: AppContext): v
 
   app.put('/v1/settings/notifications', { preHandler: auth }, async (req, reply) => {
     const { all, taskDone, peer, progress, friendRequest, friendAccept, chat } = (req.body ?? {}) as { [k in 'all' | 'taskDone' | 'peer' | 'progress' | 'friendRequest' | 'friendAccept' | 'chat']?: unknown };
+    const { quiet, quietFrom, quietTo } = (req.body ?? {}) as { quiet?: unknown; quietFrom?: unknown; quietTo?: unknown };
     const valid = (v: unknown): v is boolean | undefined => v === undefined || typeof v === 'boolean';
-    const values = [all, taskDone, peer, progress, friendRequest, friendAccept, chat];
-    if (!values.every(valid) || values.every((v) => v === undefined)) {
+    const hour = (v: unknown) => v === undefined || (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 23);
+    const values = [all, taskDone, peer, progress, friendRequest, friendAccept, chat, quiet];
+    const hours = [quietFrom, quietTo];
+    if (!values.every(valid) || !hours.every(hour) || [...values, ...hours].every((v) => v === undefined)) {
       return sendError(reply, new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.'));
+    }
+    // 시작과 끝이 같으면 조용한 시간이 없는지 하루 종일인지 알 수 없다. 끄는 것은 `quiet` 로 한다.
+    if (hours.some((v) => v !== undefined)) {
+      const [now] = await db.select({ from: users.quietFrom, to: users.quietTo }).from(users).where(eq(users.id, req.auth!.userId));
+      if ((quietFrom ?? now!.from) === (quietTo ?? now!.to)) return sendError(reply, new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.'));
     }
     const [u] = await db
       .update(users)
-      .set({ notifyAll: all as boolean | undefined, notifyTaskDone: taskDone as boolean | undefined, notifyPeer: peer as boolean | undefined, notifyProgress: progress as boolean | undefined, notifyFriendRequest: friendRequest as boolean | undefined, notifyFriendAccept: friendAccept as boolean | undefined, notifyChat: chat as boolean | undefined })
+      .set({ notifyAll: all as boolean | undefined, notifyTaskDone: taskDone as boolean | undefined, notifyPeer: peer as boolean | undefined, notifyProgress: progress as boolean | undefined, notifyFriendRequest: friendRequest as boolean | undefined, notifyFriendAccept: friendAccept as boolean | undefined, notifyChat: chat as boolean | undefined, quietOn: quiet as boolean | undefined, quietFrom: quietFrom as number | undefined, quietTo: quietTo as number | undefined })
       .where(eq(users.id, req.auth!.userId))
-      .returning({ all: users.notifyAll, taskDone: users.notifyTaskDone, peer: users.notifyPeer, progress: users.notifyProgress, friendRequest: users.notifyFriendRequest, friendAccept: users.notifyFriendAccept, chat: users.notifyChat });
+      .returning({ all: users.notifyAll, taskDone: users.notifyTaskDone, peer: users.notifyPeer, progress: users.notifyProgress, friendRequest: users.notifyFriendRequest, friendAccept: users.notifyFriendAccept, chat: users.notifyChat, quiet: users.quietOn, quietFrom: users.quietFrom, quietTo: users.quietTo });
     return u;
   });
 }

@@ -17,6 +17,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -38,8 +39,8 @@ class PushNotifier(
     private val notices: List<(Context, Map<String, String>) -> Notice?> = listOf(::briefingNotice, ::scheduleNotice, ::connectionNotice, ::phoneNotice, ::friendNotice, ::loginRequestNotice),
     /** 그 전화의 받는 화면·통화 화면이 지금 눈앞에 있다. */
     private val phoneOnScreen: (String) -> Boolean = { id -> AppForeground.resumed && (base.applicationContext as? PickleApp)?.calls?.phone?.onScreen(id) == true },
-    /** 앱 잠금이 켜져 있으면 알림에 내용을 싣지 않는다. */
-    private val hideContent: () -> Boolean = { (base.applicationContext as? PickleApp)?.lock?.enabled == true },
+    /** 앱 잠금이나 「알림 내용 숨기기」가 켜져 있으면 알림에 내용을 싣지 않는다. */
+    private val hideContent: () -> Boolean = { (base.applicationContext as? PickleApp)?.lock?.let { it.enabled || it.hideNotifications } == true },
     private val progress: TaskProgressNotifier = TaskProgressNotifier(base, hideContent = hideContent),
     private val isForeground: () -> Boolean = { AppForeground.isForeground },
 ) : Notifier {
@@ -57,10 +58,21 @@ class PushNotifier(
         if (done == null && permission == null && peer == null && notice == null) return false
         // 연습 전화는 홈으로 가는 사이에도 오므로, 받는 화면이 실제로 보일 때만 알리지 않는다.
         if (if (notice?.id == PHONE_ID) notice.tag in AppForeground.seenPhones || phoneOnScreen(notice.tag) else isForeground()) return false
-        if (notice != null) return post(notice.tag, notice.id, noticeOf(notice))
-        if (peer != null) return post(peer.errandId, PEER_ID, peerTalk(peer))
+        if (notice != null) {
+            val notification = noticeOf(notice)
+            if (notice.replies) notification.addReply(notice.tag, notice.id)
+            return post(notice.tag, notice.id, notification.build())
+        }
+        if (peer != null) {
+            val notification = peerTalk(peer)
+            // 확인 요청은 카드에서 답해야 한다: 채팅으로 가는 답장을 달지 않는다.
+            val id = if (peer.start) PEER_START_ID else PEER_ID
+            if (!peer.ask) notification.addReply(peer.errandId, id)
+            // 대화 시작은 같은 용건의 확인 요청을 덮지 않게 자리를 따로 둔다.
+            return post(peer.errandId, id, notification.build())
+        }
         if (done == null) return askFor(permission!!)
-        val posted = post(done.taskId, TASK_DONE_ID, taskDone(done))
+        val posted = post(done.taskId, TASK_DONE_ID, taskDone(done).addReply(done.taskId, TASK_DONE_ID).build())
         if (posted) progress.replacedByDone(done.taskId)
         return posted
     }
@@ -143,7 +155,10 @@ class PushNotifier(
             NotificationKind.TaskProgress -> TaskProgressNotifier.CHANNEL_ID
             NotificationKind.Friend -> FRIEND_CHANNEL_ID
         }
-        val settings = deviceBlock(context, channel) ?: return null
+        val settings = deviceBlock(context, channel)
+            // 「피클 대화」 줄은 대화 시작 분류를 기기에서 끈 것도 보인다.
+            ?: (if (kind == NotificationKind.Peer) deviceBlock(context, PEER_START_CHANNEL_ID) else null)
+            ?: return null
         return { context.startActivity(settings) }
     }
 
@@ -187,11 +202,11 @@ class PushNotifier(
         else -> state.text("label") ?: context.getString(R.string.push_input_secret)
     }
 
-    private fun post(tag: String, id: Int, notification: Notification): Boolean {
+    private fun post(tag: String, id: Int, notification: Notification, hidden: Boolean = hideContent()): Boolean {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
         ensureChannels()
         // 권한 확인과 notify 를 한 함수에 둔다 — lint(MissingPermission)는 함수 밖의 확인을 보지 못한다.
-        if (hideContent()) hide(notification)
+        if (hidden) hide(notification)
         NotificationManagerCompat.from(context).notify(tag, id, notification)
         return true
     }
@@ -229,7 +244,7 @@ class PushNotifier(
 
     private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 
-    private fun taskDone(push: TaskDonePush): Notification {
+    private fun taskDone(push: TaskDonePush): NotificationCompat.Builder {
         val label = context.getString(if (push.ok) R.string.push_done else R.string.push_failed)
         val task = push.title.ifBlank { label }
         return builder(TASK_DONE_CHANNEL_ID, push.taskId, openChatIntent(context, push.cardId))
@@ -238,18 +253,41 @@ class PushNotifier(
             .setContentText(push.summary.ifBlank { task })
             .setSubText(if (push.ok) label else push.title.ifBlank { null })
             .addExtras(Bundle().apply { putString(EXTRA_CARD_ID, push.cardId) })
-            .build()
     }
 
-    private fun peerTalk(push: PeerPush): Notification =
-        builder(PEER_CHANNEL_ID, push.errandId, openCardIntent(context, push.cardId))
+    private fun peerTalk(push: PeerPush): NotificationCompat.Builder =
+        builder(if (push.start) PEER_START_CHANNEL_ID else PEER_CHANNEL_ID, push.errandId, openCardIntent(context, push.cardId))
             .setContentTitle(push.title)
             .setContentText(push.body.ifBlank { null })
             .addExtras(Bundle().apply { putString(EXTRA_CARD_ID, push.cardId) })
+
+    /**
+     * 알림에서 바로 답장(명세 21 §16.21). 보낸 말은 내 피클과의 채팅에 간다.
+     * 내용을 숨기는 중(앱 잠금·「알림 내용 숨기기」)이면 달지 않고, 그 밖에도 잠금 화면에서는 기기 인증을 거친다.
+     */
+    private fun NotificationCompat.Builder.addReply(tag: String, id: Int): NotificationCompat.Builder {
+        if (hideContent()) return this
+        val label = context.getString(R.string.push_reply)
+        val intent = Intent(context, ReplyReceiver::class.java).putExtra(ReplyReceiver.EXTRA_TAG, tag).putExtra(ReplyReceiver.EXTRA_ID, id)
+        // 답장 글을 시스템이 담아 주어야 해 MUTABLE 이다. 받는 곳은 이 앱의 receiver 로 못 박혀 있다.
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+        val action = NotificationCompat.Action.Builder(0, label, PendingIntent.getBroadcast(context, "$tag:$id".hashCode(), intent, flags))
+            .addRemoteInput(RemoteInput.Builder(ReplyReceiver.KEY_TEXT).setLabel(label).build())
+            .setAuthenticationRequired(true)
             .build()
+        return addAction(action)
+    }
+
+    /** 보내지 못한 답장: 같은 알림 자리에 알리고, 누르면 채팅이 열린다. */
+    fun replyFailed(tag: String, id: Int) {
+        ensureChannels()
+        val failed = builder(GENERAL_CHANNEL_ID, tag, openChatIntent(context, "")).setContentTitle(context.getString(R.string.push_reply_failed)).build()
+        // 고정 문구라 내용 숨기기가 켜져 있어도 가리지 않는다: 가리면 실패한 줄 모른다.
+        post(tag, id, failed, hidden = false)
+    }
 
     /** 본문은 고정 문구이고 누르면 채팅이 열린다(명세 06 §10). */
-    private fun noticeOf(notice: Notice): Notification {
+    private fun noticeOf(notice: Notice): NotificationCompat.Builder {
         if (Build.VERSION.SDK_INT >= 26) {
             context.getSystemService(NotificationManager::class.java).createNotificationChannel(
                 NotificationChannel(notice.channelId, context.getString(notice.channelName), if (notice.urgent) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_DEFAULT),
@@ -260,7 +298,6 @@ class PushNotifier(
             .setContentText(notice.body)
             .setPriority(if (notice.urgent) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             .apply { notice.timeoutMs?.let(::setTimeoutAfter) }
-            .build()
     }
 
     private fun phraseOf(push: PermissionPush): Int = when {
@@ -288,6 +325,10 @@ class PushNotifier(
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(TASK_DONE_CHANNEL_ID, context.getString(R.string.push_channel), NotificationManager.IMPORTANCE_DEFAULT))
         nm.createNotificationChannel(NotificationChannel(PEER_CHANNEL_ID, context.getString(R.string.push_peer_channel), NotificationManager.IMPORTANCE_HIGH))
+        // 「연결」 알림은 「일반 알림」 분류로 옮겼다.
+        nm.deleteNotificationChannel("connection")
+        nm.createNotificationChannel(NotificationChannel(PEER_START_CHANNEL_ID, context.getString(R.string.peer_start_channel), NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(GENERAL_CHANNEL_ID, context.getString(R.string.general_channel), NotificationManager.IMPORTANCE_DEFAULT))
         nm.createNotificationChannel(NotificationChannel(PERMISSION_CHANNEL_ID, context.getString(R.string.push_permission_channel), NotificationManager.IMPORTANCE_HIGH))
     }
 
@@ -298,6 +339,9 @@ class PushNotifier(
         const val PERMISSION_ID = 2
         const val PEER_CHANNEL_ID = "peer_talk"
         const val PEER_ID = 3
+        const val PEER_START_CHANNEL_ID = "peer_start"
+        const val PEER_START_ID = 16
+        const val GENERAL_CHANNEL_ID = "general"
         const val PHONE_ID = 12
         const val PHONE_LIVE_ID = 13
         const val PHONE_LIVE_CHANNEL_ID = "phone_live"

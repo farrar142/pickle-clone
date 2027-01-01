@@ -97,6 +97,10 @@ val LookPalette: Map<String, Color> = mapOf(
     "orange" to Color(0xFFB8651A),
     "yellow" to Color(0xFF96741A),
     "gray" to Color(0xFF6E7370),
+    "brown" to Color(0xFF8D6A5A),
+    "indigo" to Color(0xFF5C6BC0),
+    "teal" to Color(0xFF00857A),
+    "olive" to Color(0xFF6B7F22),
 )
 internal val LookLight = Color(0xFFFFFFFF)
 internal val LookDark = Color(0xFF14201A)

@@ -9,6 +9,7 @@ import { linkFeature } from '@pickle/core/automation/link.js';
 import { lookUpFeature } from './chat/lookUp.js';
 import { syncFeature } from './connect/sync.js';
 import { exploreFeature } from './chat/explore.js';
+import { diaryFeature } from './chat/diary.js';
 import type { WorkerFeature } from '@pickle/core/base/feature.js';
 import { briefingFeature } from './schedule/briefing.js';
 import { checkReplyFeature } from './schedule/checkReply.js';
@@ -39,4 +40,4 @@ export const FEATURES: readonly WorkerFeature[] = [
 ];
 
 /** 명세 18 의 도구. 연결 설정과 상관없이 늘 올리고, 도구마다 자기 조건이 안 맞으면 null 을 낸다. */
-export const TOOL_FEATURES: readonly WorkerFeature[] = [documentFeature, imageFeature, rewindFeature, mcpFeature];
+export const TOOL_FEATURES: readonly WorkerFeature[] = [documentFeature, imageFeature, rewindFeature, mcpFeature, diaryFeature];

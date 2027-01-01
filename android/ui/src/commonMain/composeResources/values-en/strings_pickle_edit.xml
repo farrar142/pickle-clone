@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pickle_edit">Edit Pickle</string>
+    <string name="pickle_tab_look">Look</string>
+    <string name="pickle_tab_name">Name</string>
+    <string name="pickle_tab_voice">Voice</string>
+    <string name="pickle_tab_speech">Tone</string>
+</resources>

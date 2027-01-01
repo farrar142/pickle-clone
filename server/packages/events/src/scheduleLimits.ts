@@ -40,7 +40,7 @@ export class ScheduleError extends Error {
 }
 
 /** 사용자 행을 잠근다: 같은 사람의 한도 검사와 실행 만들기가 줄 선다. */
-export async function lockScheduleOwner(tx: DbExecutor, userId: string): Promise<{ timezone: string } | null> {
-  const [u] = await tx.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId)).for('no key update');
+export async function lockScheduleOwner(tx: DbExecutor, userId: string): Promise<{ timezone: string; quietOn: boolean; quietFrom: number; quietTo: number } | null> {
+  const [u] = await tx.select({ timezone: users.timezone, quietOn: users.quietOn, quietFrom: users.quietFrom, quietTo: users.quietTo }).from(users).where(eq(users.id, userId)).for('no key update');
   return u ?? null;
 }

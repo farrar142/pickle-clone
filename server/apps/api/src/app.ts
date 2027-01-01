@@ -25,6 +25,7 @@ import { registerPhoneInboundRoutes } from './routes/phoneInbound.js';
 import { registerConnectionRoutes } from './routes/connections.js';
 import { registerExploreRoutes } from './routes/explore.js';
 import { registerMemoryRoutes } from './routes/memories.js';
+import { registerDiaryRoutes } from './routes/diaries.js';
 import { registerRuleRoutes } from './routes/rules.js';
 import { registerFeatureRoutes } from './routes/features.js';
 import { registerUsageRoutes } from './routes/usage.js';
@@ -342,6 +343,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerConnectionRoutes(app, ctx);
   registerActionRoutes(app, ctx);
   registerMemoryRoutes(app, ctx);
+  registerDiaryRoutes(app, ctx);
   registerRuleRoutes(app, ctx);
   registerScheduleRoutes(app, ctx);
   registerAutomationRoutes(app, ctx);

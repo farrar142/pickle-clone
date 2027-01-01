@@ -7,7 +7,8 @@ describe('모습 바꾸기 도구', () => {
     expect(parseLookInput({ quote: '모습 바꿔' }).ok).toBe(false);
     expect(saysLook('귀엽게 해 줘')).toBe(false);
     expect(saysLook('I am bored')).toBe(false);
-    expect(['파란색으로', 'make it red', '丸にして'].every(saysLook)).toBe(true);
+    expect(['파란색으로', 'make it red', '丸にして', '얼음 재질로', '울 느낌으로', '남색으로', 'make it glow'].every(saysLook)).toBe(true);
+    expect(saysLook('어제 울었어')).toBe(false);
   });
 
   it('말하지 않은 값은 지금 값, 없으면 초록·민무늬', () => {
