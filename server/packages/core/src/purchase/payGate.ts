@@ -9,7 +9,7 @@ import { siteName, type Press } from '@pickle/computer';
 import { amountsIn, moneyIn, pageAmounts, payable, sameCurrency, type Money } from './money.js';
 import { elementLine, hasMoneyWord, nameOf } from './payName.js';
 import { allowsPaying } from './payRule.js';
-import { cardFilled, declinedPurchase, PICKS, purchaseApproval, sameSite, spendApproval, type PurchaseApproval } from './purchase.js';
+import { cardFilled, declinedPurchase, PICKS, purchaseApproval, refusedWallet, sameSite, spendApproval, type PurchaseApproval } from './purchase.js';
 
 export { allowsPaying };
 
@@ -129,7 +129,8 @@ export async function judgePress(
       if (says === 'scoped') scoped.push(text);
     }
   }
-  if (!gated && !approval) return { held: null };
+  const refused = !approval && (await refusedWallet(db, o.taskId, o.after));
+  if (!gated && !approval && !refused) return { held: null };
 
   const host = siteName(press.url) ?? '';
   const button = (press.names.find((n) => hasMoneyWord(n)) ?? press.names[0] ?? '').slice(0, 120);
@@ -162,7 +163,7 @@ export async function judgePress(
   if (verdict.rule >= 1 && verdict.rule <= scoped.length) gated = false;
 
   const block = async (): Promise<Judged> => ({ held: { text: (await declinedPurchase(db, o.taskId, o.after)) ? PAY_DECLINED_TEXT : PAY_APPROVAL_TEXT, key: `${host}|${button}` }, check });
-  if (!approval) return gated ? block() : { held: null, check };
+  if (!approval) return gated || refused ? block() : { held: null, check };
   // 이미 낸 것을 또 내거나 다른 구매면 이 승인은 끝났다.
   if (pressed.length > 0 && verdict.relation !== 'next') {
     await spendApproval(db, o.taskId, o.at);

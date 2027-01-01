@@ -16,6 +16,39 @@ export interface WalletPayment {
   lines: string[];
 }
 
+/** 결제 한 건의 승인 결과. 승인이 아니면 결제하지 않는다. */
+export type WalletResult = 'approved' | 'declined' | 'timeout';
+
+/** 승인을 기다리는 시간. */
+export const WALLET_APPROVAL_MS = 3 * 60_000;
+
+/** 결제 카드에 서버가 더하는 선택지의 이름. */
+export function walletOptionLabel(name: string, locale: string | null | undefined): string {
+  if (locale?.startsWith('en')) return `Pay with ${name}`;
+  if (locale?.startsWith('ja')) return `${name}で支払う`;
+  return `${name} 결제`;
+}
+
+/** 고른 선택지가 간편결제인가. */
+export const picksWallet = (options: unknown, optionId: string | null): boolean => !!(options as Array<{ id: string; wallet?: boolean }>).find((o) => o.id === optionId)?.wallet;
+
+/** 간편결제를 골랐는데 승인을 받지 못했다(아직 받지 않은 것도). */
+export const walletRefused = (r: { options: unknown; optionId: string | null; press: { wallet?: WalletResult } | null }): boolean => picksWallet(r.options, r.optionId) && r.press?.wallet !== 'approved';
+
+/** 승인을 묻는다. 시간 안에 답이 없거나 묻지 못하면 승인이 아니다. */
+export async function approveWallet(wallet: PaymentWallet, userId: string, payment: WalletPayment, timeoutMs: number = WALLET_APPROVAL_MS): Promise<WalletResult> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<'timeout'>((resolve) => (timer = setTimeout(() => resolve('timeout'), timeoutMs)));
+  try {
+    const got = await Promise.race([wallet.approve(userId, payment), late]);
+    return got === 'not_connected' ? 'declined' : got;
+  } catch {
+    return 'declined';
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** 시험·개발용. 연결은 메모리에만 있다. */
 export class StubPaymentWallet implements PaymentWallet {
   readonly name = '간편결제 스텁';
