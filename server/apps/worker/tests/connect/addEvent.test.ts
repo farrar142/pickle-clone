@@ -295,9 +295,10 @@ describe('카드 없이(명세 21 §7)', () => {
     const userId = await connected('allow');
     put(userId, 'scale1');
     await call(userId, 'change_event', { quote: '스케일링 5시로', query: '스케일링', start: '2026-12-28T17:00' }, '스케일링 5시로 옮겨 줘');
-    expect(Date.parse(found(userId, 'scale1').start!.dateTime!)).toBe(Date.parse('2026-12-28T17:00:00+09:00'));
+    // 캘린더에는 벽시계 시각과 시간대를 보낸다.
+    expect(found(userId, 'scale1').start).toMatchObject({ dateTime: '2026-12-28T17:00:00', timeZone: 'Asia/Seoul' });
     await press(userId);
-    expect(Date.parse(found(userId, 'scale1').start!.dateTime!)).toBe(Date.parse('2026-12-28T15:00:00+09:00'));
+    expect(found(userId, 'scale1').start).toMatchObject({ dateTime: '2026-12-28T15:00:00', timeZone: 'Asia/Seoul' });
 
     const other = await connected('allow');
     put(other, 'scale2');
