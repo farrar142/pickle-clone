@@ -505,6 +505,13 @@
       "when": 1798774150735,
       "tag": "0071_account_suspension",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1798776080462,
+      "tag": "0072_notify_chat",
+      "breakpoints": true
     }
   ]
 }

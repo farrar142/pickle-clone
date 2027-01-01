@@ -19,4 +19,6 @@
     <string name="conversation_info_files">Files and photos</string>
     <string name="conversation_info_empty">No files shared yet</string>
     <string name="conversation_info_more">Show more</string>
+    <string name="conversation_alerts">Notifications</string>
+    <string name="conversation_alerts_off">Notifications off</string>
 </resources>

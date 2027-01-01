@@ -19,4 +19,6 @@
     <string name="conversation_info_files">파일·사진</string>
     <string name="conversation_info_empty">주고받은 파일이 없어요</string>
     <string name="conversation_info_more">더 보기</string>
+    <string name="conversation_alerts">알림</string>
+    <string name="conversation_alerts_off">알림 꺼짐</string>
 </resources>

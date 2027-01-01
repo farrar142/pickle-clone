@@ -224,6 +224,9 @@ fun ChatHomeScreen(
     val ready = LocalProactive.current.ready
     var profile by rememberSaveable { mutableStateOf(false) }
     var info by rememberSaveable { mutableStateOf(false) }
+    // 대화 알림(명세 21 §16.1). 옛 서버면 null 이다.
+    var chatAlerts by remember { mutableStateOf<Boolean?>(null) }
+    androidx.compose.runtime.LaunchedEffect(state.helloCount, info) { notifications.loadChat()?.let { chatAlerts = it } }
     androidx.compose.runtime.LaunchedEffect(chatRequests) { if (chatRequests > 0) { profile = false; info = false } }
     // 키 일 때문에 다시 로그인한 사람은 키 설정을 닫으면 보던 「나의 피클」 화면으로 돌아간다.
     var myPage by remember { mutableStateOf<String?>(null) }
@@ -549,7 +552,7 @@ fun ChatHomeScreen(
                         )
                     }
                     CompositionLocalProvider(LocalOpenConnections provides { myStart = CONNECTIONS_PAGE; tab = AppTab.My }) {
-                        ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen, screens = screens, onOpenScreen = openScreen, onOpenSearch = { search = it }, onOpenTask = openTaskCard), resultFocus ?: focusCardId, { if (resultFocus != null) resultFocus = null else onCardFocused() }, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it, cards.peer.onOpen) }, window = window, onInvite = contactsUi?.let { { inviting = true } }, onInfo = { info = true })
+                        ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen, screens = screens, onOpenScreen = openScreen, onOpenSearch = { search = it }, onOpenTask = openTaskCard), resultFocus ?: focusCardId, { if (resultFocus != null) resultFocus = null else onCardFocused() }, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it, cards.peer.onOpen) }, window = window, onInvite = contactsUi?.let { { inviting = true } }, onInfo = { info = true }, muted = chatAlerts == false)
                     }
                 }
                 AppTab.Archive -> ArchiveTab(archive, archiveActions, onAsk = {
@@ -693,6 +696,8 @@ fun ChatHomeScreen(
             ConversationInfo(
                 pickleName ?: appName(), archive, archiveActions,
                 onBack = { info = false },
+                alerts = chatAlerts,
+                saveAlerts = { on -> notifications.saveChat(on).also { if (it) chatAlerts = on } },
                 onProfile = if (ready.schedules) ({ profile = true }) else null,
                 onShowInChat = { seq ->
                     info = false
