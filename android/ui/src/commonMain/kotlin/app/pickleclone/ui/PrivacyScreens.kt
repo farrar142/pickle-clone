@@ -50,6 +50,7 @@ import app.pickleclone.ui.resources.data_policy_web
 import app.pickleclone.ui.resources.data_reports_detail
 import app.pickleclone.ui.resources.data_reports_title
 import app.pickleclone.ui.resources.data_request_mail
+import app.pickleclone.ui.resources.data_staff
 import app.pickleclone.ui.resources.improve_detail
 import app.pickleclone.ui.resources.improve_failed
 import app.pickleclone.ui.resources.improve_title
@@ -116,7 +117,8 @@ fun DataPrivacyScreen() {
                 Text(stringResource(detail), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        listOf(Res.string.data_no_sale, Res.string.data_ai_provider, Res.string.data_deletion).forEach {
+        val staff = Res.string.data_staff.takeIf { info?.staffAccess == true }
+        listOfNotNull(Res.string.data_no_sale, Res.string.data_ai_provider, staff, Res.string.data_deletion).forEach {
             Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, modifier = pad)
         }
         info?.requestEmail?.let { mail ->

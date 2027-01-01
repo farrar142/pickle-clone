@@ -28,4 +28,5 @@
     <string name="data_deletion">Deleting your account revokes access at services that support it and removes contacts, groups and friendships. Names and numbers others wrote down themselves remain.</string>
     <string name="data_request_mail">Request access, correction or deletion</string>
     <string name="data_policy_web">Privacy policy (web)</string>
+    <string name="data_staff">Authorized staff can open chats to look into a problem. Each time is recorded with the reason and kept for a year. Passwords, card numbers and codes are hidden.</string>
 </resources>

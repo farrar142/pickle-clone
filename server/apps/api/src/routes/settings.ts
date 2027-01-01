@@ -47,7 +47,7 @@ export function registerSettingsRoutes(app: FastifyInstance, ctx: AppContext): v
   /** 「데이터와 개인 정보」 화면(명세 21 §16.23): 개선 참여 스위치와 운영자가 설정한 요청 메일·정책 주소. */
   app.get('/v1/privacy', { preHandler: auth }, async (req) => {
     const [u] = await db.select({ improve: users.improveOptIn }).from(users).where(eq(users.id, req.auth!.userId));
-    return { improve: u!.improve, requestEmail: ctx.config.privacyEmail ?? null, policyUrl: ctx.config.privacyPolicyUrl ?? null };
+    return { improve: u!.improve, requestEmail: ctx.config.privacyEmail ?? null, policyUrl: ctx.config.privacyPolicyUrl ?? null, staffAccess: !!ctx.config.staff };
   });
 
   app.put('/v1/privacy/improve', { preHandler: auth }, async (req, reply) => {

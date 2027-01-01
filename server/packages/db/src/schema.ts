@@ -1659,6 +1659,13 @@ export const improvementSamples = pgTable(
   (t) => [index('improvement_samples_user_idx').on(t.userId)],
 );
 
+/** 직원의 내용 열람 기록(명세 21 §16.24). 책임을 남기려 계정을 지워도 1년 남아 `users` 를 참조하지 않는다. */
+export const staffAccessLogs = pgTable(
+  'staff_access_logs',
+  { id: id(), staff: text('staff').notNull(), targetUserId: uuid('target_user_id').notNull(), reason: text('reason').notNull(), createdAt: createdAt() },
+  (t) => [index('staff_access_logs_created_idx').on(t.createdAt)],
+);
+
 /** 삭제 장부(명세 16 §7). 사용자 행이 지워진 뒤에도 남아야 해 `users` 를 참조하지 않는다. */
 export const accountDeletions = pgTable('account_deletions', {
   userId: uuid('user_id').primaryKey(),

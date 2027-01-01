@@ -28,4 +28,5 @@
     <string name="data_deletion">계정을 지우면 지원하는 서비스의 권한을 해제하고 연락처·그룹·친구 관계를 지워요. 남이 직접 적은 연락처의 이름과 번호는 남아요.</string>
     <string name="data_request_mail">열람·정정·삭제 요청</string>
     <string name="data_policy_web">개인정보 처리방침(웹)</string>
+    <string name="data_staff">권한 있는 직원이 문제를 살필 때 대화를 열 수 있어요. 열 때마다 까닭과 함께 기록해 1년 두고, 비밀번호·카드 번호·인증번호는 가려요.</string>
 </resources>

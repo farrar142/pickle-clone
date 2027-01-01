@@ -28,4 +28,5 @@
     <string name="data_deletion">アカウントを削除すると、対応するサービスの権限を解除し、連絡先・グループ・友だち関係を削除します。他の人が自分で書いた連絡先の名前と番号は残ります。</string>
     <string name="data_request_mail">開示・訂正・削除の依頼</string>
     <string name="data_policy_web">プライバシーポリシー(ウェブ)</string>
+    <string name="data_staff">権限のある担当者は、問題を調べるために会話を開くことがあります。そのたびに理由とともに記録して1年保管し、パスワード・カード番号・認証番号は隠します。</string>
 </resources>
