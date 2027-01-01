@@ -51,6 +51,7 @@ import app.pickleclone.ui.proactive.ConnectSection
 import app.pickleclone.ui.proactive.PhoneCalendarSection
 import app.pickleclone.ui.proactive.PhoneDataSection
 import app.pickleclone.ui.proactive.LocalProactive
+import app.pickleclone.ui.proactive.FinanceSection
 import app.pickleclone.ui.proactive.McpSection
 import app.pickleclone.ui.proactive.PartnerSection
 import app.pickleclone.ui.resources.Res
@@ -114,6 +115,7 @@ fun ConnectedApps(vault: Vault, editing: String?, onSignOut: () -> Unit = {}, on
                         item { AccessBanner(vault) { onEdit(ACCESS_LOG) } }
                         if (ready.connections) item { ConnectSection(vault, otherConnected = mcpConnected, onOpen = onEdit) }
                         item { McpSection(vault) { mcpConnected = it } }
+                        item { FinanceSection(vault) }
                         item { PartnerSection() }
                         if (ready.connections) item { PhoneCalendarSection() }
                         item { PhoneDataSection() }

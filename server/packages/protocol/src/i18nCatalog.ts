@@ -637,6 +637,8 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['{0}라 끝냈어요.{1}', '{0}, so I ended it.{1}', '{0}ため終了しました。{1}'],
   [' 그동안 알린 것은 없었어요.', ' There was nothing to report in the meantime.', ' その間にお知らせはありませんでした。'],
   ['접근이 꺼져 있어 연결하지 못했어요. 앱을 연 뒤 다시 연결해 주세요.', 'Access is off, so I couldn’t connect. Open the app and connect again.', 'アクセスがオフのため連携できませんでした。アプリを開いてからもう一度連携してください。'],
+  ['금융 계좌를 연결하지 못했어요. 잠시 뒤에 다시 해 주세요.', 'Couldn’t connect the financial account. Please try again later.', '金融口座を連携できませんでした。しばらくしてからもう一度お試しください。'],
+  ['접근이 꺼져 있어 금융 계좌를 연결하지 못했어요. 앱을 연 뒤 다시 연결해 주세요.', 'Access is off, so I couldn’t connect the financial account. Open the app and connect again.', 'アクセスがオフのため金融口座を連携できませんでした。アプリを開いてからもう一度連携してください。'],
   ['요청한 권한을 모두 허용하지 않아 연결하지 않았어요.', 'Not all requested permissions were allowed, so I didn’t connect.', '要求した権限がすべて許可されなかったため連携しませんでした。'],
   ['이 구글 계정은 다른 사용자에게 연결돼 있어요.', 'This Google account is connected to another user.', 'このGoogleアカウントは別のユーザーに連携されています。'],
   ['처음 연결한 계정으로만 다시 연결할 수 있어요. 원래 계정을 골라 주세요.', 'You can only reconnect with the account you first connected. Please choose that account.', '最初に連携したアカウントでのみ再連携できます。元のアカウントを選んでください。'],

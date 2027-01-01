@@ -37,6 +37,7 @@ import app.pickleclone.ui.LocalNotYet
 import app.pickleclone.ui.NotYet
 import app.pickleclone.ui.proactive.ConnectOverlay
 import app.pickleclone.ui.proactive.ConnectSection
+import app.pickleclone.ui.proactive.FinanceSection
 import app.pickleclone.ui.proactive.McpSection
 import app.pickleclone.ui.proactive.LocalProactive
 import app.pickleclone.ui.proactive.ProactiveUi
@@ -134,6 +135,27 @@ class ConnectScreenTest {
         rule.onNodeWithText("끊기").performClick()
         rule.onNodeWithText("Notion 연결을 끊을까요?").assertExists()
         assertEquals(0, server.count("/v1/mcp/notion"))
+    }
+
+    @Test
+    fun 금융_계좌는_업체가_있는_서버에만_보이고_끝_네_자리와_끊기_확인을_둔다() {
+        server.on("GET", "/v1/finance", """{"available":true,"connections":[{"id":"f1","institution":"시험 은행","status":"connected","accounts":[{"name":"입출금 통장","kind":"bank","last4":"4455"}],"peerShare":"never"}]}""")
+        show { FinanceSection(vault) }
+        awaitText("시험 은행")
+        rule.onNodeWithText("은행 · 입출금 통장 ••••4455").assertExists()
+        rule.onNodeWithText("계좌 연결").assertExists()
+        rule.onNodeWithText("연결 끊기").performClick()
+        rule.onNodeWithText("시험 은행 연결을 끊을까요?", substring = true).assertExists()
+        assertEquals(0, server.count("/v1/finance/f1"))
+    }
+
+    @Test
+    fun 금융_업체가_없는_서버에는_아무것도_없다() {
+        server.on("GET", "/v1/finance", """{"available":false,"connections":[]}""")
+        show { FinanceSection(vault) }
+        rule.waitUntil(5_000) { server.count("/v1/finance") >= 1 }
+        rule.waitForIdle()
+        rule.onNodeWithText("금융 계좌").assertDoesNotExist()
     }
 
     @Test

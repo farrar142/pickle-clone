@@ -638,6 +638,13 @@
       "when": 1798791125879,
       "tag": "0090_partners",
       "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1798791577520,
+      "tag": "0091_finance_accounts",
+      "breakpoints": true
     }
   ]
 }

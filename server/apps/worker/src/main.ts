@@ -44,6 +44,9 @@ import { McpClosed, releaseRecord } from '@pickle/core/mcp/connection.js';
 import { guardedFetch } from '@pickle/core/mcp/fetch.js';
 import { findUserServer, isUserServerId, userServerConfig } from '@pickle/core/mcp/userServers.js';
 import { mcpSettings } from '@pickle/core/mcp/tools.js';
+import { financeProvider } from '@pickle/core/connect/finance/index.js';
+import { peerFinance } from '@pickle/core/connect/finance/peer.js';
+import { revokeFinance } from '@pickle/core/connect/finance/token.js';
 import { listedServers } from '@pickle/core/mcp/listed.js';
 import { peerMcpApps } from '@pickle/core/mcp/peer.js';
 import { peerPhoneContacts } from '@pickle/core/peer/phoneContacts.js';
@@ -101,6 +104,8 @@ const pcDirectory = config.pcEnabled ? new WsPcDirectory(handle.db, redis) : und
 const pc = pcDirectory ? { directory: pcDirectory } : undefined;
 // 여섯째 조각(연결·예약)과 일곱째 조각(통화)은 각각 설정이 켜진 배포에만 올린다.
 const connect = loadConnectSettings(process.env);
+// 금융 계좌는 업체를 고른 배포에만(명세 21 §16.36).
+const finance = financeProvider(process.env);
 const calls = loadCallSettings(process.env);
 if (calls.phoneInvalid.length > 0) console.warn(`[phone] 회선 값이 빠졌거나 틀려 전화를 끕니다: ${calls.phoneInvalid.join(', ')}`);
 // 자동화는 연결과 같은 배포에만 올린다. 끈 채로도 올려야 안 끝난 실행을 닫는다(명세 11 §14).
@@ -109,7 +114,7 @@ const automations = connect.enabled ? [automationFeature({ enabled: process.env.
 const phonebookKey = process.env.PHONEBOOK_KEY?.trim() || undefined;
 // 목록은 예약·자동화 뒤에 둔다: 같은 응답에서 만들고 지운 것이 담긴다.
 const featureList = [...(connect.enabled ? [...FEATURES, ...automations, scheduledListFeature] : [lookUpFeature]), ...(phonebookKey ? [phonebookFeature(phonebookKey)] : []), ...(calls.enabled ? callFeatures({ settings: calls, queues, computer: !!launcher, ...(phonebookKey ? { phonebookKey } : {}) }) : []), ...TOOL_FEATURES];
-const features: Features = { list: featureList, deps: { db: handle.db, redis, now: () => new Date(), router, push, connect, queues, phonebook: !!phonebookKey, ...(vault ? { vault } : {}), ...(store ? { store } : {}), ...(extractor ? { extractor } : {}) } };
+const features: Features = { list: featureList, deps: { db: handle.db, redis, now: () => new Date(), router, push, connect, queues, phonebook: !!phonebookKey, finance, ...(vault ? { vault } : {}), ...(store ? { store } : {}), ...(extractor ? { extractor } : {}) } };
 const workers = startWorkers({
   db: handle.db,
   redis,
@@ -124,7 +129,7 @@ const workers = startWorkers({
     db: handle.db,
     redis,
     router,
-    ...(connect.enabled ? { connected: { providers: connect.personalDataProviders, read: (userId, args) => peerLookUp(features.deps, userId, args), apps: joinPeerApps(peerMcpApps(features.deps, mcpSettings), peerPhoneData(features.deps)), ...(phonebookKey ? { contacts: peerPhoneContacts(handle.db, phonebookKey) } : {}) } } : {}),
+    ...(connect.enabled ? { connected: { providers: connect.personalDataProviders, read: (userId, args) => peerLookUp(features.deps, userId, args), apps: joinPeerApps(peerMcpApps(features.deps, mcpSettings), peerPhoneData(features.deps), peerFinance(features.deps)), ...(phonebookKey ? { contacts: peerPhoneContacts(handle.db, phonebookKey) } : {}) } } : {}),
   }),
   peerTasks,
   ...(phonebookKey && phoneIdentityOn(process.env) ? { phoneIdentityKey: phonebookKey } : {}),
@@ -215,8 +220,15 @@ const revokeMcp = vault
       });
     }
   : undefined;
+const revokeFinanceAccount = vault && finance
+  ? async (row: Parameters<NonNullable<DeletionDeps['revokeFinance']>>[0]) => {
+      await revokeFinance({ vault, finance }, row, '계정 삭제').catch((e: unknown) => {
+        throw e instanceof ConnectionClosed && e.reason === 'locked' ? new RevokeLocked() : e;
+      });
+    }
+  : undefined;
 const noLedger: DeletionDeps['ledger'] = { get: async () => null, put: async () => Promise.reject(new Error('ledger_missing')) };
-const deletion: DeletionDeps = { db: handle.db, redis, now: () => new Date(), prefix: DEFAULT_PREFIX, peer, ledger: ledger ?? noLedger, ...(calls.livekit ? { rooms: new LiveKitRooms(calls.livekit) } : {}), ...(store ? { store } : {}), ...(launcher ? { launcher } : {}), ...(loginStates ? { loginStates } : {}), ...(revoke ? { revoke } : {}), ...(revokeMcp ? { revokeMcp } : {}) };
+const deletion: DeletionDeps = { db: handle.db, redis, now: () => new Date(), prefix: DEFAULT_PREFIX, peer, ledger: ledger ?? noLedger, ...(calls.livekit ? { rooms: new LiveKitRooms(calls.livekit) } : {}), ...(store ? { store } : {}), ...(launcher ? { launcher } : {}), ...(loginStates ? { loginStates } : {}), ...(revoke ? { revoke } : {}), ...(revokeMcp ? { revokeMcp } : {}), ...(revokeFinanceAccount ? { revokeFinance: revokeFinanceAccount } : {}) };
 let deleting = false;
 const deletionSweeper = setInterval(() => {
   if (deleting) return;

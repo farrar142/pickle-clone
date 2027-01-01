@@ -17,14 +17,14 @@ const enabled = {
 
 /** 목록만 내는 가짜 어댑터. `list` 를 바꾸면 어댑터의 목소리가 바뀐 것이다. */
 const adapter = (list: readonly CallVoice[]) => {
-  const tts = {
+  const tts: TextToSpeech & { list: CallVoice[] | null } = {
     list: list as CallVoice[] | null,
     voices: async () => {
       if (!tts.list) throw new Error('닿지 않는다');
       return [...tts.list];
     },
     async *synth() {},
-  } satisfies TextToSpeech & { list: CallVoice[] | null };
+  };
   return tts;
 };
 

@@ -34,6 +34,9 @@ import { registerConnectionRequestRoutes } from './routes/connectionRequests.js'
 import { registerUsageRoutes } from './routes/usage.js';
 import { registerRewindRoutes } from './routes/rewind.js';
 import { registerMcpRoutes } from './routes/mcp.js';
+import { registerFinanceRoutes } from './routes/finance.js';
+import { financeProvider } from '@pickle/core/connect/finance/index.js';
+import type { FinanceProvider } from '@pickle/core/base/financeContract.js';
 import { registerVoicePreviewRoutes } from './routes/voicePreview.js';
 import { registerScheduleRoutes } from './routes/schedules.js';
 import { registerArtifactRoutes } from './routes/artifacts.js';
@@ -145,6 +148,8 @@ export interface AppDeps {
   peer?: Partial<Pick<PeerDeps, 'transport' | 'tasks' | 'changed'>>;
   /** 메일·일정 연결 설정. 기본은 env. */
   connect?: ConnectSettings;
+  /** 없으면 `FINANCE_PROVIDER` 를 읽는다. */
+  finance?: FinanceProvider | null;
   /** 이 사용자의 메일·일정을 볼 읽는 모델이 있다(없으면 연결을 열지 않는다, 명세 06 §7). 기본은 있다. */
   canRead?: (userId: string) => boolean;
   readerModel?: (userId: string) => ReaderModel | undefined;
@@ -208,6 +213,8 @@ export interface AppContext {
   relay: MediaRelay | null;
   peer: PeerDeps;
   connect: ConnectSettings;
+  /** 금융 계좌 업체. 없으면 null. */
+  finance: FinanceProvider | null;
   canRead: (userId: string) => boolean;
   readerModel: (userId: string) => ReaderModel | undefined;
   connectQueue: Pick<Queues['connect'], 'add'>;
@@ -229,7 +236,7 @@ export interface AppContext {
   pcHub: PcHub | null;
 }
 
-const LOCALIZED_ROUTES = /^\/v1\/(explore|automations|schedules|connections|mcp|phone-calls|phone-inbound|tasks|history)\b/;
+const LOCALIZED_ROUTES = /^\/v1\/(explore|automations|schedules|connections|finance|mcp|phone-calls|phone-inbound|tasks|history)\b/;
 
 /** 목소리 목록과 미리 듣기는 통화가 쓰는 합성 어댑터를 따른다. */
 const defaultTts = ({ ttsProvider, gateway }: CallSettings): TextToSpeech =>
@@ -259,6 +266,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     computerQueue: deps.computerQueue ?? { enqueueResume: async () => {} },
     chatQueue: deps.chatQueue ?? { enqueueTurn: async () => {}, enqueueChoiceConfirm: async () => {} },
     connect: deps.connect ?? loadConnectSettings(process.env),
+    finance: deps.finance === undefined ? financeProvider(process.env) : deps.finance,
     canRead: deps.canRead ?? (() => true),
     readerModel: deps.readerModel ?? (() => undefined),
     connectQueue: deps.connectQueue ?? { add: async () => undefined as never },
@@ -330,6 +338,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerUsageRoutes(app, ctx);
   registerRewindRoutes(app, ctx);
   registerMcpRoutes(app, ctx);
+  registerFinanceRoutes(app, ctx);
   registerVoicePreviewRoutes(app, ctx);
   registerSearchRoutes(app, ctx);
   registerTaskRoutes(app, ctx);
