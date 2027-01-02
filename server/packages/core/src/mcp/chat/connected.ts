@@ -2,7 +2,7 @@
 import { jsonSchema, tool, type ToolSet } from 'ai';
 import type { ToolConfirm } from '../../base/feature.js';
 import { argumentRows, cardHead } from '../cardRows.js';
-import { callMcp, hashOf, MCP_MAX_DESCRIPTION, needsCard, type McpEntry } from '../calls.js';
+import { asksAlways, callMcp, hashOf, MCP_MAX_DESCRIPTION, needsCard, type McpEntry } from '../calls.js';
 import type { McpChatItemMaker, McpTurn } from './item.js';
 
 /** 이번 차례에 서버마다 돌려준 글. 차례의 표시 객체에 매단다(모델 호출마다 도구를 새로 올린다). */
@@ -13,7 +13,7 @@ export const toolSet = (entries: readonly McpEntry[]): ToolSet =>
 
 /** 쓰기 도구를 줄 때: 모델이 미리 물으면 서버의 허락 카드와 겹쳐 두 번 묻는다. */
 export const directGuides = (entries: readonly McpEntry[]): string[] =>
-  entries.some((e) => !e.read || (e.server.user && !e.allowed))
+  entries.some(asksAlways)
     ? ['- 연결한 서비스의 도구(mcp__ 로 시작)로 하는 일은 ask_permission 을 부르지 않고 바로 그 도구를 부른다. 말로도 먼저 확인하지 않는다. 그 도구의 허락 카드는 서버가 띄운다. 자율 수준·예외의 허락 지침보다 이 줄이 먼저이며, 다른 동작에는 해당하지 않는다.']
     : [];
 

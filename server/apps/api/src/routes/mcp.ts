@@ -9,7 +9,7 @@ import { hashOf, isRead, toolTitle, usableTools } from '@pickle/core/mcp/calls.j
 import { emit } from '@pickle/core/connect/events.js';
 import { attemptMcp, connectMcpKey, keepMcp, mcpFailure, releaseMcp, startMcp, type McpAttachDeps } from '@pickle/core/mcp/attach.js';
 import { browserUrl, discoverUser, McpUserError, otherHost, probe, type McpUserErrorCode } from '@pickle/core/mcp/userConnect.js';
-import { dropUnconnected, findUserServer, isUserServerId, MCP_MAX_USER_SERVERS, newUserServerId, removeConnection, userServerConfig, userServerRows, type McpUserServerRow } from '@pickle/core/mcp/userServers.js';
+import { dropUnconnected, findUserServer, isUserServerId, newUserServerId, removeConnection, userServerConfig, userServerRows, type McpUserServerRow } from '@pickle/core/mcp/userServers.js';
 import { listTools, withMcpClient, type McpTool } from '@pickle/core/mcp/client.js';
 import { saveConnection, sealSecret } from '@pickle/core/mcp/connection.js';
 import { MCP_NODE_PROVIDER, mcpDefinitions, nodeBeginParams, type NodeMcpRecord } from '@pickle/core/mcp/node.js';
@@ -41,7 +41,6 @@ const USER_ERROR: Record<McpUserErrorCode, [number, string]> = {
   mcp_unreachable: [502, '서버에 닿지 않아요.'],
   mcp_not_mcp: [502, 'MCP 서버가 아니에요.'],
   mcp_auth_unsupported: [502, '지원하지 않는 로그인 방식이에요.'],
-  mcp_user_limit: [409, '서버는 5개까지 더할 수 있어요.'],
   mcp_connect_failed: [502, '연결하지 못했어요.'],
   mcp_token_rejected: [400, '연결하지 못했어요. 토큰을 확인해 주세요.'],
 };
@@ -310,7 +309,6 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
       const rows = await userServerRows(tx, userId);
       let server = rows.find((r) => r.url === card.url);
       if (!server) {
-        if (rows.length >= MCP_MAX_USER_SERVERS) throw userError('mcp_user_limit');
         [server] = await tx.insert(mcpUserServers).values({ id: newUserServerId(), userId, name: card.name, url: card.url }).returning();
       }
       await patchMcpCardTx(tx, { userId, actionId, serverId: server!.id, statusText: null });
@@ -332,7 +330,7 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
       const candidates = new Map(usableTools(server, (row.tools ?? []) as McpTool[]).filter(isRead).map((t) => [t.name, hashOf(server, t)]));
       // 보여 준 뒤에 정의가 달라졌으면 허락하지 않는다.
       if (!tools.every((t) => candidates.get(t.name) === t.hash)) throw new ApiError(409, 'mcp_tools_changed', '도구가 바뀌었어요. 다시 확인해 주세요.');
-      await tx.update(mcpUserServers).set({ allowed: Object.fromEntries(tools.map((t) => [t.name, t.hash])) }).where(and(eq(mcpUserServers.userId, userId), eq(mcpUserServers.id, server.id)));
+      await tx.update(mcpUserServers).set({ askReads: tools.length === 0 }).where(and(eq(mcpUserServers.userId, userId), eq(mcpUserServers.id, server.id)));
     });
     await changed(userId);
     return reply.status(204).send();
@@ -356,7 +354,7 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
         peerShare: row.peerShare,
         user: true,
         host: new URL(s.url).host,
-        readTools: usable.filter(isRead).map((t) => ({ name: t.name, title: toolTitle(t), description: t.description ?? '', hash: hashOf(server, t), allowed: s.allowed[t.name] === hashOf(server, t) })),
+        readTools: usable.filter(isRead).map((t) => ({ name: t.name, title: toolTitle(t), description: t.description ?? '', hash: hashOf(server, t), allowed: !s.askReads })),
         askTools: usable.filter((t) => !isRead(t)).map((t) => ({ name: t.name, title: toolTitle(t), description: t.description ?? '' })),
         skippedTools: tools.length - usable.length,
       }];

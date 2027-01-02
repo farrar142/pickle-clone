@@ -147,13 +147,13 @@ async function load(settings: McpSettings, deps: FeatureDeps, userId: string, mi
   if (operator.length === 0 && !adds) return null;
   const rows = await deps.db.select().from(mcpConnections).where(eq(mcpConnections.userId, userId)).orderBy(mcpConnections.createdAt);
   const mineServers = added.filter((r) => rows.some((c) => c.serverId === r.id));
-  const listed = [...operator.map((server) => ({ server, allowed: undefined })), ...mineServers.map((r) => ({ server: userServerConfig(r), allowed: r.allowed }))];
+  const listed = [...operator.map((server) => ({ server, askReads: false })), ...mineServers.map((r) => ({ server: userServerConfig(r), askReads: r.askReads }))];
   const order = (id: string) => rows.findIndex((r) => r.serverId === id);
   // 도구 한도는 운영자 서버가 먼저고 그다음 연결한 순서다.
   listed.sort((a, b) => Number(!!a.server.user) - Number(!!b.server.user) || (a.server.user ? order(a.server.id) - order(b.server.id) : 0));
-  const connected = listed.flatMap(({ server, allowed }) => {
+  const connected = listed.flatMap(({ server, askReads }) => {
     const row = rows.find((r) => r.serverId === server.id && r.status === 'connected');
-    return row ? [{ server, tools: (row.tools ?? []) as McpTool[], ...(allowed ? { allowed } : {}) }] : [];
+    return row ? [{ server, tools: (row.tools ?? []) as McpTool[], askReads }] : [];
   });
   const state = (id: string) => {
     const status = rows.find((r) => r.serverId === id)?.status;

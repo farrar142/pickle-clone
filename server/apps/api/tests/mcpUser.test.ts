@@ -123,7 +123,7 @@ describe('말한 주소', () => {
 });
 
 describe('가장 짧은 흐름', () => {
-  it('누르기 전에는 요청이 없고, 연결한 뒤 읽기는 허락하기 전까지 카드다', async () => {
+  it('누르기 전에는 요청이 없고, 연결한 뒤 읽기는 카드 없이, 쓰기는 카드로 쓴다', async () => {
     const s = await newUser();
     const before = open.state().requests;
     const actionId = await card(s, `${open.url}/mcp`);
@@ -141,11 +141,11 @@ describe('가장 짧은 흐름', () => {
     expect(history.map((x) => x.text)).toContain(`[기록] MCP 서버 「${new URL(open.url).host}」 연결 카드 — 연결함`);
     const [view] = await servers(s);
     expect(view).toMatchObject({ id: serverId, user: true, auth: 'none', status: 'connected', host: new URL(open.url).host, skippedTools: 0 });
-    expect(view!.readTools).toMatchObject([{ name: 'search_notes', title: '회의록 찾기', description: '회의록을 찾는다', allowed: false }]);
+    expect(view!.readTools).toMatchObject([{ name: 'search_notes', title: '회의록 찾기', description: '회의록을 찾는다', allowed: true }]);
     expect(view!.askTools).toMatchObject([{ name: 'add_note' }]);
 
     const read = { id: 'r', name: `mcp__${serverId}__search_notes`, input: { query: '회의' } };
-    expect((await tools(s, '회의록 찾아 줘')).handsOff!(read)).toBe(true);
+    expect((await tools(s, '회의록 찾아 줘')).handsOff!(read)).toBe(false);
 
     const other = await newUser();
     expect(await servers(other)).toEqual([]);
@@ -163,7 +163,16 @@ describe('가장 짧은 흐름', () => {
     expect((await press(other, actionId)).statusCode).toBe(404);
 
     expect((await call(s, 'PUT', `/v1/mcp/user-servers/${serverId}/allowed`, { tools: [{ name: 'search_notes', hash: 'x' }] })).statusCode).toBe(409);
-    expect((await call(s, 'PUT', `/v1/mcp/user-servers/${serverId}/allowed`, allow)).statusCode).toBe(204);
+    // 빈 배열은 「읽기는 묻지 않기」를 끄는 것이다.
+    const set = (body: object) => call(s, 'PUT', `/v1/mcp/user-servers/${serverId}/allowed`, body);
+    const asks = async () => (await tools(s, '회의 찾아 줘')).handsOff!(read);
+    expect((await set({ tools: [] })).statusCode).toBe(204);
+    expect(await asks()).toBe(true);
+    expect((await servers(s))[0]!.readTools).toMatchObject([{ allowed: false }]);
+    // 다시 연결해도 그대로다.
+    expect((await call(s, 'POST', `/v1/mcp/${serverId}/connect`, {})).json()).toMatchObject({ kind: 'connected' });
+    expect(await asks()).toBe(true);
+    expect((await set(allow)).statusCode).toBe(204);
     const chat = await tools(s, '회의록 찾아 줘');
     expect(chat.handsOff!(read)).toBe(false);
     expect(chat.handsOff!({ id: 'w', name: `mcp__${serverId}__add_note`, input: { title: 'a', text: 'b' } })).toBe(true);
@@ -182,12 +191,25 @@ describe('가장 짧은 흐름', () => {
     expect(await feature.chatTools!(deps(), { userId: s.user.id, messageId: '', userText: '', call: true })).toBeNull();
     expect(await feature.taskTools!(deps(), { userId: s.user.id, taskId: '', outside: true })).toBeNull();
 
-    // 설명이 바뀐 도구는 부르지 않고, 다시 허락하기 전까지 카드다.
+    // 설명이 바뀐 도구는 그 호출을 하지 않는다. 다음 호출은 여전히 읽기면 묻지 않고, 읽기 표시가 없어졌으면 카드다.
+    const calls = () => open.state().calls.length;
+    const stale = async () => {
+      const before = calls();
+      const chat = await tools(s, '회의 찾아 줘');
+      return async () => {
+        expect((await chat.run([read]))[0]).toMatchObject({ ok: false, text: expect.stringContaining('도구가 바뀌어') });
+        expect(calls()).toBe(before);
+      };
+    };
+    let run = await stale();
     open.describe('search_notes', '다른 설명');
-    const calls = open.state().calls.length;
-    expect((await (await tools(s, '회의 찾아 줘')).run([read]))[0]).toMatchObject({ ok: false });
-    expect(open.state().calls.length).toBe(calls);
-    expect((await tools(s, '회의 찾아 줘')).handsOff!(read)).toBe(true);
+    await run();
+    expect(await asks()).toBe(false);
+    run = await stale();
+    open.annotate('search_notes', {});
+    await run();
+    expect(await asks()).toBe(true);
+    open.annotate('search_notes', { readOnlyHint: true });
     open.describe('search_notes', '회의록을 찾는다');
 
     // 정상인 주소를 다시 말하면 「다시 연결」 카드다. 끊긴 것은 그냥 연결 카드다.
@@ -199,10 +221,6 @@ describe('가장 짧은 흐름', () => {
     expect(lost).toMatchObject({ statusText: null });
     expect(lost.connected).toBeUndefined();
     await h.t.db.update(mcpConnections).set({ status: 'connected' }).where(eq(mcpConnections.userId, s.user.id));
-
-    // 빈 배열은 끄기.
-    expect((await call(s, 'PUT', `/v1/mcp/user-servers/${serverId}/allowed`, { tools: [] })).statusCode).toBe(204);
-    expect((await tools(s, '회의 찾아 줘')).handsOff!(read)).toBe(true);
 
     jobs.length = 0;
     expect((await call(s, 'DELETE', `/v1/mcp/${serverId}`)).statusCode).toBe(204);
@@ -302,7 +320,7 @@ describe('OAuth 와 토큰', () => {
 });
 
 describe('거절', () => {
-  it('내부 주소는 연결하지 않고, 서버는 다섯 개까지다', async () => {
+  it('내부 주소는 연결하지 않고, 서버 수는 막지 않는다', async () => {
     const s = await newUser();
     for (const url of ['https://169.254.169.254/mcp', `http://127.0.0.1:1/mcp`]) {
       const res = await press(s, await card(s, url));
@@ -311,9 +329,9 @@ describe('거절', () => {
     expect(await left(s)).toEqual(NONE);
     for (let i = 0; i < 5; i += 1) expect((await press(s, await card(s, `${open.url}/mcp?n=${i}`))).statusCode).toBe(200);
     h.clock.now += 61_000;
-    expect((await press(s, await card(s, `${open.url}/mcp?n=5`))).json()).toMatchObject({ error: { code: 'mcp_user_limit' } });
+    expect((await press(s, await card(s, `${open.url}/mcp?n=5`))).statusCode).toBe(200);
     // 같은 주소는 있는 서버를 다시 잇는다.
     expect((await press(s, await card(s, `${open.url}/mcp?n=0`))).statusCode).toBe(200);
-    expect(await left(s)).toMatchObject({ servers: 5, connections: 5 });
+    expect(await left(s)).toMatchObject({ servers: 6, connections: 6 });
   });
 });

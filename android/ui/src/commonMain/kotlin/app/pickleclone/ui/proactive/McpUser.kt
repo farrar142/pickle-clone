@@ -36,7 +36,6 @@ import app.pickleclone.ui.resources.mcp_user_ask
 import app.pickleclone.ui.resources.mcp_user_auth_host
 import app.pickleclone.ui.resources.mcp_user_auth_unsupported
 import app.pickleclone.ui.resources.mcp_user_code
-import app.pickleclone.ui.resources.mcp_user_limit
 import app.pickleclone.ui.resources.mcp_user_not_mcp
 import app.pickleclone.ui.resources.mcp_user_open_login
 import app.pickleclone.ui.resources.mcp_user_tools
@@ -60,7 +59,6 @@ internal fun mcpError(code: String?): StringResource = when (code) {
     "mcp_unreachable" -> Res.string.mcp_user_unreachable
     "mcp_not_mcp" -> Res.string.mcp_user_not_mcp
     "mcp_auth_unsupported" -> Res.string.mcp_user_auth_unsupported
-    "mcp_user_limit" -> Res.string.mcp_user_limit
     "mcp_token_rejected" -> Res.string.mcp_token_rejected
     "mcp_tools_changed" -> Res.string.mcp_user_tools_changed
     else -> Res.string.mcp_failed

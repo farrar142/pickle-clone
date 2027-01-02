@@ -1076,8 +1076,10 @@ export const mcpUserServers = pgTable(
     name: text('name').notNull(),
     url: text('url').notNull(),
     auth: text('auth').$type<'none' | 'device' | 'oauth' | 'token'>(),
-    /** 묻지 않고 쓸 도구: 도구 이름 → 정의 해시. */
+    /** 더 읽지 않는다(`askReads` 가 대신한다). */
     allowed: jsonb('allowed').$type<Record<string, string>>().notNull().default({}),
+    /** 「읽기는 묻지 않기」를 껐는가(명세 19 §4). */
+    askReads: boolean('ask_reads').notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [unique('mcp_user_servers_user_url_key').on(t.userId, t.url), check('mcp_user_servers_auth_check', sql`${t.auth} IN ('none', 'device', 'oauth', 'token')`)],

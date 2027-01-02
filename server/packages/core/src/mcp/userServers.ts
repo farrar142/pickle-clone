@@ -6,7 +6,6 @@ import { bumpShareVersion } from '@pickle/events';
 import type { VaultRecord } from '@pickle/vault';
 import type { McpServerConfig } from './servers.js';
 
-export const MCP_MAX_USER_SERVERS = 5;
 const MAX_NAME = 40;
 
 export type McpUserServerRow = typeof mcpUserServers.$inferSelect;

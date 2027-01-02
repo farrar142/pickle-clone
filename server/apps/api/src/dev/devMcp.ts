@@ -28,6 +28,8 @@ export interface DevMcpState {
   requests: number;
 }
 
+type Annotations = { readOnlyHint?: boolean; destructiveHint?: boolean };
+
 export interface DevMcp {
   url: string;
   state(): DevMcpState;
@@ -35,6 +37,8 @@ export interface DevMcp {
   forget(): void;
   /** 도구의 설명을 바꾼다(정의가 달라진 서버의 시험). */
   describe(name: string, description: string): void;
+  /** 도구의 읽기·쓰기 표시를 바꾼다. */
+  annotate(name: string, annotations: Annotations): void;
   /** 기다리는 device grant 를 승인하거나 거절한다. */
   decide(userCode: string, allow: boolean): void;
   /** 다음 token 물음에 `slow_down` 을 한 번 낸다. */
@@ -79,7 +83,7 @@ export async function startDevMcp(options: DevMcpOptions): Promise<DevMcp> {
   let revoked = 0;
   let refreshed = 0;
   let url = '';
-  const tools = DEV_MCP_TOOLS.map((t) => ({ ...t }));
+  const tools = DEV_MCP_TOOLS.map((t) => ({ ...t, annotations: t.annotations as Annotations }));
 
   const issue = () => {
     const made = { access_token: token(), refresh_token: token(), token_type: 'Bearer', expires_in: options.expiresIn ?? 3600 };
@@ -217,6 +221,7 @@ export async function startDevMcp(options: DevMcpOptions): Promise<DevMcp> {
       refresh.clear();
     },
     describe: (name, description) => void (tools.find((t) => t.name === name)!.description = description),
+    annotate: (name, annotations) => void (tools.find((t) => t.name === name)!.annotations = annotations),
     close: () => new Promise((resolve) => (server.close(() => resolve()), server.closeAllConnections())),
   };
 }
