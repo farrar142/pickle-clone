@@ -2,6 +2,7 @@
 <resources>
     <string name="mcp_title">其他服務</string>
     <string name="mcp_connect">連結</string>
+    <string name="mcp_phone_login">在手機上登入</string>
     <string name="mcp_reconnect">重新連結</string>
     <string name="mcp_disconnect">中斷連結</string>
     <string name="mcp_connected">已連結</string>
@@ -11,4 +12,10 @@
     <string name="mcp_disconnect_failed">無法中斷。請再試一次</string>
     <string name="mcp_token">存取權杖</string>
     <string name="mcp_disconnect_confirm">要中斷 %1$s 連結嗎？</string>
+    <string name="consent_signed_in">已使用 %1$s 登入</string>
+    <string name="consent_resource">資源</string>
+    <string name="consent_scopes">要求的權限</string>
+    <string name="consent_storage">保管</string>
+    <string name="consent_storage_note">允許後，核發的權杖只會存放在安全儲存空間，Pickle 看不到</string>
+    <string name="consent_returned">未顯示同意畫面就返回了</string>
 </resources>

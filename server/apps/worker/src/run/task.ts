@@ -24,7 +24,8 @@ import type { PushSender } from '@pickle/core/notify/push.js';
 import { followRun, usedComputer } from '@pickle/core/schedule/taskRun.js';
 import type { LiveDeps } from '../task/takeover.js';
 import type { TaskCardState } from '@pickle/events';
-import { loginRun, openLogin } from './loop/login.js';
+import { loginRun } from './loop/login.js';
+import { openLogin } from './loop/loginOpen.js';
 import { ComputerOpenError, EngineMismatchError, EngineUnsupportedError, ReadDeferred, SeatFullError, StoppedError } from './loop/base.js';
 import { engineFor, GRAPH_ENGINE } from './graph/engine.js';
 import { graphRun } from './graph/run.js';
@@ -56,6 +57,8 @@ export interface TaskDeps {
   stallMs?: number;
   /** 컴퓨터를 내리기 전 로그인 상태 저장 한도(기본 5초). */
   loginStateSaveMs?: number;
+  /** 연결 작업의 모델이 멈춘 뒤 되돌아오기를 기다리는 한도. 없으면 `LATE_REDIRECT_MS`. */
+  lateRedirectMs?: number;
   /** 첫 단계 앞의 도구 실행 한도(기본 1분, `stallMs` 보다 길지 않다). 넘으면 새 컨테이너로 한 번 더 한다. */
   startStallMs?: number;
   /** 한 작업의 최대 도구 호출 수. */

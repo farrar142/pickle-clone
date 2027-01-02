@@ -22,7 +22,7 @@ import { loadMcpSettings, warnMissingMcpEnv, type McpServerConfig, type McpSetti
 import { enqueueDevicePoll, runDevicePoll } from './devicePoll.js';
 import { mcpLoginTask } from './loginTask.js';
 import { probeConnected } from './probe.js';
-import { sayConnected } from './say.js';
+import { sayConnected, type McpRead } from './say.js';
 import { runKeyCheck } from './secretSource.js';
 import { findUserServer, hasAddress, isUserServerId, userServerConfig, userServerRows, noConnectTask } from './userServers.js';
 
@@ -75,7 +75,8 @@ export function createMcpFeature(settings: McpSettings): WorkerFeature {
         if (server) await probeConnected(deps, { userId: job.userId, server, fetch: fetchFor(server), guard: guardOf(server), env: settings.env });
       },
       async mcp_announce(deps, job: Extract<ConnectJob, { kind: 'mcp_announce' }>) {
-        await sayConnected(deps, job);
+        const read: McpRead = (server, tool, args) => callMcp({ ...deps, fetch: fetchFor(server), guard: guardOf(server), env: settings.env }, { userId: job.userId, server, tool: tool.name, args, read: true, ...(server.user ? { hash: hashOf(server, tool) } : {}) });
+        await sayConnected(deps, { userId: job.userId, serverId: job.serverId, ...(job.read ? { read } : {}) });
       },
       async mcp_device_poll(deps, job: Extract<ConnectJob, { kind: 'mcp_device_poll' }>) {
         await runDevicePoll(deps, settings, userFetch, job);

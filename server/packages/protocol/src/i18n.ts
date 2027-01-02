@@ -157,6 +157,8 @@ const LABELLED = new Set(['rows', 'options', 'steps', 'sections', 'receipts']);
 const AUTHORED = new Set(['title', 'body']);
 /** 서버가 붙이는 짧은 제목. [AUTHORED] 자리에서도 옮긴다. */
 const SERVER_TITLES = new Set(['전화 걸기', '전화 대행', '연습 전화', '📄 문서 정리', '🔎 웹 조사']);
+/** 빈칸이 있는 서버 제목은 끝말로 알아본다. */
+const isServerTitle = (text: string): boolean => SERVER_TITLES.has(text) || text.endsWith(' MCP 권한 허락');
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const CARD_TIME = '(오전|오후) (\\d{1,2})시(?: (\\d{1,2})분)?';
@@ -207,7 +209,7 @@ export function localizeDeep<T>(locale: Locale, value: T, keepShort = false): T 
   const walk = (v: unknown, key: string | null, list: string | null): unknown => {
     if (typeof v === 'string') {
       const shown = key === null || SHOWN.has(key) || (key === 'label' && list !== null);
-      return !shown || (keepShort && key !== null && AUTHORED.has(key) && hangulCount(v) < SHORT && !SERVER_TITLES.has(v)) ? v : localize(locale, v);
+      return !shown || (keepShort && key !== null && AUTHORED.has(key) && hangulCount(v) < SHORT && !isServerTitle(v)) ? v : localize(locale, v);
     }
     if (Array.isArray(v)) return v.map((item) => walk(item, key, key !== null && LABELLED.has(key) ? key : list));
     if (v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype) {

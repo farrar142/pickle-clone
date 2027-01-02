@@ -97,7 +97,7 @@ export async function runDevicePoll(deps: FeatureDeps, settings: McpSettings, fe
   await mcpChanged(deps, userId);
 }
 
-export async function announceMcp(queue: { add: FeatureDeps['queues']['connect']['add'] }, o: { userId: string; serverId: string }): Promise<void> {
+export async function announceMcp(queue: { add: FeatureDeps['queues']['connect']['add'] }, o: { userId: string; serverId: string; read?: boolean }): Promise<void> {
   await queue.add('mcp_announce', { kind: 'mcp_announce', ...o }, { jobId: `mcp-announce-${o.serverId}` });
 }
 

@@ -156,8 +156,8 @@ function pressTarget(target: ElementHandle | Locator, submit: boolean): Promise<
     .catch(() => unread);
 }
 
-/** 그때의 화면: 카드 번호 칸(프레임 안 포함)·제목·글. */
-async function pressPage(page: Page): Promise<Pick<Press, 'url' | 'title' | 'cardField' | 'headings' | 'text'>> {
+/** 그때의 화면: 카드 번호 칸·비밀번호·인증번호 칸(프레임 안 포함)·제목·글. */
+async function pressPage(page: Page): Promise<Pick<Press, 'url' | 'title' | 'cardField' | 'secretField' | 'headings' | 'text'>> {
   const frames = await Promise.all(
     page.frames().map((f) =>
       f
@@ -169,16 +169,22 @@ async function pressPage(page: Page): Promise<Pick<Press, 'url' | 'title' | 'car
             const cardField = [...body.querySelectorAll('input')].some((i) =>
               /^cc-(?:number|csc)|card[ _-]?(?:num|no\b)|카드\s*번호|カード番号/i.test([i.getAttribute('autocomplete'), i.name, i.getAttribute('aria-label'), i.placeholder, ...[...(i.labels ?? [])].map((l) => l.textContent)].join(' | ')) && i.getClientRects().length > 0,
             );
+            const secretField = [...body.querySelectorAll('input:not([type=hidden])')].some(
+              (i) =>
+                i.getClientRects().length > 0 &&
+                (i.type === 'password' ||
+                  /one-time-code|\botp\b|one[-_ ]?time|verification.?code|인증\s*(?:번호|코드)|確認コード|認証コード|验证码|驗證碼|doğrulama kodu/i.test([i.getAttribute('autocomplete'), i.name, i.id, i.getAttribute('aria-label'), i.placeholder, ...[...(i.labels ?? [])].map((l) => l.textContent)].join(' | '))),
+            );
             const headings: string[] = [...body.querySelectorAll('h1, h2, h3, [role=heading]')].map((h) => h.innerText ?? '');
-            return { cardField, headings, text: String(body.innerText ?? '') };
+            return { cardField, secretField, headings, text: String(body.innerText ?? '') };
           },
           undefined,
           { timeout: 500 },
         )
-        .catch(() => ({ cardField: false, headings: [] as string[], text: '' })),
+        .catch(() => ({ cardField: false, secretField: false, headings: [] as string[], text: '' })),
     ),
   );
-  return { url: page.url(), title: await page.title().catch(() => ''), cardField: frames.some((f) => f.cardField), headings: frames.flatMap((f) => f.headings), text: frames.map((f) => f.text).join('\n') };
+  return { url: page.url(), title: await page.title().catch(() => ''), cardField: frames.some((f) => f.cardField), secretField: frames.some((f) => f.secretField), headings: frames.flatMap((f) => f.headings), text: frames.map((f) => f.text).join('\n') };
 }
 
 /**

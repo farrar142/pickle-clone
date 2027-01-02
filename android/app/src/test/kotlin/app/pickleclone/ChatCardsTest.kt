@@ -10,6 +10,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -17,6 +19,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.interpreter.Bundle
 import app.pickleclone.interpreter.parseBundle
 import app.pickleclone.protocol.CardSnapshot
 import app.pickleclone.protocol.ChatItem
@@ -43,6 +46,7 @@ class ChatCardsTest {
     private val now = "2026-12-21T04:00:23.000Z"
 
     private var taskBundle = bundle
+    private var moreBundles = emptyMap<String, Bundle>()
 
     private fun obj(s: String): JsonObject = Json.parseToJsonElement(s).jsonObject
     private fun cardItem() = ChatItem("m:m9", "m9", null, "pickle", "card", obj("""{"cardId":"c1","bundleRef":"task-card@1"}"""), 3)
@@ -56,7 +60,7 @@ class ChatCardsTest {
                     onChoose = { _, _ -> },
                     onSignOut = {},
                     archiveActions = ArchiveActions(onOpen = { id, _ -> opened += id }),
-                    cards = CardsUi(mapOf("task-card@1" to taskBundle), now),
+                    cards = CardsUi(mapOf("task-card@1" to taskBundle) + moreBundles, now),
                 )
             }
         }
@@ -171,6 +175,34 @@ class ChatCardsTest {
         val open = CardSnapshot(Json.parseToJsonElement("""{"status":"open"}"""), 1)
         show(listOf(input, permission), mapOf("v1" to open, "p1" to open))
         rule.onNodeWithText("내 허락이 필요해요").assertExists()
+    }
+
+    private fun showConsent(status: String, consent: String) {
+        moreBundles = mapOf("permission-card@1" to parseBundle(File(System.getProperty("pickle.fixtures")!!, "bundles/permission-card.bundle.json").readText())!!)
+        val item = ChatItem("m:m10", "m10", null, "pickle", "card", obj("""{"cardId":"p1","bundleRef":"permission-card@1"}"""), 4)
+        val state =
+            """{"requestId":"r1","status":"$status","title":"가짜 서버 MCP 권한 허락","options":[{"id":"allow","label":"허락"},{"id":"deny","label":"취소"}],"consent":$consent}"""
+        show(listOf(item), mapOf("p1" to CardSnapshot(Json.parseToJsonElement(state), 1)))
+    }
+
+    @Test
+    fun 동의_허락_카드는_계정과_리소스와_권한과_풀이를_보인다() {
+        showConsent("open", """{"account":"pickle@example.com","resource":"https://mcp.example.com/mcp","scopes":[{"name":"notes.read","text":"노트 읽기"},{"name":"notes.write"}]}""")
+        rule.onNodeWithText("pickle@example.com 계정으로 로그인 완료").assertExists()
+        rule.onNodeWithText("https://mcp.example.com/mcp").assertExists()
+        rule.onNodeWithText("notes.read (노트 읽기)").assertExists()
+        rule.onNodeWithText("notes.write").assertExists()
+        rule.onNodeWithText("허락하면 발급된 토큰은", substring = true).assertExists()
+        rule.onNodeWithText("허락").assertIsEnabled()
+        rule.onNodeWithText("취소").assertIsEnabled()
+    }
+
+    @Test
+    fun 누른_동의_허락_카드는_버튼이_흐려진_채_남고_모르는_계정은_줄이_없다() {
+        showConsent("answered", """{"resource":"https://mcp.example.com/mcp","scopes":[{"name":"notes.read"}]}""")
+        rule.onNodeWithText("계정으로 로그인 완료", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("허락").assertIsNotEnabled()
+        rule.onNodeWithText("취소").assertIsNotEnabled()
     }
 
     @Test

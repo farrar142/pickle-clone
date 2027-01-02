@@ -45,6 +45,8 @@ export interface UserDiscovery {
   /** device grant 를 시작하는 주소. 있으면 먼저 쓴다. */
   device?: string;
   pkce: boolean;
+  /** 서버가 지원한다고 알린 scope. */
+  scopes?: string[];
 }
 
 const bare = (url: string) => url.replace(/\/+$/, '');
@@ -78,7 +80,8 @@ export async function discoverUser(server: McpServerConfig, fetch: McpFetch): Pr
     ...(typeof extra.revocation_endpoint === 'string' ? { revocation_endpoint: extra.revocation_endpoint } : {}),
     ...(found.token_endpoint_auth_methods_supported ? { token_endpoint_auth_methods_supported: found.token_endpoint_auth_methods_supported } : {}),
   } as AuthorizationServerMetadata;
-  return { metadata, ...(device ? { device } : {}), pkce };
+  const scopes = [...new Set([...(resource?.scopes_supported ?? []), ...(found.scopes_supported ?? [])])];
+  return { metadata, ...(device ? { device } : {}), pkce, ...(scopes.length ? { scopes } : {}) };
 }
 
 const MAX_URL = 512;

@@ -230,7 +230,7 @@ const CHOICE_LIMIT_TEXT = '이 작업에서 로그인 방법은 더 묻지 않�
 
 /** 로그인 방법을 고르게 한다. 고른 답은 어떤 동작의 허락도 아니다. */
 export async function askChoice(deps: { db: Db; redis: Redis }, limits: PermissionLimits, a: WaitInput & { host: string; methods: string[]; others?: string[] }): Promise<Opened> {
-  const [asked] = await deps.db.select({ n: count() }).from(permissionRequests).where(and(eq(permissionRequests.taskId, a.taskId), eq(permissionRequests.choice, true)));
+  const [asked] = await deps.db.select({ n: count() }).from(permissionRequests).where(and(eq(permissionRequests.taskId, a.taskId), eq(permissionRequests.choice, true), sql`${permissionRequests.options}->0->'device' is null`));
   if (asked!.n >= MAX_CHOICES_PER_TASK) return { error: CHOICE_LIMIT_TEXT, reason: 'task_limit' };
   if (await tooManyWaiting(deps.db, a.userId, limits.maxWaiting)) return { error: permissionWaitingLimitText(limits.maxWaiting), reason: 'waiting_limit', limit: true };
   const emoji = '🔑';
@@ -244,6 +244,24 @@ export async function askChoice(deps: { db: Db; redis: Redis }, limits: Permissi
     request: { emoji, title, rows, options, choice: true },
     createCard: (tx, requestId) => createPermissionCardTx(tx, { userId: a.userId, taskId: a.taskId, requestId, state: { requestId, emoji, title, ...openCardView({ title, rows, options }), choice: true, status: 'open', answerText: null, answeredBy: null } }),
     step: { tool: 'choose_login_method', label: '로그인 방법을 여쭤봤어요', input: { methods: a.methods } },
+    waitingLabel: CHOICE_WAITING_LABEL,
+  });
+}
+
+const MAX_DEVICE_ASKS_PER_TASK = 3;
+
+/** 다른 기기에서 승인했는지 묻는 카드. 고르기 카드처럼 어떤 허락도 아니다. */
+export async function askDevice(deps: { db: Db; redis: Redis }, limits: PermissionLimits, a: WaitInput & { host: string; number?: string }): Promise<Opened> {
+  const [asked] = await deps.db.select({ n: count() }).from(permissionRequests).where(and(eq(permissionRequests.taskId, a.taskId), sql`${permissionRequests.options}->0->'device' is not null`));
+  if (asked!.n >= MAX_DEVICE_ASKS_PER_TASK) return { error: '휴대폰 승인은 더 묻지 않는다. 할 수 없다고 말하고 끝낸다.', reason: 'task_limit' };
+  const emoji = '📱';
+  const title = `${a.host} 휴대폰 승인`;
+  const rows = [{ label: '사이트', value: a.host }, ...(a.number ? [{ label: '화면의 숫자', value: a.number }] : [])];
+  const options = [{ id: 'o1', label: '휴대폰에서 승인했어요', device: true }, { id: 'o2', label: '그만두기', declines: true }];
+  return openWait(deps, limits, a, {
+    request: { emoji, title, rows, options, choice: true },
+    createCard: (tx, requestId) => createPermissionCardTx(tx, { userId: a.userId, taskId: a.taskId, requestId, state: { requestId, emoji, title, ...openCardView({ title, rows, options }), choice: true, status: 'open', answerText: null, answeredBy: null } }),
+    step: { tool: 'confirm_on_device', label: '휴대폰 승인을 여쭤봤어요', input: {} },
     waitingLabel: CHOICE_WAITING_LABEL,
   });
 }

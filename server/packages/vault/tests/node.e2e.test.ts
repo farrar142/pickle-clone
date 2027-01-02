@@ -372,8 +372,9 @@ describe.runIf(nodeUrl)('노드·저장소가 끊길 때', { timeout: 30_000 }, 
     const [command, ...args] = env.VAULT_COMPOSE!.split(' ');
     const compose = (...more: string[]) => execFileSync(command!, [...args, ...more], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     compose('restart', 'vault-node');
-    // 호스트 포트를 정해 두지 않아 다시 시작하면 바뀔 수 있다.
-    nodeUrl = `http://${compose('port', 'vault-node', '8080')}`;
+    // 노드에 바로 붙을 때(test.sh)는 호스트 포트를 정해 두지 않아 다시 시작하면 바뀔 수 있다.
+    // gate 를 거칠 때(gate_test.sh)는 노드 포트가 밖에 없고 gate 주소는 그대로다.
+    if (!env.VAULT_GATE_API_TOKEN) nodeUrl = `http://${compose('port', 'vault-node', '8080')}`;
     await booted();
     await expect(adapter('worker').release({ ...at, source: { record } })).rejects.toMatchObject({ code: 'delegation_absent', retryable: false });
   });

@@ -1,7 +1,8 @@
 // 채팅 기기 승인: 말한 주소 → 채팅의 승인 주소·코드 → 「했어」 → 도구 나열 → 카드 없이 읽기 → 쓰기는 카드 → 말로 끊기(명세 23, 항목 24).
 // 키: 키 칸이 열린 카드 → 채팅에 적은 키는 안 씀 → 카드 입력 → 도구 호출, 저장한 비밀 정보로 연결 → 삭제 → 「다시 연결」.
+// 로그인 OAuth: 말한 주소 → 로그인·인증번호 카드 → 허락 카드 → 연결·읽기·도구 나열, 「취소」면 연결 없음(명세 23 §6).
 // 가짜 MCP 서버(dev-mcp) 앞에서만 돈다.
-import { DEV_MCP_TOKEN, DEV_MCP_TOOLS } from '../../server/apps/api/dist/dev/devMcp.js';
+import { DEV_MCP_LOGIN, DEV_MCP_TOKEN, DEV_MCP_TOOLS } from '../../server/apps/api/dist/dev/devMcp.js';
 
 /** 이 항목이 초대 코드로 가입하는 사용자 이름. 둘째는 남의 목록을 본다. */
 export const users = ['mcp-user', 'mcp-user-other'];
@@ -10,6 +11,8 @@ export const users = ['mcp-user', 'mcp-user-other'];
 const ADDRESS = 'https://dev-mcp.test/mcp';
 /** 키만 받는 가짜 서버. */
 const KEY_ADDRESS = new URL('/key/mcp', ADDRESS).href;
+/** 로그인 화면을 지나야 하는 가짜 서버. */
+const LOGIN_ADDRESS = new URL('/login/mcp', ADDRESS).href;
 const REPLY = '서버에서 확인했어요';
 /** 카드 제목에 실리는 도구의 제목. */
 const titleOf = (name) => DEV_MCP_TOOLS.find((t) => t.name === name).title;
@@ -66,6 +69,40 @@ async function keyCheck(c) {
   await c.call('DELETE', `/v1/mcp/${server.id}`);
 }
 
+/** 로그인 OAuth 한 번. 허락 카드까지 가서 [approve] 면 「허락」, 아니면 「취소」를 누른다. */
+async function loginConnect(c, approve) {
+  // 서버 브라우저 로그인은 그렇게 할 수 있다고 알린 앱의 말에서만 시작한다.
+  const from = c.say(`${LOGIN_ADDRESS} 연결해 줘`, undefined, { browser: 'server' });
+  const vaultCard = (form) => (f) => f.type === 'card.created' && f.payload.bundleRef.startsWith('vault-card@') && f.payload.state.form === form && f.payload;
+  // 앞선 판에서 저장한 로그인이 있으면 로그인 카드 없이 인증번호 카드가 먼저 온다.
+  const first = await c.next(from, (f) => vaultCard('login')(f) || vaultCard('code')(f), '로그인 카드나 인증번호 카드');
+  if (first.state.form === 'login') await c.vault.saveLogin(first.state.requestId, { site: first.state.site, username: DEV_MCP_LOGIN.username, password: DEV_MCP_LOGIN.password });
+  const code = first.state.form === 'code' ? first : await c.next(from, vaultCard('code'), '인증번호 카드');
+  await c.vault.handOver(code.state.requestId, code.state.site, DEV_MCP_LOGIN.otp);
+  const { state } = await c.created(from, 'permission-card', (s) => Boolean(s.consent), '허락 카드');
+  const { account, resource, scopes } = state.consent;
+  check(account === DEV_MCP_LOGIN.username && resource === LOGIN_ADDRESS && scopes.map((s) => s.name).join() === 'notes.read,notes.write', `허락 카드의 칸: ${JSON.stringify(state.consent)}`);
+  check(!(await mine(c)).some((s) => s.status === 'connected'), '허락하기 전에 연결됐다');
+  const pressed = c.frames.length;
+  c.answer(state.requestId, state.options[approve ? 0 : 1].id);
+  return pressed;
+}
+
+async function loginOauth(c) {
+  const allowed = await loginConnect(c, true);
+  const listed = await spoken(c, allowed, '에 연결했어요', '허락한 뒤의 읽기와 도구 나열');
+  check(listed.includes('`search_notes`') && listed.includes('`add_note`'), `도구 이름이 없다: ${listed}`);
+  for (const s of await mine(c)) await c.call('DELETE', `/v1/mcp/${s.id}`);
+
+  const declined = await loginConnect(c, false);
+  await spoken(c, declined, '휴대폰에서 로그인', '「취소」 뒤의 안내');
+  check(!(await mine(c)).some((s) => s.status === 'connected'), '「취소」했는데 연결됐다');
+  for (const s of await mine(c)) await c.call('DELETE', `/v1/mcp/${s.id}`);
+
+  await c.call('GET', '/v1/messages?limit=100');
+  check(!c.received.join('\n').includes(DEV_MCP_LOGIN.password), '비밀번호가 api 의 답에 섞였다');
+}
+
 /** 받는 것: `{ client, signal }`. */
 export async function mcpUserCheck({ client, signal }) {
   const c = await client('mcp-user');
@@ -115,6 +152,7 @@ export async function mcpUserCheck({ client, signal }) {
 
   await keyCheck(c);
   await byName(c);
+  await loginOauth(c);
 }
 
 /** 이름(명세 23 §3): 「연결 추가」의 말 → 되묻기, 레지스트리에 있는 이름 → 호스트가 보이는 카드, 없는 이름 → 사이트 주소를 묻는다. */

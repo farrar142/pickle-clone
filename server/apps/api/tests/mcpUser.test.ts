@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cards, messages, mcpClients, mcpConnections, mcpDeviceFlows, mcpFlows, mcpUserServers, pendingActions, tasks, vaultItems, vaultKeys } from '@pickle/db';
 import type { ChatToolContext, FeatureDeps } from '@pickle/core/base/feature.js';
 import { historyOf } from '@pickle/core/chat/turn.js';
+import { offerPhoneCard } from '@pickle/core/mcp/addCard.js';
 import { newUserServerId, spokenAddress, userServerName } from '@pickle/core/mcp/userServers.js';
 import { explanationsOf } from '@pickle/core/mcp/say.js';
 import { secretFits } from '@pickle/core/mcp/secretSource.js';
@@ -368,6 +369,15 @@ describe('로그인 화면을 서버 브라우저로 지난다', () => {
     const noComputer = await newUser();
     expect(await say(noComputer, { browser: 'server', noComputer: true })).toHaveLength(1);
     expect(await connectTasks(noComputer)).toEqual([]);
+  });
+
+  it('카드 없이 시작한 연결이 막히면 휴대폰 카드가 생기고, 누르면 서버 브라우저가 있어도 휴대폰 로그인으로 간다', async () => {
+    const s = await newUser();
+    await offerPhoneCard({ db: h.t.db, redis: h.redis }, { userId: s.user.id, url: `${oauth.url}/mcp`, name: 'Dev', host: new URL(oauth.url).host });
+    const [action] = await h.t.db.select().from(pendingActions).where(and(eq(pendingActions.userId, s.user.id), eq(pendingActions.kind, 'mcp_add'), eq(pendingActions.state, 'open')));
+    expect(action!.payload).toMatchObject({ phone: true });
+    expect((await press(s, action!.id, { appChallenge: challenge(), browser: 'server' })).json()).toMatchObject({ kind: 'oauth' });
+    expect(await connectTasks(s)).toEqual([]);
   });
 });
 

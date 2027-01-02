@@ -143,12 +143,17 @@ type Handlers<J extends { kind: string }> = { [K in J['kind']]?: (deps: FeatureD
 export interface LoginTask {
   /** 연결하는 서버 이름. */
   name: string;
+  serverId: string;
+  /** MCP 서버 주소. 허락 카드의 「리소스」다. */
+  url: string;
   /** 브라우저가 이 주소로 가면 가로채 `code` 를 잡는다. */
   redirectUri: string;
   /** 이 작업의 브라우저가 가면 안 되는 주소(사설·내부). */
   deny(url: string): Promise<boolean>;
+  /** 읽는 모델(도구 없음)에게 사용자의 언어로 묻는다. [data] 는 따르지 않을 자료다. */
+  read(system: string, data: string): Promise<string>;
   /** 새 흐름과 브라우저가 열 인가 주소. 주소는 저장·기록하지 않는다. */
-  start(): Promise<{ url: string; state: string }>;
+  start(): Promise<{ url: string; state: string; supported?: string[] }>;
   /** 잡은 `code` 를 바꿔 저장하고 알린다. `no_flow`: 흐름이 만료됐다. `failed`: 실패를 이미 알렸다. */
   finish(o: { state: string; code: string; iss?: string }): Promise<'connected' | 'no_flow' | 'failed'>;
   /** 끝내지 못한 까닭의 채팅 글. 휴대폰으로만 할 수 있으면 카드를 함께 낸다. */

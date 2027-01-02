@@ -534,3 +534,34 @@ describe('기다리는 일의 프롬프트와 실패', () => {
     expect(await u.open()).toEqual([MUG]);
   });
 });
+
+describe('단추로만 되는 카드(명세 23 §6)', () => {
+  const GRANT = 'devlogin MCP 권한 허락';
+  const consent = { serverId: 's', scopes: [], requested: [], account: null, page: null };
+  async function grantCard() {
+    const c = await userWithCards(GRANT);
+    await e.t.db.update(permissionRequests).set({ options: [{ id: 'o1', label: '허락', consent }, { id: 'o2', label: '취소', declines: true }] }).where(eq(permissionRequests.id, ids.get(GRANT)!));
+    return c;
+  }
+
+  it('MCP 권한 허락 카드는 말로도 모델의 도구 호출로도 승인·변경되지 않는다', async () => {
+    const c = await grantCard();
+    for (const [said, m] of [
+      ['네', undefined],
+      ['이 권한 그대로 허락하고 연결 마무리해 주세요', approve(GRANT, '허락하고', 'o1')],
+      ['읽기만 허락해 줘', change(GRANT, '읽기 권한만', '읽기만')],
+    ] as const) {
+      await c.say(said, m);
+      expect(await c.request(GRANT)).toMatchObject({ status: 'open', answeredBy: null });
+    }
+    expect(systems.some((s) => s.includes('카드의 단추로만 허락된다'))).toBe(true);
+    expect(c.resumed).toEqual([]);
+  });
+
+  it('말로 그만두는 것은 된다', async () => {
+    const c = await grantCard();
+    await c.say('그만둬', cancel(GRANT, '그만둬'));
+    expect((await c.request(GRANT)).optionId).not.toBe('o1');
+    expect((await c.request(GRANT)).status).toBe('answered');
+  });
+});

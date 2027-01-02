@@ -121,6 +121,7 @@ import app.pickleclone.ui.resources.vault_update
 import app.pickleclone.ui.resources.vault_update_app
 import app.pickleclone.ui.resources.vault_username
 import app.pickleclone.ui.resources.vault_value
+import app.pickleclone.ui.resources.vault_for_server
 import app.pickleclone.ui.resources.vault_via
 import app.pickleclone.ui.resources.vault_wrong_code
 import app.pickleclone.ui.resources.vault_wrong_password
@@ -299,6 +300,7 @@ fun SecretFormCard(node: ResolvedNode, vault: Vault) {
             else -> null
         }
         CardHeader(title, address, icon, collapsed.takeIf { login && open }) { draft.collapsed = it }
+        node.text("forServer")?.takeIf { open && login }?.let { Muted(stringResource(Res.string.vault_for_server, it, site)) }
         // 닫힌 뒤에도 무엇을 어디에 넣으려던 것인지는 남는다.
         if (cardSite != null) CardSiteRows(cardSite)
         // 넣기로 한 것은 답이지 결제가 끝났다는 뜻이 아니다.

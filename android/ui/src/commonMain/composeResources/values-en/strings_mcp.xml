@@ -2,6 +2,7 @@
 <resources>
     <string name="mcp_title">Other services</string>
     <string name="mcp_connect">Connect</string>
+    <string name="mcp_phone_login">Sign in on your phone</string>
     <string name="mcp_reconnect">Reconnect</string>
     <string name="mcp_disconnect">Disconnect</string>
     <string name="mcp_connected">Connected</string>
@@ -11,4 +12,10 @@
     <string name="mcp_disconnect_failed">Couldn’t disconnect. Please try again</string>
     <string name="mcp_token">Access token</string>
     <string name="mcp_disconnect_confirm">Disconnect %1$s?</string>
+    <string name="consent_signed_in">Signed in as %1$s</string>
+    <string name="consent_resource">Resource</string>
+    <string name="consent_scopes">Requested access</string>
+    <string name="consent_storage">Storage</string>
+    <string name="consent_storage_note">If you allow this, the issued token is kept only in secure storage, hidden from Pickle</string>
+    <string name="consent_returned">It came back without a consent screen</string>
 </resources>

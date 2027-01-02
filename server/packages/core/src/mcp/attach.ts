@@ -35,6 +35,8 @@ export interface McpAttachWho {
   actionId?: string;
   /** 채팅에서 시작했다. 카드를 눌렀거나 카드를 닫은 연결도 그렇게 본다. */
   chat?: boolean;
+  /** 동의를 허락한 직후다. 연결됐다는 말과 함께 읽기 하나를 보인다. */
+  read?: boolean;
   /** 저장한 비밀 정보로 연결한다(명세 23 §5). 그 항목의 id 다. */
   sourceItemId?: string;
 }
@@ -134,7 +136,7 @@ async function closeCards(d: McpAttachDeps, { userId, actionId }: McpAttachWho, 
 export async function keepMcp(d: McpAttachDeps, t: McpAttachWho, server: McpServerConfig, secret: McpSecret, tools: McpTool[]): Promise<void> {
   await keep(d, t, server, secret, tools);
   const carded = await closeCards(d, t, server);
-  if (t.chat || carded) await announceMcp(d.queue, { userId: t.userId, serverId: server.id });
+  if (t.chat || carded) await announceMcp(d.queue, { userId: t.userId, serverId: server.id, ...(t.read ? { read: true } : {}) });
 }
 
 /** 키(토큰)를 확인하고, 저장하고, 카드를 닫는다. 읽은 도구를 돌려준다. */

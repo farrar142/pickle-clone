@@ -2,6 +2,7 @@
 <resources>
     <string name="mcp_title">다른 서비스</string>
     <string name="mcp_connect">연결</string>
+    <string name="mcp_phone_login">휴대폰에서 로그인</string>
     <string name="mcp_reconnect">다시 연결</string>
     <string name="mcp_disconnect">끊기</string>
     <string name="mcp_connected">연결됨</string>
@@ -11,4 +12,10 @@
     <string name="mcp_disconnect_failed">끊지 못했어요. 다시 시도해 주세요</string>
     <string name="mcp_token">액세스 토큰</string>
     <string name="mcp_disconnect_confirm">%1$s 연결을 끊을까요?</string>
+    <string name="consent_signed_in">%1$s 계정으로 로그인 완료</string>
+    <string name="consent_resource">리소스</string>
+    <string name="consent_scopes">요청 권한</string>
+    <string name="consent_storage">보관</string>
+    <string name="consent_storage_note">허락하면 발급된 토큰은 피클에게 보이지 않게 보안 저장소에만 저장해요</string>
+    <string name="consent_returned">동의 화면 없이 돌아왔어요</string>
 </resources>

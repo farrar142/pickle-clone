@@ -6,6 +6,7 @@ import { permissionRequests, taskSteps, tasks, vaultCardSites, vaultItems, vault
 import { announcePermissionAnswer, applyVaultAnswerTx, createVaultCardTx, postMessageTx } from '@pickle/events';
 import { sameServiceSites, siteCover, VAULT_LIMITS, VaultError, type SecretVault, type VaultAskReason, type VaultCardState, type VaultForm, type VaultRequestData } from '@pickle/vault';
 import { approvalText, purchaseApproval } from './purchase.js';
+import { oneLine } from '../task/consent.js';
 import { openWait, requestCount, tooManyWaiting, type Opened, type PermissionLimits, type WaitInput } from '../task/permission.js';
 
 export const INPUT_WAITING_LABEL = '입력을 기다리는 중';
@@ -53,6 +54,7 @@ export interface InputRequest {
   topHost?: string;
   /** 목록 서비스의 파비콘(`VaultCardState.icon`). */
   icon?: string;
+  forServer?: string;
 }
 
 export function inputTitle(a: Pick<InputRequest, 'form' | 'site' | 'label'>): string {
@@ -89,7 +91,7 @@ export async function askInput(deps: { db: Db; redis: Redis }, limits: Permissio
   if ((await requestCount(deps.db, a.taskId, 'vault')) >= VAULT_LIMITS.inputRequestsPerTask) return { error: inputTaskLimitText(VAULT_LIMITS.inputRequestsPerTask), reason: 'task_limit' };
   if (await tooManyWaiting(deps.db, a.userId, limits.maxWaiting)) return { error: inputWaitingLimitText(limits.maxWaiting), reason: 'waiting_limit' };
 
-  const { form, site, label = null, once = false, itemId, recordId, chain, cardLast4, purchase, reason, username, channel, topHost, icon } = a.request;
+  const { form, site, label = null, once = false, itemId, recordId, chain, cardLast4, purchase, reason, username, channel, topHost, icon, forServer } = a.request;
   const title = inputTitle({ form, site, label });
   const confirm = form === 'card_site' || form === 'item_site';
   const cardSite = form === 'card_site' ? { recordId, chain, purchase: purchase ?? null } : form === 'item_site' ? { recordId, chain } : {};
@@ -98,7 +100,7 @@ export async function askInput(deps: { db: Db; redis: Redis }, limits: Permissio
     waitingLimit: inputWaitingLimitText(limits.maxWaiting),
     request: { kind: 'vault', vault, emoji: '🔐', title, rows: [], options: [STOP_OPTION] },
     createCard: async (tx, requestId) => {
-      const state: VaultCardState = { requestId, taskCardId: a.taskCardId, form, site, label, once, status: 'open', doneText: null, ...(cardLast4 ? { cardLast4 } : {}), ...(reason ? { reason } : {}), ...(username ? { username } : {}), ...(channel ? { channel } : {}), ...(topHost && topHost !== site ? { topHost } : {}), ...(icon ? { icon } : {}), ...cardSite };
+      const state: VaultCardState = { requestId, taskCardId: a.taskCardId, form, site, label, once, status: 'open', doneText: null, ...(cardLast4 ? { cardLast4 } : {}), ...(reason ? { reason } : {}), ...(username ? { username } : {}), ...(channel ? { channel } : {}), ...(topHost && topHost !== site ? { topHost } : {}), ...(icon ? { icon } : {}), ...(forServer ? { forServer } : {}), ...cardSite };
       // 로그인 카드만 뜨면 왜 뜬 것인지 읽히지 않는다: 그 앞에 한 줄을 둔다. 다시 묻는 카드에는 붙이지 않는다.
       const said = form === 'login' && reason !== 'wrong_password'
         ? await postMessageTx(tx, { userId: a.userId, role: 'pickle', kind: 'text', body: { text: `${site} 로그인 정보를 넣어 주세요.`, [SYSTEM_BODY_FLAG]: true }, clientId: `vault-ask:${a.taskId}:${site}` })
@@ -147,8 +149,16 @@ export async function accessState(db: Db, vault: SecretVault, userId: string, no
 
 /** 이 작업에서 값을 넣는 데 성공한 `vault_fill` 의 (항목, 칸). */
 async function filledIn(db: Db, taskId: string): Promise<Array<{ item: string; field: string }>> {
-  const rows = await db.select({ input: taskSteps.input, label: taskSteps.label }).from(taskSteps).where(and(eq(taskSteps.taskId, taskId), eq(taskSteps.tool, VAULT_FILL)));
+  const rows = await db.select({ input: taskSteps.input, label: taskSteps.label }).from(taskSteps).where(and(eq(taskSteps.taskId, taskId), eq(taskSteps.tool, VAULT_FILL))).orderBy(asc(taskSteps.seq));
   return rows.filter((r) => r.label.endsWith('넣었어요')).map((r) => r.input as { item: string; field: string });
+}
+
+/** 이 작업에서 마지막으로 넣은 비밀번호·인증번호의 아이디. 모르면 null. */
+export async function filledAccount(db: Db, userId: string, taskId: string): Promise<string | null> {
+  const last = (await filledIn(db, taskId)).findLast((f) => f.field === 'password' || f.field === 'totp');
+  if (!last) return null;
+  const [item] = await db.select({ username: vaultItems.username }).from(vaultItems).where(and(eq(vaultItems.userId, userId), eq(vaultItems.id, last.item)));
+  return item?.username ? oneLine(item.username, 64) || null : null;
 }
 
 /** 이 작업에서 이 화면에 넣은 저장 비밀번호가 있는데 로그인 카드를 다시 부르면 그 비밀번호가 맞지 않은 것이다. */

@@ -10,8 +10,10 @@ export const DEV_MCP_TOKEN = 'dev-mcp-token';
 /** 키만 받는 서버의 길. 알리는 인증 서버에 OAuth 정보가 없어 키 칸이 열린다(명세 23 §5). */
 const KEY_PATH = '/key/mcp';
 
-/** `/login/mcp` 의 로그인 화면이 받는 값. 시험 값이고 비밀이 아니다. */
-export const DEV_MCP_LOGIN = { username: 'pickle@example.com', password: 'dev-mcp-password', otp: '246810' };
+/** `/login/mcp` 의 로그인 화면이 받는 값. 시험 값이고 비밀이 아니다. `deviceUsername` 은 인증번호 대신 다른 기기 승인을 거친다. */
+export const DEV_MCP_LOGIN = { username: 'pickle@example.com', password: 'dev-mcp-password', otp: '246810', deviceUsername: 'phone@example.com', deviceNumber: '42' };
+/** 동의 화면의 권한. */
+const LOGIN_SCOPES = ['notes.read', 'notes.write'];
 
 const html = (title: string, body: string) =>
   `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title></head><body><h1>${title}</h1>${body}</body></html>`;
@@ -20,6 +22,11 @@ const passwordForm = (ticket: string, wrong: boolean) =>
   html('Dev MCP 로그인', `${wrong ? '<p role="alert">아이디 또는 비밀번호가 맞지 않아요</p>' : ''}<form method="post" action="/login/password"><input type="hidden" name="ticket" value="${ticket}"><label>아이디 <input name="username" type="email" autocomplete="username" required></label><label>비밀번호 <input name="password" type="password" autocomplete="current-password" required></label><button type="submit">로그인</button></form>`);
 const otpForm = (ticket: string, wrong: boolean) =>
   html('인증번호', `${wrong ? '<p role="alert">인증번호가 맞지 않아요</p>' : ''}<form method="post" action="/login/otp"><input type="hidden" name="ticket" value="${ticket}"><label>인증번호 6자리 <input name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label><button type="submit">확인</button></form>`);
+
+const deviceForm = (ticket: string) =>
+  html('휴대폰에서 확인', `<p>휴대폰에 온 알림에서 ${DEV_MCP_LOGIN.deviceNumber} 을(를) 고른 뒤 계속을 눌러 주세요.</p><form method="post" action="/login/device"><input type="hidden" name="ticket" value="${ticket}"><button type="submit">계속</button></form>`);
+const consentForm = (ticket: string, account: string) =>
+  html('Dev MCP 권한', `<p>${attribute(account)} 계정으로 로그인했어요.</p><p>Pickle 이 다음 권한을 요청합니다.</p><ul><li>노트 읽기 (${LOGIN_SCOPES[0]})</li><li>노트 쓰기 (${LOGIN_SCOPES[1]})</li></ul><form method="post" action="/login/consent"><input type="hidden" name="ticket" value="${ticket}"><button type="submit" name="decision" value="deny">거절</button> <button type="submit" name="decision" value="allow">허용</button></form>`);
 
 export interface DevMcpOptions {
   port: number;
@@ -104,7 +111,7 @@ const json = (res: ServerResponse, status: number, body: unknown) => res.writeHe
 export async function startDevMcp(options: DevMcpOptions): Promise<DevMcp> {
   const clients = new Map<string, string[]>();
   const codes = new Map<string, { clientId: string; redirectUri: string; challenge: string }>();
-  const logins = new Map<string, { clientId: string; redirectUri: string; challenge: string; state: string; passed: boolean }>();
+  const logins = new Map<string, { clientId: string; redirectUri: string; challenge: string; state: string; account?: string; step?: 'otp' | 'device' | 'consent' }>();
   const access = new Set<string>();
   const refresh = new Set<string>();
   const notes = [{ title: '회의록', text: '10시 회의: 출시 날짜를 정했다.' }];
@@ -188,7 +195,7 @@ export async function startDevMcp(options: DevMcpOptions): Promise<DevMcp> {
         token_endpoint_auth_methods_supported: ['none'],
       });
     }
-    if (route === 'GET /.well-known/oauth-protected-resource/login/mcp') return json(res, 200, { resource: `${url}/login/mcp`, authorization_servers: [`${url}/login`] });
+    if (route === 'GET /.well-known/oauth-protected-resource/login/mcp') return json(res, 200, { resource: `${url}/login/mcp`, authorization_servers: [`${url}/login`], scopes_supported: LOGIN_SCOPES });
     if (route === 'GET /.well-known/oauth-authorization-server/login') {
       return json(res, 200, {
         issuer: `${url}/login`,
@@ -196,6 +203,7 @@ export async function startDevMcp(options: DevMcpOptions): Promise<DevMcp> {
         token_endpoint: `${url}/token`,
         registration_endpoint: `${url}/register`,
         revocation_endpoint: `${url}/revoke`,
+        scopes_supported: LOGIN_SCOPES,
         response_types_supported: ['code'],
         code_challenge_methods_supported: ['S256'],
         token_endpoint_auth_methods_supported: ['none'],
@@ -216,22 +224,40 @@ export async function startDevMcp(options: DevMcpOptions): Promise<DevMcp> {
       const grant = requested(at.searchParams);
       if (!grant) return json(res, 400, { error: 'invalid_request' });
       const ticket = token();
-      logins.set(ticket, { ...grant, passed: false });
+      logins.set(ticket, { ...grant });
       return show(res, passwordForm(ticket, false));
     }
-    if (route === 'POST /login/password' || route === 'POST /login/otp') {
+    if (['POST /login/password', 'POST /login/otp', 'POST /login/device', 'POST /login/consent'].includes(route)) {
       const form = new URLSearchParams(await read(req));
       const ticket = form.get('ticket') ?? '';
       const login = logins.get(ticket);
       if (!login) return json(res, 400, { error: 'invalid_request' });
+      // 화면의 차례를 건너뛴 요청은 받지 않는다: 아이디·비밀번호 → 인증번호(또는 다른 기기 승인) → 동의.
       if (route === 'POST /login/password') {
-        login.passed = form.get('username') === DEV_MCP_LOGIN.username && form.get('password') === DEV_MCP_LOGIN.password;
-        return show(res, login.passed ? otpForm(ticket, false) : passwordForm(ticket, true));
+        const account = form.get('username') ?? '';
+        const device = account === DEV_MCP_LOGIN.deviceUsername;
+        if ((account !== DEV_MCP_LOGIN.username && !device) || form.get('password') !== DEV_MCP_LOGIN.password) return show(res, passwordForm(ticket, true));
+        Object.assign(login, { account, step: device ? 'device' : 'otp' });
+        return show(res, device ? deviceForm(ticket) : otpForm(ticket, false));
       }
-      if (!login.passed || form.get('otp') !== DEV_MCP_LOGIN.otp) return show(res, otpForm(ticket, true));
+      if (route === 'POST /login/otp') {
+        if (login.step !== 'otp' || form.get('otp') !== DEV_MCP_LOGIN.otp) return show(res, otpForm(ticket, true));
+        login.step = 'consent';
+        return show(res, consentForm(ticket, login.account!));
+      }
+      if (route === 'POST /login/device') {
+        if (login.step !== 'device') return json(res, 400, { error: 'invalid_request' });
+        login.step = 'consent';
+        return show(res, consentForm(ticket, login.account!));
+      }
+      if (login.step !== 'consent') return json(res, 400, { error: 'invalid_request' });
       logins.delete(ticket);
+      const back = new URL(login.redirectUri);
+      back.searchParams.set('error', 'access_denied');
+      back.searchParams.set('state', login.state);
+      const target = form.get('decision') === 'allow' ? granted(login, `${url}/login`) : back.toString();
       // 폼을 보낸 답의 이동은 브라우저가 따로 막거나 경고할 수 있어, 화면을 한 번 보이고 옮긴다.
-      return show(res, html('로그인됨', `<meta http-equiv="refresh" content="0;url=${attribute(granted(login, `${url}/login`))}">`));
+      return show(res, html('로그인됨', `<meta http-equiv="refresh" content="0;url=${attribute(target)}">`));
     }
     if (route === 'POST /device_authorization') {
       const form = new URLSearchParams(await read(req));

@@ -88,6 +88,7 @@ export async function patchMcpCardTx(
     ...(o.serverId ? [{ op: 'replace' as const, path: '/serverId', value: o.serverId }] : []),
     ...(o.state ? [{ op: 'replace' as const, path: '/status', value: o.state }] : []),
     ...(o.statusText !== undefined ? [{ op: 'replace' as const, path: '/statusText', value: o.statusText }] : []),
+    ...(o.phone ? [{ op: 'add' as const, path: '/phone', value: true }] : []),
     ...(o.key ? [{ op: 'add' as const, path: '/key', value: true }] : []),
     { op: 'replace', path: '/version', value: version },
   ];

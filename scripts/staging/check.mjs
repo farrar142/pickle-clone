@@ -495,7 +495,7 @@ async function automationsThenTasks() {
     item('20. 대화 되돌리기: 남는 것·거절', () => rewindCheck(o), after),
     item('21. MCP: 연결·읽기·쓰기 카드·끊기', () => mcpCheck(o), after),
     item('23. 피클 모습: 저장·다른 기기·연락처·말로 바꾸기', () => lookCheck(o), after),
-    item('24. MCP 직접 추가: 채팅 기기 승인·읽기·쓰기 카드·말로 끊기·키 연결', () => mcpUserCheck(o), after),
+    item('24. MCP 직접 추가: 채팅 기기 승인·읽기·쓰기 카드·말로 끊기·키 연결·로그인 OAuth', () => mcpUserCheck(o), after),
   ]);
 }
 // fps 를 잴 때는 다른 항목의 작업 컴퓨터가 섞이지 않게 직접 조작만 돈다.

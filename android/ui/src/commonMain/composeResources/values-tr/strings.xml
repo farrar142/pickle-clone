@@ -16,6 +16,7 @@
     <string name="vault_forgot_id">Kullanıcı adımı bilmiyorum</string>
     <string name="vault_skip_login">Giriş yapma</string>
     <string name="vault_via">%1$s üzerinden %2$s</string>
+    <string name="vault_for_server">%1$s bağlantısı için %2$s oturumu açılıyor</string>
     <string name="vault_protect_login">Buraya girdiğin parola şifrelenerek saklanır ve yapay zekâ modeline gönderilmez</string>
     <string name="vault_protect_code">Buraya girdiğin kod yapay zekâ modeline gönderilmez</string>
     <string name="vault_protect_secret_once">Buraya girdiğin değer kısa süre şifreli tutulur ve yapay zekâ modeline gönderilmez</string>

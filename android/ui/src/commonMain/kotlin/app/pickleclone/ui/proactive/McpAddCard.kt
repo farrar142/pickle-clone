@@ -31,6 +31,7 @@ import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.cancel
 import app.pickleclone.ui.resources.connect_dismiss_failed
 import app.pickleclone.ui.resources.mcp_connect
+import app.pickleclone.ui.resources.mcp_phone_login
 import app.pickleclone.ui.resources.mcp_reconnect
 import app.pickleclone.ui.resources.mcp_user_found
 import app.pickleclone.ui.resources.mcp_user_skipped
@@ -54,6 +55,7 @@ internal data class McpAddFields(
     val secretId: String?,
     val source: String?,
     val taskId: String?,
+    val phone: Boolean,
 ) {
     companion object {
         fun of(state: Value): McpAddFields {
@@ -72,6 +74,7 @@ internal data class McpAddFields(
                 secretId = text("secretId"),
                 source = text("source"),
                 taskId = text("taskId"),
+                phone = (fields["phone"] as? Value.Bool)?.v == true,
             )
         }
     }
@@ -107,7 +110,11 @@ internal fun McpAddCard(card: ProactiveCard, vault: Vault) {
                     McpUserSteps(
                         vault,
                         name,
-                        if (fields.connected) Res.string.mcp_reconnect else Res.string.mcp_connect,
+                        when {
+                            fields.phone -> Res.string.mcp_phone_login
+                            fields.connected -> Res.string.mcp_reconnect
+                            else -> Res.string.mcp_connect
+                        },
                         start = { access, challenge, token, secretId, serverBrowser -> server.api.addUserMcp(access, actionId, challenge, token, secretId, serverBrowser) },
                         onConnected = {},
                         armed = card.armed,

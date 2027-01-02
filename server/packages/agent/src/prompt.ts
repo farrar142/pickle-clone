@@ -92,7 +92,7 @@ export interface PromptContext {
   /** 말로 바꾸거나 그만둘 수 있는 도는 작업(대화 차례). */
   running?: RunningTask[];
   /** 답을 기다리는 허락 요청. */
-  waiting?: Array<{ id?: string; task: string; title: string; rows?: Array<{ label: string; value: string }>; options: Array<{ id?: string; label: string; declines?: boolean }>; askedAt?: string; reminded?: boolean; input?: boolean; choice?: boolean }>;
+  waiting?: Array<{ id?: string; task: string; title: string; rows?: Array<{ label: string; value: string }>; options: Array<{ id?: string; label: string; declines?: boolean }>; askedAt?: string; reminded?: boolean; input?: boolean; choice?: boolean; buttonOnly?: boolean }>;
   /** 말로는 승인되지 않는 카드(명세 21 §7). */
   buttonCards?: Array<{ id: string; title: string; rows: Array<{ label: string; value: string }> }>;
   /** 사용자의 마지막 말 뒤에 버튼으로 답해, 그 말이 반영되지 않은 채 진행에 들어간 허락(대화 차례). */
@@ -272,7 +272,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
     const option = (o: { id?: string; label: string; declines?: boolean }) => `${chat ? `${o.id} ` : ''}「${localize(ctx.locale ?? 'ko', o.label)}」${chat && o.declines ? '(하지 않는 쪽)' : ''}`;
     for (const [i, w] of waiting.entries()) {
       const rows = chat && w.rows?.length ? ` (${w.rows.map((r) => `${r.label}=${r.value}`).join(', ')})` : '';
-      lines.push(`- [${chat ? `id ${w.id}` : `대기 ${i + 1}`}] 「${w.task}」: 「${w.title}」${rows} ${w.input ? '입력 카드에 사용자가 입력하기를 기다리는 중 (채팅 말로는 입력되지 않는다. 카드에서 한다. 바꾸거나 그만두는 것만 된다)' : `에 대한 답을 기다리는 중 (선택지: ${w.options.map(option).join(' / ')})${w.choice ? ' (로그인 방법 고르기 — 허락이 아님)' : ''}`}${w.askedAt ? ` · ${w.askedAt}` : ''}${w.reminded ? ' · 이미 알림' : ''}`);
+      lines.push(`- [${chat ? `id ${w.id}` : `대기 ${i + 1}`}] 「${w.task}」: 「${w.title}」${rows} ${w.input ? '입력 카드에 사용자가 입력하기를 기다리는 중 (채팅 말로는 입력되지 않는다. 카드에서 한다. 바꾸거나 그만두는 것만 된다)' : `에 대한 답을 기다리는 중 (선택지: ${w.options.map(option).join(' / ')})${w.choice ? ' (로그인 방법 고르기 — 허락이 아님)' : ''}${w.buttonOnly ? ' (카드의 단추로만 허락된다. 말로는 승인되지 않으니 approve_card 를 부르지 않고 단추를 눌러 달라고 한다. 그만두라면 cancel_work)' : ''}`}${w.askedAt ? ` · ${w.askedAt}` : ''}${w.reminded ? ' · 이미 알림' : ''}`);
     }
     lines.push('- 기다리는 일은 카드가 뜬 뒤 한 번만 알립니다. 「이미 알림」이 붙은 일은 사용자가 그 일을 묻거나 관련된 말을 할 때만 말하고, 앞선 답에 붙였던 안내를 따라 붙이지 않습니다.');
   }

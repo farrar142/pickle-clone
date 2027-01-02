@@ -241,7 +241,7 @@ function titleOf(said: string): string {
 interface Target {
   id: string;
   title: string;
-  kind: 'permission' | 'input' | 'running';
+  kind: 'permission' | 'input' | 'button' | 'running';
   /** 하는 쪽 선택지. */
   yes: string | null;
 }
@@ -253,7 +253,7 @@ function targetsIn(system: string): Target[] {
     const [, id = '', first = '', card, rest = ''] = m;
     if (card === undefined) return { id, title: first, kind: 'running', yes: null };
     const options = [...(rest.split('(선택지: ')[1] ?? '').matchAll(/(\S+) 「[^」]*」(\(하지 않는 쪽\))?/g)];
-    return { id, title: card, kind: rest.includes('입력 카드') ? 'input' : 'permission', yes: options.find((o) => !o[2])?.[1] ?? null };
+    return { id, title: card, kind: rest.includes('입력 카드') ? 'input' : rest.includes('카드의 단추로만 허락된다') ? 'button' : 'permission', yes: options.find((o) => !o[2])?.[1] ?? null };
   });
 }
 
@@ -280,6 +280,7 @@ function cardCalls(s: string, targets: Target[]): Block[] | null {
     const among = pool.length > 0 ? pool : targets;
     return among.length === 1 ? [use('cancel_work', { ids: [among[0]!.id], quote: s })] : which('그만둘까요');
   }
+  if (targets.some((t) => t.kind === 'button') && /허락|승인|^(응+|네|좋아)(?=$|[\s,.!])/.test(s)) return [text('카드의 「허락」 버튼을 눌러 주세요.')];
   const cards = targets.filter((t) => t.kind === 'permission');
   const buying = BUY_ITEM.test(s) ? named(cards, s) : [];
   if (buying.length > 1) return which('할까요');
@@ -832,10 +833,21 @@ function task(r: LlmRequest, c: RuleContext): Block[] {
 /** MCP 서버를 잇는 연결 작업(명세 23 §6): 열려 있는 로그인·인증번호 화면을 카드로 지난다. */
 const MCP_LOGIN = 'MCP 서버를 연결하려고 로그인 화면을 지나는 일';
 
+/** 동의 허락 관문의 판정(명세 23 §6): 권한이 적힌 화면의 누름만 내주는 것이다. 계정과 scope 풀이는 화면의 글에서 읽는다. */
+function mcpConsentJudge(content: string): Block[] {
+  const screen = JSON.parse(content.replace(/^「|」$/g, '')) as { names?: string; text?: string; scopes?: string[] };
+  const page = screen.text ?? '';
+  const explain = Object.fromEntries((screen.scopes ?? []).flatMap((scope) => {
+    const line = new RegExp(`([^\\n()]+) \\(${escape(scope)}\\)`).exec(page)?.[1]?.trim();
+    return line ? [[scope, line]] : [];
+  }));
+  return [text(JSON.stringify({ grants: /허용|승인/.test(screen.names ?? '') || /권한을 요청/.test(page), account: /([\w.+-]+@[\w-]+(?:\.[\w-]+)+) 계정/.exec(page)?.[1] ?? null, explain }))];
+}
+
 function mcpLogin(r: LlmRequest, c: RuleContext): Block[] {
   const t = taskOf(r, c);
   const stop = [text('로그인 화면을 지나지 못했어요.')];
-  const asks = (x: Call) => x.name === 'request_login' || x.name === 'request_code';
+  const asks = (x: Call) => x.name === 'request_login' || x.name === 'request_code' || x.name === 'confirm_on_device';
   if (t.live.some((x) => asks(x) && /^(dismissed|forgot)/.test(x.result))) return stop;
   const { page, since } = screen(t);
   // 카드를 기다리는 동안 화면이 새로 열렸을 수 있어, 답을 받으면 다시 읽는다.
@@ -856,6 +868,15 @@ function mcpLogin(r: LlmRequest, c: RuleContext): Block[] {
     if (!fill) return [use('vault_fill', { refs: [password], item, field: 'password' })];
     return (fill.result === '넣었다' && click(page, '로그인')) || stop;
   }
+  // 다른 기기 승인: 확인 카드를 받은 뒤 계속을 누른다.
+  const number = /휴대폰에 온 알림에서 (\d+)/.exec(page.snapshot)?.[1];
+  if (number) {
+    if (!here.some((x) => x.name === 'confirm_on_device')) return [use('confirm_on_device', { number: Number(number) })];
+    return click(page, '계속') || stop;
+  }
+  // 동의 화면: 허용을 그대로 누른다. 누르기 전에 서버가 카드로 묻는다.
+  const allow = /권한을 요청/.test(page.snapshot) ? click(page, '허용') : null;
+  if (allow) return allow;
   const code = refOf(page.snapshot, 'textbox', '인증번호 6자리');
   if (!code) return stop;
   if (fill) return (fill.result === '넣었다' && click(page, '확인')) || stop;
@@ -901,6 +922,10 @@ export function reply(r: LlmRequest, c: RuleContext): Block[] {
   // 허락의 답에 섞인 규칙 말.
   if (system.startsWith('사용자의 말은 허락 요청에 대한 답')) return settingCalls(unmark(lastLine(withoutNow(content))), system);
   if (system.includes(MCP_LOGIN)) return mcpLogin(r, c);
+  if (system.startsWith('자료는 MCP 서버를 연결하는 로그인 브라우저')) return mcpConsentJudge(content);
+  // 연결 직후의 읽기(명세 23 §6): 읽기 도구 하나를 부르고, 결과의 첫 줄을 요약으로 낸다.
+  if (system.startsWith('사용자가 방금 연결한 서버다')) return r.tools?.[0] ? [use(r.tools[0].name, {})] : [text('')];
+  if (system.startsWith('자료는 방금 연결한 서버의 읽기 도구')) return [text(`${stubLabel(system)}${content.replace(/^「|」$/g, '').split('\n')[0]!}`)];
   const blocks = featureReply(r, latestSaid(r), system, tools) ?? (tools.has('end_declined') ? task(r, c) : chat(r, c));
   // 도구 없는 호출은 서버가 값으로 읽는다.
   if (!c.label || tools.size === 0) return blocks;

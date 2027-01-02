@@ -148,9 +148,10 @@ export async function createClient({ api, sub, invites, signal: first, onDrop, s
   await next(0, (f) => f.type === 'hello', 'hello');
 
   const send = (type, payload) => ws.send(JSON.stringify({ type, payload }));
-  const say = (text, attachments) => {
+  /** [more] 는 메시지에 더 싣는 것(앱이 서버 브라우저를 쓸 수 있다고 알리는 `browser: 'server'` 등). */
+  const say = (text, attachments, more) => {
     const from = frames.length;
-    send('message.send', { clientId: randomUUID(), text, ...(attachments?.length ? { attachments } : {}) });
+    send('message.send', { clientId: randomUUID(), text, ...(attachments?.length ? { attachments } : {}), ...more });
     return from;
   };
   const answer = (requestId, optionId) => send('permission.answer', { requestId, optionId });

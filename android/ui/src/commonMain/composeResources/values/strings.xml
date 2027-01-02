@@ -16,6 +16,7 @@
     <string name="vault_forgot_id">아이디를 모르겠어요</string>
     <string name="vault_skip_login">로그인하지 않을게요</string>
     <string name="vault_via">%1$s 를 거쳐 %2$s</string>
+    <string name="vault_for_server">%1$s 연결을 위한 %2$s 로그인이에요</string>
     <string name="vault_protect_login">여기에 넣은 비밀번호는 암호화해 저장하고 AI 모델에 보내지 않아요</string>
     <string name="vault_protect_code">여기에 넣은 인증번호는 AI 모델에 보내지 않아요</string>
     <string name="vault_protect_secret_once">여기에 넣은 값은 암호화해 잠깐 맡기고 AI 모델에 보내지 않아요</string>

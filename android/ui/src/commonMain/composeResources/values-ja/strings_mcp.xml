@@ -2,6 +2,7 @@
 <resources>
     <string name="mcp_title">その他のサービス</string>
     <string name="mcp_connect">接続</string>
+    <string name="mcp_phone_login">スマホでログイン</string>
     <string name="mcp_reconnect">再接続</string>
     <string name="mcp_disconnect">解除</string>
     <string name="mcp_connected">接続済み</string>
@@ -11,4 +12,10 @@
     <string name="mcp_disconnect_failed">解除できませんでした。もう一度お試しください</string>
     <string name="mcp_token">アクセストークン</string>
     <string name="mcp_disconnect_confirm">%1$sとの接続を解除しますか？</string>
+    <string name="consent_signed_in">%1$sでログインしました</string>
+    <string name="consent_resource">リソース</string>
+    <string name="consent_scopes">要求された権限</string>
+    <string name="consent_storage">保管</string>
+    <string name="consent_storage_note">許可すると、発行されたトークンはPickleに見えないように安全な保管庫だけに保存します</string>
+    <string name="consent_returned">同意画面なしで戻ってきました</string>
 </resources>

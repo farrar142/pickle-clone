@@ -32,6 +32,23 @@ export class McpPhoneOnly extends Error {
   }
 }
 
+/** 연결 작업을 연결 없이 끝내는 까닭(명세 23 §6). 「휴대폰에서 로그인」으로 마칠 수 있다. */
+export const MCP_STOPS = {
+  blocked: '로그인 화면에서 여기서는 풀 수 없는 확인이 나왔어요.',
+  refused: '로그인 서버가 로그인을 거절했어요.',
+  declined: '카드에서 그만두셨어요.',
+  expired: '카드가 만료됐어요.',
+  account: '로그인한 계정을 확인하지 못했어요.',
+  limit: '허락 카드를 더 띄울 수 없었어요.',
+} as const;
+
+export class McpStopped extends Error {
+  constructor(readonly reason: keyof typeof MCP_STOPS) {
+    super(`mcp login stopped: ${reason}`);
+    this.name = 'McpStopped';
+  }
+}
+
 /** 작업 제목. 같은 글이 노드의 동의 기록 설명이다. */
 export const connectTitle = (name: string): string => `${name} 연결`;
 
@@ -124,7 +141,7 @@ export interface McpTaskFlow {
 const GRANTS = ['authorization_code', 'refresh_token'];
 
 /** 서버 브라우저가 열 인가 주소와 새 흐름. 그 작업의 옛 흐름은 버린다. 주소는 저장하지 않는다. */
-export async function startTaskFlow(d: McpAttachDeps, t: McpTaskFlow): Promise<{ url: string; state: string }> {
+export async function startTaskFlow(d: McpAttachDeps, t: McpTaskFlow): Promise<{ url: string; state: string; supported: string[] }> {
   const server = userServerConfig(t.row);
   const found = await discoverUser(server, d.fetch);
   if (typeof found === 'string') throw new McpUserError('mcp_auth_unsupported');
@@ -149,7 +166,7 @@ export async function startTaskFlow(d: McpAttachDeps, t: McpTaskFlow): Promise<{
     await tx.delete(mcpFlows).where(eq(mcpFlows.taskId, t.taskId));
     await tx.insert(mcpFlows).values({ state, userId: t.userId, taskId: t.taskId, serverId: server.id, issuer: found.metadata.issuer, codeVerifier: made.codeVerifier, expiresAt: new Date(d.now().getTime() + SERVER_FLOW_TTL_MS) });
   });
-  return { url, state };
+  return { url, state, supported: found.scopes ?? [] };
 }
 
 /**
@@ -178,6 +195,6 @@ export async function finishTaskFlow(d: McpAttachDeps, t: McpTaskFlow & { state:
   const asOAuth: McpServerConfig = { ...server, auth: 'oauth' };
   const tools = await probe(asOAuth, secret.access, d.fetch);
   if (tools === 'unauthorized') throw new McpUserError('mcp_connect_failed');
-  await keepMcp(d, { userId: t.userId, keyId: t.keyId, chat: true }, asOAuth, secret, tools);
+  await keepMcp(d, { userId: t.userId, keyId: t.keyId, chat: true, read: true }, asOAuth, secret, tools);
   return 'connected';
 }

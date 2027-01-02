@@ -268,6 +268,8 @@ export interface McpAddCardState {
   source?: string;
   /** 이 카드를 낸 연결 작업(명세 23 §6). */
   taskId?: string;
+  /** 서버 브라우저로 마치지 못해 휴대폰에서 로그인한다. 단추는 「휴대폰에서 로그인」이다. */
+  phone?: boolean;
   status: PendingActionState;
   statusText: string | null;
 }

@@ -88,7 +88,7 @@ export type ConnectJob =
   /** 승인을 기다리는 device grant 를 한 번 묻는다(명세 19 §4). `round` 가 흐름 행과 같을 때만 한다. */
   | { kind: 'mcp_device_poll'; userId: string; flowId: string; round: number }
   /** 채팅에서 시작한 연결이 끝났다. 도구를 채팅에 말한다(명세 23 §2). */
-  | { kind: 'mcp_announce'; userId: string; serverId: string }
+  | { kind: 'mcp_announce'; userId: string; serverId: string; /** 허락한 직후다: 읽기 도구를 한 번 불러 보인다(명세 23 §6). */ read?: boolean }
   /** 카드에서 고른 비밀 정보를 열어 MCP 서버에 키로 확인한다(명세 23 §5). 값은 싣지 않는다. */
   | { kind: 'mcp_key_check'; userId: string; actionId: string; serverId: string; itemId: string };
 

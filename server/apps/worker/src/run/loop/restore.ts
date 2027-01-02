@@ -1,10 +1,11 @@
 /** 이 job 이 시작할 자리: 대화 차례가 넘긴 것이거나, 대기에 남긴 `tasks.resume` 이거나. */
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { cards, permissionRequests, tasks, taskSteps } from '@pickle/db';
-import { PC_TAKEOVER_DISMISSED_TEXT, PC_TAKEOVER_DONE_TEXT, PC_TAKEOVER_TIMEOUT_TEXT, toolResultMessage } from '@pickle/agent';
+import { ASK_PERMISSION, PC_TAKEOVER_DISMISSED_TEXT, PC_TAKEOVER_DONE_TEXT, PC_TAKEOVER_TIMEOUT_TEXT, toolResultMessage } from '@pickle/agent';
 import { cancelRequested, declinesOption, isSuspended, patchCard } from '@pickle/events';
 import { DISCONNECTED_TEXT, mcpPinOf } from '@pickle/core/mcp/cards.js';
 import { usedComputer } from '@pickle/core/schedule/taskRun.js';
+import { consentOf } from '@pickle/core/task/consent.js';
 import { asOfHandoff, resumeNotice } from '../../base/history.js';
 import { recordPcCommand, redactPcRequest, screenProgram } from '../../pc/pc.js';
 import { PcOfflineError, StoppedError } from './base.js';
@@ -138,10 +139,12 @@ async function fromAnswer(d: Desk, s: State): Promise<void> {
     .from(permissionRequests)
     .where(and(eq(permissionRequests.taskId, d.taskId), eq(permissionRequests.kind, 'takeover'), sql`${permissionRequests.takeover}->>'result' = 'done'`))
     .limit(1);
+  // 모델이 부르지 않은 허락 카드의 답은 붙일 도구 호출이 없다.
+  const consent = consentOf(request);
   s.messages = [
     ...saved.messages,
-    toolResultMessage([...(saved.results ?? []), { call: { id: request.callId, name: result.name, input: {} }, ok: true, text: result.text }]),
-    { role: 'user', content: resumeNotice(steps.filter((step) => !isAsk(d, step.tool) && step.tool !== 'vault_confirm'), { input: request.kind === 'vault', drove: drove !== undefined, computer: request.kind !== 'permission' || drove !== undefined || (await usedComputer(d.db, d.taskId)) }) },
+    consent && consent.tool === undefined ? { role: 'user', content: result.text } : toolResultMessage([...(saved.results ?? []), { call: { id: request.callId, name: result.name, input: {} }, ok: true, text: result.text }]),
+    { role: 'user', content: resumeNotice(steps.filter((step) => !isAsk(d, step.tool) && step.tool !== 'vault_confirm' && step.tool !== ASK_PERMISSION), { input: request.kind === 'vault', drove: drove !== undefined, computer: request.kind !== 'permission' || drove !== undefined || (await usedComputer(d.db, d.taskId)) }) },
   ];
 }
 

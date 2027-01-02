@@ -16,6 +16,7 @@
     <string name="vault_forgot_id">I don’t know my username</string>
     <string name="vault_skip_login">Don’t sign in</string>
     <string name="vault_via">%2$s via %1$s</string>
+    <string name="vault_for_server">Signing in to %2$s to connect %1$s</string>
     <string name="vault_protect_login">The password you enter here is stored encrypted and isn’t sent to the AI model</string>
     <string name="vault_protect_code">The code you enter here isn’t sent to the AI model</string>
     <string name="vault_protect_secret_once">The value you enter here is held encrypted for a short time and isn’t sent to the AI model</string>

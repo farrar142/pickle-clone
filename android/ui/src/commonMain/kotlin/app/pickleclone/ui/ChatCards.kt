@@ -256,6 +256,8 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
         }
     } else if (bundle.name == PERMISSION_CARD && card?.get("pc") is JsonObject) {
         PcCommandCard(card, requestId, state, ui.now, { hold.armed }, hold.modifier) { requestId?.let { ui.onAnswerPermission(it, "deny") } }
+    } else if (bundle.name == PERMISSION_CARD && card?.get("consent") is JsonObject) {
+        McpConsentCard(card, card["consent"] as JsonObject, state, hold.modifier, blocked, send)
     } else if (bundle.name == PERMISSION_CARD) {
         PermissionCard(bundle, snapshot.state, requestId, state, ui.now, hold.modifier, blocked, send)
     } else {
