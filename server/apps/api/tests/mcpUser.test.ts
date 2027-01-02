@@ -452,7 +452,7 @@ describe('말한 주소를 바로 확인한다', () => {
     /** 「했어」에 확인을 부르고, 그 사이에 서 있던 폴링 job 이 돈다. */
     const done = async () => {
       const chat = await tools(s, '했어');
-      expect(chat.guides.join('\n')).toContain(new URL(device.url).host);
+      expect(chat.guides!.join('\n')).toContain(new URL(device.url).host);
       const job = jobs.filter((j) => j.kind === 'mcp_device_poll').at(-1)!;
       const before = device.state().requests;
       const answer = chat.run([{ id: 'c', name: CHECK_MCP, input: {} }]);

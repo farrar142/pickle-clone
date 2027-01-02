@@ -31,13 +31,13 @@ const ASKED = 'mcp-which:';
 async function saidBeforeAsked(deps: FeatureDeps, ctx: ChatToolContext): Promise<string> {
   const [mine] = await deps.db.select({ seq: messages.seq }).from(messages).where(and(notRewound, eq(messages.id, ctx.messageId), eq(messages.userId, ctx.userId)));
   if (!mine) return '';
-  const texts = (role: 'user' | 'pickle', before: number) => and(notRewound, eq(messages.userId, ctx.userId), eq(messages.role, role), eq(messages.kind, 'text'), lt(messages.seq, before));
-  const [asked] = await deps.db.select({ seq: messages.seq, clientId: messages.clientId }).from(messages).where(texts('pickle', mine.seq!)).orderBy(desc(messages.seq)).limit(1);
+  const texts = (role: 'user' | 'pickle', before: number) => [eq(messages.userId, ctx.userId), eq(messages.role, role), eq(messages.kind, 'text'), lt(messages.seq, before)];
+  const [asked] = await deps.db.select({ seq: messages.seq, clientId: messages.clientId }).from(messages).where(and(notRewound, ...texts('pickle', mine.seq!))).orderBy(desc(messages.seq)).limit(1);
   if (!asked?.clientId?.startsWith(ASKED)) return '';
   const [said] = await deps.db
     .select({ body: messages.body })
     .from(messages)
-    .where(and(texts('user', asked.seq!), or(isNull(messages.clientId), and(notLike(messages.clientId, 'choice:%'), notLike(messages.clientId, 'perm:%'), notLike(messages.clientId, 'call:%')))))
+    .where(and(notRewound, ...texts('user', asked.seq!), or(isNull(messages.clientId), and(notLike(messages.clientId, 'choice:%'), notLike(messages.clientId, 'perm:%'), notLike(messages.clientId, 'call:%')))))
     .orderBy(desc(messages.seq))
     .limit(1);
   return said ? quotableText(said.body) : '';

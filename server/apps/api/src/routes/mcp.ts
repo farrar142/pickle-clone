@@ -3,7 +3,6 @@ import { and, eq, gt, isNotNull, isNull } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { mcpConnections, mcpFlows, mcpUserServers, pendingActions, vaultKeys } from '@pickle/db';
 import { bumpShareVersion } from '@pickle/events';
-import { publishEnvelope, type Envelope } from '@pickle/events';
 import { patchMcpCardTx, type McpAddPayload } from '@pickle/core/mcp/addCard.js';
 import { hashOf, isRead, toolTitle, usableTools } from '@pickle/core/mcp/calls.js';
 import { emit } from '@pickle/core/connect/events.js';
@@ -90,9 +89,6 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
     const server = ctx.connect.enabled && ctx.vault ? (await listed()).find((s) => s.id === id) : undefined;
     if (!server) throw notFound();
     return server;
-  };
-  const publish = async (userId: string, envs: Array<Envelope | null>) => {
-    for (const env of envs) if (env) await publishEnvelope(ctx.redis, userId, env);
   };
   const changed = (userId: string) => emit({ db, redis: ctx.redis }, userId, 'mcp.changed', {});
   const paramId = (req: FastifyRequest) => (req.params as { serverId: string }).serverId;
