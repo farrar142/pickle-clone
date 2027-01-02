@@ -682,3 +682,48 @@ describe('틀', () => {
     expect(rows).toEqual([{ action: 'phone.block', target: null, at }]);
   });
 });
+
+describe('/admin 아래의 모든 길', () => {
+  /** 로그인 전에도 여는 길. 여기 없는 길은 세션이 없으면 `/admin` 으로 보낸다. */
+  const OPEN = ['/admin', '/admin/admin.css', '/admin/logout', '/admin/login/oidc', '/admin/login/password', '/admin/login/code', '/admin/login/mfa', '/admin/login/mfa/sms', '/admin/code', '/admin/mfa'];
+  const routes: { method: 'GET' | 'POST'; url: string }[] = [];
+  const closed = () => routes.filter((r) => !OPEN.includes(r.url));
+
+  // 길을 손으로 적지 않고 등록하는 것을 받아 적는다: 길이 늘면 여기서 함께 본다.
+  beforeAll(async () => {
+    const app = Fastify();
+    app.addHook('onRoute', (r) => {
+      const url = r.url.replace(/\/$/, '').replace(/:\w+/g, randomUUID());
+      for (const method of [r.method].flat()) if (method !== 'HEAD') routes.push({ method: method as 'GET' | 'POST', url });
+    });
+    registerAdminRoutes(app, { db: h.t.db, config: h.config, now: () => h.clock.now, redis: h.redis, idps: new Map(), mail: {} } as unknown as AppContext);
+    await app.ready();
+    await app.close();
+  });
+
+  it('세션이 없으면 로그인 화면으로 보낸다', async () => {
+    expect(closed().map((r) => r.method)).toEqual(expect.arrayContaining(['GET', 'POST']));
+    for (const { method, url } of closed()) {
+      const browser = new Browser();
+      const res = await (method === 'GET' ? browser.get(url) : browser.post(url));
+      expect([method, url, res.statusCode, res.headers.location]).toEqual([method, url, 303, '/admin']);
+    }
+  });
+
+  it('관리자가 아닌 앱 세션으로는 로그인 화면으로 보낸다', async () => {
+    const app = await newSession(h);
+    for (const { method, url } of closed()) {
+      const res = await h.app.inject({ method, url, headers: { ...bearer(app), 'sec-fetch-site': 'same-origin' }, remoteAddress: newIp() });
+      expect([method, url, res.statusCode, res.headers.location]).toEqual([method, url, 303, '/admin']);
+    }
+  });
+
+  it('다른 사이트에서 온 POST 는 관리자 세션이 있어도 403 이다', async () => {
+    const me = await signedInAdmin();
+    for (const { url } of routes.filter((r) => r.method === 'POST')) {
+      const res = await me.browser.post(url, {}, { 'sec-fetch-site': 'cross-site' });
+      expect([url, res.statusCode]).toEqual([url, 403]);
+    }
+    expect(await entered(me.browser)).toBe(true);
+  });
+});

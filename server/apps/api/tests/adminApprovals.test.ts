@@ -314,6 +314,8 @@ describe('번호 차단', () => {
     const blocked = await post('/admin/phone/block', { number: typed });
     expect(blocked.headers.location).toBe('/admin/phone');
     expect(await told(blocked)).toBe('차단했어요');
+    // 두 번 눌러도 기록은 하나다.
+    await post('/admin/phone/block', { number: typed });
     expect(await call()).toMatchObject({ ok: false, reason: 'opted_out' });
     expect(await told(await post('/admin/phone/unblock', { number }))).toBe('풀었어요');
     expect(await call()).toMatchObject({ ok: true });

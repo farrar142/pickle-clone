@@ -46,8 +46,7 @@ export const phoneTab: AdminTab = {
     routes.post('block', (call) =>
       withNumber(call, async (hash) => {
         await ctx.db.transaction(async (tx) => {
-          await blockPhoneNumber(tx, hash, null, new Date(ctx.now()));
-          await record(ctx, call, tx, 'phone.block');
+          if (await blockPhoneNumber(tx, hash, null, new Date(ctx.now()))) await record(ctx, call, tx, 'phone.block');
         });
         return '차단했어요';
       }),
