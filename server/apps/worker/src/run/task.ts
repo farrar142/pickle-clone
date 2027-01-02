@@ -11,7 +11,7 @@ import { STARTING_LABEL } from '@pickle/core/base/texts.js';
 import { pendingInterrupt, takeCancel, type ResumeQueue } from '@pickle/core/task/interrupt.js';
 import { transitionTask } from '@pickle/core/task/taskState.js';
 import { NAVER_SETUP } from '@pickle/protocol';
-import { loadTaskTools, type Features } from '@pickle/core/base/feature.js';
+import { loadLoginTask, loadTaskTools, type Features } from '@pickle/core/base/feature.js';
 import type { PaymentWallet } from '@pickle/core/purchase/wallet.js';
 import type { FileExtractor } from '@pickle/core/base/fileExtractor.js';
 import { isResumable, markReleased, type PermissionLimits } from '@pickle/core/task/permission.js';
@@ -22,6 +22,7 @@ import type { PushSender } from '@pickle/core/notify/push.js';
 import { followRun, usedComputer } from '@pickle/core/schedule/taskRun.js';
 import type { LiveDeps } from '../task/takeover.js';
 import type { TaskCardState } from '@pickle/events';
+import { loginRun, openLogin } from './loop/login.js';
 import { ComputerOpenError, EngineMismatchError, EngineUnsupportedError, ReadDeferred, SeatFullError, StoppedError } from './loop/base.js';
 import { engineFor, GRAPH_ENGINE } from './graph/engine.js';
 import { graphRun } from './graph/run.js';
@@ -170,7 +171,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     !broken &&
     // 정지한 계정의 작업은 자리도 컴퓨터도 잡지 않고 닫는다(명세 21 §16.22).
     !(await isSuspended(db, userId)) &&
-    (resumeRequestId ? await usedComputer(db, taskId) : d.runId === null && !!d.handoff?.calls[0] && (setup || isComputerToolName(d.handoff.calls[0].name)));
+    (task.mcpServerId !== null || (resumeRequestId ? await usedComputer(db, taskId) : d.runId === null && !!d.handoff?.calls[0] && (setup || isComputerToolName(d.handoff.calls[0].name))));
   // 칸이 없으면 상태와 카드를 건드리지 않고 기다린다.
   const noSeat = opensFirst && busy ? await busy.take() : null;
   if (noSeat) return noSeat;
@@ -198,6 +199,12 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     // 재개는 같은 taskId 의 남은 흔적을 먼저 지운다.
     if (resumeRequestId && !pcMode) await deps.computer.cleanup?.({ taskId });
     if (pcMode && !d.pcAllowed) throw new Error('PC 작업을 할 수 없는 배포다');
+    if (task.mcpServerId !== null) {
+      const login = await loadLoginTask(deps.features, { userId, taskId, serverId: task.mcpServerId });
+      // 읽지 못하면 보통 작업으로 돌리지 않는다.
+      if (!login) throw new Error('연결할 서버를 읽지 못했다');
+      d.login = loginRun(login, resumeRequestId !== null);
+    }
     if (opensFirst) d.session = await d.openSession();
     // 경과 시간에서 허락을 기다린 시간은 뺀다.
     s.startedAt = request && task.startedAt ? new Date(task.startedAt.getTime() + (now().getTime() - request.createdAt.getTime())) : now();
@@ -217,7 +224,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       return;
     }
     // 부탁 작업에는 여섯째 조각의 도구를 주지 않는다(상대가 주인의 메일·일정에 닿지 않게).
-    d.feature = await loadTaskTools(peer ? undefined : deps.features, { userId, taskId, outside: d.outside });
+    d.feature = await loadTaskTools(peer || d.login ? undefined : deps.features, { userId, taskId, outside: d.outside });
+    if (d.login) await openLogin(d);
     await graph!.run();
     if (d.parked) return d.parked;
   } catch (e) {
@@ -238,6 +246,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   } finally {
     // 작업이 끝났으면 남은 맡긴 값을 지운다(대기에 남은 작업의 것은 둔다).
     if (vault) await discardOneTime(db, vault, { taskId }).catch((de) => logFailure('one_time_not_discarded', { taskId }, de));
+    if (d.login) await d.login.task.forget().catch((fe) => logFailure('login_server_not_dropped', { taskId }, fe));
     // 컴퓨터를 내리는 모든 길(끝·대기 중 내림·preempt)이 여기를 지난다. 브라우저가 죽었으면 남기지 못하고 넘어간다.
     await d.keepLogin();
     // 끝났든 실패했든 컴퓨터는 바로 내린다.

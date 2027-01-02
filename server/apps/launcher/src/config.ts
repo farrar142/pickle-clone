@@ -111,6 +111,8 @@ export interface LauncherConfig {
   liveContainer?: string;
   /** 직접 조작 동안 컴퓨터 컨테이너의 CPU 코어 수. */
   takeoverCpus: number;
+  /** 개발·스테이징의 가짜 https 서버. 작업 망마다 그 compose 서비스를 [hosts] 이름으로 붙이고 컴퓨터가 시험 CA 를 믿는다. 운영에는 없다. */
+  devTls?: { caFile: string; service: string; hosts: string[] };
 }
 
 export const DEFAULT_IMAGE = 'ghcr.io/farrar142/pickle-clone@sha256:10e86f7bf2dae0334b93545d3fd8c958c0b9c2d00d92a2959b8994558058d036';
@@ -140,6 +142,15 @@ function positiveNumber(env: NodeJS.ProcessEnv, key: string, fallback: number): 
   return n;
 }
 
+function devTls(env: NodeJS.ProcessEnv): LauncherConfig['devTls'] {
+  const caFile = env.DEV_COMPUTER_CA_FILE;
+  const service = env.DEV_COMPUTER_PEER_SERVICE;
+  const hosts = (env.DEV_COMPUTER_PEER_HOSTS ?? '').split(',').map((h) => h.trim()).filter(Boolean);
+  if (!caFile && !service && !hosts.length) return undefined;
+  if (!caFile || !service || !hosts.length) throw new Error('DEV_COMPUTER_CA_FILE·DEV_COMPUTER_PEER_SERVICE·DEV_COMPUTER_PEER_HOSTS 는 함께 준다');
+  return { caFile, service, hosts };
+}
+
 /** 환경 변수에서 읽는다. 이미지가 다이제스트로 고정돼 있지 않으면 시작하지 않는다. */
 export function loadLauncherConfig(env: NodeJS.ProcessEnv = process.env): LauncherConfig {
   const image = env.COMPUTER_IMAGE || DEFAULT_IMAGE;
@@ -157,5 +168,6 @@ export function loadLauncherConfig(env: NodeJS.ProcessEnv = process.env): Launch
     maxAgeSeconds: positiveInt(env, 'COMPUTER_MAX_AGE_SECONDS', 3600),
     ...(env.LAUNCHER_LIVE_CONTAINER ? { liveContainer: env.LAUNCHER_LIVE_CONTAINER } : {}),
     takeoverCpus: positiveNumber(env, 'TAKEOVER_CPUS', 2),
+    ...(devTls(env) ? { devTls: devTls(env)! } : {}),
   };
 }

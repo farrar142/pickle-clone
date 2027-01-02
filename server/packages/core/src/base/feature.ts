@@ -58,6 +58,8 @@ export interface ChatToolContext {
   call?: true;
   /** 작업 컴퓨터가 없다. worker 의 `queues.computerQueue` 는 없어도 값이 있어 이것으로 가른다. */
   noComputer?: true;
+  /** 이 말을 보낸 앱이 MCP 로그인을 서버 브라우저에서 지날 수 있다(명세 23 §6). */
+  browser?: 'server';
   /**
    * 이 차례의 가장 최근 말. 메일·일정을 카드 없이 해도 되는지 본다(명세 21 §7).
    * `read`(메일·첨부·웹·다른 피클의 글을 읽었다)는 차례가 도는 동안 바뀐다.
@@ -135,6 +137,24 @@ export interface TaskContext {
 
 type Handlers<J extends { kind: string }> = { [K in J['kind']]?: (deps: FeatureDeps, job: Extract<J, { kind: K }>) => Promise<void> };
 
+/** 서버 브라우저에서 로그인 화면을 지나는 작업(명세 23 §6·§7). 모델은 로그인만 하고, 흐름과 교환은 여기서 한다. */
+export interface LoginTask {
+  /** 연결하는 서버 이름. */
+  name: string;
+  /** 브라우저가 이 주소로 가면 가로채 `code` 를 잡는다. */
+  redirectUri: string;
+  /** 이 작업의 브라우저가 가면 안 되는 주소(사설·내부). */
+  deny(url: string): Promise<boolean>;
+  /** 새 흐름과 브라우저가 열 인가 주소. 주소는 저장·기록하지 않는다. */
+  start(): Promise<{ url: string; state: string }>;
+  /** 잡은 `code` 를 바꿔 저장하고 알린다. `no_flow`: 흐름이 만료됐다. `failed`: 실패를 이미 알렸다. */
+  finish(o: { state: string; code: string; iss?: string }): Promise<'connected' | 'no_flow' | 'failed'>;
+  /** 끝내지 못한 까닭의 채팅 글. 휴대폰으로만 할 수 있으면 카드를 함께 낸다. */
+  failedText(e?: unknown): Promise<string>;
+  /** 연결하지 못한 서버 행을 지운다. 작업이 끝나기 전에는 지워지지 않는다. */
+  forget(): Promise<void>;
+}
+
 export interface WorkerFeature {
   name: string;
   connectJobs?: Handlers<ConnectJob>;
@@ -152,6 +172,8 @@ export interface WorkerFeature {
   chatTools?(deps: FeatureDeps, ctx: ChatToolContext): Promise<ChatTools | null>;
   /** 작업의 도구. 부탁 작업에는 주지 않는다. */
   taskTools?(deps: FeatureDeps, ctx: TaskContext): Promise<TaskTools | null>;
+  /** 로그인만 하는 연결 작업. 내 것이 아니면 null. */
+  loginTask?(deps: FeatureDeps, o: { userId: string; taskId: string; serverId: string }): Promise<LoginTask | null>;
 }
 
 export interface Features {
@@ -192,6 +214,14 @@ function merge<T extends ToolsBase>(loaded: Array<T | null | undefined>): Loaded
     parts,
     has: (name) => Object.hasOwn(tools, name),
   };
+}
+
+export async function loadLoginTask(f: Features | undefined, o: { userId: string; taskId: string; serverId: string }): Promise<LoginTask | null> {
+  for (const feature of f?.list ?? []) {
+    const found = await feature.loginTask?.(f!.deps, o);
+    if (found) return found;
+  }
+  return null;
 }
 
 export async function loadChatTools(f: Features | undefined, ctx: ChatToolContext) {

@@ -21,7 +21,7 @@ export type SentMessage =
   | { ok: true; messageId: string; enqueue: () => Promise<void> };
 
 /** 사용자의 말 하나를 저장한다: `message.send` 와 둘러보기 「시작하기」가 함께 쓴다. */
-export async function sendUserMessage(ctx: AppContext, userId: string, body: { text: string; fromExplore?: true; dictated?: DictatedSpan[] }, clientId: string, attachments: string[] = [], replyTo?: string, written = true): Promise<SentMessage> {
+export async function sendUserMessage(ctx: AppContext, userId: string, body: { text: string; fromExplore?: true; dictated?: DictatedSpan[]; browser?: 'server' }, clientId: string, attachments: string[] = [], replyTo?: string, written = true): Promise<SentMessage> {
   const { db, redis, now } = ctx;
   const [u] = await db.select({ step: users.onboardingStep }).from(users).where(eq(users.id, userId)).limit(1);
   if (!u || !CHAT_STEPS.has(u.step)) return { ok: false, code: 'onboarding_required' };
@@ -47,7 +47,7 @@ export async function sendUserMessage(ctx: AppContext, userId: string, body: { t
   const forCard = card === 'open';
   // 방금 닫힌 카드에 적은 번호도 가려서 남긴다.
   const text = typed && card ? typed.masked : maskNamedLoginCode(body.text);
-  if (text !== body.text) body = { text, ...(body.fromExplore ? { fromExplore: true as const } : {}) };
+  if (text !== body.text) body = { text, ...(body.fromExplore ? { fromExplore: true as const } : {}), ...(body.browser ? { browser: body.browser } : {}) };
   const reply = { ...(replyTo === undefined ? {} : { replyTo }), ...(marks.tainted ? { tainted: true, outsideAt: marks.outsideAt } : {}) };
   // 말투 화면에서 고른 말은 모델에 기대지 않고 바로 저장한다. 말풍선이 앱에 돌아가기 전에 저장한다.
   const style = screenStyleOf(body.text);

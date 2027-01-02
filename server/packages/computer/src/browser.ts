@@ -27,6 +27,8 @@ export interface BrowserOptions {
   askTimeoutMs?: number;
   /** 페이지가 컨테이너 자신(loopback)의 컴퓨터 API·CDP 를 부르지 못하게 한다. */
   guard?: GuardOptions;
+  /** 모델에게 주는 화면 주소와 링크에서 쿼리·조각을 뺀다(명세 23 §7). */
+  bareUrls?: boolean;
   /** 스테이징 가짜 사이트만: 이 호스트의 `http` 에도 비밀을 넣는다. */
   allowHttpHosts?: string[];
   /** 붙는 동안 어느 기다림에 들어가는지 알린다(고정 이름, 멈춘 자리 로그용). */
@@ -61,6 +63,9 @@ const REMOUNT_MAX = 2;
 
 /** 접근성 트리에서 안이 빈 iframe: 자식이 아예 없거나 `/baseURI` 같은 속성 줄뿐이다. */
 const EMPTY_IFRAME = /^( *)- iframe((?: \[[^\]]*\])*)(?::(?:\n\1 +- \/[^\n]*)+)?(?=\n(?!\1 )|(?![\s\S]))/gm;
+
+/** 접근성 트리의 링크 주소 줄. */
+const SNAPSHOT_URL = /^( *- \/url: )(.*)$/gm;
 
 /** 문서에 그릴 것이 생겼는가. 브라우저 안에서 돈다. */
 const HAS_CONTENT = `!!document.body && ([...document.body.children].some((e) => !/^(SCRIPT|STYLE|NOSCRIPT|LINK|TEMPLATE)$/.test(e.tagName)) || document.body.innerText.trim() !== '')`;
@@ -272,7 +277,7 @@ export class BrowserSession {
     private readonly browser: Browser,
     context: BrowserContext,
     page: Page,
-    private readonly opts: { actionTimeoutMs: number; navigationTimeoutMs: number; frameWaitMs: number; askTimeoutMs: number },
+    private readonly opts: { actionTimeoutMs: number; navigationTimeoutMs: number; frameWaitMs: number; askTimeoutMs: number; bareUrls: boolean },
     o: BrowserOptions,
   ) {
     this.page = page;
@@ -481,7 +486,7 @@ export class BrowserSession {
 
   /** `cdpUrl` 예: `http://127.0.0.1:9222`. */
   static async connect(cdpUrl: string, o: BrowserOptions = {}): Promise<BrowserSession> {
-    const opts = { actionTimeoutMs: o.actionTimeoutMs ?? 10_000, navigationTimeoutMs: o.navigationTimeoutMs ?? 30_000, frameWaitMs: o.frameWaitMs ?? 2_000, askTimeoutMs: o.askTimeoutMs ?? 5_000 };
+    const opts = { actionTimeoutMs: o.actionTimeoutMs ?? 10_000, navigationTimeoutMs: o.navigationTimeoutMs ?? 30_000, frameWaitMs: o.frameWaitMs ?? 2_000, askTimeoutMs: o.askTimeoutMs ?? 5_000, bareUrls: o.bareUrls ?? false };
     const wait = o.onWait ?? (() => {});
     wait('cdp_connect');
     const mine = o.mine ?? (() => Promise.resolve(true));
@@ -508,6 +513,8 @@ export class BrowserSession {
           cdpUrl,
           mine,
           blocked,
+          capture: o.guard.capture,
+          sealWorkerSockets: !!o.guard.deny,
           beforeNavigate: async (url) => {
             if (!session.ownTabs) await session.vault.beforeNavigate(url);
           },
@@ -559,7 +566,7 @@ export class BrowserSession {
     // 묻는 사이에 닫혔으면 돌아간 창을 답한다.
     if (page.isClosed() && this.current !== page) return this.info();
     // 내 탭의 주소는 쿼리·조각을 빼고 싣는다.
-    return { url: this.lent.has(page) ? bare(page.url()) : page.url(), title: title === TIMED_OUT ? '' : title };
+    return { url: this.opts.bareUrls || this.lent.has(page) ? bare(page.url()) : page.url(), title: title === TIMED_OUT ? '' : title };
   };
 
   async open(rawUrl: unknown): Promise<PageInfo & { status: number | null }> {
@@ -637,6 +644,7 @@ export class BrowserSession {
     for (const e of empty.waiting) if (e.frame) this.gaveUp.set(e.frame, e.src);
     pendingFrames = Math.max(pendingFrames, empty.count);
     if ((pendingFrames > 0 || remounted > 0) && this.onEmptyFrame) this.onEmptyFrame(await this.diagnose(pendingFrames, remounted));
+    if (this.opts.bareUrls) snapshot = snapshot.replace(SNAPSHOT_URL, (_, head: string, url: string) => head + url.replace(/[?#][^"]*/, ''));
     return { ...(await this.info()), snapshot, pendingFrames, refused: this.refused.get(this.current) ?? false };
   }
 

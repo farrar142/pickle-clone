@@ -92,6 +92,7 @@ class ChatEngineTest {
         }
     }
     @Volatile private var hold = false
+    @Volatile private var features: String? = null
     private val answerTimeouts = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.UNLIMITED)
     private val confirmTimeouts = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.UNLIMITED)
     private val sendTimeouts = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.UNLIMITED)
@@ -106,6 +107,7 @@ class ChatEngineTest {
                     .firstNotNullOfOrNull { name -> request.requestUrl!!.queryParameter(name)?.let { windowPage(name, it.toLong()) } }
                     ?: request.requestUrl!!.queryParameter("before")?.let { olderPage(it.toLong()) }
                     ?: MockResponse().setBody(history)
+                request.path == "/v1/features" -> features?.let { MockResponse().setBody(it) } ?: MockResponse().setResponseCode(404)
                 request.path == "/v1/auth/refresh" -> {
                     refreshCalls += request.body.readUtf8()
                     MockResponse().setBody("""{"accessToken":"a2","refreshToken":"r2"}""")
@@ -926,6 +928,18 @@ class ChatEngineTest {
         until { it.connection == ConnectionState.Online }
         assertEquals(listOf("""{"type":"message.send","payload":{"clientId":"cid-old","text":"","attachments":["art-1"]}}"""), c.sent.toList())
         assertEquals(listOf(photo), engine.state.value.items.single().attachments)
+    }
+
+    @Test
+    fun 서버가_서버_브라우저를_알리면_보내는_말에_싣는다() = wait {
+        features = """{"mcpServerBrowser":true}"""
+        engine.start()
+        val c = transport.next()
+        c.hello(0)
+        until { it.serverBrowser }
+        engine.send("위키 연결해 줘")
+        until { it.items.size == 1 }
+        assertEquals(listOf("""{"type":"message.send","payload":{"clientId":"cid-1","text":"위키 연결해 줘","browser":"server"}}"""), c.sent.filter { "message.send" in it })
     }
 
     @Test

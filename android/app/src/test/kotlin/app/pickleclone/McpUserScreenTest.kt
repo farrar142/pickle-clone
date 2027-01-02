@@ -81,6 +81,30 @@ class McpUserScreenTest {
     }
 
     @Test
+    fun 서버_브라우저가_있으면_연결_작업으로_로그인한다() {
+        runBlocking { assertNull(vault.createKey()) }
+        server.on("GET", "/v1/features", """{"mcpUserServers":true,"mcpServerBrowser":true}""")
+        server.on("POST", "/v1/mcp/user-servers", """{"kind":"task","serverId":"u-abcd1234","taskId":"t1"}""")
+        val bundle = parseBundle(java.io.File(System.getProperty("pickle.fixtures"), "bundles/mcp-add-card.bundle.json").readText())!!
+        val state = buildJsonObject {
+            put("actionId", "a1"); put("version", 0); put("name", "회사 위키"); put("url", "https://wiki.example.test/mcp"); put("host", "wiki.example.test")
+            put("serverId", null as String?); put("status", "open"); put("statusText", null as String?)
+        }.toValue()
+        rule.setContent {
+            PickleTheme {
+                CompositionLocalProvider(LocalProactive provides ProactiveUi(server = proactive)) {
+                    proactiveCardFor("mcp-add-card")!!(ProactiveCard(bundle, state, "2026-01-01T00:00:00.000Z", vault) { true })
+                }
+            }
+        }
+        rule.onNodeWithText("연결").performClick()
+        await("연결 작업에서 로그인해요")
+        rule.onNodeWithText("로그인 열기").assertDoesNotExist()
+        val sent = server.requests.single { it.path == "/v1/mcp/user-servers" }.body.clone().readUtf8()
+        assert("\"browser\":\"server\"" in sent) { sent }
+    }
+
+    @Test
     fun 읽기는_따로_허락받지_않고_연결_화면의_스위치로_묻게_한다() {
         val allowed = "/v1/mcp/user-servers/u-abcd1234/allowed"
         server.on("GET", "/v1/mcp/servers", """{"servers":[{"id":"u-abcd1234","name":"회사 위키","auth":"none","status":"connected","user":true,"skippedTools":1,"readTools":[{"name":"search","title":"검색","hash":"h1","allowed":false}]}]}""")

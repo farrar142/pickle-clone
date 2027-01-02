@@ -1,8 +1,8 @@
 // 사용자가 더한 MCP 서버(명세 19 §4): 주소와 이름의 규칙, 행 읽기와 지우기. 모든 조회는 그 사용자 것만 본다.
 import { randomInt } from 'node:crypto';
-import { and, asc, eq, sql } from 'drizzle-orm';
-import { mcpClients, mcpConnections, mcpDeviceFlows, mcpFlows, mcpUserServers, type DbExecutor } from '@pickle/db';
-import { bumpShareVersion } from '@pickle/events';
+import { and, asc, eq, inArray, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
+import { mcpClients, mcpConnections, mcpDeviceFlows, mcpFlows, mcpUserServers, tasks, type DbExecutor } from '@pickle/db';
+import { ACTIVE_STATUSES, bumpShareVersion } from '@pickle/events';
 import type { VaultRecord } from '@pickle/vault';
 import type { McpServerConfig } from './servers.js';
 
@@ -25,11 +25,15 @@ export async function findUserServer(db: DbExecutor, userId: string, id: string)
   return row ?? null;
 }
 
+/** 이 서버의 끝나지 않은 연결 작업이 없다. 있는 동안은 서버 행을 지우지 않는다(명세 23 §6). */
+export const noConnectTask = (userId: SQLWrapper | string, serverId: SQLWrapper | string): SQL =>
+  sql`not exists (select 1 from ${tasks} where ${tasks.mcpServerId} = ${serverId} and ${tasks.userId} = ${userId} and ${inArray(tasks.status, [...ACTIVE_STATUSES])})`;
+
 /** 한 번도 연결하지 못한 서버의 행을 지운다(실패·만료·취소). 연결했던 서버는 둔다. */
 export async function dropUnconnected(db: DbExecutor, userId: string, serverId: string): Promise<void> {
   await db
     .delete(mcpUserServers)
-    .where(and(eq(mcpUserServers.userId, userId), eq(mcpUserServers.id, serverId), sql`not exists (select 1 from ${mcpConnections} where ${mcpConnections.userId} = ${userId} and ${mcpConnections.serverId} = ${serverId})`));
+    .where(and(eq(mcpUserServers.userId, userId), eq(mcpUserServers.id, serverId), sql`not exists (select 1 from ${mcpConnections} where ${mcpConnections.userId} = ${userId} and ${mcpConnections.serverId} = ${serverId})`, noConnectTask(userId, serverId)));
 }
 
 /**

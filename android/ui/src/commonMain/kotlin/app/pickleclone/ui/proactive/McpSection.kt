@@ -173,7 +173,7 @@ internal fun McpServerRow(vault: Vault, target: McpServer, onChanged: () -> Unit
                 vault,
                 target.name,
                 if (connected) Res.string.mcp_reconnect else Res.string.mcp_connect,
-                start = { access, challenge, typed -> server.api.connectUserMcp(access, target.id, challenge, typed) },
+                start = { access, challenge, typed, serverBrowser -> server.api.connectUserMcp(access, target.id, challenge, typed, serverBrowser) },
                 onConnected = onChanged,
             )
         }

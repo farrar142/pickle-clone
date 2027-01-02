@@ -9,9 +9,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
-/** `GET /v1/requests/{id}/live-view`. `url` 은 `ready` 일 때만 있다. */
+/** `GET /v1/requests/{id}/live-view`. `url` 은 `ready` 일 때만 있다. [takeover] 가 거짓이면 넘겨받을 수 없는 화면이다(MCP 연결 작업). */
 @Serializable
-data class LiveViewResponse(val status: String, val error: String? = null, val url: String? = null)
+data class LiveViewResponse(val status: String, val error: String? = null, val url: String? = null, val takeover: Boolean = true)
 
 /** 일하는 동안의 직접 조작. [requestId] 가 오면 넘겨받을 화면이 열린 것이다. */
 @Serializable
@@ -59,6 +59,8 @@ data class LiveViewState(
     val host: String? = null,
     /** 붙어 있던 영상이 끊긴 때(앱의 단조 시계). 끊기지 않았으면 null. */
     val stalledSinceMs: Long? = null,
+    /** 「직접 조작」을 둘 수 있는가. 서버의 첫 답이 오기 전에는 거짓이다. */
+    val takeover: Boolean = false,
 )
 
 /**
@@ -251,6 +253,7 @@ class LiveViewEngine(
                         is ApiResult.NetworkError -> r
                     }
                 }
+                if (answer is ApiResult.Ok) _state.update { it.copy(takeover = answer.value.takeover) }
                 when (answer) {
                     is ApiResult.Ok -> when (answer.value.status) {
                         "ready" -> return@launch load(answer.value.url)

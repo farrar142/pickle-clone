@@ -26,6 +26,7 @@ export * from './toolTalk.js';
 export * from './memoryClaim.js';
 export * from './modelCall.js';
 export * from './vault.js';
+export * from './mcpLogin.js';
 export * from './takeover.js';
 export * from './gate.js';
 export * from './peer.js';

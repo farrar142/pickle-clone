@@ -153,7 +153,8 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
         const dictated = dictatedSpans(msg.payload.dictated, text, raw.length - raw.trimStart().length);
         const replyTo = (msg.payload as { replyTo?: unknown }).replyTo;
         if (replyTo !== undefined && (typeof replyTo !== 'string' || !UUID.test(replyTo))) return reject('reply_missing');
-        const sent = await sendUserMessage(ctx, userId, { text, ...(dictated.length ? { dictated } : {}) }, clientId, attachments, replyTo);
+        const browser = (msg.payload as { browser?: unknown }).browser === 'server' ? { browser: 'server' as const } : {};
+        const sent = await sendUserMessage(ctx, userId, { text, ...(dictated.length ? { dictated } : {}), ...browser }, clientId, attachments, replyTo);
         if (!sent.ok) return reject(sent.code);
         // 같은 clientId 의 재전송은 같은 ack.
         s.send(JSON.stringify({ type: 'message.ack', ts: new Date(now()).toISOString(), payload: { clientId, messageId: sent.messageId } }));

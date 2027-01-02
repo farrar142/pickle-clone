@@ -14,7 +14,7 @@ data class ReplyQuote(val messageId: String, val seq: Long? = null, val text: St
 data class ReactionRequest(val emoji: String, val on: Boolean)
 
 @Serializable
-data class Features(val documents: Boolean = false, val imageGeneration: Boolean = false, val mediaReading: Boolean = false, val pickleLook: Boolean = false, val mcpUserServers: Boolean = false, val vaultForgotId: Boolean = false, val connectRequests: Boolean = false)
+data class Features(val documents: Boolean = false, val imageGeneration: Boolean = false, val mediaReading: Boolean = false, val pickleLook: Boolean = false, val mcpUserServers: Boolean = false, val vaultForgotId: Boolean = false, val connectRequests: Boolean = false, val mcpServerBrowser: Boolean = false)
 
 /** 직접 추가한 서버의 읽기 도구. */
 @Serializable
@@ -78,11 +78,12 @@ suspend fun PickleApi.connectMcp(accessToken: String, serverId: String, appChall
     return post("v1/mcp/$serverId/connect", body.toString(), accessToken) { WireJson.decodeFromString<McpConnect>(it) }
 }
 
-/** 직접 추가한 서버를 다시 연결한다. 답은 [addUserMcp] 와 같은 네 가지다. */
-suspend fun PickleApi.connectUserMcp(accessToken: String, serverId: String, appChallenge: String? = null, token: String? = null): ApiResult<McpUserConnect> {
+/** 직접 추가한 서버를 다시 연결한다. 답은 [addUserMcp] 와 같다. */
+suspend fun PickleApi.connectUserMcp(accessToken: String, serverId: String, appChallenge: String? = null, token: String? = null, serverBrowser: Boolean = false): ApiResult<McpUserConnect> {
     val body = buildJsonObject {
         appChallenge?.let { put("appChallenge", it) }
         token?.let { put("token", it) }
+        if (serverBrowser) put("browser", "server")
     }
     return postWaiting("v1/mcp/$serverId/connect", body.toString(), accessToken) { WireJson.decodeFromString<McpUserConnect>(it) }
 }
@@ -96,11 +97,12 @@ suspend fun PickleApi.disconnectMcp(accessToken: String, serverId: String): ApiR
     delete("v1/mcp/$serverId", accessToken) { }
 
 /** 확인 카드([actionId])에서 고른 서버를 추가한다. */
-suspend fun PickleApi.addUserMcp(accessToken: String, actionId: String, appChallenge: String? = null, token: String? = null): ApiResult<McpUserConnect> {
+suspend fun PickleApi.addUserMcp(accessToken: String, actionId: String, appChallenge: String? = null, token: String? = null, serverBrowser: Boolean = false): ApiResult<McpUserConnect> {
     val body = buildJsonObject {
         put("actionId", actionId)
         appChallenge?.let { put("appChallenge", it) }
         token?.let { put("token", it) }
+        if (serverBrowser) put("browser", "server")
     }
     return postWaiting("v1/mcp/user-servers", body.toString(), accessToken) { WireJson.decodeFromString<McpUserConnect>(it) }
 }

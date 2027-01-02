@@ -18,9 +18,10 @@ import { guardedFetch } from './fetch.js';
 import { listedServers } from './listed.js';
 import { loadMcpSettings, warnMissingMcpEnv, type McpServerConfig, type McpSettings } from './servers.js';
 import { enqueueDevicePoll, runDevicePoll } from './devicePoll.js';
+import { mcpLoginTask } from './loginTask.js';
 import { probeConnected } from './probe.js';
 import { sayConnected } from './say.js';
-import { findUserServer, hasAddress, isUserServerId, userServerConfig, userServerRows } from './userServers.js';
+import { findUserServer, hasAddress, isUserServerId, userServerConfig, userServerRows, noConnectTask } from './userServers.js';
 
 export { ADD_MCP_SERVER } from './chat/add.js';
 export { CHECK_MCP } from './chat/check.js';
@@ -45,6 +46,7 @@ export function createMcpFeature(settings: McpSettings): WorkerFeature {
   const guardOf = (server: McpServerConfig) => (server.user ? settings.user : settings);
   return {
     name: 'mcp',
+    loginTask: (deps, o) => mcpLoginTask(settings, userFetch, deps, o),
     connectJobs: {
       async mcp_release(deps, job: Extract<ConnectJob, { kind: 'mcp_release' }>) {
         // 철회하는 것이 끊기다. 다시 연결해 옛 토큰을 버릴 때는 카드를 둔다.
@@ -88,6 +90,7 @@ export function createMcpFeature(settings: McpSettings): WorkerFeature {
         lt(mcpUserServers.createdAt, new Date(deps.now().getTime() - 60 * 60_000)),
         sql`not exists (select 1 from ${mcpConnections} where ${mcpConnections.userId} = ${mcpUserServers.userId} and ${mcpConnections.serverId} = ${mcpUserServers.id})`,
         sql`not exists (select 1 from ${mcpDeviceFlows} where ${mcpDeviceFlows.serverId} = ${mcpUserServers.id})`,
+        noConnectTask(mcpUserServers.userId, mcpUserServers.id),
       ));
     },
     async chatTools(deps, ctx) {

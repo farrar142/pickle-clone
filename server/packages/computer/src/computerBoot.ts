@@ -16,8 +16,18 @@ export const gateChromiumFlags = (port: number = GATE_PORT): string[] => [
 /** 모든 통신이 문 하나를 지나므로 이미지 정책의 proxy 연결 한도(16)를 올린다. */
 const POLICY = { MaxConnectionsPerProxy: 99, WebRtcIPHandling: 'disable_non_proxied_udp' };
 
+/** 개발·스테이징의 가짜 https 서버에 닿게 하는 값(launcher 의 `DEV_COMPUTER_*`). 운영에는 없다. */
+export interface DevComputerTrust {
+  /** 시험 CA 의 PEM. 브라우저가 믿는다. */
+  ca: string;
+  /** 같은 작업 망에 붙인 시험 서버의 이름. 문이 이 이름의 443 만 바로 붙은 망 검사 없이 잇는다. */
+  hosts: string[];
+}
+
+const der = (pem: string): string => pem.replace(/-----[A-Z ]+-----|\s/g, '');
+
 /**
- * `$1` 문, `$2` 정책, `$3` flags. `/chromium/flags` 는 이미지의 기본 flags 에 덧붙는다(`CHROMIUM_FLAGS` 는 갈아치운다).
+ * `$1` 문, `$2` 정책, `$3` flags, `$4` 문의 설정(없으면 빈 글). `/chromium/flags` 는 이미지의 기본 flags 에 덧붙는다(`CHROMIUM_FLAGS` 는 갈아치운다).
  * 문이 죽으면 브라우저는 밖으로 나가지 못하고, 다시 띄운다.
  */
 const BOOT = `set -e
@@ -27,8 +37,17 @@ for d in /etc/chromium /etc/opt/chrome_for_testing; do
 done
 mkdir -p /chromium
 printf %s "$3" >/chromium/flags
-(while :; do node -e "$1" || true; sleep 1; done) &
+(while :; do node -e "$1" "$4" || true; sleep 1; done) &
 exec /wrapper`;
 
 /** 컨테이너의 `Entrypoint`. */
-export const computerEntrypoint = (): string[] => ['/bin/sh', '-c', BOOT, 'pickle', gateSource(), JSON.stringify(POLICY), JSON.stringify({ flags: gateChromiumFlags() })];
+export const computerEntrypoint = (dev?: DevComputerTrust): string[] => [
+  '/bin/sh',
+  '-c',
+  BOOT,
+  'pickle',
+  gateSource(),
+  JSON.stringify(dev ? { ...POLICY, CACertificates: [der(dev.ca)] } : POLICY),
+  JSON.stringify({ flags: gateChromiumFlags() }),
+  dev ? JSON.stringify({ map: Object.fromEntries(dev.hosts.map((h) => [`${h}:443`, `${h}:443`])) }) : '',
+];

@@ -8,6 +8,7 @@
     <string name="mcp_user_auth_host">%1$s, %2$s için giriş istiyor</string>
     <string name="mcp_user_code">Giriş kodu</string>
     <string name="mcp_user_open_login">Girişi aç</string>
+    <string name="mcp_user_in_chat">Bağlantı görevinde giriş yapın</string>
     <string name="mcp_user_reads">Okurken sorma</string>
     <string name="mcp_user_ask">Her seferinde sor</string>
     <string name="mcp_user_skipped">Kullanılamadığı için çıkarılan araç: %1$d</string>

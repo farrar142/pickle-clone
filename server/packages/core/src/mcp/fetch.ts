@@ -80,6 +80,15 @@ function toResponse(res: IncomingMessage): Response {
 /** 다른 곳이 대신 보내기 전에 같은 주소 검사를 한다. 막으면 `McpBlocked`. */
 export const checkAddress = async (url: string | URL, o: GuardOptions): Promise<void> => void (await addressFor(new URL(url), o));
 
+/** 연결 작업의 브라우저 요청이 가는 곳이 사설·내부 주소인가(명세 23 §7). `allowHosts` 만 예외고, 풀리지 않는 이름도 막는다. */
+export async function internalAddress(address: string, o: GuardOptions): Promise<boolean> {
+  const url = URL.parse(address);
+  if (!url || !/^(https?|wss?):$/.test(url.protocol) || o.allowHosts.has(url.hostname)) return false;
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  const found = isIP(host) ? [host] : await (o.resolve ?? resolveAll)(host).catch(() => []);
+  return found.length === 0 || !found.every(isPublicAddress);
+}
+
 export function guardedFetch(o: GuardOptions): (url: string | URL, init?: RequestInit) => Promise<Response> {
   return async (input, init = {}) => {
     let url = new URL(input);

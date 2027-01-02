@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
-import { computerEntrypoint, isTaskId, isUserId, LauncherError, type ComputerEndpoint, type ComputerHost, type Launcher, type LauncherListing, type NekoCredentials } from '@pickle/computer';
+import { computerEntrypoint, isTaskId, isUserId, LauncherError, type ComputerEndpoint, type ComputerHost, type DevComputerTrust, type Launcher, type LauncherListing, type NekoCredentials } from '@pickle/computer';
 import { API_PORT, CDP_PORT, computerEnv, containerName, DROP_CAPS, LABEL_TASK, LABEL_USER, networkName, PIDS_LIMIT, SHM_BYTES, volumeName, type LauncherConfig } from './config.js';
 import { DockerError, type ContainerInfo, type DockerEngine, type NetworkInfo } from './docker.js';
 import { pickSubnet } from './subnet.js';
@@ -84,13 +85,14 @@ export class LauncherService implements Launcher, ComputerHost {
         shmBytes: SHM_BYTES,
         pidsLimit: PIDS_LIMIT,
         dropCaps: DROP_CAPS,
-        entrypoint: computerEntrypoint(),
+        entrypoint: computerEntrypoint(this.devTrust()),
         env: computerEnv(neko),
       });
       await this.docker.start(id);
       const worker = await this.findWorker();
       if (worker) await this.docker.connect(subnet.id, worker);
       else this.log(`worker 컨테이너를 찾지 못했다 — ${taskId} 의 네트워크에 붙이지 않았다`);
+      await this.connectDevTls(subnet.id);
       const c = (await this.docker.listContainers({ label: [label] }))[0];
       if (!c) throw new LauncherError('docker', '만든 컨테이너를 찾지 못했다');
       return this.endpoint(c, subnet, neko);
@@ -127,16 +129,39 @@ export class LauncherService implements Launcher, ComputerHost {
 
   /** worker 컨테이너: 설정으로 지정했으면 그것, 아니면 자기와 같은 compose 프로젝트의 `worker` 서비스. */
   private async findWorker(): Promise<string | null> {
-    if (this.cfg.workerContainer) return this.cfg.workerContainer;
+    return this.cfg.workerContainer || this.findService('worker');
+  }
+
+  /** 같은 compose 프로젝트에서 돌고 있는 서비스의 컨테이너. */
+  private async findService(service: string): Promise<string | null> {
     try {
       const self = (await this.docker.listContainers({ id: this.selfId }))[0];
       const project = self?.labels[COMPOSE_PROJECT];
       if (!project) return null;
-      const w = (await this.docker.listContainers({ label: [`${COMPOSE_PROJECT}=${project}`, `${COMPOSE_SERVICE}=worker`], status: ['running'] }))[0];
-      return w?.id ?? null;
+      const found = (await this.docker.listContainers({ label: [`${COMPOSE_PROJECT}=${project}`, `${COMPOSE_SERVICE}=${service}`], status: ['running'] }))[0];
+      return found?.id ?? null;
     } catch {
       return null;
     }
+  }
+
+  /** 시험 CA. 아직 만들어지지 않았으면 믿지 않고 띄운다. */
+  private devTrust(): DevComputerTrust | undefined {
+    const dev = this.cfg.devTls;
+    if (!dev) return undefined;
+    try {
+      return { ca: readFileSync(dev.caFile, 'utf8'), hosts: dev.hosts };
+    } catch {
+      this.log(`시험 CA 를 읽지 못했다 — ${dev.caFile}`);
+      return undefined;
+    }
+  }
+
+  /** 가짜 https 서버를 작업 네트워크에 붙인다. 그 서비스를 켜지 않은 구성이면 지나간다. */
+  private async connectDevTls(networkId: string): Promise<void> {
+    const dev = this.cfg.devTls;
+    const peer = dev && (await this.findService(dev.service));
+    if (peer) await this.docker.connect(networkId, peer, dev!.hosts);
   }
 
   /** live 를 작업 네트워크에 붙이고 컴퓨터의 CPU 를 올린다. 여러 번 불러도 같다. */

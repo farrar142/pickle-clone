@@ -5,7 +5,8 @@ import { mcpConnections, mcpUserServers, vaultKeys } from '@pickle/db';
 import type { VaultRecord } from '@pickle/vault';
 import type { FeatureDeps } from '../../base/feature.js';
 import { offerMcpCard } from '../addCard.js';
-import { attemptMcp, mcpFailure, startMcp, type McpAttachDeps } from '../attach.js';
+import { attemptMcp, mcpFailure, startMcp, workerAttachDeps, type McpAttachDeps, type McpStartBranches } from '../attach.js';
+import { activeConnectTask, mcpServerBrowser, openConnectTask } from '../connectTask.js';
 import { listedServers } from '../listed.js';
 import type { McpServerConfig } from '../servers.js';
 import { connectingText, failedText, sayMcp } from '../say.js';
@@ -42,20 +43,13 @@ async function canSeal(deps: FeatureDeps, userId: string, keyId: string): Promis
   return !!held?.delegations.some((d) => d.present);
 }
 
-const attachDeps = ({ deps, settings, fetchFor }: McpTurn, server: McpServerConfig): McpAttachDeps => ({
-  db: deps.db,
-  redis: deps.redis,
-  now: deps.now,
-  vault: deps.vault!,
-  queue: deps.queues.connect,
-  settings,
-  fetch: fetchFor(server),
-  redirectUri: `${settings.env.PUBLIC_BASE_URL || 'https://self.invalid'}/v1/mcp/callback`,
-  warn: (server, step, e) => console.warn('[worker] MCP 연결 실패', { server: server.id, step, error: (e as Error).name }),
-});
+const attachDeps = ({ deps, settings, fetchFor }: McpTurn, server: McpServerConfig): McpAttachDeps => workerAttachDeps(deps, settings, fetchFor(server));
 
-/** 카드 없이 바로 접속한다. 키·OAuth 로그인이 필요하면 'card'. 끝난 말은 채팅에 남긴다. */
-async function connectNow(turn: McpTurn, keyId: string, o: { url: string; name: string; same: McpUserServerRow | undefined }): Promise<'card' | 'done'> {
+/** 이 차례에서 로그인 화면을 서버 브라우저로 지날 수 있다(명세 23 §6). */
+const inServerBrowser = ({ ctx, settings, computer }: McpTurn): boolean => ctx.browser === 'server' && computer && mcpServerBrowser(settings, settings.env);
+
+/** 카드 없이 바로 접속한다. 로그인이 필요하고 서버 브라우저를 쓸 수 있으면 연결 작업으로 잇고, 키나 휴대폰 로그인이 필요하면 'card'. 끝난 말은 채팅에 남긴다. */
+async function connectNow(turn: McpTurn, keyId: string, o: { url: string; name: string; same: McpUserServerRow | undefined }): Promise<'card' | 'done' | 'task'> {
   const { deps, ctx } = turn;
   const { userId, messageId } = ctx;
   await sayMcp(deps, { userId, clientId: `mcp-connect:${messageId}`, text: connectingText(o.name) });
@@ -63,8 +57,14 @@ async function connectNow(turn: McpTurn, keyId: string, o: { url: string; name: 
   const server = userServerConfig(row);
   const d = attachDeps(turn, server);
   const card = async () => 'card' as const;
+  const login: McpStartBranches<'card' | 'task'>['oauth'] = async (_found, register) => {
+    // 등록하지 못하면 토큰을 받는 카드로 간다. 인가 주소는 worker 가 화면을 열 때 만든다.
+    if (!inServerBrowser(turn) || !(await register())) return 'card';
+    return (await openConnectTask(deps, { userId, serverId: row.id })) ? 'task' : 'card';
+  };
   try {
-    const started = await attemptMcp(deps.db, userId, row.id, () => startMcp(d, { userId, keyId, row, chat: true }, { key: card, oauth: card }));
+    const started = await attemptMcp(deps.db, userId, row.id, () => startMcp<'card' | 'task'>(d, { userId, keyId, row, chat: true }, { key: card, oauth: login }));
+    if (started === 'task') return 'task';
     if (started !== 'card') return 'done';
     await dropUnconnected(deps.db, userId, row.id);
     return 'card';
@@ -88,9 +88,13 @@ async function addServer(turn: McpTurn, args: unknown): Promise<{ ok: boolean; t
   const picked = same?.name ?? userServerName(ctx.userText, typeof name === 'string' ? name : undefined, found.url.host, taken);
   const [key] = await deps.db.select({ keyId: vaultKeys.keyId }).from(vaultKeys).where(eq(vaultKeys.userId, ctx.userId)).limit(1);
   const connected = !!same && (await isHealthy(deps, ctx.userId, same.id, key?.keyId));
+  // 로그인 중인 서버를 다시 더하면 등록 값이 지워진다. 같은 서버의 연결 작업은 하나다.
+  if (same && (await activeConnectTask(deps.db, ctx.userId, same.id))) return { ok: true, endsTurn: false, text: '그 서버는 지금 로그인하는 중이다. 새로 접속하지 않았다. 위 작업에서 이어 달라고 말한다.' };
   // 옮겨 온 글일 수 있는 말, 봉할 수 없는 사용자, 이미 연결된 주소는 누르기 전에 접속하지 않는다.
   if (!connected && !maybePasted(ctx.userText, settings.user.allowHosts) && key && (await canSeal(deps, ctx.userId, key.keyId))) {
-    if ((await connectNow(turn, key.keyId, { url: found.url.href, name: picked, same })) === 'done') return { ok: true, endsTurn: true, text: '접속했다. 결과는 채팅에 말했다.' };
+    const now = await connectNow(turn, key.keyId, { url: found.url.href, name: picked, same });
+    if (now === 'done') return { ok: true, endsTurn: true, text: '접속했다. 결과는 채팅에 말했다.' };
+    if (now === 'task') return { ok: true, endsTurn: true, text: '로그인 작업을 시작했다. 아직 연결되지 않았다.' };
   }
   const made = await offerMcpCard(deps, { userId: ctx.userId, url: found.url.href, name: picked, host: found.url.host, connected });
   if (connected && made) return { ok: true, endsTurn: true, text: '이미 연결돼 있는 주소다. 새로 연결하지 않았다. 이미 연결돼 있다고 말하고, 다시 연결하려면 카드의 「다시 연결」을 눌러 달라고 말한다.' };

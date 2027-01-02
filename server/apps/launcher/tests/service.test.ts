@@ -1,3 +1,6 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { computerEntrypoint, LauncherError } from '@pickle/computer';
 import { DEFAULT_IMAGE, loadLauncherConfig, type LauncherConfig } from '../src/config.js';
@@ -49,6 +52,30 @@ describe('create', () => {
     expect(c.spec!.dropCaps).toContain('NET_RAW');
     expect(c.spec!.entrypoint).toEqual(computerEntrypoint());
     expect(docker.volumes.get(`pickle-ws-${U1}`)).toEqual({ 'pickle.user': U1 });
+  });
+
+  it('시험 https 서버를 켠 구성이면 그 서비스를 이름을 붙여 작업 네트워크에 붙이고 컴퓨터에 CA 를 준다', async () => {
+    docker.addContainer({ id: 'tls0', name: 'pickle-clone-dev-tls-1', labels: { 'com.docker.compose.project': 'pickle-clone', 'com.docker.compose.service': 'dev-tls' } });
+    const caFile = join(mkdtempSync(join(tmpdir(), 'dev-ca-')), 'ca.crt');
+    writeFileSync(caFile, '-----BEGIN CERTIFICATE-----\nQUJD\n-----END CERTIFICATE-----\n');
+    const dev = loadLauncherConfig({ DEV_COMPUTER_CA_FILE: caFile, DEV_COMPUTER_PEER_SERVICE: 'dev-tls', DEV_COMPUTER_PEER_HOSTS: 'dev-mcp.test' });
+    svc = new LauncherService({ docker, config: dev, selfId: 'launcher0', log: (m) => logs.push(m) });
+    await svc.create('task-a', U1);
+    const net = [...docker.networks.values()].find((n) => n.name === 'pickle-net-task-a')!;
+    expect(net.containerIds).toContain('tls0');
+    expect(docker.aliases.get('tls0')).toEqual(['dev-mcp.test']);
+    const c = [...docker.containers.values()].find((x) => x.name === 'pickle-computer-task-a')!;
+    expect(c.spec!.entrypoint).toEqual(computerEntrypoint({ ca: '-----BEGIN CERTIFICATE-----\nQUJD\n-----END CERTIFICATE-----\n', hosts: ['dev-mcp.test'] }));
+    expect(c.spec!.entrypoint.join('\n')).toContain('"CACertificates":["QUJD"]');
+    await svc.delete('task-a');
+    expect(docker.networks.size).toBe([...docker.networks.values()].filter((n) => !n.name.startsWith('pickle-net-')).length);
+  });
+
+  it('운영 구성의 컴퓨터는 시험 CA 도 바로 잇는 이름도 받지 않는다', () => {
+    expect(cfg.devTls).toBeUndefined();
+    expect(computerEntrypoint().join('\n')).not.toContain('CACertificates');
+    expect(computerEntrypoint().at(-1)).toBe('');
+    expect(() => loadLauncherConfig({ DEV_COMPUTER_CA_FILE: '/x' })).toThrow('함께');
   });
 
   it('작업마다 다른 /24 를 받는다', async () => {

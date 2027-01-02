@@ -290,6 +290,8 @@ export const tasks = pgTable(
     pcTask: boolean('pc_task').notNull().default(false),
     /** 이 작업을 끝까지 잇는 작업 엔진(명세 12 §2). 처음 집는 job 이 적는다. 비면 아직 집지 않았거나 앞 버전이 돌리던 것이다. */
     engine: text('engine'),
+    /** MCP 서버의 OAuth 를 끝내는 연결 작업이면 그 서버(명세 23 §6). 도구를 좁히고 화면을 넘겨주지 않는 기준이다. */
+    mcpServerId: text('mcp_server_id'),
     /** 이 작업이 쓰기로 한 PC. 한 번 정하면 바꾸지 않는다(명세 08 §12). */
     pcId: uuid('pc_id').references((): AnyPgColumn => pcs.id, { onDelete: 'set null' }),
     /** PC 가 바깥 글을 읽었다고 답한 적이 있다. */
@@ -1042,22 +1044,29 @@ export const mcpConnections = pgTable(
   ],
 );
 
-/** OAuth 로 연결하는 중(명세 18 §9). 연결은 시작한 세션이 `ticket` 을 가져와야 생긴다. */
+/**
+ * OAuth 로 연결하는 중. 앱이 브라우저를 여는 흐름은 시작한 세션이 `ticket` 을 가져와야 연결이 생기고(명세 18 §9),
+ * `task_id` 가 있는 흐름은 그 연결 작업의 worker 만 끝낸다(명세 23 §6).
+ */
 export const mcpFlows = pgTable(
   'mcp_flows',
   {
     state: text('state').primaryKey(),
     userId: userRef('user_id'),
-    sessionId: uuid('session_id').notNull().references(() => sessions.id, { onDelete: 'cascade' }),
+    sessionId: uuid('session_id').references(() => sessions.id, { onDelete: 'cascade' }),
+    taskId: uuid('task_id').references((): AnyPgColumn => tasks.id, { onDelete: 'cascade' }),
     serverId: text('server_id').notNull(),
     issuer: text('issuer'),
     codeVerifier: text('code_verifier').notNull(),
-    appChallenge: text('app_challenge').notNull(),
+    appChallenge: text('app_challenge'),
     code: text('code'),
     ticket: text('ticket').unique(),
     expiresAt: ts('expires_at').notNull(),
   },
-  (t) => [index('mcp_flows_user_idx').on(t.userId)],
+  (t) => [
+    index('mcp_flows_user_idx').on(t.userId),
+    check('mcp_flows_owner_check', sql`${t.taskId} IS NOT NULL OR (${t.sessionId} IS NOT NULL AND ${t.appChallenge} IS NOT NULL)`),
+  ],
 );
 
 /** 서버별 동적 등록 값(명세 18 §9). */

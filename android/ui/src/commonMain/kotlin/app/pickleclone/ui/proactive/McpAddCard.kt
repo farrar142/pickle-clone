@@ -98,7 +98,7 @@ internal fun McpAddCard(card: ProactiveCard, vault: Vault) {
                         vault,
                         name,
                         if (fields.connected) Res.string.mcp_reconnect else Res.string.mcp_connect,
-                        start = { access, challenge, token -> server.api.addUserMcp(access, actionId, challenge, token) },
+                        start = { access, challenge, token, serverBrowser -> server.api.addUserMcp(access, actionId, challenge, token, serverBrowser) },
                         onConnected = {},
                         armed = card.armed,
                     ) { enabled ->

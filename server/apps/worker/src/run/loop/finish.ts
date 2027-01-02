@@ -17,6 +17,7 @@ import { oneLine } from '@pickle/core/notify/push.js';
 import { transitionTask } from '@pickle/core/task/taskState.js';
 import { errorCodeOf, FileNotSavedError, NoResultError, StalledError, StartStalledError, StorageError, ComputerOpenError } from './base.js';
 import type { Desk } from './desk.js';
+import { finishLogin } from './login.js';
 import type { State } from './state.js';
 
 /**
@@ -25,7 +26,8 @@ import type { State } from './state.js';
  */
 export async function finishStopped(d: Desk, s: State, report: boolean): Promise<void> {
   const { db, redis, userId, taskId, task, deps } = d;
-  const actions = await actionsDone(db, taskId);
+  // 연결 작업은 한 일을 말하지 않는다: 단계의 이름과 이력에는 로그인 화면의 글이 섞인다.
+  const actions = d.login ? [] : await actionsDone(db, taskId);
   let declined = true;
   let text = '';
   if (report && actions.length > 0) {
@@ -60,6 +62,7 @@ export async function finishStopped(d: Desk, s: State, report: boolean): Promise
 
 /** 모델의 마지막 답으로 닫는다. */
 export async function finish(d: Desk, s: State): Promise<void> {
+  if (d.login) return finishLogin(d);
   const { db, redis, userId, taskId, deps, vault } = d;
   if (s.limitRefused && s.blockedActions > 0) s.answer = LIMIT_STOPPED_TEXT;
   else if (s.blockedPresses.size > 0 && s.blockedActions > 0 && !s.answer) s.answer = PAY_STOPPED_TEXT;

@@ -20,7 +20,8 @@ export const isUserCall = (call: AgentCall): boolean => call.id.startsWith(PREFI
 export async function userRoom(d: Desk): Promise<'open' | 'busy' | 'none'> {
   const { live } = d.deps;
   const session = d.session;
-  if (!live || d.pcMode || d.computerGone || !session?.takeover) return 'none';
+  // 연결 작업의 화면은 넘기지 않는다(명세 23 §7).
+  if (!live || d.pcMode || d.login || d.computerGone || !session?.takeover) return 'none';
   if ((await d.redis.exists(liveAskKey(d.taskId))) !== 1) return 'none';
   if (session.alive && !(await session.alive())) return 'none';
   const now = d.now();

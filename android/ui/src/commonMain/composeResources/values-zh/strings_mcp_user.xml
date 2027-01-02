@@ -8,6 +8,7 @@
     <string name="mcp_user_auth_host">%1$s 要求登入 %2$s</string>
     <string name="mcp_user_code">登入代碼</string>
     <string name="mcp_user_open_login">開啟登入</string>
+    <string name="mcp_user_in_chat">在連線工作中登入</string>
     <string name="mcp_user_reads">讀取時不詢問</string>
     <string name="mcp_user_ask">每次詢問</string>
     <string name="mcp_user_skipped">無法使用而排除的工具 %1$d 個</string>

@@ -104,6 +104,8 @@ data class ChatState(
     val clockOffsetMs: Long = 0,
     /** `hello` 를 받은 횟수. 연결이 새로 붙을 때마다 늘며, 번들을 다시 확인할 때를 알린다. */
     val helloCount: Int = 0,
+    /** 서버의 `mcpServerBrowser`. 알기 전에 보낸 말은 휴대폰 브라우저 길(연결 카드)이다. */
+    val serverBrowser: Boolean = false,
     /** 버튼으로 답해 두 번 못 누르게 막은 허락 요청 id. */
     val answering: Set<String> = emptySet(),
     /** 버튼 답이 닿았는지 모르는 허락 요청 id. 버튼은 다시 열려 있고, 누르기 전에는 다시 보내지 않는다. */
@@ -685,7 +687,14 @@ class ChatEngine(
         update { s -> s.copy(items = s.items + saved.map { it.toItem() }) }
     }
 
-    private fun OutboxEntry.frame() = ClientMessages.send(clientId, text, attachments.map { it.artifactId }, dictation[clientId].orEmpty(), replyTo?.messageId)
+    private fun OutboxEntry.frame() = ClientMessages.send(clientId, text, attachments.map { it.artifactId }, dictation[clientId].orEmpty(), replyTo?.messageId, _state.value.serverBrowser)
+
+    private fun learnServerBrowser() {
+        scope.launch {
+            val on = (sessions.authorized { api.features(it) } as? ApiResult.Ok)?.value?.mcpServerBrowser ?: return@launch
+            update { it.copy(serverBrowser = on) }
+        }
+    }
 
     private fun OutboxEntry.toItem() = ChatItem("c:$clientId", null, clientId, "user", "text", userBody(text, attachments), null, pending = true, replyTo = replyTo)
 
@@ -957,6 +966,7 @@ class ChatEngine(
                 waiting.clear()
                 attempt = 0
                 resendPending() // 상태가 Online 으로 보이기 전에 다시 보낸다
+                learnServerBrowser()
                 noteServerTime(ev.serverTime)
                 update { it.copy(connection = ConnectionState.Online, status = ev.status, helloCount = it.helloCount + 1) }
                 _events.tryEmit(ChatEvent.Connected)

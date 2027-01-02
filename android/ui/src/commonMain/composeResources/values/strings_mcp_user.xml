@@ -8,6 +8,7 @@
     <string name="mcp_user_auth_host">%1$s가 %2$s 로그인을 요청해요</string>
     <string name="mcp_user_code">로그인 코드</string>
     <string name="mcp_user_open_login">로그인 열기</string>
+    <string name="mcp_user_in_chat">연결 작업에서 로그인해요</string>
     <string name="mcp_user_reads">읽기는 묻지 않기</string>
     <string name="mcp_user_ask">매번 묻기</string>
     <string name="mcp_user_skipped">쓸 수 없어 뺀 도구 %1$d개</string>

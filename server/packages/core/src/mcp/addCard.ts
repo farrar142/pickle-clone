@@ -14,6 +14,8 @@ export interface McpAddPayload extends McpAddExtras {
   host: string;
   /** 「연결」을 누른 뒤 만든 서버 행. */
   serverId?: string;
+  /** 휴대폰 브라우저로만 로그인할 수 있다: 「연결」이 서버 브라우저 길로 가지 않는다. */
+  phone?: boolean;
 }
 
 const ofUser = (userId: string) => and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'mcp_add'), eq(pendingActions.state, 'open'));
@@ -33,15 +35,27 @@ export async function offerMcpCard(deps: Pick<FeatureDeps, 'db' | 'redis'>, o: {
   return !!envs;
 }
 
+/** 휴대폰에서 로그인해야 하는 서버의 카드. 같은 주소의 열린 카드가 있으면 그것을 휴대폰 길로 바꾼다. */
+export async function offerPhoneCard(deps: Pick<FeatureDeps, 'db' | 'redis'>, o: { userId: string; url: string; name: string; host: string }): Promise<void> {
+  await offerMcpCard(deps, o);
+  const envs = await deps.db.transaction(async (tx) => {
+    const open = await tx.select({ id: pendingActions.id }).from(pendingActions).where(and(ofUser(o.userId), sql`${pendingActions.payload}->>'url' = ${o.url}`));
+    const out: Array<Envelope | null> = [];
+    for (const { id } of open) out.push(await patchMcpCardTx(tx, { userId: o.userId, actionId: id, phone: true, statusText: null }));
+    return out;
+  });
+  for (const env of envs) if (env) await publishEnvelope(deps.redis, o.userId, env);
+}
+
 /** 열린 카드의 상태를 바꾼다. 발행은 부르는 쪽이 커밋 뒤에 한다. */
 export async function patchMcpCardTx(
   tx: DbExecutor,
-  o: { userId: string; actionId: string; serverId?: string; state?: PendingActionState; statusText?: string | null },
+  o: { userId: string; actionId: string; serverId?: string; state?: PendingActionState; statusText?: string | null; phone?: boolean },
 ): Promise<Envelope | null> {
   const [action] = await tx.select().from(pendingActions).where(and(ofUser(o.userId), eq(pendingActions.id, o.actionId))).for('update');
   if (!action) return null;
   const version = action.version + 1;
-  const payload = { ...(action.payload as McpAddPayload), ...(o.serverId ? { serverId: o.serverId } : {}) };
+  const payload = { ...(action.payload as McpAddPayload), ...(o.serverId ? { serverId: o.serverId } : {}), ...(o.phone ? { phone: true } : {}) };
   await tx.update(pendingActions).set({ payload, version, ...(o.state ? { state: o.state } : {}) }).where(eq(pendingActions.id, action.id));
   const [card] = await tx.select({ id: cards.id }).from(cards).where(eq(cards.actionId, action.id)).limit(1);
   if (!card) return null;

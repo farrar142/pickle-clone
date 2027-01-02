@@ -4,6 +4,7 @@ import { mcpClients, mcpConnections, mcpDeviceFlows, pendingActions, type Db } f
 import { publishEnvelope, type Envelope } from '@pickle/events';
 import type { Redis } from 'ioredis';
 import { VaultError, type SecretVault, type VaultRecord } from '@pickle/vault';
+import type { FeatureDeps } from '../base/feature.js';
 import { closeMcpCardsTx, patchMcpCardTx, type McpAddPayload } from './addCard.js';
 import type { McpFetch, McpTool } from './client.js';
 import { announceMcp, enqueueDevicePoll, mcpChanged, type DeviceFlowOAuth } from './devicePoll.js';
@@ -26,6 +27,19 @@ export interface McpAttachDeps {
   /** 로그에는 서버 id 와 실패의 종류만 남긴다(주소·토큰·응답 본문은 싣지 않는다). */
   warn(server: McpServerConfig, step: string, e: unknown): void;
 }
+
+/** worker 에서 연결 절차를 부를 때의 값. 키 보관이 있는 배포에서만 부른다. */
+export const workerAttachDeps = (deps: FeatureDeps, settings: McpSettings, fetch: McpFetch): McpAttachDeps => ({
+  db: deps.db,
+  redis: deps.redis,
+  now: deps.now,
+  vault: deps.vault!,
+  queue: deps.queues.connect,
+  settings,
+  fetch,
+  redirectUri: `${settings.env.PUBLIC_BASE_URL || 'https://self.invalid'}/v1/mcp/callback`,
+  warn: (server, step, e) => console.warn('[worker] MCP 연결 실패', { server: server.id, step, error: (e as Error).name }),
+});
 
 /** 붙는 사람. `actionId` 는 누른 카드다. 없으면 그 서버의 열린 카드를 모두 닫는다. */
 export interface McpAttachWho {

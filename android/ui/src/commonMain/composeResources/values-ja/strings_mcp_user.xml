@@ -8,6 +8,7 @@
     <string name="mcp_user_auth_host">%1$sが%2$sでのログインを求めています</string>
     <string name="mcp_user_code">ログインコード</string>
     <string name="mcp_user_open_login">ログインを開く</string>
+    <string name="mcp_user_in_chat">接続タスクでログインします</string>
     <string name="mcp_user_reads">読み取りは確認しない</string>
     <string name="mcp_user_ask">毎回確認</string>
     <string name="mcp_user_skipped">使えないため除いたツール %1$d件</string>

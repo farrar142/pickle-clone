@@ -63,7 +63,7 @@ const bearer = (token: string): Record<string, string> => ({ authorization: `Bea
 
 const TABLE = {
   api: ['GET /v4/health', 'GET /v4/attestation', 'POST /v4/challenge', 'POST /v4/commands', 'POST /v4/delegations/query', 'POST /v4/log/list', 'POST /v4/store', 'POST /v4/definitions', 'POST /v4/oauth/begin', 'POST /v4/oauth/complete'],
-  worker: ['GET /v4/attestation', 'POST /v4/delegations/query', 'POST /v4/vault/release', 'POST /v4/vault/discard', 'POST /v4/store', 'POST /v4/definitions', 'POST /v4/oauth/complete', 'POST /v4/refresh', 'POST /v4/revoke', 'POST /v4/forward', 'POST /v4/mail/verify', 'POST /v4/mail/read', 'POST /v4/mail/submit'],
+  worker: ['GET /v4/attestation', 'POST /v4/delegations/query', 'POST /v4/vault/release', 'POST /v4/vault/discard', 'POST /v4/store', 'POST /v4/definitions', 'POST /v4/oauth/begin', 'POST /v4/oauth/complete', 'POST /v4/refresh', 'POST /v4/revoke', 'POST /v4/forward', 'POST /v4/mail/verify', 'POST /v4/mail/read', 'POST /v4/mail/submit'],
 };
 const NEVER = [
   'POST /v4/transfer/give',
@@ -88,6 +88,13 @@ describe.each(['api', 'worker'] as const)('%s 토큰', (caller) => {
       expect([route, res.status, seen.length - before]).toEqual([route, allowed ? 201 : 404, allowed ? 1 : 0]);
     }
   });
+});
+
+// 명세 23 §6: 연결 작업의 worker 가 begin 을 부른다. 그 밖의 허용 목록은 위 표 그대로다.
+it('worker 토큰은 로그인 주소 만들기를 노드에 넘긴다', async () => {
+  const before = seen.length;
+  expect((await send(gate, 'POST', '/v4/oauth/begin', bearer(WORKER), '{}')).status).toBe(201);
+  expect([seen.length - before, seen.at(-1)!.url]).toEqual([1, '/v4/oauth/begin']);
 });
 
 it('본문은 넘기고 호출자 토큰은 노드에 넘기지 않는다', async () => {

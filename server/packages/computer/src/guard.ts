@@ -9,6 +9,13 @@ export interface GuardOptions {
   ownHosts?: string[];
   /** 시험의 로컬 고정 사이트만 통과시킨다. */
   allow?: (url: string) => boolean;
+  /** 컨테이너 자신 말고도 더 막을 곳. MCP 연결 작업은 사설·내부 주소를 모두 막는다(명세 23 §7). */
+  deny?: (url: string) => Promise<boolean>;
+  /**
+   * 참을 돌려주면 그 요청은 밖으로 내보내지 않고 204 로 답한다(명세 23 §6). 막기보다 먼저 본다.
+   * 204 라 화면은 그대로 남고, 그 주소는 방문 기록에 들지 않는다. `document` 는 화면 이동인가.
+   */
+  capture?: (url: string, document: boolean) => boolean;
 }
 
 /** 로그인 상태를 넣으려고 여는 빈 문서. 밖으로 나가지 않는다. */
@@ -36,7 +43,8 @@ export function localTargets(o: GuardOptions): (url: string) => Promise<boolean>
     const host = bare(u.hostname);
     if (own.has(host) || isLocalName(host) || isLoopbackAddress(host)) return true;
     const mine = await ownAddresses;
-    return mine.has(host) || (await addresses(host)).some((a) => isLoopbackAddress(a) || mine.has(a));
+    if (mine.has(host) || (await addresses(host)).some((a) => isLoopbackAddress(a) || mine.has(a))) return true;
+    return (await o.deny?.(url)) ?? false;
   };
 }
 
@@ -80,6 +88,13 @@ const WORKER_WEBSOCKET_GUARD = `(() => {
   Object.defineProperty(self, 'WebSocket', { value: GuardedWebSocket, writable: false, configurable: false });
 })()`;
 
+/** MCP 연결 작업의 worker 안에서는 WebSocket 을 아예 쓰지 못한다: 사설 주소를 여기서는 풀어 볼 수 없다. */
+const WORKER_WEBSOCKET_SEAL = `(() => {
+  if (!self.WebSocket) return;
+  const Sealed = function () { throw new DOMException('blocked', 'SecurityError'); };
+  Object.defineProperty(self, 'WebSocket', { value: Sealed, writable: false, configurable: false });
+})()`;
+
 export interface GuardStats {
   /** 멈춰 세우고 아직 풀지 않은 요청. */
   paused: Array<{ type: string; ms: number }>;
@@ -102,6 +117,9 @@ export async function startGuard(o: {
   /** 주소로 새로 잇는 연결이라 붙은 뒤에 다시 확인한다. */
   mine: () => Promise<boolean>;
   blocked: (url: string) => Promise<boolean>;
+  capture?: GuardOptions['capture'];
+  /** worker 안의 WebSocket 을 모두 막는다. */
+  sealWorkerSockets?: boolean;
   /** 최상위 문서 요청(리다이렉트 포함)을 보내기 직전. 끝난 뒤에 보낸다. */
   beforeNavigate: (url: string) => Promise<void>;
   timeoutMs: number;
@@ -150,6 +168,7 @@ export async function startGuard(o: {
     holding.set(key, { type: p.resourceType, at: Date.now() });
     const proceed = (): Promise<CdpMessage> => send('Fetch.continueRequest', { requestId: p.requestId }, sessionId);
     try {
+      if (o.capture?.(url, p.resourceType === 'Document')) return void (await send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 204 }, sessionId));
       if (await o.blocked(url)) return void (await send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'BlockedByClient' }, sessionId));
       if (new URL(url).pathname === STATE_PAGE_PATH) {
         return void (await send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'text/html' }], body: '' }, sessionId));
@@ -169,7 +188,7 @@ export async function startGuard(o: {
     await Promise.all([send('Fetch.enable', { patterns: [{ urlPattern: '*' }] }, sessionId), send('Target.setAutoAttach', autoAttach, sessionId)]);
     // 멈춰 있는 worker 는 답을 풀린 뒤에 줄 수 있어, 보내는 순서만 지키고 함께 기다린다.
     await Promise.all([
-      ...(info.type.endsWith('worker') ? [send('Runtime.evaluate', { expression: WORKER_WEBSOCKET_GUARD }, sessionId)] : []),
+      ...(info.type.endsWith('worker') ? [send('Runtime.evaluate', { expression: o.sealWorkerSockets ? WORKER_WEBSOCKET_SEAL : WORKER_WEBSOCKET_GUARD }, sessionId)] : []),
       send('Runtime.runIfWaitingForDebugger', {}, sessionId),
     ]);
   };

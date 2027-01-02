@@ -20,6 +20,7 @@ import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.Text
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.McpUserConnect
+import app.pickleclone.protocol.features
 import app.pickleclone.ui.SecureField
 import app.pickleclone.ui.rememberOpenLink
 import app.pickleclone.ui.resources.Res
@@ -34,6 +35,7 @@ import app.pickleclone.ui.resources.mcp_user_auth_host
 import app.pickleclone.ui.resources.mcp_user_auth_unsupported
 import app.pickleclone.ui.resources.mcp_user_code
 import app.pickleclone.ui.resources.mcp_user_not_mcp
+import app.pickleclone.ui.resources.mcp_user_in_chat
 import app.pickleclone.ui.resources.mcp_user_open_login
 import app.pickleclone.ui.resources.mcp_user_tools_changed
 import app.pickleclone.ui.resources.mcp_user_unreachable
@@ -109,7 +111,7 @@ internal fun McpProblem(attempt: McpAttempt, fallback: StringResource? = null) {
 }
 
 /**
- * 직접 추가한 서버의 연결 절차. [start] 의 네 가지 답(연결됨·토큰·로그인·기기 코드)을 따라간다.
+ * 직접 추가한 서버의 연결 절차. [start] 의 답(연결됨·토큰·로그인·기기 코드·연결 작업)을 따라간다.
  * [name] 의 로그인하는 곳이 서버와 다르면 알리고 한 번 더 누르게 한다.
  */
 @Composable
@@ -117,7 +119,7 @@ internal fun McpUserSteps(
     vault: Vault,
     name: String,
     label: StringResource,
-    start: suspend (accessToken: String, appChallenge: String, token: String?) -> ApiResult<McpUserConnect>,
+    start: suspend (accessToken: String, appChallenge: String, token: String?, serverBrowser: Boolean) -> ApiResult<McpUserConnect>,
     onConnected: () -> Unit,
     armed: () -> Boolean = { true },
     other: @Composable ColumnScope.(enabled: Boolean) -> Unit = {},
@@ -135,7 +137,8 @@ internal fun McpUserSteps(
         attempt.error = null
         scope.launch {
             if (attempt.ready()) {
-                when (val r = server.connect.startUserMcp { access, challenge -> start(access, challenge, typed) }) {
+                val serverBrowser = (server.sessions.authorized { server.api.features(it) } as? ApiResult.Ok)?.value?.mcpServerBrowser == true
+                when (val r = server.connect.startUserMcp { access, challenge -> start(access, challenge, typed, serverBrowser) }) {
                     is ApiResult.Ok -> {
                         val next = r.value
                         step = next
@@ -168,6 +171,7 @@ internal fun McpUserSteps(
                 current.verificationUri?.let { uri -> PickleButton(stringResource(Res.string.mcp_user_open_login), { openLink(uri) }, Modifier.fillMaxWidth()) }
             }
             "connected" -> Unit
+            "task" -> Text(stringResource(Res.string.mcp_user_in_chat), style = MaterialTheme.typography.bodyMedium)
             else -> PickleButton(stringResource(label), { press(null) }, Modifier.fillMaxWidth(), enabled = !attempt.busy)
         }
         other(!attempt.busy)

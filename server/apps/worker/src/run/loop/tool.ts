@@ -3,7 +3,7 @@ import { authoredBy, rememberUrls } from '@pickle/core/base/seenUrls.js';
 import { eq } from 'drizzle-orm';
 import { stepLabel } from '@pickle/computer';
 import { cards, tasks, taskSteps } from '@pickle/db';
-import { END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, isComputerToolName, isPcOnlyToolName, logFailure, OPEN_ATTACHMENT, parseVaultFillInput, REPORT_PROGRESS, REQUEST_TAKEOVER, saysUnable, toolResultMessage, TRUNCATED_CALL_TEXT, USE_PC, USER_TAKEOVER_SKIPPED_TEXT, VAULT_FILL, VAULT_READ, type AgentCall } from '@pickle/agent';
+import { END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, isComputerToolName, isLoginTool, isPcOnlyToolName, logFailure, OPEN_ATTACHMENT, parseVaultFillInput, REPORT_PROGRESS, REQUEST_TAKEOVER, saysUnable, toolResultMessage, TRUNCATED_CALL_TEXT, USE_PC, USER_TAKEOVER_SKIPPED_TEXT, VAULT_FILL, VAULT_READ, type AgentCall } from '@pickle/agent';
 import { createPermissionCardTx, isSuspended, publishStatus, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import { openCardView } from '@pickle/protocol';
 import { isScreenTool, maskScreenInput } from '@pickle/pc-protocol';
@@ -208,6 +208,8 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
     if (resumed?.handedBack) return { ok: true, label: '직접 하셨어요', text: resumed.handedBack };
     if (ranPc && 'outcome' in ranPc) return ranPc.outcome;
     if (cut) return failed(TRUNCATED_CALL_TEXT);
+    // 연결 작업은 주지 않은 도구를 지어 불러도 실행하지 않는다.
+    if (d.login && !isLoginTool(call.name)) return failed('이 작업에서는 쓸 수 없는 도구다.');
     if (blocked) return failed(blocked.text);
     if (upload && 'error' in upload) return failed(upload.error);
     if (isComputerToolName(call.name) && !pcMode) return d.runTool(call, seq, isAction, gate, upload && 'file' in upload ? upload.file : undefined);
