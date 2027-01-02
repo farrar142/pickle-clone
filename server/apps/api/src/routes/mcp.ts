@@ -1,14 +1,14 @@
 // MCP 연결 API(명세 18 §9·§11, 19 §4). api 는 토큰을 받아 봉하기만 하고 열지 않는다: 갱신·철회는 worker 가 한다.
 import { and, eq, gt, isNotNull, isNull } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { mcpClients, mcpConnections, mcpDeviceFlows, mcpFlows, mcpUserServers, pendingActions, vaultKeys } from '@pickle/db';
+import { mcpConnections, mcpFlows, mcpUserServers, pendingActions, vaultKeys } from '@pickle/db';
 import { bumpShareVersion } from '@pickle/events';
 import { publishEnvelope, type Envelope } from '@pickle/events';
 import { closeMcpCardsTx, patchMcpCardTx, type McpAddPayload } from '@pickle/core/mcp/addCard.js';
 import { hashOf, isRead, toolTitle, usableTools } from '@pickle/core/mcp/calls.js';
 import { emit } from '@pickle/core/connect/events.js';
-import { enqueueDevicePoll, type DeviceFlowOAuth } from '@pickle/core/mcp/devicePoll.js';
-import { authorizeDevice, browserUrl, discoverUser, McpUserError, otherHost, probe, saveUserConnection, type McpUserErrorCode } from '@pickle/core/mcp/userConnect.js';
+import { attemptMcp, connectMcpKey, keepMcp, mcpFailure, releaseMcp, startMcp, type McpAttachDeps } from '@pickle/core/mcp/attach.js';
+import { browserUrl, discoverUser, McpUserError, otherHost, probe, type McpUserErrorCode } from '@pickle/core/mcp/userConnect.js';
 import { dropUnconnected, findUserServer, isUserServerId, MCP_MAX_USER_SERVERS, newUserServerId, removeConnection, userServerConfig, userServerRows, type McpUserServerRow } from '@pickle/core/mcp/userServers.js';
 import { listTools, withMcpClient, type McpTool } from '@pickle/core/mcp/client.js';
 import { saveConnection, sealSecret } from '@pickle/core/mcp/connection.js';
@@ -111,8 +111,7 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
   /** 로그에는 서버 id 와 실패의 종류만 남긴다(주소·토큰·응답 본문은 싣지 않는다). */
   const warn = (server: McpServerConfig, step: string, e: unknown) => console.warn('[api] MCP 연결 실패', { server: server.id, step, error: (e as Error).name });
 
-  const release = (userId: string, serverId: string, record: VaultRecord, revoke: boolean) =>
-    ctx.connectQueue.add('mcp_release', { kind: 'mcp_release', userId, serverId, record, revoke }, { jobId: `mcp-release-${record.id}` });
+  const release = (userId: string, serverId: string, record: VaultRecord, revoke: boolean) => releaseMcp(ctx.connectQueue, { userId, serverId, record, revoke });
 
   /** 토큰으로 `initialize` 해 본 뒤에만 봉해 저장한다. */
   const save = async (userId: string, keyId: string, server: McpServerConfig, secret: McpSecret): Promise<void> => {
@@ -191,33 +190,6 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
 
   // ── 사용자가 더한 서버(명세 19 §4) ──
 
-  const keep = async (userId: string, keyId: string, server: McpServerConfig, secret: McpSecret, tools: McpTool[]) => {
-    let saved;
-    try {
-      saved = await saveUserConnection(db, ctx.vault!.secrets, { userId, keyId, server, secret, tools });
-    } catch (e) {
-      if (e instanceof VaultError && e.code === 'delegation_absent') throw new ApiError(409, 'access_off', '접근이 꺼져 있어요.');
-      throw e;
-    }
-    if ('dropped' in saved) {
-      await release(userId, server.id, saved.dropped, false);
-      throw notFound();
-    }
-    if (saved.replaced) await release(userId, server.id, saved.replaced, false);
-  };
-
-  /** 이 서버의 카드를 닫고 알린다. */
-  const connected = async (userId: string, serverId: string, actionId?: string) => {
-    const open = actionId ? [actionId] : (await db.select({ id: pendingActions.id, payload: pendingActions.payload }).from(pendingActions).where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'mcp_add'), eq(pendingActions.state, 'open')))).filter((a) => (a.payload as McpAddPayload).serverId === serverId).map((a) => a.id);
-    const envs = await db.transaction(async (tx) => {
-      const out: Array<Envelope | null> = [];
-      for (const id of open) out.push(await patchMcpCardTx(tx, { userId, actionId: id, serverId, state: 'done', statusText: '연결했어요' }));
-      return out;
-    });
-    await publish(userId, envs);
-    await changed(userId);
-  };
-
   /** 노드가 토큰을 들 수 있는 앱이면 노드에서 동의를 시작한다. 아니면 null. */
   const beginNode = async (userId: string, keyId: string, server: McpServerConfig, oauth: McpOAuth): Promise<{ url: string; state: string } | null> => {
     const node = ctx.vault!.secrets.connected;
@@ -257,69 +229,53 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
     await ctx.connectQueue.add('mcp_probe', { kind: 'mcp_probe', userId, serverId: server.id }, { jobId: `mcp-probe-${record.id}` });
   };
 
-  /** 연결 방식을 고른다. 토큰 없이 → device grant → OAuth → 토큰 입력. */
+  /** api 와 worker 가 함께 쓰는 연결 절차(`core/mcp/attach.ts`)에 넘기는 값. */
+  const attachDeps = (): McpAttachDeps => ({ db, redis: ctx.redis, now: () => new Date(now()), vault: ctx.vault!.secrets, queue: ctx.connectQueue, settings, fetch: userFetch, redirectUri, warn });
+
+  /** 연결 방식을 고른다. 키와 OAuth 갈래는 여기서 앱의 응답으로 끝낸다. */
   const begin = async (userId: string, sessionId: string, keyId: string, row: McpUserServerRow, o: { token?: string; appChallenge?: string; actionId?: string }): Promise<McpUserConnectResponse> => {
     const server = userServerConfig(row);
     const serverId = server.id;
+    const target = { userId, keyId, row, ...(o.actionId ? { actionId: o.actionId } : {}) };
     if (o.token !== undefined) {
-      const asToken: McpServerConfig = { ...server, auth: 'token' };
-      const tools = await probe(asToken, o.token, userFetch);
-      if (tools === 'unauthorized') throw userError('mcp_token_rejected');
-      await keep(userId, keyId, asToken, { access: o.token }, tools);
-      await connected(userId, serverId, o.actionId);
+      await connectMcpKey(attachDeps(), target, o.token);
       return { kind: 'connected', serverId };
     }
-    const [before] = await db.select({ status: mcpConnections.status }).from(mcpConnections).where(and(eq(mcpConnections.userId, userId), eq(mcpConnections.serverId, serverId)));
-    // 토큰 없이 연결했다가 「다시 연결」이 된 서버는 방식을 다시 고른다.
-    if (!(row.auth === 'none' && before?.status === 'reconnect')) {
-      const tools = await probe({ ...server, auth: 'none' }, '', userFetch);
-      if (tools !== 'unauthorized') {
-        await keep(userId, keyId, { ...server, auth: 'none' }, { access: '' }, tools);
-        await connected(userId, serverId, o.actionId);
-        return { kind: 'connected', serverId };
-      }
-    }
-    const found = await discoverUser(server, userFetch);
-    if (!found) return { kind: 'token', serverId };
-    // 등록은 연결할 때마다 새로 한다(고른 방식마다 grant 가 다르다).
-    await db.delete(mcpClients).where(eq(mcpClients.serverId, serverId));
-    const register = (grantTypes: string[]) =>
-      clientFor({ db, settings, server, metadata: found.metadata, redirectUri, fetch: userFetch, grantTypes }).catch((e: unknown) => {
-        warn(server, 'register', e);
-        return null;
-      });
-    if (found.device) {
-      const client = await register(['urn:ietf:params:oauth:grant-type:device_code', 'refresh_token']);
-      if (!client) return { kind: 'token', serverId };
-      const device = await authorizeDevice({ server, endpoint: found.device, client, allowHosts: settings.user.allowHosts, fetch: userFetch });
-      const oauth: DeviceFlowOAuth = { metadata: found.metadata, client };
-      const expiresAt = new Date(now() + device.expiresInSeconds * 1000);
-      const [flow] = await db.transaction(async (tx) => {
-        await tx.delete(mcpDeviceFlows).where(and(eq(mcpDeviceFlows.userId, userId), eq(mcpDeviceFlows.serverId, serverId)));
-        return tx.insert(mcpDeviceFlows).values({ userId, serverId, actionId: o.actionId ?? null, deviceCode: device.deviceCode, userCode: device.userCode, verificationUri: device.verificationUri, intervalSeconds: device.intervalSeconds, oauth, expiresAt }).returning();
-      });
-      await enqueueDevicePoll(ctx.connectQueue, { userId, flowId: flow!.id, round: flow!.round }, device.intervalSeconds);
-      return { kind: 'device', serverId, userCode: device.userCode, verificationUri: device.verificationUri, expiresAt: expiresAt.toISOString(), ...otherHost(server, device.verificationUri) };
-    }
-    if (!o.appChallenge) throw invalid();
-    const client = await register(['authorization_code', 'refresh_token']);
-    if (!client) return { kind: 'token', serverId };
-    const begun = await beginNode(userId, keyId, server, { metadata: found.metadata, client, resource: server.url });
-    const state = begun?.state ?? randomToken();
-    const { url, codeVerifier } = begun ? { url: begun.url, codeVerifier: NODE_FLOW } : await authorizationUrl({ metadata: found.metadata, client, resource: server.url, redirectUri, state });
-    const open = browserUrl(server, url, settings.user.allowHosts);
-    await db.insert(mcpFlows).values({ state, userId, sessionId, serverId, issuer: found.metadata.issuer, codeVerifier, appChallenge: o.appChallenge, expiresAt: new Date(now() + FLOW_TTL_MS) });
-    return { kind: 'oauth', serverId, url: open, ...otherHost(server, open) };
+    const started = await startMcp<Extract<McpUserConnectResponse, { kind: 'token' | 'oauth' }>>(attachDeps(), target, {
+      key: async () => ({ kind: 'token', serverId }),
+      oauth: async (found, register) => {
+        if (!o.appChallenge) throw invalid();
+        const client = await register();
+        if (!client) return { kind: 'token', serverId };
+        const begun = await beginNode(userId, keyId, server, { metadata: found.metadata, client, resource: server.url });
+        const state = begun?.state ?? randomToken();
+        const { url, codeVerifier } = begun ? { url: begun.url, codeVerifier: NODE_FLOW } : await authorizationUrl({ metadata: found.metadata, client, resource: server.url, redirectUri, state });
+        const open = browserUrl(server, url, settings.user.allowHosts);
+        await db.insert(mcpFlows).values({ state, userId, sessionId, serverId, issuer: found.metadata.issuer, codeVerifier, appChallenge: o.appChallenge, expiresAt: new Date(now() + FLOW_TTL_MS) });
+        return { kind: 'oauth', serverId, url: open, ...otherHost(server, open) };
+      },
+    });
+    if (started.kind === 'connected') return { kind: 'connected', serverId };
+    if (started.kind === 'device') return { ...started, serverId, expiresAt: started.expiresAt.toISOString() };
+    return started;
+  };
+
+  /** 연결 절차의 실패를 앱의 오류로. 모르는 실패면 null. */
+  const userFailure = (e: unknown): ApiError | null => {
+    if (e instanceof ApiError) return e;
+    const code = mcpFailure(e);
+    if (code === 'access_off') return new ApiError(409, 'access_off', '접근이 꺼져 있어요.');
+    if (code === 'gone') return notFound();
+    return code ? userError(code) : null;
   };
 
   /** [begin] 의 실패를 오류 코드로 바꾸고, 한 번도 연결하지 못한 행은 지운다. */
   const attempt = async (userId: string, row: McpUserServerRow, run: () => Promise<McpUserConnectResponse>): Promise<McpUserConnectResponse> => {
     try {
-      return await run();
+      return await attemptMcp(db, userId, row.id, run);
     } catch (e) {
-      await dropUnconnected(db, userId, row.id);
-      if (e instanceof McpUserError) throw userError(e.code);
-      if (e instanceof ApiError) throw e;
+      const known = userFailure(e);
+      if (known) throw known;
       warn(userServerConfig(row), 'start', e);
       throw userError('mcp_connect_failed');
     }
@@ -474,13 +430,12 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
         const asOAuth: McpServerConfig = { ...server, auth: 'oauth' };
         const tools = await probe(asOAuth, secret.access, userFetch);
         if (tools === 'unauthorized') throw new Error('unauthorized');
-        await keep(userId, key.keyId, asOAuth, secret, tools);
-        await connected(userId, server.id);
+        await keepMcp(attachDeps(), { userId, keyId: key.keyId }, asOAuth, secret, tools);
       } else await save(userId, key.keyId, server, secret);
     } catch (e) {
       if (server.user) await dropUnconnected(db, userId, server.id);
-      if (e instanceof ApiError) throw e;
-      if (e instanceof McpUserError) throw userError(e.code);
+      const known = userFailure(e);
+      if (known) throw known;
       warn(server, 'complete', e);
       throw failed();
     } finally {
@@ -512,7 +467,7 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
     const { found, record, server } = await removeConnection(db, userId, serverId);
     if (!found) throw notFound();
     if (record) {
-      await ctx.connectQueue.add('mcp_release', { kind: 'mcp_release', userId, serverId, record, revoke: true, ...(server ? { server: { url: server.url, name: server.name } } : {}) }, { jobId: `mcp-release-${record.id}` });
+      await releaseMcp(ctx.connectQueue, { userId, serverId, record, revoke: true, ...(server ? { server: { url: server.url, name: server.name } } : {}) });
     }
     if (server) {
       await publish(userId, await db.transaction((tx) => closeMcpCardsTx(tx, userId, serverId, '연결을 끊었어요')));

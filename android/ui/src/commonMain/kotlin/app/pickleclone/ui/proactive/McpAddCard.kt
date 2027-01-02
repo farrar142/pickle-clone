@@ -42,15 +42,49 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
+/** `mcp-add-card@1` 의 상태. [secretId]·[source]·[taskId] 는 있을 때만 온다. */
+internal data class McpAddFields(
+    val actionId: String,
+    val version: Int,
+    val name: String,
+    val host: String?,
+    val url: String,
+    val statusText: String?,
+    val connected: Boolean,
+    val serverId: String?,
+    val secretId: String?,
+    val source: String?,
+    val taskId: String?,
+) {
+    companion object {
+        fun of(state: Value): McpAddFields {
+            val fields = (state as? Value.Obj)?.fields.orEmpty()
+            fun text(name: String) = (fields[name] as? Value.Str)?.v
+            return McpAddFields(
+                actionId = text("actionId").orEmpty(),
+                version = (fields["version"] as? Value.Num)?.v?.toInt() ?: 0,
+                name = text("name").orEmpty(),
+                host = text("host"),
+                url = text("url").orEmpty(),
+                statusText = text("statusText"),
+                connected = (fields["connected"] as? Value.Bool)?.v == true,
+                serverId = text("serverId"),
+                secretId = text("secretId"),
+                source = text("source"),
+                taskId = text("taskId"),
+            )
+        }
+    }
+}
+
 /** `mcp-add-card@1`: 이름·호스트·주소를 보이고, 누른 뒤에 연결하고, 연결되면 읽기 도구의 허락을 받는다. */
 @Composable
 internal fun McpAddCard(card: ProactiveCard, vault: Vault) {
     val server = LocalProactive.current.server ?: return
-    val fields = (card.state as? Value.Obj)?.fields.orEmpty()
-    fun text(name: String) = (fields[name] as? Value.Str)?.v
-    val actionId = text("actionId").orEmpty()
-    val version = (fields["version"] as? Value.Num)?.v?.toInt() ?: 0
-    val name = text("name").orEmpty()
+    val fields = McpAddFields.of(card.state)
+    val actionId = fields.actionId
+    val version = fields.version
+    val name = fields.name
     val scope = rememberCoroutineScope()
     var dismissing by remember { mutableStateOf(false) }
     var failed by remember(card.state) { mutableStateOf(false) }
@@ -59,16 +93,16 @@ internal fun McpAddCard(card: ProactiveCard, vault: Vault) {
     BundleCardFrame(status) {
         Column(Modifier.fillMaxWidth().padding(PickleTheme.spacing.cardPadding), Arrangement.spacedBy(PickleTheme.spacing.cardGap)) {
             Text(name, style = MaterialTheme.typography.titleMedium)
-            text("host")?.takeIf { it != name }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-            Text(text("url").orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            text("statusText")?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            fields.host?.takeIf { it != name }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            Text(fields.url, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            fields.statusText?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             if (status == "open") {
                 // 실패해 카드가 다시 열리면 처음 단추부터다.
                 key(version) {
                     McpUserSteps(
                         vault,
                         name,
-                        if ((fields["connected"] as? Value.Bool)?.v == true) Res.string.mcp_reconnect else Res.string.mcp_connect,
+                        if (fields.connected) Res.string.mcp_reconnect else Res.string.mcp_connect,
                         start = { access, challenge, token -> server.api.addUserMcp(access, actionId, challenge, token) },
                         onConnected = {},
                         armed = card.armed,
@@ -92,7 +126,7 @@ internal fun McpAddCard(card: ProactiveCard, vault: Vault) {
                 }
             }
             if (failed) ErrorBox(stringResource(Res.string.connect_dismiss_failed))
-            text("serverId")?.takeIf { status == "done" }?.let { ConnectedTools(it) }
+            fields.serverId?.takeIf { status == "done" }?.let { ConnectedTools(it) }
         }
     }
 }

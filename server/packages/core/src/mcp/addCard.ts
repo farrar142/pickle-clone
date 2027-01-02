@@ -5,7 +5,10 @@ import { insertCard, patchCardTx, publishEnvelope, type Envelope } from '@pickle
 import { MCP_ADD_CARD_REF, type McpAddCardState, type PatchOp, type PendingActionState } from '@pickle/protocol';
 import type { FeatureDeps } from '../base/feature.js';
 
-export interface McpAddPayload {
+/** 카드에 더할 수 있는 것: 고른 비밀 정보, 찾은 주소의 출처, 연결 작업. */
+export type McpAddExtras = Pick<McpAddCardState, 'secretId' | 'source' | 'taskId'>;
+
+export interface McpAddPayload extends McpAddExtras {
   url: string;
   name: string;
   host: string;
@@ -16,13 +19,14 @@ export interface McpAddPayload {
 const ofUser = (userId: string) => and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'mcp_add'), eq(pendingActions.state, 'open'));
 
 /** 카드를 만든다. 같은 주소의 열린 카드가 있으면 만들지 않고 false. */
-export async function offerMcpCard(deps: Pick<FeatureDeps, 'db' | 'redis'>, o: { userId: string; url: string; name: string; host: string; connected?: boolean }): Promise<boolean> {
+export async function offerMcpCard(deps: Pick<FeatureDeps, 'db' | 'redis'>, o: { userId: string; url: string; name: string; host: string; connected?: boolean } & McpAddExtras): Promise<boolean> {
   const envs = await deps.db.transaction(async (tx) => {
     const [open] = await tx.select({ id: pendingActions.id }).from(pendingActions).where(and(ofUser(o.userId), sql`${pendingActions.payload}->>'url' = ${o.url}`)).limit(1);
     if (open) return null;
-    const payload: McpAddPayload = { url: o.url, name: o.name, host: o.host };
+    const extras: McpAddExtras = { ...(o.secretId ? { secretId: o.secretId } : {}), ...(o.source ? { source: o.source } : {}), ...(o.taskId ? { taskId: o.taskId } : {}) };
+    const payload: McpAddPayload = { url: o.url, name: o.name, host: o.host, ...extras };
     const [action] = await tx.insert(pendingActions).values({ userId: o.userId, kind: 'mcp_add', payload }).returning();
-    const state: McpAddCardState = { actionId: action!.id, version: 0, name: o.name, url: o.url, host: o.host, serverId: null, status: 'open', statusText: o.connected ? '이미 연결돼 있어요' : null, ...(o.connected ? { connected: true } : {}) };
+    const state: McpAddCardState = { actionId: action!.id, version: 0, name: o.name, url: o.url, host: o.host, serverId: null, status: 'open', statusText: o.connected ? '이미 연결돼 있어요' : null, ...(o.connected ? { connected: true } : {}), ...extras };
     return (await insertCard(tx, { userId: o.userId, actionId: action!.id, bundleRef: MCP_ADD_CARD_REF, state })).envs;
   });
   for (const env of envs ?? []) await publishEnvelope(deps.redis, o.userId, env);
