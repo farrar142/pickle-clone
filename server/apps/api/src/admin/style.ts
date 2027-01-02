@@ -15,7 +15,7 @@ nav{display:flex;gap:4px;border-bottom:1px solid var(--ln);margin-bottom:16px;ov
 nav a{padding:10px 12px;white-space:nowrap;color:var(--sub);text-decoration:none;border-bottom:2px solid transparent}
 nav a[aria-current=page]{color:var(--g);font-weight:700;border-color:var(--g)}
 .n{display:inline-block;min-width:18px;padding:0 5px;border-radius:8px;background:var(--erc);color:#8C0F0F;font-size:12px;font-weight:700;text-align:center}
-h1{font-size:16px;margin:0 0 10px}
+h1{font-size:16px;margin:0 0 10px}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 h2{font-size:16px;margin:0 0 10px}
 h3{font-size:14px;margin:18px 0 8px}
 .two{display:grid;grid-template-columns:minmax(220px,5fr) 7fr;gap:16px;align-items:start}

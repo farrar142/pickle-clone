@@ -23,5 +23,5 @@ export const failure = (message: string): Html => html`<p class="error" role="al
 export function shell(o: { admin: AdminUser; tabs: { tab: AdminTab; count: number }[]; current: string | null; notice: string | null; body: Html }): Html {
   return html`<div class="page"><header><b>피클 관리자</b><span class="me">${o.admin.label}</span><form method="post" action="/admin/logout"><button class="b">로그아웃</button></form></header><nav aria-label="칸">${o.tabs.map(
     ({ tab, count }) => html`<a href="/admin/${tab.id}"${tab.id === o.current ? html` aria-current="page"` : ''}>${tab.label}${count > 0 ? html` <span class="n">${count}</span>` : ''}</a>`,
-  )}</nav><main>${o.notice ? notice(o.notice) : ''}${o.body}</main></div>`;
+  )}</nav><main>${o.tabs.map(({ tab }) => (tab.id === o.current ? html`<h1 class="sr">${tab.label}</h1>` : ''))}${o.notice ? notice(o.notice) : ''}${o.body}</main></div>`;
 }

@@ -492,7 +492,7 @@ describe('틀', () => {
     const page = (await browser.get('/admin/reports')).body;
     for (const [path, label] of [['reports', '문제 신고'], ['users', '사용자'], ['approvals', '승인'], ['phone', '번호 차단'], ['limits', '한도']]) {
       expect(page).toContain(`href="/admin/${path}"`);
-      expect((await browser.get(`/admin/${path}`)).body).toContain(`<h1>${label}</h1>`);
+      expect((await browser.get(`/admin/${path}`)).body).toContain(`<h1 class="sr">${label}</h1>`);
     }
     expect(page).toContain('문제 신고 <span class="n">2</span>');
     expect(page).not.toContain('<script>');

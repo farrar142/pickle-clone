@@ -6,6 +6,6 @@ export const approvalsTab: AdminTab = {
   id: 'approvals',
   label: '승인',
   routes: (routes) => {
-    routes.get('', async () => ({ body: html`<h1>승인</h1>` }));
+    routes.get('', async () => ({ body: html`` }));
   },
 };

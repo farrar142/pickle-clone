@@ -6,6 +6,6 @@ export const phoneTab: AdminTab = {
   id: 'phone',
   label: '번호 차단',
   routes: (routes) => {
-    routes.get('', async () => ({ body: html`<h1>번호 차단</h1>` }));
+    routes.get('', async () => ({ body: html`` }));
   },
 };

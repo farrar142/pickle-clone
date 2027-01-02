@@ -6,6 +6,6 @@ export const limitsTab: AdminTab = {
   id: 'limits',
   label: '한도',
   routes: (routes) => {
-    routes.get('', async () => ({ body: html`<h1>한도</h1>` }));
+    routes.get('', async () => ({ body: html`` }));
   },
 };
