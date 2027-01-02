@@ -76,7 +76,7 @@ async function newDeadlines(
   const day = (at: Date) => wallTime(at, o.timeZone).toISOString().slice(0, 10);
   const fresh = events
     .filter((e) => !e.cancelled && !e.declined && !e.recurring && e.start && e.created.getTime() > since && day(e.start) >= day(now) && !muted(proactive.mutes, { titles: [e.title] }))
-    .map((e) => ({ key: `event:${connection.id}:${e.seriesId ?? e.id}`, date: day(e.start!), title: e.title }));
+    .map((e) => ({ key: `event:${e.seriesId ?? e.id}`, date: day(e.start!), title: e.title }));
   if (fresh.length === 0) return { deadlines: [] };
   try {
     return { deadlines: (await judgeEvents(deps, { userId: connection.userId, events: fresh })).map((e) => ({ key: e.key, date: e.date, subject: e.title })) };

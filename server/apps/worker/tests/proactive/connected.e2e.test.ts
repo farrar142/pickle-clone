@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createModelRouter, loadLlmConfig } from '@pickle/agent';
 import { linkFeature } from '@pickle/core/automation/link.js';
 import { runAutomationJob, type FeatureDeps, type Features } from '@pickle/core/base/feature.js';
-import { connectFlows, connections, messages, pendingActions, schedules, syncJobs, users, vaultKeys } from '@pickle/db';
+import { connectFlows, connections, heldNotices, messages, pendingActions, schedules, syncJobs, users, vaultKeys } from '@pickle/db';
 import { loadConnectSettings } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
 import { startDevGoogle } from '../../../api/src/dev/devGoogle/index.js';
@@ -123,6 +123,40 @@ describe('먼저 말하기: 연결 직후', { timeout: 30_000 }, () => {
     await link(userId);
     await check();
     expect(await spoken()).toHaveLength(count);
+  });
+
+  it('연결을 끊으면 그 연결의 제안·마감 알림·모아 둔 알림을 거두고, 다시 연결해도 같은 메일을 다시 제안하지 않는다', async () => {
+    const userId = await newSettingUser(e);
+    const account = `${userId}@example.com`;
+    await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+    await e.t.db.insert(vaultKeys).values({ userId, keyId: `fake-${userId}`, signPk: 'x', logPk: 'x', accessUntil: new Date(Date.now() + 7 * 86_400_000) });
+    await dev('mail', { account, from: '관리사무소 <office@example.com>', subject: '관리비 납부 안내', body: `${korean(dayAfter(20))}까지 납부해 주세요.` });
+    await dev('mail', { account, from: '김하늘 <haneul@example.com>', subject: '점심 약속', body: `${korean(dayAfter(3))} 오후 3시 약속 괜찮아요?` });
+    await link(userId);
+    await check();
+    await firstRead(userId);
+    await check();
+    const before = await suggested(userId);
+    expect(before.map((s) => s.state)).not.toContain('expired');
+    expect(before.length).toBeGreaterThan(0);
+    const [reminder] = await deadlines(userId);
+    await e.t.db.insert(heldNotices).values([
+      { userId, kind: 'suggestion', refId: before[0]!.id, createdAt: clock },
+      { userId, kind: 'proactive', refId: reminder!.id, createdAt: clock },
+    ]);
+
+    const [conn] = await e.t.db.update(connections).set({ status: 'disconnecting' }).where(eq(connections.userId, userId)).returning();
+    await linkFeature.connectJobs!.disconnect!(deps, { kind: 'disconnect', userId, connectionId: conn!.id, deleteMemories: false });
+    expect((await suggested(userId)).map((s) => [s.state, s.payload])).toEqual(before.map(() => ['expired', {}]));
+    expect(await deadlines(userId)).toEqual([]);
+    expect(await e.t.db.select().from(heldNotices).where(eq(heldNotices.userId, userId))).toEqual([]);
+
+    await link(userId);
+    await check();
+    await firstRead(userId);
+    await check();
+    expect(await suggested(userId)).toHaveLength(before.length);
+    expect((await deadlines(userId)).map((s) => s.state)).toEqual(['on']);
   });
 
   it('짚을 것이 없으면 아무 말도 더하지 않는다', async () => {

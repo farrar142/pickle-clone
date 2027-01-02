@@ -204,7 +204,7 @@ async function suggest(deps: FeatureDeps, connection: ConnectionRow, mails: Watc
     const judged = await judgeMails(deps, { userId: connection.userId, mails: wanted, timeZone, retry: !!state.proactiveFailedAt });
     return {
       found: judged.found.filter((f) => asked('mail', f.mail)),
-      deadlines: judged.deadlines.filter((d) => asked('deadline', d.mail)).map((d) => ({ key: `mail:${connection.id}:${d.mail.thread}`, date: d.date, from: d.mail.from, subject: d.mail.subject, mailAt: d.mail.date.toISOString() })),
+      deadlines: judged.deadlines.filter((d) => asked('deadline', d.mail)).map((d) => ({ key: `mail:${d.mail.thread}`, date: d.date, from: d.mail.from, subject: d.mail.subject, mailAt: d.mail.date.toISOString() })),
       timeZone,
     };
   } catch (e) {

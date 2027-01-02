@@ -57,7 +57,7 @@ export async function eventDeadlines(deps: FeatureDeps, connection: ConnectionRo
   const today = dayOf(deps.now(), timeZone);
   const coming = events
     .filter((e) => !e.cancelled && !e.declined && !e.recurring && e.start && dayOf(e.start, timeZone) >= today)
-    .map((e) => ({ key: `event:${connection.id}:${e.seriesId ?? e.id}`, date: dayOf(e.start!, timeZone), title: e.title }));
+    .map((e) => ({ key: `event:${e.seriesId ?? e.id}`, date: dayOf(e.start!, timeZone), title: e.title }));
   if (coming.length === 0) return [];
   return (await judgeEvents(deps, { userId: connection.userId, events: coming })).map((e) => ({ key: e.key, date: e.date, subject: e.title }));
 }
@@ -87,7 +87,7 @@ export async function greetMail(
     for (const f of isOff(proactive, 'mail') ? [] : judged.found) if (!(await replied(f.mail))) found.push(f);
     const deadlines: Deadline[] = [];
     for (const d of isOff(proactive, 'deadline') ? [] : judged.deadlines) {
-      if (!(await replied(d.mail))) deadlines.push({ key: `mail:${connection.id}:${d.mail.thread}`, date: d.date, from: d.mail.from, subject: d.mail.subject, mailAt: d.mail.date.toISOString() });
+      if (!(await replied(d.mail))) deadlines.push({ key: `mail:${d.mail.thread}`, date: d.date, from: d.mail.from, subject: d.mail.subject, mailAt: d.mail.date.toISOString() });
     }
     return { found, deadlines };
   } finally {

@@ -85,8 +85,8 @@ export interface SuggestionPayload {
 const hash = (value: string) => createHash('sha256').update(value).digest('base64url');
 const addressOf = (from: string) => (/<([^<>]+)>\s*$/.exec(from)?.[1] ?? from).trim().toLowerCase();
 
-/** 같은 대상: 같은 메일 대화, 또는 같은 사람이 보낸 같은 때의 약속. 모델이 쓴 이름은 부를 때마다 달라 보지 않는다. */
-const targetsOf = (connectionId: string, f: Found) => [hash(`mail:${connectionId}:${f.mail.thread}`), ...(f.kind === 'event' ? [hash(`event:${addressOf(f.mail.from)}:${f.event.start}`)] : [])];
+/** 같은 대상: 같은 메일 대화, 또는 같은 사람이 보낸 같은 때의 약속. 모델이 쓴 이름은 부를 때마다 달라 보지 않는다. 다시 연결하면 바뀌는 연결 id 는 넣지 않는다. */
+const targetsOf = (f: Found) => [hash(`mail:${f.mail.thread}`), ...(f.kind === 'event' ? [hash(`event:${addressOf(f.mail.from)}:${f.event.start}`)] : [])];
 
 const LONG_NUMBER = /\d(?:[\s-]?\d){6,}/g;
 const senderName = (from: string): string => /^\s*"?(.*?)"?\s*<[^<>]*>\s*$/.exec(from)?.[1] || from;
@@ -151,7 +151,7 @@ export const saveSuggestions = (tx: DbExecutor, o: { userId: string; connectionI
     o,
     'mail',
     o.found.map((f) => ({
-      targets: targetsOf(o.connectionId, f),
+      targets: targetsOf(f),
       muted: { from: f.mail.from, titles: [f.mail.subject, ...(f.kind === 'event' ? [f.event.title] : f.kind === 'errand' ? [f.name] : [])] },
       payload: payloadOf(o.connectionId, f),
     })),
@@ -169,7 +169,7 @@ export const saveClashes = (tx: DbExecutor, o: { userId: string; connectionId: s
     o,
     'calendar',
     o.clashes.map((c) => ({
-      targets: c.changed.map((id) => hash(`clash:${o.connectionId}:${id}`)),
+      targets: c.changed.map((id) => hash(`clash:${id}`)),
       muted: { titles: c.events.map((e) => e.title) },
       payload: { type: 'clash', connectionId: o.connectionId, events: c.events },
     })),
@@ -324,12 +324,12 @@ export async function closeReplied(deps: FeatureDeps, o: { userId: string; conne
     .select()
     .from(pendingActions)
     .where(and(eq(pendingActions.userId, o.userId), eq(pendingActions.kind, 'suggestion'), eq(pendingActions.state, 'open'), sql`${pendingActions.payload}->>'connectionId' = ${o.connectionId}`));
-  // 메일에서 잡은 마감의 키는 `mail:{연결}:{대화}` 다.
-  const prefix = `mail:${o.connectionId}:`;
+  // 메일에서 잡은 마감의 키는 `mail:{대화}` 다.
+  const prefix = 'mail:';
   const ringing = await deps.db
     .select({ id: schedules.id, target: schedules.target, createdAt: schedules.createdAt })
     .from(schedules)
-    .where(and(eq(schedules.userId, o.userId), isNull(schedules.deletedAt), inArray(schedules.state, ['on', 'paused']), sql`${schedules.target}->>'origin' = 'deadline' AND starts_with(${schedules.target}->>'key', ${prefix})`));
+    .where(and(eq(schedules.userId, o.userId), isNull(schedules.deletedAt), inArray(schedules.state, ['on', 'paused']), sql`${schedules.target}->>'origin' = 'deadline' AND ${schedules.target}->>'connectionId' = ${o.connectionId} AND starts_with(${schedules.target}->>'key', ${prefix})`));
   if (open.length === 0 && ringing.length === 0) return;
   try {
     const source = await openMailSource(deps, { ...o, context: '먼저 말하기 답장 확인' });
