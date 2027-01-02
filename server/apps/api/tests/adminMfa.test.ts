@@ -196,12 +196,12 @@ describe('방법', () => {
     expect(await entered(browser)).toBe(true);
   });
 
-  it('인증 앱이 기본이면 눌러야 문자를 보낸다', async () => {
+  it('인증 앱이 기본이면 문자를 고를 때 바로 보낸다', async () => {
     const me = await account({ sms: true });
     const browser = new Browser();
     const before = texts.length;
     const { location, flow } = await toMfa(browser, me.email);
-    expect((await browser.get(location)).body).toContain('문자로 번호 받기');
+    expect((await browser.get(location)).body).toMatch(/action="\/admin\/login\/mfa\/sms">(?:(?!<\/form>).)*문자로 번호 받기/s);
     expect(texts).toHaveLength(before);
     expect((await browser.get(`${location}&use=sms`)).body).not.toContain('name="code"');
     const sent = await browser.post('/admin/login/mfa/sms', { flow });

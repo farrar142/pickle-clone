@@ -73,24 +73,27 @@ export function registerAdminMfa(scope: FastifyInstance, ctx: AppContext): void 
     const hidden = html`<input type="hidden" name="flow" value="${flow.id}">`;
     const error = o.error ? failure(o.error) : '';
     const codeForm = (inner: HtmlValue) => html`<form class="card" method="post" action="/admin/login/mfa">${hidden}<input type="hidden" name="use" value="${step ?? ''}">${error}${inner}<button class="b p wide">확인</button></form>`;
+    const send = (label: string) => html`<form method="post" action="/admin/login/mfa/sms">${hidden}<button class="b wide">${label}</button></form>`;
     const number = html`<label class="field">6자리 번호 <input class="in" name="code" maxlength="40" inputmode="numeric" autocomplete="one-time-code" required></label>`;
 
     let body;
     if (step === 'totp') body = codeForm(html`<p>인증 앱에 보이는 6자리 번호를 넣어 주세요.</p>${number}`);
     else if (step === 'backup') body = codeForm(html`<label class="field">복구 코드 <input class="in" name="backupCode" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>`);
     else if (step === 'sms') {
-      const send = (label: string) => html`<form method="post" action="/admin/login/mfa/sms">${hidden}<button class="b wide">${label}</button></form>`;
       body = flow.smsSentAt
         ? html`${codeForm(html`${o.sent ? html`<p>인증한 전화번호로 번호를 보냈어요.</p>` : ''}${number}`)}${send('다시 보내기')}`
         : html`${error}${send('문자로 번호 받기')}`;
     } else body = error;
 
-    const other = (to: Step, label: string) => (step !== to && usable[to] ? html`<p><a href="${pageOf(flow.id, to)}">${label}</a></p>` : '');
+    const other = (to: 'totp' | 'backup', label: string) =>
+      step !== to && usable[to] ? html`<form method="get" action="/admin/mfa">${hidden}<input type="hidden" name="use" value="${to}"><button class="b wide">${label}</button></form>` : '';
+    // 앱처럼 문자를 고르면 바로 보낸다.
+    const otherSms = step !== 'sms' && usable.sms ? send('문자로 번호 받기') : '';
     return sendDocument(
       reply,
       status,
       '로그인 · 피클 관리자',
-      html`<main class="narrow"><h1>${step === 'backup' ? '복구 코드로 로그인' : '2단계 인증'}</h1>${smsOff ? failure('문자 발송이 꺼져 있어요') : ''}${body}${other('totp', '인증 앱 번호 넣기')}${other('sms', '문자로 번호 받기')}${other('backup', '복구 코드 쓰기')}<p><a href="/admin">뒤로</a></p></main>`,
+      html`<main class="narrow"><h1>${step === 'backup' ? '복구 코드로 로그인' : '2단계 인증'}</h1>${smsOff ? failure('문자 발송이 꺼져 있어요') : ''}${body}${other('totp', '인증 앱 번호 넣기')}${otherSms}${other('backup', '복구 코드 쓰기')}<p><a href="/admin">뒤로</a></p></main>`,
     );
   }
 
