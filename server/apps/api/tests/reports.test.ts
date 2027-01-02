@@ -28,6 +28,17 @@ describe('문제 신고', () => {
     expect(await stored(s)).toEqual([expect.objectContaining({ kind: 'chat', body: '답이 물은 것과 달랐어요', messageText: null, appVersion: '1.2.0', os: 'Android 16', model: 'Pixel' })]);
   });
 
+  it('옛 앱이 보내는 항목 값과 새 항목(프로필)을 그대로 저장한다', async () => {
+    const s = await newSession(h);
+    const kinds = ['account', 'chat', 'voice', 'friends', 'privacy', 'profile', 'apps', 'other'];
+    for (const kind of kinds) {
+      expect((await send(s, { kind, body: '항목마다 하나씩 보내 봐요' })).statusCode).toBe(201);
+      // 하루 한도에 걸리지 않게 어제 것으로 돌린다.
+      await h.t.db.update(reports).set({ createdAt: new Date(Date.now() - 25 * 3600_000) }).where(eq(reports.userId, s.user.id));
+    }
+    expect((await stored(s)).map((r) => r.kind).sort()).toEqual([...kinds].sort());
+  });
+
   it('사용자 시간대의 하루에 5건이다', async () => {
     const s = await newSession(h);
     const report = () => send(s, { kind: 'other', body: '같은 문제가 계속 나요', messageText: '그 답' });

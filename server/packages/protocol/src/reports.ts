@@ -1,5 +1,5 @@
 /** 문제 신고(명세 16 §10). */
-export const REPORT_KINDS = ['chat', 'voice', 'apps', 'friends', 'privacy', 'account', 'other'] as const;
+export const REPORT_KINDS = ['chat', 'voice', 'apps', 'friends', 'privacy', 'account', 'profile', 'other'] as const;
 export type ReportKind = (typeof REPORT_KINDS)[number];
 export const REPORT_BODY_MIN = 10;
 export const REPORT_BODY_MAX = 2000;
