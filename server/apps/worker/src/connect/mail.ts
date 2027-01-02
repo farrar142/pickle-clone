@@ -18,6 +18,8 @@ export interface MailSummary {
   threadKey: string;
   /** IMAP 의 `In-Reply-To`·`References`. 지메일은 빈 배열. */
   replyTo: string[];
+  /** 수신 거부 머리말이 있는 대량 메일. 목록에서 거르지 못하는 IMAP 만 채운다. */
+  listed?: boolean;
 }
 
 export interface MailMessage extends MailSummary {

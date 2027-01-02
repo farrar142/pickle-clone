@@ -12,6 +12,7 @@ import { linkFeature } from '@pickle/core/automation/link.js';
 import { watchSecret } from '../../src/automation/secrets.js';
 import { openMailSink, openMailSource } from '../../src/connect/sources.js';
 import { runSync } from '../../src/connect/sync.js';
+import { greetMail } from '../../src/proactive/greet.js';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { scriptedRouter, textReply } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
@@ -260,5 +261,20 @@ describe('네이버 첫 읽기', () => {
     expect(await e.t.db.select().from(syncJobs).where(eq(syncJobs.id, job!.id))).toMatchObject([{ status: 'done' }]);
     expect((await rows(userId))[0]!.cursors).toEqual({ mail: '1001:7', read: { mail: true, calendar: false }, greet: { mail: true } });
     expect(await e.t.db.select({ source: memories.source }).from(memories).where(eq(memories.userId, userId))).toEqual([{ source: 'naver' }]);
+  });
+});
+
+describe('네이버 연결 직후의 먼저 짚기', () => {
+  it('연결 직후의 먼저 짚기는 평소 읽기처럼 대량 메일을 읽는 모델에 넣지 않는다', async () => {
+    // 가짜 서버의 계정은 하나라 앞 시험의 연결을 지우고 붙인다.
+    await e.t.db.delete(connections).where(eq(connections.accountEmail, DEV_IMAP_ACCOUNT.email));
+    const userId = await submitted();
+    imap.deliver({ from: ['쇼핑몰', 'shop@example.com'], subject: '마감 임박 할인', body: '오늘까지예요.', list: true });
+    imap.deliver({ from: ['관리사무소', 'office@example.com'], subject: '관리비 납부 안내', body: '이달 말까지 내 주세요.' });
+    const scripted = scriptedRouter(() => textReply('[]'));
+    const reading: FeatureDeps = { ...deps, router: scripted.router, connect: { ...deps.connect, personalDataProviders: ['anthropic'] } };
+    await greetMail(reading, (await rows(userId))[0]!, { timeZone: 'Asia/Seoul', context: '시험', retry: false }).catch(() => {});
+    expect(scripted.seen[0]!.json).toContain('관리비 납부 안내');
+    expect(scripted.seen[0]!.json).not.toContain('마감 임박 할인');
   });
 });

@@ -73,7 +73,7 @@ export interface DevImap {
   reject(value: boolean): void;
   close(): void;
   /** 새 받은 메일 하나(답장 시험용). */
-  deliver(o: { from: [string, string]; subject: string; inReplyTo?: string; body?: string; replyTo?: string; cc?: string; attachment?: { name: string; text: string } }): void;
+  deliver(o: { from: [string, string]; subject: string; inReplyTo?: string; body?: string; replyTo?: string; cc?: string; attachment?: { name: string; text: string }; list?: boolean }): void;
   smtpPort: number;
   sent: DevSmtpSent[];
   /** 다음 보내기 하나를 실패시킨다. `auth`: 로그인 거절, `drop`: 본문을 받고 답 없이 끊는다. */
@@ -244,13 +244,14 @@ export async function startDevImap(o: DevImapOptions): Promise<DevImap> {
     send('* OK dev-imap ready');
   };
 
-  const deliver: DevImap['deliver'] = ({ from, subject, inReplyTo, body = '', replyTo, cc, attachment }) => {
+  const deliver: DevImap['deliver'] = ({ from, subject, inReplyTo, body = '', replyTo, cc, attachment, list }) => {
     const uid = inbox.at(-1)!.uid + 1;
     const plain = ['Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64'];
     const headers = [
       ...(inReplyTo ? [`In-Reply-To: ${inReplyTo}`, `References: ${inReplyTo}`] : []),
       ...(replyTo ? [`Reply-To: ${replyTo}`] : []),
       ...(cc ? [`Cc: ${cc}`] : []),
+      ...(list ? ['List-Unsubscribe: <mailto:leave@example.com>'] : []),
       ...(attachment ? ['Content-Type: multipart/mixed; boundary="m1"'] : plain),
     ];
     const content = attachment

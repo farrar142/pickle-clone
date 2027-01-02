@@ -75,7 +75,7 @@ export async function greetMail(
   try {
     const ids = await source.list({ box: 'inbox', since: new Date(now.getTime() - MAIL_WINDOW_MS), excludeBulk: true, limit: Math.min(deps.connect.read.inbox, JUDGED_MAILS_PER_DAY) });
     const mails = (await source.summaries(ids))
-      .filter((m) => !m.fromMe && !blockedForReader(m) && !muted(proactive.mutes, { from: m.from, titles: [m.subject] }))
+      .filter((m) => !m.fromMe && !m.listed && !blockedForReader(m) && !muted(proactive.mutes, { from: m.from, titles: [m.subject] }))
       .map((m): WatchedMail => ({ id: m.id, from: m.from, subject: m.subject, snippet: m.snippet, date: m.date, skip: false, bulk: false, thread: m.threadKey, body: async () => (await source.message(m.id))?.body ?? '' }));
     if (mails.length === 0) return { found: [], deadlines: [] };
     const judged = await judgeMails(deps, { userId: connection.userId, mails, timeZone: o.timeZone, retry: o.retry });

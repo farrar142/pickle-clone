@@ -17,7 +17,7 @@ export const NAVER_ONLY_TEXT = '네이버 메일은 읽고 보내기만 돼요.'
 
 const shown = (a: MailAddress) => (a.name ? `"${a.name.replace(/["\\]/g, '')}" <${a.address}>` : a.address);
 
-const summaryOf = (m: MailMessage): MailSummary => ({ id: m.id, from: m.from, subject: m.subject, snippet: m.snippet, date: m.date, fromMe: m.fromMe, threadKey: m.threadKey, replyTo: m.replyTo });
+const summaryOf = (m: MailMessage): MailSummary => ({ id: m.id, from: m.from, subject: m.subject, snippet: m.snippet, date: m.date, fromMe: m.fromMe, threadKey: m.threadKey, replyTo: m.replyTo, listed: m.listed });
 
 export function naverSource(mail: NaverMail): MailSource {
   const read = new Map<string, MailMessage>();
@@ -34,6 +34,7 @@ export function naverSource(mail: NaverMail): MailSource {
       fromMe: box === 'sent',
       threadKey: m.messageId,
       replyTo: m.replyTo,
+      listed: m.listed,
       body: m.text,
     };
     read.set(id, found);
