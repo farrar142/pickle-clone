@@ -3,6 +3,8 @@ import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import Fastify from 'fastify';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { MemoryStore } from '@pickle/storage';
+import { localize } from '@pickle/protocol';
 import { adminActions, adminSessions, authFlows, authIdentities, authTickets, devices, invites, mfaSettings, passwordCredentials, reports, sessions, trustedDevices, users } from '@pickle/db';
 import { recordAdminAction } from '../src/admin/actions.js';
 import { moreList, shownOf } from '../src/admin/list.js';
@@ -13,6 +15,7 @@ import { html } from '../src/html.js';
 import { loadConfig } from '../src/config.js';
 import { MailService } from '../src/mail/service.js';
 import { MemoryMailSender } from '../src/mail/sender.js';
+import { runAccount } from '../src/password/account.js';
 import { newRecoveryCodes } from '../src/password/codes.js';
 import { cutSignIns, setPasswordHash } from '../src/password/cut.js';
 import { hashPassword } from '../src/password/passwords.js';
@@ -34,7 +37,7 @@ let passwordHash: string;
 
 beforeAll(async () => {
   for (const level of ['log', 'warn', 'error'] as const) vi.spyOn(console, level).mockImplementation(() => {});
-  h = await createHarness({ loginMethods: config.loginMethods, password: config.password, admins }, { mailSender: sender });
+  h = await createHarness({ loginMethods: config.loginMethods, password: config.password, accountDeletion: true, admins }, { mailSender: sender, deletionLedger: new MemoryStore() });
   off = await createHarness({ loginMethods: config.loginMethods, password: config.password }, { mailSender: sender });
   passwordHash = await hashPassword(PASSWORD);
 });
@@ -98,6 +101,7 @@ const codeTo = async (to: string) => {
   const mail = sender.sent.filter((m) => m.to === to).at(-1);
   return /확인 코드: (\d{4}) (\d{4})/.exec(mail!.text)!.slice(1).join('');
 };
+const lastMail = (to: string) => sender.sent.filter((m) => m.to === to).at(-1)!;
 const mailCount = async (to: string) => {
   await new Promise((r) => setImmediate(r));
   return sender.sent.filter((m) => m.to === to).length;
@@ -209,6 +213,8 @@ describe('비밀번호 로그인', () => {
     expect(await entered(browser)).toBe(false);
 
     const code = await codeTo(me.email);
+    expect(lastMail(me.email).text).toBe(`확인 코드: ${code.slice(0, 4)} ${code.slice(4)}\n\n10분 안에 관리자 화면에 넣어 주세요. 요청한 적이 없다면 이 메일은 무시해 주세요.`);
+    for (const locale of ['en', 'ja', 'zh-Hant', 'tr'] as const) expect(localize(locale, lastMail(me.email).text)).not.toMatch(/[가-힣]/);
     const done = await browser.post('/admin/login/code', { flow, code: `${code.slice(0, 4)} ${code.slice(4)}` });
     expect(done.headers.location).toBe('/admin/reports');
     expect(await entered(browser)).toBe(true);
@@ -302,6 +308,7 @@ describe('비밀번호 로그인', () => {
     const app = async (path: string, payload: object) => (await h.app.inject({ method: 'POST', url: `/v1/auth/password/${path}`, payload, remoteAddress: newIp() })).json() as { flowId: string; accessToken?: string; error?: { code: string } };
     const started = await app('login', { email: me.email, password: PASSWORD, device });
     const appCode = await codeTo(me.email);
+    expect(lastMail(me.email).text).toContain('10분 안에 앱에 넣어 주세요');
     h.clock.now += 61_000;
     const browser = new Browser();
     const { flow } = await toCode(browser, me.email);
@@ -491,6 +498,64 @@ describe('세션', () => {
       for (const rule of ["default-src 'none'", "img-src 'self'", "media-src 'self'", "script-src 'self'", "style-src 'self'", "frame-ancestors 'none'"]) expect(csp, url).toContain(rule);
       expect(res.body, url).not.toMatch(/<style| style=|<script(?![^>]* src=)/);
     }
+  });
+});
+
+describe('앱이 계정의 다른 로그인을 끊을 때', () => {
+  const NEXT = 'another-horse-battery';
+  const device = () => ({ id: randomUUID(), model: 'Pixel', appVersion: '1.0' });
+  const api = (method: 'POST' | 'DELETE', url: string, payload: object, headers: Record<string, string> = {}) =>
+    h.app.inject({ method, url, payload, headers, remoteAddress: newIp() });
+
+  /** 처음 쓰는 기기의 비밀번호 로그인(메일 코드까지). */
+  async function appSignIn(email: string) {
+    const dev = device();
+    const started = await api('POST', '/v1/auth/password/login', { email, password: PASSWORD, device: dev });
+    return (await api('POST', '/v1/auth/password/login/verify', { flowId: started.json().flowId, code: await codeTo(email), device: dev })).json() as { accessToken: string };
+  }
+
+  const paths: [string, (me: { id: string; email: string }) => Promise<void>][] = [
+    ['비밀번호 재설정', async (me) => {
+      const [recovery] = await newRecoveryCodes(h.t.db, me.id);
+      expect((await api('POST', '/v1/auth/password/reset/complete', { email: me.email, password: NEXT, recoveryCode: recovery, device: device() })).statusCode).toBe(200);
+    }],
+    ['앱 세션을 남기는 비밀번호 변경', async (me) => {
+      const session = await appSignIn(me.email);
+      expect((await api('POST', '/v1/auth/password/change', { currentPassword: PASSWORD, password: NEXT }, bearer(session))).statusCode).toBe(200);
+      expect((await h.app.inject({ method: 'GET', url: '/v1/me', headers: bearer(session) })).statusCode).toBe(200);
+    }],
+    ['서버 명령 `account logout`', async (me) => {
+      expect(await runAccount(['logout', me.id], { db: h.t.db, redis: h.redis, now: () => h.clock.now, print: () => {} })).toBe(0);
+    }],
+    ['계정 삭제 접수', async (me) => {
+      expect((await api('DELETE', '/v1/me', {}, bearer(await appSignIn(me.email)))).statusCode).toBe(202);
+    }],
+  ];
+
+  it.each(paths)('%s: 관리자 세션도 끊고 예전 쿠키로 열리지 않는다', async (_name, cut) => {
+    const me = await account();
+    const other = await account();
+    const browser = new Browser();
+    const bystander = new Browser();
+    await signInByPassword(browser, me.email);
+    await signInByPassword(bystander, other.email);
+    expect(await entered(browser)).toBe(true);
+    h.clock.now += 61_000;
+
+    await cut(me);
+    expect(await h.t.db.select().from(adminSessions).where(eq(adminSessions.userId, me.id))).toEqual([]);
+    expect(await entered(browser)).toBe(false);
+    expect(await entered(bystander)).toBe(true);
+  });
+
+  it('코드를 기다리던 관리자 로그인도 끊는다', async () => {
+    const me = await account();
+    const browser = new Browser();
+    const { flow } = await toCode(browser, me.email);
+    const code = await codeTo(me.email);
+    await h.t.db.transaction((tx) => cutSignIns(tx, me.id, new Date(h.clock.now)));
+    expect((await browser.post('/admin/login/code', { flow, code })).headers.location).toBe('/admin?error=failed');
+    expect(await entered(browser)).toBe(false);
   });
 });
 

@@ -10,7 +10,7 @@ import { html } from '../html.js';
 import { ApiError } from '../http.js';
 import { randomToken, s256, type Identity } from '../idp.js';
 import type { OidcProvider } from '../oidcConfig.js';
-import { AuthCodes, codeMail, mailIn, useRecoveryCode } from '../password/codes.js';
+import { adminCodeMail, AuthCodes, mailIn, useRecoveryCode } from '../password/codes.js';
 import { AuthLimits, clientKey } from '../password/limits.js';
 import { verifyPassword } from '../password/passwords.js';
 import { codeInvalid, emailOf, flowIdOf, mailUnavailable, text, UUID_RE } from '../password/request.js';
@@ -163,7 +163,7 @@ function registerAdminPassword(scope: FastifyInstance, ctx: AppContext): void {
       const wait = mail.healthy ? await limits.sendWait(email, clientKey(req.ip)) : null;
       const send = mail.healthy && wait === null && (await mail.reserve('device'));
       const { flowId, code } = await unchangedPassword(db, userId, passwordHash, (tx) => codes.create(tx, { purpose: 'admin', email, deviceId: browser, userId, send, replace: send }));
-      if (send) later(mailIn(localeOf(req.headers['accept-language']), codeMail(email, code)), { purpose: 'device', flowId, userId });
+      if (send) later(mailIn(localeOf(req.headers['accept-language']), adminCodeMail(email, code)), { purpose: 'device', flowId, userId });
       keepBrowser(reply, browser);
       return reply.redirect(`/admin/code?flow=${flowId}&mail=${send ? 1 : 0}`, 303);
     } catch (e) {

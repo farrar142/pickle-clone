@@ -91,6 +91,7 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['다시 로그인해 주세요.', 'Please sign in again.', 'もう一度ログインしてください。'],
   ['피클 확인 코드', 'Pickle verification code', 'Pickle 確認コード'],
   ['확인 코드: {0}\n\n10분 안에 앱에 넣어 주세요. 요청한 적이 없다면 이 메일은 무시해 주세요.', 'Verification code: {0}\n\nEnter it in the app within 10 minutes. If you didn’t request it, ignore this email.', '確認コード: {0}\n\n10分以内にアプリに入力してください。心当たりがない場合はこのメールを無視してください。'],
+  ['확인 코드: {0}\n\n10분 안에 관리자 화면에 넣어 주세요. 요청한 적이 없다면 이 메일은 무시해 주세요.', 'Verification code: {0}\n\nEnter it in the admin screen within 10 minutes. If you didn’t request it, ignore this email.', '確認コード: {0}\n\n10分以内に管理者画面に入力してください。心当たりがない場合はこのメールを無視してください。'],
   ['이미 계정이 있어요', 'You already have an account', 'すでにアカウントがあります'],
   ['이 주소로 가입하려는 요청이 있었어요. 이미 계정이 있으니 앱에서 로그인해 주세요. 비밀번호를 잊었다면 「비밀번호를 잊었어요」를 누르세요.\n\n요청한 적이 없다면 이 메일은 무시해 주세요.', 'There was a request to sign up with this address. You already have an account, so please sign in from the app. If you forgot your password, tap “Forgot password”.\n\nIf you didn’t request this, ignore this email.', 'このアドレスで登録しようとする操作がありました。すでにアカウントがあるのでアプリからログインしてください。パスワードを忘れた場合は「パスワードを忘れた」を押してください。\n\n心当たりがない場合はこのメールを無視してください。'],
   ['{0}\n\n직접 한 것이 아니라면 앱에서 비밀번호를 새로 정해 주세요.', '{0}\n\nIf this wasn’t you, set a new password in the app.', '{0}\n\nご自身の操作でない場合は、アプリでパスワードを設定し直してください。'],

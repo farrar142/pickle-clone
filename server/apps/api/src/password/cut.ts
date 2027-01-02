@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
-import { authCodes, authIdentities, authTickets, devices, mfaChallenges, passwordCredentials, pcPairings, pcs, phoneCalls, recoveryCodes, sessions, tasks, trustedDevices, users, vaultKeys, type Db, type DbExecutor } from '@pickle/db';
+import { adminSessions, authCodes, authIdentities, authTickets, devices, mfaChallenges, passwordCredentials, pcPairings, pcs, phoneCalls, recoveryCodes, sessions, tasks, trustedDevices, users, vaultKeys, type Db, type DbExecutor } from '@pickle/db';
 import { cancelRequested, cutLive, publishSessionCut } from '@pickle/events';
 import type { Redis } from 'ioredis';
 import { ApiError } from '../http.js';
@@ -22,6 +22,7 @@ export async function lockLiveSession(tx: DbExecutor, userId: string, sessionId:
 
 /**
  * 세션·푸시 토큰·믿는 기기·진행 중 로그인을 끊는다(명세 09 §5). `keepSessionId` 는 남긴다(로그인한 채 바꾸기).
+ * 관리자 세션은 남기지 않고 모두 끊는다(명세 24).
  * 커밋한 뒤 `announceSignInCut` 을 부른다.
  */
 export async function cutSignIns(tx: DbExecutor, userId: string, at: Date, keepSessionId?: string): Promise<string[]> {
@@ -34,6 +35,7 @@ export async function cutSignIns(tx: DbExecutor, userId: string, at: Date, keepS
     .returning({ id: sessions.id });
   await tx.update(devices).set({ fcmToken: null }).where(and(eq(devices.userId, userId), kept ? ne(devices.id, kept) : undefined));
   await tx.delete(trustedDevices).where(eq(trustedDevices.userId, userId));
+  await tx.delete(adminSessions).where(eq(adminSessions.userId, userId));
   const [identity] = await tx.select({ subject: authIdentities.subject }).from(authIdentities).where(and(eq(authIdentities.userId, userId), eq(authIdentities.provider, 'password'))).limit(1);
   await tx.delete(authCodes).where(identity ? or(eq(authCodes.userId, userId), eq(authCodes.email, identity.subject)) : eq(authCodes.userId, userId));
   await tx.delete(authTickets).where(eq(authTickets.userId, userId));
