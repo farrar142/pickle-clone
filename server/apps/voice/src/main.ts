@@ -17,6 +17,8 @@ import { createCallTurn } from './turn.js';
 import { loadSileroVad } from './vad.js';
 
 const CLEANUP_RETRY_MS = 5_000;
+/** 앱 통화의 자리를 정하지 않았을 때 한 에이전트가 함께 받는 수. */
+const VOICE_JOBS_MAX = 1000;
 const settings = loadCallSettings(process.env);
 if (settings.phoneInvalid.length > 0) console.warn(`[phone] 회선 값이 빠졌거나 틀려 전화를 끕니다: ${settings.phoneInvalid.join(', ')}`);
 console.log(JSON.stringify({ event: 'voice_start', enabled: settings.enabled }));
@@ -70,6 +72,7 @@ if (!settings.enabled) {
     turn: createCallTurn(base),
     subscriber,
     phrases: new PhraseCache(),
+    callMaxMs: settings.maxMinutes === null ? null : settings.maxMinutes * 60_000,
     ...(settings.devVoice
       ? {
           typed: async (callId: string, onText: (text: string) => void) => {
@@ -90,7 +93,8 @@ if (!settings.enabled) {
     connection: redis.duplicate(),
     prefix: DEFAULT_PREFIX,
     // 앱 통화의 자리와 실제 전화의 회선을 함께 받는다.
-    concurrency: settings.maxConcurrent + settings.phonePlan.lines,
+    // BullMQ 는 유한한 수만 받는다. 실제 자리는 게이트웨이와 LiveKit 이 막는다.
+    concurrency: Math.min(settings.maxConcurrent, VOICE_JOBS_MAX) + settings.phonePlan.lines,
     // 죽은 에이전트의 통화는 api 의 청소가 닫는다. 다시 들어가지 않는다.
     maxStalledCount: 0,
   });

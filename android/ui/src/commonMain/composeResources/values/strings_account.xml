@@ -2,7 +2,6 @@
     <string name="account_name">이름</string>
     <string name="account_pickle_id">피클 ID</string>
     <string name="account_pickle_id_hint">영문 소문자, 숫자, _ 3~20자</string>
-    <string name="account_pickle_id_warning">바꾸면 옛 ID·QR·링크는 쓸 수 없어요.</string>
     <string name="account_birth_date">생년월일</string>
     <string name="account_country">사용 국가</string>
     <string name="account_country_search">나라 찾기</string>

@@ -4,7 +4,6 @@
     <string name="mcp_user_unreachable">서버에 닿지 않아요</string>
     <string name="mcp_user_not_mcp">MCP 서버가 아니에요</string>
     <string name="mcp_user_auth_unsupported">지원하지 않는 로그인 방식이에요</string>
-    <string name="mcp_user_limit">서버는 5개까지 더할 수 있어요</string>
     <string name="mcp_user_tools_changed">도구가 바뀌었어요. 다시 확인해 주세요</string>
     <string name="mcp_user_auth_host">%1$s가 %2$s 로그인을 요청해요</string>
     <string name="mcp_user_code">로그인 코드</string>

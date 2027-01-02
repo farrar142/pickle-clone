@@ -319,7 +319,7 @@ SIP 업체의 음성 대역은 [네트워크 문서](https://koreaaitel.com/docs
 | `PHONE_NUMBER_HASH_KEY` | `openssl rand -hex 32`. 바꾸면 차단 목록이 맞지 않는다 |
 | `PHONE_MONTHLY_MINUTES` · `PHONE_PER_DAY` | 비우면 월 50분, 사용자 하루 3통 |
 | `PHONE_PLAN_NAME` | 업체 요금제 이름 |
-| `PHONE_MAX_CONCURRENT` | 비우면 2(체험 요금제). 유료 개인 요금제는 5. 음성 게이트웨이의 `VOICE_MAX_SESSIONS` 를 `CALLS_MAX_CONCURRENT` 와의 합 이상으로 올린다 |
+| `PHONE_MAX_CONCURRENT` | 비우면 2(체험 요금제). 유료 개인 요금제는 5. 음성 게이트웨이의 `VOICE_MAX_SESSIONS` 를 앱 통화 자리(`CALLS_MAX_CONCURRENT`, 비우면 막지 않음)와의 합 이상으로 올린다 |
 | `PHONE_BILLING_ANCHOR` | 업체 구독 시작 시각(예: `2027-01-05T14:00:00+09:00`). 비우면 매월 1일 |
 
 #### 방화벽

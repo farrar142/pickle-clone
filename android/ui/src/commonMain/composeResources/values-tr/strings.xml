@@ -222,6 +222,7 @@
     <string name="invite_link_title">Davet bağlantısı</string>
     <string name="invite_link_remaining">Kalan davet: %1$d</string>
     <string name="invite_link_until">%1$s tarihine kadar</string>
+    <string name="invite_link_no_expiry">Son kullanma tarihi yok</string>
     <string name="invite_link_revoke">Vazgeç</string>
     <string name="invite_link_limit">Daha fazla davet bağlantısı oluşturamazsın</string>
     <string name="invite_link_failed">Davet bağlantısı oluşturulamadı</string>
@@ -230,8 +231,6 @@
     <string name="qr_unavailable">QR tarayıcı kullanılamıyor</string>
     <string name="contact_their_id">Karşı tarafın ID'si</string>
     <string name="contact_id_failed">ID yüklenemedi</string>
-    <string name="contact_rotate">Yeni ID al</string>
-    <string name="contact_rotate_warning">Mevcut ID'n, QR kodun ve bağlantın artık çalışmayacak. Bu geri alınamaz.</string>
     <string name="contact_not_found">Böyle bir ID yok</string>
     <string name="contact_self">Bu senin kendi ID'n</string>
     <string name="contact_lookup_failed">Kontrol edilemedi</string>
@@ -525,7 +524,6 @@
     <string name="contact_alerts">Bildirimler</string>
     <string name="contact_pickle">Pickle</string>
     <string name="contact_person">Kişi</string>
-    <string name="contact_rotate_title">Yeni ID alınsın mı?</string>
     <string name="contact_unsaved_title">Kaydetmeden çıkılsın mı?</string>
     <string name="contact_delete_title">%1$s silinsin mi?</string>
     <string name="contact_block_title">%1$s engellensin mi?</string>
@@ -839,7 +837,6 @@
     <string name="pc_outcome_unknown">Sonuç doğrulanamadı</string>
     <string name="pc_exit_code">Çıkış kodu %1$d</string>
     <string name="pc_disconnect_failed">Kesilemedi. Tekrar dene</string>
-    <string name="my_section_upcoming">Hazırlanıyor</string>
     <string name="notifications_task_done">Görev bitti</string>
     <string name="notifications_progress">Görev ilerlemesi</string>
     <string name="notifications_device_off">Bu cihazda kapalı</string>
@@ -852,6 +849,7 @@
     <string name="notifications_hide_content">Bildirim içeriğini gizle</string>
     <string name="devices_current">Bu cihaz</string>
     <string name="devices_unknown">Bilinmeyen cihaz</string>
+    <string name="my_app_version">Uygulama sürümü: %1$s (%2$s)</string>
     <string name="devices_app_version">Uygulama %1$s</string>
     <string name="devices_last_seen">Son görülme %1$s</string>
     <string name="devices_in_use">Şu an kullanılıyor</string>

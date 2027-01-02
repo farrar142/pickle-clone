@@ -3,7 +3,7 @@ import type { CallEndReason } from '@pickle/protocol';
 import { Conversation, PHRASES, TIMING, type ConversationIo, type TurnRequest } from '../src/conversation.js';
 import { loudness, ManualClock, quiet, settle, tone } from './voiceHelpers.js';
 
-function setup() {
+function setup(maxMs: number | null = null) {
   const clock = new ManualClock();
   /** 받아쓰기 결과. null 은 게이트웨이의 「말이 아니어서 버림」. */
   const heard: Array<string | null> = [];
@@ -25,6 +25,7 @@ function setup() {
   };
   const io: ConversationIo = {
     clock,
+    maxMs,
     detect: loudness,
     transcribe: async () => {
       const next = heard.shift();
@@ -245,13 +246,21 @@ describe('통화의 듣고 말하기', () => {
     expect(c.ended).toEqual([['silence']]);
   });
 
-  it('29분에 알리고 30분에 끊는다', async () => {
+  it('상한이 있으면 1분 전에 알리고 상한에 끊는다', async () => {
+    const c = setup(30 * 60_000);
+    c.conversation.start();
+    await c.clock.advance(29 * 60_000);
+    expect(c.spoken).toEqual([PHRASES.warn]);
+    await c.clock.advance(60_000);
+    expect(c.ended).toEqual([['max_length']]);
+  });
+
+  it('상한이 없으면 길이로 끊지 않는다', async () => {
     const c = setup();
     c.conversation.start();
-    await c.clock.advance(TIMING.warnMs);
-    expect(c.spoken).toEqual([PHRASES.warn]);
-    await c.clock.advance(TIMING.maxMs - TIMING.warnMs);
-    expect(c.ended).toEqual([['max_length']]);
+    await c.clock.advance(5 * 60 * 60_000);
+    expect(c.spoken).toEqual([]);
+    expect(c.ended).toEqual([]);
   });
 
   it('연습 전화를 건 답은 들려준 말 대신 고정 문구만 남긴다', async () => {

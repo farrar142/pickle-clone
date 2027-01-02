@@ -10,7 +10,8 @@ import { ApiError, sendError } from '../http.js';
 import { sendUserMessage } from '../userMessage.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const REFRESHES_PER_DAY = 3;
+/** 새로 고침을 막지 않을 때 알리는 남은 수. 앱은 0 인지만 본다. */
+const REFRESHES_UNLIMITED = 2_147_483_647;
 /** 앱의 되돌리기는 5초다. 오가는 시간을 더해 받는다. */
 const RESTORE_WINDOW_MS = 60_000;
 /** 「제안」을 새로 만들지 못한 날에 앞선 것을 보이는 기한. */
@@ -90,7 +91,7 @@ export function registerExploreRoutes(app: FastifyInstance, ctx: AppContext): vo
       cards: rows.map(wire),
       categoryCards: sorted.map(wire),
       pending: (await redis.exists(explorePendingKey(userId))) === 1,
-      refreshesLeft: Math.max(REFRESHES_PER_DAY - used, 0),
+      refreshesLeft: ctx.config.exploreRefreshesPerDay === null ? REFRESHES_UNLIMITED : Math.max(ctx.config.exploreRefreshesPerDay - used, 0),
     };
   };
 
@@ -115,7 +116,8 @@ export function registerExploreRoutes(app: FastifyInstance, ctx: AppContext): vo
     const count = await redis.incr(key);
     if (count === 1) await redis.expire(key, 2 * 86_400);
     // 넘으면 새로 만들지 않고 지금 것을 준다.
-    if (count <= REFRESHES_PER_DAY) {
+    const perDay = ctx.config.exploreRefreshesPerDay;
+    if (perDay === null || count <= perDay) {
       await redis.set(exploreDailyKey(userId, day), '1', 'EX', 2 * 86_400);
       await requestSuggestions(userId);
     }

@@ -178,7 +178,6 @@ interface ContactTalks {
 /** 연락처·차단·말하지 않는 것·피클이 아는 것. 화면은 이 자리만 본다. */
 interface ContactsService {
     suspend fun myId(): ApiResult<String>
-    suspend fun rotateId(): ApiResult<String>
     suspend fun createInviteLink(): ApiResult<CreatedInviteLink>
     suspend fun inviteLinks(): ApiResult<InviteLinks>
     suspend fun revokeInviteLink(id: String): ApiResult<Unit>
@@ -242,7 +241,6 @@ class ContactsApi(
 
     override suspend fun myId() = get("v1/contact-id") { decode(ContactIdResponse.serializer(), it).contactId }
 
-    override suspend fun rotateId() = call("POST", "v1/contact-id/rotate", JsonObject(emptyMap())) { decode(ContactIdResponse.serializer(), it).contactId }
 
     override suspend fun createInviteLink() =
         call("POST", "v1/invite-links", JsonObject(emptyMap())) { decode(CreatedInviteLink.serializer(), it) }

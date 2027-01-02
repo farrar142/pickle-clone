@@ -2,7 +2,6 @@
     <string name="account_name">Ad</string>
     <string name="account_pickle_id">Pickle ID</string>
     <string name="account_pickle_id_hint">3-20 küçük harf, rakam veya _</string>
-    <string name="account_pickle_id_warning">Değiştirince eski ID, QR ve bağlantı kullanılamaz.</string>
     <string name="account_birth_date">Doğum tarihi</string>
     <string name="account_country">Kullanım ülkesi</string>
     <string name="account_country_search">Ülke ara</string>

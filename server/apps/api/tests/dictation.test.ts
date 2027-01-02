@@ -99,17 +99,17 @@ describe('받아쓰기 방식', () => {
 
     gateway.maxSessions = 4;
     gateway.sessions = 4;
-    expect(await session(s)).toEqual({ mode: 'device', maxSeconds: 60 });
+    expect(await session(s)).toEqual({ mode: 'device', maxSeconds: 600 });
 
     down = true;
-    expect(await session(s)).toEqual({ mode: 'device', maxSeconds: 60 });
+    expect(await session(s)).toEqual({ mode: 'device', maxSeconds: 600 });
 
     // 하루 사용량이 소진이면 게이트웨이가 되어도 기기 방식이다.
     down = false;
     gateway.sessions = undefined;
     const userId = (await h.app.inject({ method: 'GET', url: '/v1/me', headers: bearer(s) })).json().user.id as string;
     await chargeUsage(h.t.db, h.redis, userId, usageSettings().dailyUnits, new Date(h.clock.now));
-    expect(await session(s)).toEqual({ mode: 'device', maxSeconds: 60 });
+    expect(await session(s)).toEqual({ mode: 'device', maxSeconds: 600 });
   });
 
   it('게이트웨이 설정이 없으면 기기 방식이고 글로 바꾸지 않는다', async () => {
@@ -117,7 +117,7 @@ describe('받아쓰기 방식', () => {
     try {
       const s = await newSession(bare);
       const r = await bare.app.inject({ method: 'POST', url: '/v1/dictation/session', headers: bearer(s), payload: {} });
-      expect(r.json()).toEqual({ mode: 'device', maxSeconds: 60 });
+      expect(r.json()).toEqual({ mode: 'device', maxSeconds: 600 });
       const t = await bare.app.inject({
         method: 'POST',
         url: '/v1/dictation',
@@ -141,7 +141,7 @@ describe('이어 올리는 받아쓰기', () => {
   it('새 게이트웨이면 길고 이어 올리는 방식을 알린다', async () => {
     const s = await newSession(h);
     gateway.dictationStream = true;
-    expect(await session(s)).toEqual({ mode: 'server', maxSeconds: 300, loading: false, stream: true });
+    expect(await session(s)).toEqual({ mode: 'server', maxSeconds: 600, loading: false, stream: true });
   });
 
   it('올리는 동안 중간 글을, 끝에 확정한 글을 주고 아무것도 남기지 않는다', async () => {
@@ -197,11 +197,11 @@ describe('PCM → 글', () => {
     expect(logged.mock.calls).toEqual([['dictation failed', 'Error']]);
   });
 
-  it('빈 본문·홀수 바이트는 400, 300초를 넘으면 413', async () => {
+  it('빈 본문·홀수 바이트는 400, 600초를 넘으면 413', async () => {
     const s = await newSession(h);
     expect((await transcribe(s, Buffer.alloc(0))).statusCode).toBe(400);
     expect((await transcribe(s, Buffer.alloc(3))).statusCode).toBe(400);
-    expect((await transcribe(s, Buffer.alloc(300 * 32_000 + 64 * 1024 + 2))).statusCode).toBe(413);
+    expect((await transcribe(s, Buffer.alloc(600 * 32_000 + 64 * 1024 + 2))).statusCode).toBe(413);
     expect(stt.opened).toEqual([]);
   });
 
@@ -209,7 +209,7 @@ describe('PCM → 글', () => {
     const s = await newSession(h);
     for (let i = 0; i < 6; i++) expect((await transcribe(s)).statusCode).toBe(200);
     expect((await transcribe(s)).statusCode).toBe(429);
-    expect(await session(s)).toEqual({ mode: 'device', maxSeconds: 60 });
+    expect(await session(s)).toEqual({ mode: 'device', maxSeconds: 600 });
     h.clock.now += 60_000;
     expect((await transcribe(s)).statusCode).toBe(200);
   });

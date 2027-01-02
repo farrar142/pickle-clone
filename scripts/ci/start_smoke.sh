@@ -67,6 +67,8 @@ API_BIND_PORT=28420
 ENV
 # 직접 조작·통화의 값은 start.sh 가 만든다. 러너의 브라우저가 여는 live 주소만 검사용 포트를 붙여 적는다.
 [ "$part" != media ] || echo "LIVE_PUBLIC_URL=https://live.$domain:$https" >>.env
+# 넘겨받기 검사는 조작하면 남은 시간이 늘어나는지 본다. 값이 없으면 처음부터 컨테이너 최대 나이까지라 늘 것이 없다.
+[ "$part" != media ] || printf 'TAKEOVER_HOLD_SECONDS=180\nTAKEOVER_DRIVE_SECONDS=180\n' >>.env
 expect=""
 # 메일을 받아 볼 메일함은 compose 의 profile mail 이다.
 profiles=mail

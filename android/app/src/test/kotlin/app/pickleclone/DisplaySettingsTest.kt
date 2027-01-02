@@ -23,6 +23,7 @@ import app.pickleclone.ui.ChatHomeScreen
 import app.pickleclone.ui.Display
 import app.pickleclone.ui.DisplayStore
 import app.pickleclone.ui.DisplayTheme
+import app.pickleclone.ui.AppVersion
 import app.pickleclone.ui.LocalAppVersion
 import app.pickleclone.ui.ThemeChoice
 import org.junit.Assert.assertEquals
@@ -54,7 +55,7 @@ class DisplaySettingsTest {
 
     private fun open(display: Display) {
         rule.setContent {
-            CompositionLocalProvider(LocalAppVersion provides "1") {
+            CompositionLocalProvider(LocalAppVersion provides AppVersion("1", "1")) {
                 DisplayTheme(display) {
                     bubble = PickleTheme.colors.bubbleMine
                     background = MaterialTheme.colorScheme.background
