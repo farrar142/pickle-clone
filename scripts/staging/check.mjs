@@ -3,6 +3,7 @@
 import { DEV_ORDER_ITEM_LABEL, DEV_SHOP_CARD, DEV_SHOP_PASSWORD, DEV_SHOP_TOTP_SECRET, totpCode } from '../../server/apps/api/dist/dev/devShopFixtures.js';
 import { DEV_IMAP_ACCOUNT } from '../../server/apps/api/dist/dev/devImap.js';
 import { LIMIT_NOTICES } from '../../server/packages/core/dist/peer/turn.js';
+import { adminCheck, adminEnabled } from './admin.mjs';
 import { attachCheck } from './attach.mjs';
 import { automations } from './automations.mjs';
 import { disposeRtc, voiceCall } from './call.mjs';
@@ -50,6 +51,8 @@ const DEADLINE_SECONDS = Number(env.STAGING_DEADLINE_SECONDS || 300);
 const LEAKS_SECONDS = Math.min(25, DEADLINE_SECONDS / 2);
 // 19·20·21 은 따로 돌리면 25~42초다. 함께 돌아 작업 칸을 나누는 몫으로 두 배를 둔다.
 const AFTER_AUTOMATIONS_SECONDS = 90;
+// 26 은 서버 전체의 한도를 바꿔 다른 항목이 모두 끝난 뒤에 혼자 돈다. 통화 반영을 기다리는 1분 둘이 들어 있다.
+const ADMIN_SECONDS = 180;
 let signal = AbortSignal.timeout((DEADLINE_SECONDS - LEAKS_SECONDS) * 1000);
 const run = Date.now().toString(36);
 
@@ -436,7 +439,8 @@ const users = usersFor({ wants, live: LIVE, fps: FPS });
 const isNew = (name) => needsInvite({ api: API, sub: `${PREFIX}-${name}`, signal });
 // 로그인 시작은 IP 당 10분에 60번이다. 첫 사용자가 이미 있으면 처음이 아니라 나머지를 묻지 않는다.
 firstRun = users.length > 0 && (await isNew(users[0]));
-const extra = !FPS && wants(18) ? 1 : 0; // 계정 삭제 항목의 남는 계정
+// 계정 삭제 항목의 남는 계정과, 관리자가 켜진 서버의 관리자 항목이 실행마다 만드는 계정.
+const extra = FPS ? 0 : (wants(18) ? 1 : 0) + (wants(26) && (await adminEnabled({ api: API, signal })) ? 1 : 0);
 // 사용자마다 로그인을 시작해 세면 그 한도를 써 버려 다음 실행이 429 로 막힌다. 처음 실행이면 모두 새 사용자로 센다.
 if (firstRun && invites.length < users.length + extra) {
   console.log(`안 됨: 초대 코드가 ${users.length + extra}개 필요한데 ${invites.length}개다(STAGING_INVITES)`);
@@ -471,7 +475,6 @@ async function voice() {
   const shared = () => (caller ??= client('call'));
   await item('11. 통화: say·소리 파일', async () => voiceCall({ client: await shared(), signal }));
   await item('12. 전화: 부탁·카드·승인·통화·결과·기록', async () => phoneCheck({ client: await shared(), signal, run }));
-  await disposeRtc();
 }
 
 const started = Date.now();
@@ -524,6 +527,11 @@ await Promise.all(
 );
 if (!LIVE && wants(7)) console.log('건너뜀 7. 직접 조작 (STAGING_LIVE_URL 없음)');
 if (!MAIL && !FPS && wants(16)) console.log('건너뜀 16. 이메일 가입·로그인 (STAGING_MAIL_URL 없음)');
+if (!FPS) {
+  const alone = AbortSignal.timeout(ADMIN_SECONDS * 1000);
+  await item('26. 관리자 화면: 로그인·신고·사용자·승인·번호 차단·한도·로그아웃', () => adminCheck({ api: API, signal: alone, prefix: PREFIX, run, invites }), alone);
+}
+await disposeRtc();
 signal = AbortSignal.timeout(LEAKS_SECONDS * 1000);
 for (const c of clients) c.extend(signal);
 await item('6. 비밀 값이 채팅·작업 기록·접근 기록에 없다', leaks);

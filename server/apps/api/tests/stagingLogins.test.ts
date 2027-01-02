@@ -1,4 +1,5 @@
 // `scripts/staging/check.mjs` 의 로그인 시작 횟수: 처음 실행도 되풀이 실행도 IP 당 10분 한도(60) 아래 45번 안이다.
+// 26번(관리자 화면)이 항목 안에서 더 하는 7번(시험 계정 셋의 가입과 삭제, 관리자 로그인)은 여기서 세지 않는다. 더해도 60 아래다.
 import { randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
