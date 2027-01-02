@@ -2,7 +2,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { cards, messages, mcpClients, mcpConnections, mcpDeviceFlows, mcpFlows, mcpUserServers, pendingActions, vaultItems, vaultKeys } from '@pickle/db';
+import { cards, messages, mcpClients, mcpConnections, mcpDeviceFlows, mcpFlows, mcpUserServers, pendingActions, tasks, vaultItems, vaultKeys } from '@pickle/db';
 import type { ChatToolContext, FeatureDeps } from '@pickle/core/base/feature.js';
 import { historyOf } from '@pickle/core/chat/turn.js';
 import { newUserServerId, spokenAddress, userServerName } from '@pickle/core/mcp/userServers.js';
@@ -27,8 +27,8 @@ let oauth: DevMcp;
 const secrets = new FakeSecretVault();
 const jobs: ConnectJob[] = [];
 const logged: string[] = [];
-const env = { MCP_USER_ALLOW_HOSTS: '127.0.0.1', MCP_ALLOW_HOSTS: 'localhost' };
-const saved = Object.fromEntries(['MCP_SERVERS_FILE', 'MCP_ALLOW_HOSTS', 'MCP_USER_ALLOW_HOSTS'].map((k) => [k, process.env[k]]));
+const env = { MCP_USER_ALLOW_HOSTS: '127.0.0.1', MCP_ALLOW_HOSTS: 'localhost', LAUNCHER_URL: 'http://launcher.invalid' };
+const saved = Object.fromEntries(['MCP_SERVERS_FILE', 'MCP_ALLOW_HOSTS', 'MCP_USER_ALLOW_HOSTS', 'LAUNCHER_URL'].map((k) => [k, process.env[k]]));
 
 beforeAll(async () => {
   for (const level of ['log', 'warn', 'error'] as const) vi.spyOn(console, level).mockImplementation((...args) => void logged.push(JSON.stringify(args)));
@@ -68,7 +68,7 @@ const deps = (): FeatureDeps =>
     redis: h.redis,
     vault: secrets,
     now: () => new Date(h.clock.now),
-    queues: { computerQueue: {}, connect: { add: async (_n: string, data: ConnectJob) => void jobs.push(data) } },
+    queues: { computerQueue: { enqueue: async (taskId: string) => void h.runs.push(taskId) }, connect: { add: async (_n: string, data: ConnectJob) => void jobs.push(data) } },
   }) as never;
 const tools = async (s: Session, userText: string, over: Partial<ChatToolContext> = {}) => (await feature.chatTools!(deps(), { userId: s.user.id, messageId: '00000000-0000-0000-0000-000000000000', userText, ...over }))!;
 const runJob = (job: ConnectJob) => feature.connectJobs![job.kind]!(deps(), job as never);
@@ -323,6 +323,51 @@ describe('OAuth 와 토큰', () => {
     expect((await press(s, actionId, { token: 'dev-mcp-token' })).json()).toMatchObject({ kind: 'connected' });
     expect((await servers(s))[0]).toMatchObject({ auth: 'token', status: 'connected' });
     expect(logged.join()).not.toContain('dev-mcp-token');
+  });
+});
+
+describe('로그인 화면을 서버 브라우저로 지난다', () => {
+  const challenge = () => createHash('sha256').update(randomBytes(32)).digest('base64url');
+  const connectTasks = (s: Session) => h.t.db.select().from(tasks).where(eq(tasks.userId, s.user.id));
+
+  it('browser 를 보내지 않는 옛 앱은 oauth 응답을 받고, 보내면 연결 작업 하나로 잇는다', async () => {
+    const s = await newUser();
+    expect((await call(s, 'GET', '/v1/features')).json()).toMatchObject({ mcpServerBrowser: true });
+    const actionId = await card(s, `${oauth.url}/mcp`);
+    expect((await press(s, actionId, { appChallenge: challenge() })).json()).toMatchObject({ kind: 'oauth' });
+    const res = (await press(s, actionId, { appChallenge: challenge(), browser: 'server' })).json<McpUserConnectResponse>();
+    if (res.kind !== 'task') throw new Error(res.kind);
+    expect(await connectTasks(s)).toMatchObject([{ id: res.taskId, mcpServerId: res.serverId, status: 'queued' }]);
+    expect(h.runs).toContain(res.taskId);
+    expect((await press(s, actionId, { appChallenge: challenge(), browser: 'server' })).json()).toEqual(res);
+    expect(await connectTasks(s)).toHaveLength(1);
+
+    // 작업에 묶인 흐름은 휴대폰 브라우저의 콜백이 받지 않는다.
+    const state = randomUUID();
+    await h.t.db.insert(mcpFlows).values({ state, userId: s.user.id, taskId: res.taskId, serverId: res.serverId, issuer: oauth.url, codeVerifier: 'v', expiresAt: new Date(h.clock.now + 60_000) });
+    const back = await h.app.inject({ method: 'GET', url: `/v1/mcp/callback?state=${state}&code=stolen` });
+    expect(back.headers.location).toContain('error=mcp_state_expired');
+    const [flow] = await h.t.db.select().from(mcpFlows).where(eq(mcpFlows.state, state));
+    expect(flow).toMatchObject({ code: null, ticket: null });
+  });
+
+  it('말한 주소가 OAuth 서버면 서버 브라우저를 쓸 수 있는 차례는 카드 없이 연결 작업으로 잇는다', async () => {
+    const say = async (s: Session, over: Partial<ChatToolContext>) => {
+      const chat = await tools(s, `${oauth.url}/mcp 연결해 줘`, over);
+      await chat.run([{ id: 'a', name: ADD_MCP_SERVER, input: { url: `${oauth.url}/mcp` } }]);
+      return h.t.db.select().from(pendingActions).where(and(eq(pendingActions.userId, s.user.id), eq(pendingActions.kind, 'mcp_add'), eq(pendingActions.state, 'open')));
+    };
+    const s = await newUser();
+    expect(await say(s, { browser: 'server' })).toEqual([]);
+    expect(await connectTasks(s)).toHaveLength(1);
+
+    const old = await newUser();
+    expect(await say(old, {})).toHaveLength(1);
+    expect(await connectTasks(old)).toEqual([]);
+
+    const noComputer = await newUser();
+    expect(await say(noComputer, { browser: 'server', noComputer: true })).toHaveLength(1);
+    expect(await connectTasks(noComputer)).toEqual([]);
   });
 });
 

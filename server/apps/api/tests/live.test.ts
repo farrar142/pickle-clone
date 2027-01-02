@@ -131,6 +131,17 @@ describe('live-view', () => {
     expect((await call(other, 'POST', url)).statusCode).toBe(404);
   });
 
+  it('MCP 연결 작업은 컴퓨터가 열려 있어도 보기만 되고 직접 조작은 뜻을 남기지 않는다', async () => {
+    const s = await newSession(h);
+    const [task] = await h.t.db.insert(tasks).values({ userId: s.user.id, title: '연결', status: 'running', mcpServerId: 'u-1' }).returning({ id: tasks.id });
+    const id = task!.id;
+    await h.redis.set(liveLeaseKey(id), '1', 'EX', 60);
+    expect((await call(s, 'POST', `/v1/tasks/${id}/takeover`)).json()).toEqual({ asked: false, requestId: null });
+    expect(await h.redis.exists(liveAskKey(id))).toBe(0);
+    await h.redis.set(liveConnKey(id), JSON.stringify(FAKE_LIVE_CONNECTION), 'EX', 60);
+    expect((await call(s, 'GET', `/v1/tasks/${id}/live-view`)).json()).toMatchObject({ status: 'ready', takeover: false });
+  });
+
   it('보기 세션이 열리면 worker 에게 알린다', async () => {
     const s = await newSession(h);
     const [task] = await h.t.db.insert(tasks).values({ userId: s.user.id, title: '예약', status: 'running' }).returning({ id: tasks.id });

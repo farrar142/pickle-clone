@@ -45,6 +45,8 @@ export interface Harness {
   clock: { now: number };
   /** 세팅 큐에 들어간 사용자 id 들 */
   setups: string[];
+  /** `computer` 큐에 넣은 새 작업 id. */
+  runs: string[];
   /** `computer` 큐에 넣은 재개 job. */
   resumes: Array<{ taskId: string; requestId: string }>;
   redis: Redis;
@@ -62,6 +64,7 @@ export interface Harness {
  */
 export async function createHarness(over: Partial<Config> = {}, deps: Partial<AppDeps> = {}): Promise<Harness> {
   const setups: string[] = [];
+  const runs: string[] = [];
   const resumes: Harness['resumes'] = [];
   const t = await createTestDb();
   const redis = new Redis(testConfig().redisUrl, { maxRetriesPerRequest: null });
@@ -78,7 +81,7 @@ export async function createHarness(over: Partial<Config> = {}, deps: Partial<Ap
   const clock = { now: Date.parse('2026-12-21T00:00:00Z') };
   const config = testConfig({ oidc: oidcAt(idp.url), pcEnabled: false, ...over });
   const app = buildApp({ ...deps, db: t.db, config, now: () => clock.now, redis, store, setupQueue: { enqueue: async (id) => void setups.push(id) },
-    computerQueue: { enqueueResume: async (taskId, _userId, requestId) => void resumes.push({ taskId, requestId }) },
+    computerQueue: { enqueue: async (taskId) => void runs.push(taskId), enqueueResume: async (taskId, _userId, requestId) => void resumes.push({ taskId, requestId }) },
     chatQueue: {
       enqueueTurn: async (userId, messageId) => pushJob({ kind: 'turn', userId, messageId }),
       enqueueChoiceConfirm: async (userId, messageId, choiceId) => pushJob({ kind: 'choice', userId, messageId, choiceId }),
@@ -92,6 +95,7 @@ export async function createHarness(over: Partial<Config> = {}, deps: Partial<Ap
     config,
     clock,
     setups,
+    runs,
     resumes,
     redis,
     store,

@@ -26,7 +26,7 @@ export async function mcpLoginTask(settings: McpSettings, fetch: McpFetch, deps:
   return {
     name: row.name,
     redirectUri: d.redirectUri,
-    deny: (url) => internalAddress(url, { allowHosts: settings.user.allowHosts }),
+    deny: (url) => internalAddress(url, settings.user),
     start: () => startTaskFlow(d, flow),
     async finish(caught) {
       const done = await finishTaskFlow(d, { ...flow, ...caught });

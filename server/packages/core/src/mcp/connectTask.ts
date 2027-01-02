@@ -3,12 +3,12 @@
 import { randomBytes } from 'node:crypto';
 import { and, eq, gt, inArray } from 'drizzle-orm';
 import { mcpFlows, mcpUserServers, tasks, type DbExecutor } from '@pickle/db';
-import { ACTIVE_STATUSES, userLocale } from '@pickle/events';
+import { ACTIVE_STATUSES, createTaskCard, userLocale, type TaskCardState } from '@pickle/events';
 import { localize } from '@pickle/protocol';
 import { VaultError, type VaultRecord } from '@pickle/vault';
 import { launcherUrlOf } from '../base/config.js';
-import { NODE_FLOW } from '../connect/node.js';
-import { openRunTask, type RunTaskDeps } from '../schedule/taskRun.js';
+import type { FeatureDeps } from '../base/feature.js';
+import { NODE_FLOW } from '../base/nodeFlow.js';
 import { keepMcp, McpAttachError, releaseMcp, type McpAttachDeps } from './attach.js';
 import { saveConnection } from './connection.js';
 import { checkAddress, McpBlocked } from './fetch.js';
@@ -38,6 +38,9 @@ export const connectTitle = (name: string): string => `${name} 연결`;
 /** 연결 작업의 모델에게 넘기는 첫 말. 주소는 싣지 않는다. */
 export const connectInstruction = (name: string): string => `${name} 연결을 위해 로그인해 줘. 로그인 화면은 이미 열려 있어.`;
 
+/** 작업 카드를 띄우고 `computer` 큐에 넣는 데 드는 것. */
+export type ConnectTaskDeps = Pick<FeatureDeps, 'db' | 'redis'> & { queues: { computerQueue?: Pick<NonNullable<FeatureDeps['queues']['computerQueue']>, 'enqueue'> } };
+
 const activeTask = (userId: string, serverId: string) => and(eq(tasks.userId, userId), eq(tasks.mcpServerId, serverId), inArray(tasks.status, [...ACTIVE_STATUSES]));
 
 /** 이 서버의 끝나지 않은 연결 작업. 같은 서버의 연결 작업은 하나다. */
@@ -47,7 +50,7 @@ export async function activeConnectTask(db: DbExecutor, userId: string, serverId
 }
 
 /** 연결 작업을 만들고 `computer` 큐에 넣는다. 끝나지 않은 작업이 있으면 그것이다. 서버를 그사이 지웠으면 null. */
-export async function openConnectTask(deps: RunTaskDeps, o: { userId: string; serverId: string }): Promise<string | null> {
+export async function openConnectTask(deps: ConnectTaskDeps, o: { userId: string; serverId: string }): Promise<string | null> {
   const made = await deps.db.transaction(async (tx) => {
     // 서버 행을 잠가 같은 서버의 작업이 둘 생기지 않게 한다.
     const [row] = await tx.select().from(mcpUserServers).where(and(eq(mcpUserServers.userId, o.userId), eq(mcpUserServers.id, o.serverId))).for('update');
@@ -63,8 +66,12 @@ export async function openConnectTask(deps: RunTaskDeps, o: { userId: string; se
     return { taskId: task!.id, title, queued: true };
   });
   if (!made) return null;
-  // 카드를 만들기 전에 끊긴 작업은 여기서 마저 잇는다.
-  if (made.queued) await openRunTask(deps, { userId: o.userId, taskId: made.taskId, title: made.title });
+  // 카드를 만들기 전에 끊긴 작업은 여기서 마저 잇는다. 카드도 큐도 여러 번 불러도 하나다.
+  if (made.queued) {
+    const state: TaskCardState = { title: made.title, status: 'queued', currentLabel: null, startedAt: null, finishedAt: null, steps: [] };
+    await createTaskCard(deps.db, deps.redis, { userId: o.userId, taskId: made.taskId, state });
+    await deps.queues.computerQueue!.enqueue(made.taskId, o.userId);
+  }
   return made.taskId;
 }
 
@@ -135,7 +142,7 @@ export async function startTaskFlow(d: McpAttachDeps, t: McpTaskFlow): Promise<{
   const state = begun?.state ?? randomBytes(32).toString('base64url');
   const made = begun ? { url: begun.url, codeVerifier: NODE_FLOW } : await authorizationUrl({ ...oauth, redirectUri: d.redirectUri, state });
   const url = browserUrl(server, made.url, d.settings.user.allowHosts);
-  await checkAddress(url, { allowHosts: d.settings.user.allowHosts }).catch((e: unknown) => {
+  await checkAddress(url, d.settings.user).catch((e: unknown) => {
     throw e instanceof McpBlocked ? new McpUserError('mcp_address_blocked') : e;
   });
   await d.db.transaction(async (tx) => {
