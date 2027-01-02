@@ -48,6 +48,8 @@
     <string name="link_warning">This address may lead somewhere other than it looks. Check the real address.</string>
     <string name="link_blocked_title">Can’t open this link</string>
     <string name="link_blocked_body">This kind of link can’t be opened here.</string>
+    <string name="link_build_staging">This link is for the Pickle staging build (testing).</string>
+    <string name="link_build_production">This link is for the production version of Pickle.</string>
     <string name="link_call_title">Open the phone app?</string>
     <string name="link_call">Open phone</string>
     <string name="link_sms_title">Send a text message?</string>

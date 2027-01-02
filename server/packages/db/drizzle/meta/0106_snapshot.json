@@ -1,6 +1,6 @@
 {
-  "id": "73de5aac-38ce-4624-b75f-69fc289d53db",
-  "prevId": "c02dd05a-8c2a-4150-a1d5-3ed7f68b0d89",
+  "id": "c02dd05a-8c2a-4150-a1d5-3ed7f68b0d89",
+  "prevId": "36021f5e-8f75-457d-90c1-533a1f2ff568",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1623,6 +1623,22 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "cards_briefing_run_idx": {
+          "name": "cards_briefing_run_idx",
+          "columns": [
+            {
+              "expression": "briefing_run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"cards\".\"briefing_run_id\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -11679,20 +11695,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "proactive_off": {
-          "name": "proactive_off",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "proactive_mutes": {
-          "name": "proactive_mutes",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
         },
         "quiet_on": {
           "name": "quiet_on",

@@ -1,6 +1,6 @@
 {
-  "id": "bcfe9270-c513-4899-b327-bae5d3840b04",
-  "prevId": "73de5aac-38ce-4624-b75f-69fc289d53db",
+  "id": "73de5aac-38ce-4624-b75f-69fc289d53db",
+  "prevId": "c02dd05a-8c2a-4150-a1d5-3ed7f68b0d89",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1623,6 +1623,22 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "cards_briefing_run_idx": {
+          "name": "cards_briefing_run_idx",
+          "columns": [
+            {
+              "expression": "briefing_run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"cards\".\"briefing_run_id\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -10577,13 +10593,6 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
-        },
-        "from_suggestion": {
-          "name": "from_suggestion",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         },
         "cancel_requested_at": {
           "name": "cancel_requested_at",

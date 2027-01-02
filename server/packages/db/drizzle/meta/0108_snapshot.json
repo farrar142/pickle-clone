@@ -1,6 +1,6 @@
 {
-  "id": "b80ebbc4-8698-4887-b7b2-95a792b7769e",
-  "prevId": "bcfe9270-c513-4899-b327-bae5d3840b04",
+  "id": "bcfe9270-c513-4899-b327-bae5d3840b04",
+  "prevId": "73de5aac-38ce-4624-b75f-69fc289d53db",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1626,6 +1626,22 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "cards_briefing_run_idx": {
+          "name": "cards_briefing_run_idx",
+          "columns": [
+            {
+              "expression": "briefing_run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"cards\".\"briefing_run_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -2015,12 +2031,6 @@
         },
         "next_watch_at": {
           "name": "next_watch_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "next_calendar_watch_at": {
-          "name": "next_calendar_watch_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

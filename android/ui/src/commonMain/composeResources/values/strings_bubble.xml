@@ -48,6 +48,8 @@
     <string name="link_warning">보이는 것과 다른 곳으로 갈 수 있는 주소예요. 실제 주소를 확인하세요.</string>
     <string name="link_blocked_title">열 수 없는 링크</string>
     <string name="link_blocked_body">이 형식의 링크는 열 수 없어요.</string>
+    <string name="link_build_staging">피클 스테이징 시험 빌드의 링크예요.</string>
+    <string name="link_build_production">운영 버전 피클의 링크예요.</string>
     <string name="link_call_title">전화 앱을 열까요?</string>
     <string name="link_call">전화 앱 열기</string>
     <string name="link_sms_title">문자를 보낼까요?</string>

@@ -1,6 +1,12 @@
 package app.pickleclone
 
+import app.pickleclone.protocol.AppVerifier
+import app.pickleclone.protocol.OtherBuild
+import app.pickleclone.protocol.StoredSession
 import app.pickleclone.ui.Incoming
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -10,8 +16,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import app.pickleclone.protocol.AppVerifier
-import app.pickleclone.protocol.StoredSession
 
 class AppControllerTest {
     private lateinit var fake: FakeServer
@@ -186,6 +190,21 @@ class AppControllerTest {
         c.submitInvite("ABCDEFGHJKLM")
         assertEquals(Screen.Login(inviteToken = "tok-1"), c.screen.value)
         assertEquals("ZZ23456789", c.pendingContact.value)
+    }
+
+    @Test
+    fun 다른_빌드의_링크는_동작하지_않고_알리기만_한다() = runBlocking {
+        val other = OtherBuild("https://other.example.com", staging = true)
+        val controller = AppController(
+            api = h.api, sessions = h.sessions, store = h.store, install = InstallInfo(h.store.deviceId(), "Pixel", "0.1.1"),
+            serverBaseUrl = fake.baseUrl, scope = CoroutineScope(SupervisorJob() + Dispatchers.Default), chat = h.chat, otherBuild = other,
+        )
+        controller.onLink("https://other.example.com/add/AB12")
+        assertEquals(other, controller.otherBuildLink.value)
+        assertNull(controller.pendingContact.value)
+        assertEquals(0, fake.requests.size)
+        controller.closeOtherBuildLink()
+        assertNull(controller.otherBuildLink.value)
     }
 
     @Test

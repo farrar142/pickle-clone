@@ -401,13 +401,25 @@ async function alignCatchUp(deps: FeatureDeps): Promise<void> {
   for (const r of rows) await deps.db.update(connections).set({ nextSyncAt: r.at }).where(eq(connections.id, r.id));
 }
 
-/** 지연 job 이 못 간 브리핑을 직접 보낸다. */
+/** 밀린 브리핑을 보내고 있는 DB. */
+const delivering = new WeakSet<object>();
+
+/**
+ * 지연 job 이 못 간 브리핑을 직접 보낸다. 한 번에 한 바퀴만 돈다: 밀린 것이 많으면 한 바퀴가 정리 간격보다 길고,
+ * 그동안의 정리가 같은 목록을 저마다 다시 돌면 실행 하나를 보내는 일이 겹친 바퀴 수만큼 든다.
+ */
 async function deliverOverdue(deps: FeatureDeps): Promise<void> {
-  const rows = await deps.db
-    .select({ id: scheduleRuns.id })
-    .from(scheduleRuns)
-    .where(and(inArray(scheduleRuns.status, UNFINISHED_RUNS), lte(scheduleRuns.deliverAt, new Date(deps.now().getTime() - OVERDUE_MS))));
-  for (const r of rows) await deliverBriefing(deps, r.id).catch((e) => console.error('[worker] 브리핑 보내기 실패', { runId: r.id, error: (e as Error).name }));
+  if (delivering.has(deps.db)) return;
+  delivering.add(deps.db);
+  try {
+    const rows = await deps.db
+      .select({ id: scheduleRuns.id })
+      .from(scheduleRuns)
+      .where(and(inArray(scheduleRuns.status, UNFINISHED_RUNS), lte(scheduleRuns.deliverAt, new Date(deps.now().getTime() - OVERDUE_MS))));
+    for (const r of rows) await deliverBriefing(deps, r.id).catch((e) => console.error('[worker] 브리핑 보내기 실패', { runId: r.id, error: (e as Error).name }));
+  } finally {
+    delivering.delete(deps.db);
+  }
 }
 
 /**

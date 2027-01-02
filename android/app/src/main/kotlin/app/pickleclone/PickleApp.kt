@@ -154,6 +154,7 @@ open class PickleApp : Application() {
             pendingContact = controller.pendingContact,
             onContactLinkShown = controller::contactLinkShown,
             phonebook = PhonebookUi(PhonebookApi(serverUrl, sessions), AndroidPhonebook(this)),
+            otherBuild = ServerConfig.OTHER_BUILD,
         )
     }
 
@@ -205,6 +206,7 @@ open class PickleApp : Application() {
             store = store,
             install = InstallInfo(store.deviceId(), Build.MODEL ?: "unknown", BuildConfig.VERSION_NAME),
             serverBaseUrl = serverUrl,
+            otherBuild = ServerConfig.OTHER_BUILD,
             scope = scope,
             takeovers = Takeovers(api, sessions, scope, ServerConfig.LIVE_URL, android.os.SystemClock::elapsedRealtime),
             pushToken = { app.pickleclone.push.Fcm.token(this) },

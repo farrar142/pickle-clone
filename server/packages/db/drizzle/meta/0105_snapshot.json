@@ -1,5 +1,5 @@
 {
-  "id": "c02dd05a-8c2a-4150-a1d5-3ed7f68b0d89",
+  "id": "36021f5e-8f75-457d-90c1-533a1f2ff568",
   "prevId": "93d17c21-fb82-495e-95e4-2ec4b5aea9b1",
   "version": "7",
   "dialect": "postgresql",
@@ -950,7 +950,7 @@
       "checkConstraints": {
         "automation_usage_kind_check": {
           "name": "automation_usage_kind_check",
-          "value": "\"automation_usage\".\"kind\" IN ('judge', 'mail', 'extract', 'card', 'notice', 'computer', 'suggest_mail', 'suggest_judge')"
+          "value": "\"automation_usage\".\"kind\" IN ('judge', 'mail', 'extract', 'card', 'notice', 'computer')"
         }
       },
       "isRLSEnabled": false
@@ -1626,6 +1626,22 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "cards_briefing_run_idx": {
+          "name": "cards_briefing_run_idx",
+          "columns": [
+            {
+              "expression": "briefing_run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"cards\".\"briefing_run_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -2009,18 +2025,6 @@
         },
         "watch_lease_until": {
           "name": "watch_lease_until",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "next_watch_at": {
-          "name": "next_watch_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "proactive_since": {
-          "name": "proactive_since",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -3588,7 +3592,7 @@
       "checkConstraints": {
         "held_notices_kind_check": {
           "name": "held_notices_kind_check",
-          "value": "\"held_notices\".\"kind\" IN ('event', 'run', 'request', 'suggestion', 'proactive')"
+          "value": "\"held_notices\".\"kind\" IN ('event', 'run', 'request')"
         }
       },
       "isRLSEnabled": false
@@ -6854,7 +6858,7 @@
       "checkConstraints": {
         "pending_actions_kind_check": {
           "name": "pending_actions_kind_check",
-          "value": "\"pending_actions\".\"kind\" IN ('connect', 'calendar_add', 'calendar_change', 'calendar_delete', 'mail_change', 'mail_send', 'phone_call', 'automation_offer', 'mcp_add', 'profile_intro', 'suggestion')"
+          "value": "\"pending_actions\".\"kind\" IN ('connect', 'calendar_add', 'calendar_change', 'calendar_delete', 'mail_change', 'mail_send', 'phone_call', 'automation_offer', 'mcp_add', 'profile_intro')"
         },
         "pending_actions_state_check": {
           "name": "pending_actions_state_check",
@@ -10248,61 +10252,6 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.suggestion_seen": {
-      "name": "suggestion_seen",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "target_hash": {
-          "name": "target_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "suggestion_seen_user_id_users_id_fk": {
-          "name": "suggestion_seen_user_id_users_id_fk",
-          "tableFrom": "suggestion_seen",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "suggestion_seen_key": {
-          "name": "suggestion_seen_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "user_id",
-            "target_hash"
-          ]
-        }
-      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
