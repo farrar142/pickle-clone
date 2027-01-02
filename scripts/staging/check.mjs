@@ -19,6 +19,7 @@ import { peerShareCheck } from './peerShare.mjs';
 import { phoneCheck } from './phone.mjs';
 import { lastLine, onlyOf, usersFor } from './plan.mjs';
 import { proactive } from './proactive.mjs';
+import { rereadCards } from './reread.mjs';
 import { rewindCheck } from './rewind.mjs';
 import { takeover } from './takeover.mjs';
 import { transferCheck } from './transfer.mjs';
@@ -391,7 +392,7 @@ async function leaks() {
   const texts = [];
   for (const c of clients) {
     const { messages } = await c.call('GET', '/v1/messages?limit=100');
-    for (const f of c.frames) if (f.type === 'card.created') await c.card(f.payload.cardId);
+    await rereadCards(c);
     texts.push(JSON.stringify(messages));
     if (/-(pay|pay-other|pay-2|pay-other-2|totp|sms)$/.test(c.sub)) {
       // 앞 항목이 안 된 사용자는 보관을 열기 전이거나 기록이 빌 수 있다. 새는 것이 아니다.
