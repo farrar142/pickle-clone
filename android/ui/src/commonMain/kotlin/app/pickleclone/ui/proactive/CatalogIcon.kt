@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -20,13 +21,16 @@ import app.pickleclone.protocol.ConnectCatalogService
 fun CatalogIcon(hub: ConnectHub, service: ConnectCatalogService?, name: String, modifier: Modifier = Modifier) {
     val id = service?.id
     val hash = service?.icon
-    val image by produceState(if (id != null && hash != null) hub.cachedIcon(id, hash) else null, hub, id, hash) {
-        value = if (id != null && hash != null) hub.icon(id, hash) else null
-    }
-    val bitmap = image
-    if (bitmap != null) {
-        Image(bitmap, null, modifier.size(PickleTheme.sizes.avatar).clearAndSetSemantics { testTag = "catalog-image:$id" })
-    } else {
-        InitialAvatar(name, modifier.clearAndSetSemantics { testTag = "catalog-letter:$name" }, photo = false)
+    // 같은 칸이 다른 서비스로 바뀌면 앞 서비스의 그림을 버린다.
+    key(hub, id, hash) {
+        val image by produceState(if (id != null && hash != null) hub.cachedIcon(id, hash) else null) {
+            if (id != null && hash != null) value = hub.icon(id, hash)
+        }
+        val bitmap = image
+        if (bitmap != null) {
+            Image(bitmap, null, modifier.size(PickleTheme.sizes.avatar).clearAndSetSemantics { testTag = "catalog-image:$id" })
+        } else {
+            InitialAvatar(name, modifier.clearAndSetSemantics { testTag = "catalog-letter:$name" }, photo = false)
+        }
     }
 }

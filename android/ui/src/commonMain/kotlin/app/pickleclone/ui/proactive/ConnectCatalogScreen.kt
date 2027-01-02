@@ -43,10 +43,12 @@ import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.Chevron
 import app.pickleclone.designsystem.ErrorBox
 import app.pickleclone.designsystem.ListRow
+import app.pickleclone.designsystem.LoadFailed
 import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.PickleField
 import app.pickleclone.designsystem.PickleIcons
 import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.designsystem.Progress
 import app.pickleclone.designsystem.SectionTitle
 import app.pickleclone.designsystem.Text
 import app.pickleclone.protocol.ConnectCatalogService
@@ -79,6 +81,7 @@ import app.pickleclone.ui.resources.mcp_user_add
 import app.pickleclone.ui.resources.mcp_user_connect_say
 import app.pickleclone.ui.resources.mcp_user_say
 import app.pickleclone.ui.resources.my_connected_apps
+import app.pickleclone.ui.resources.vault_load_failed
 import app.pickleclone.ui.subjectParticle
 import app.pickleclone.vault.Vault
 import kotlinx.coroutines.launch
@@ -145,8 +148,7 @@ internal fun ConnectCatalogScreen(
     val newRows = newConnectRows(hub.connections?.available.orEmpty(), naverReady, onOpen = onOpen).filter { it.name.found(wanted) }
     val say = LocalSayInChat.current.takeIf { hub.mcpUserServers }
     val listed = hub.services != null || hub.catalogFailed
-    val nowhere = searching && listed && connected.isEmpty() && shown.isEmpty() && newRows.isEmpty() && hub.mcp.orEmpty().none { it.name.found(wanted) }
-    val loaded = hub.logins != null && hub.mcp != null
+    val nowhere = searching && listed && hub.connectedKnown && connected.isEmpty() && shown.isEmpty() && newRows.isEmpty() && hub.mcp.orEmpty().none { it.name.found(wanted) }
     var turningOn by remember { mutableStateOf(false) }
     val side = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm)
 
@@ -175,9 +177,13 @@ internal fun ConnectCatalogScreen(
             CategoryChips(categories, picked, onFilter)
         }
         item("connected-title") { SectionTitle(stringResource(Res.string.my_connected_apps)) }
-        if (all.isNotEmpty()) {
+        if (!hub.connectedKnown) {
+            // 다 받기 전에는 「나의 피클」처럼 개수 없는 줄이다.
+            item("connected-summary") { ConnectedSummary(hub, null) { onOpen(LINKED_PAGE) } }
+            if (hub.settled) item("connected-failed") { ConnectionsFailed(hub::retry, side) }
+        } else if (all.isNotEmpty()) {
             item("connected-summary") { ConnectedSummary(hub, all) { onOpen(LINKED_PAGE) } }
-        } else if (loaded) {
+        } else {
             item("connected-empty") {
                 Text(stringResource(Res.string.connections_empty), side, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -252,17 +258,28 @@ private fun CategoryChips(categories: List<Pair<String, StringResource>>, picked
     }
 }
 
-/** 「연결됨」 한 줄: 연결된 것의 아이콘 다섯까지와 개수. */
+/** 연결 목록을 못 받았을 때의 오류와 「다시 시도」. */
 @Composable
-private fun ConnectedSummary(hub: ConnectHub, rows: List<ConnectedRow>, onClick: () -> Unit) {
+internal fun ConnectionsFailed(onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier, Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+        ErrorBox(stringResource(Res.string.vault_load_failed))
+        PickleButton(stringResource(Res.string.connect_retry), onRetry, Modifier.fillMaxWidth(), ButtonKind.Outline)
+    }
+}
+
+/** 「연결됨」 한 줄: 연결된 것의 아이콘 다섯까지와 개수. [rows] 가 null 이면 둘 다 없다. */
+@Composable
+private fun ConnectedSummary(hub: ConnectHub, rows: List<ConnectedRow>?, onClick: () -> Unit) {
     ListRow(
         stringResource(Res.string.connect_status_connected),
         modifier = Modifier.testTag("connected-summary"),
         onClick = onClick,
         trailing = {
             Row(horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs), verticalAlignment = Alignment.CenterVertically) {
-                ConnectedIcons(hub, rows)
-                Text(rows.size.toString(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (rows != null) {
+                    ConnectedIcons(hub, rows)
+                    Text(rows.size.toString(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 Chevron()
             }
         },
@@ -360,13 +377,21 @@ private fun Footer(pickleName: String, say: (String) -> Unit) {
     }
 }
 
-/** 「연결됨」 화면(명세 25 §6). [serviceId] 가 있으면 그 서비스의 짝만 담는다. */
+/** 「연결됨」 화면(명세 25 §6). [serviceId] 가 있으면 그 서비스의 짝만 담는다. [state] 는 부르는 쪽이 갖는다. */
 @Composable
-internal fun LinkedScreen(hub: ConnectHub, serviceId: String?, onOpen: (String) -> Unit) {
+internal fun LinkedScreen(hub: ConnectHub, serviceId: String?, state: LazyListState, onOpen: (String) -> Unit) {
     val links = serviceId?.let { id -> hub.services?.firstOrNull { it.id == id }?.linked.orEmpty() }
     val rows = hub.connected().filter { links == null || it.link in links }
-    LazyColumn(Modifier.fillMaxSize()) {
-        if (rows.isEmpty() && hub.logins != null && hub.mcp != null) item("empty") {
+    // 짝만 담을 때는 어느 것이 짝인지 서비스 목록이 말한다.
+    val known = hub.connectedKnown && (serviceId == null || hub.services != null)
+    LazyColumn(Modifier.fillMaxSize(), state) {
+        if (!known) item("unknown") {
+            if (hub.settled) {
+                ConnectionsFailed(hub::retry, Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm))
+            } else {
+                Box(Modifier.fillMaxWidth().padding(vertical = PickleTheme.spacing.md), Alignment.Center) { Progress() }
+            }
+        } else if (rows.isEmpty()) item("empty") {
             Text(
                 stringResource(Res.string.connections_empty),
                 Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
@@ -400,6 +425,16 @@ internal fun ConnectionScreen(
     val target = if (account) null else hub.mcp?.firstOrNull { it.id == id && it.status != "none" }
     val gone = if (account) connections != null && connection == null else hub.mcp != null && target == null
     LaunchedEffect(page, gone) { if (gone) onGone() }
+    if (if (account) connections == null else hub.mcp == null) {
+        Box(Modifier.fillMaxSize()) {
+            if (hub.settled) {
+                LoadFailed(stringResource(Res.string.vault_load_failed), hub::retry)
+            } else {
+                Progress(Modifier.align(Alignment.Center))
+            }
+        }
+        return
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         if (connection != null) key(id) {
             val sameService = connections.orEmpty().filter { it.provider == connection.provider }.map { it.id }

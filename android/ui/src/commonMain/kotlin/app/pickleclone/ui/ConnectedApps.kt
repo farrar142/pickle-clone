@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import app.pickleclone.ui.proactive.ConnectCatalogScreen
 import app.pickleclone.ui.proactive.ConnectHub
 import app.pickleclone.ui.proactive.ConnectedSiteScreen
@@ -123,6 +124,7 @@ fun ConnectedApps(
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
+    val linkedPages = rememberSaveableStateHolder()
     val ready = LocalProactive.current.ready
     val page = currentPage(editing)
     val open = { next: String -> onEdit(pushPage(editing, next)) }
@@ -136,7 +138,9 @@ fun ConnectedApps(
             hub.catalogOn == null -> Box(Modifier.fillMaxSize()) { Progress(Modifier.align(Alignment.Center)) }
             page.orEmpty().startsWith(INTRO_PAGE) -> ServiceIntroScreen(hub, vault, page.orEmpty().removePrefix(INTRO_PAGE), open, close)
             page.orEmpty().startsWith(SITE_PAGE) -> ConnectedSiteScreen(hub, vault, page.orEmpty(), open, close)
-            page.orEmpty().startsWith(LINKED_PAGE) -> LinkedScreen(hub, page.orEmpty().removePrefix(LINKED_PAGE).ifEmpty { null }, open)
+            page.orEmpty().startsWith(LINKED_PAGE) -> linkedPages.SaveableStateProvider(page.orEmpty()) {
+                LinkedScreen(hub, page.orEmpty().removePrefix(LINKED_PAGE).ifEmpty { null }, rememberLazyListState(), open)
+            }
             else -> ConnectionScreen(hub, vault, page.orEmpty(), open, close)
         }
         return

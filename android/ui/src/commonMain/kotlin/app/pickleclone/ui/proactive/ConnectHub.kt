@@ -134,6 +134,12 @@ class ConnectHub(private val server: ProactiveServer?, private val vault: Vault,
         attempt++
     }
 
+    /** 못 받은 목록의 「다시 시도」. 다 물을 때까지 받는 중([settled] 가 거짓)이다. */
+    fun retry() {
+        settled = false
+        refresh()
+    }
+
     @Composable
     fun Watch() {
         val server = server ?: return
@@ -184,8 +190,11 @@ class ConnectHub(private val server: ProactiveServer?, private val vault: Vault,
     /** 짝인 서비스 줄이 하나일 때 그 줄. */
     fun serviceOf(link: ConnectCatalogLink): ConnectCatalogService? = services?.singleOrNull { link in it.linked }
 
-    /** 「연결됨」의 줄을 이루는 목록을 모두 받았다. */
-    val connectedKnown: Boolean get() = (!accounts || connections != null) && mcp != null && logins != null
+    /** 기본 연결 목록을 아직 못 받았다. 받지 않는 앱([accounts] 가 거짓)은 빈 것으로 본다. */
+    val accountsUnknown: Boolean get() = accounts && connections == null
+
+    /** 「연결됨」의 줄을 이루는 목록을 모두 받았다. 거짓이면 [connected] 가 비어도 연결이 없다는 뜻이 아니다. */
+    val connectedKnown: Boolean get() = !accountsUnknown && mcp != null && logins != null
 
     /** 연결된 사이트 화면의 이름(명세 25 §6): 들어온 서비스 줄의 이름, 아니면 짝인 줄이 하나일 때 그 이름, 그 밖에는 `site`. */
     fun siteName(page: String): String? {

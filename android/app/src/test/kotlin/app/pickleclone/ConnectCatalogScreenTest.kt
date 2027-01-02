@@ -13,6 +13,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -22,6 +24,7 @@ import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -34,6 +37,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.protocol.ConnectCatalogService
 import app.pickleclone.protocol.ConnectFlow
 import app.pickleclone.protocol.ProactiveServer
 import app.pickleclone.protocol.ServerEvent
@@ -42,6 +46,8 @@ import app.pickleclone.ui.ConnectedApps
 import app.pickleclone.ui.MyTab
 import app.pickleclone.ui.NotificationSetting
 import app.pickleclone.ui.PermissionUi
+import app.pickleclone.ui.proactive.CatalogIcon
+import app.pickleclone.ui.proactive.ConnectHub
 import app.pickleclone.ui.proactive.LocalProactive
 import app.pickleclone.ui.proactive.LocalSayInChat
 import app.pickleclone.ui.proactive.ProactiveUi
@@ -52,7 +58,9 @@ import java.net.Proxy
 import java.net.ProxySelector
 import java.net.SocketAddress
 import java.net.URI
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
@@ -831,6 +839,241 @@ class ConnectCatalogScreenTest {
     @Test
     @Config(qualifiers = "+tr-rTR")
     fun 보내는_말_터키어() = sends("\"예시철도\" hizmetini bağla")
+
+    /** [path] 의 답은 [gate] 가 열릴 때까지 가지 않는다. */
+    private fun hold(path: String, gate: CountDownLatch) {
+        val before = server.handler
+        server.handler = { request ->
+            if (request.path == path) gate.await(5, TimeUnit.SECONDS)
+            before?.invoke(request)
+        }
+    }
+
+    private val unloaded = "불러오지 못했어요"
+    private val nothing = "연결한 서비스가 없어요"
+
+    private val progress = hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)
+
+    private fun noChat() {
+        rule.onNode(connectButton).assertDoesNotExist()
+        assertEquals(0, count("「예시우편」 연결 부탁하기"))
+        assertEquals(0, count("「예시철도」 연결 부탁하기"))
+        assertEquals(emptyList<String>(), said.toList())
+    }
+
+    @Test
+    fun 기본_연결_목록을_못_받으면_채팅에_말하지_않고_다시_시도로_그_연결이_열린다() {
+        serve(listOf(mail.copy(builtin = "google")))
+        server.on("GET", "/v1/connections", "{}", 500)
+        detail("mail")
+        show()
+        intro(mail)
+        await(unloaded)
+        noChat()
+        accounts()
+        click("다시 시도")
+        connect()
+        assertEquals("intro:mail\nconnect:google:", editing)
+        assertEquals(emptyList<String>(), said.toList())
+    }
+
+    @Test
+    fun 운영자_서버_목록을_못_받으면_채팅에_말하지_않고_다시_시도로_그_서버를_연결한다() {
+        runBlocking { assertNull(vault.createKey()) }
+        serve(listOf(rail.copy(connectable = "key")))
+        server.on("GET", "/v1/mcp/servers", "{}", 500)
+        detail()
+        show()
+        intro()
+        await(unloaded)
+        noChat()
+        servers()
+        click("다시 시도")
+        connect()
+        rule.waitUntilAtLeastOneExists(hasContentDescription("액세스 토큰"), 5_000)
+        assertEquals(emptyList<String>(), said.toList())
+    }
+
+    @Test
+    fun 계정을_못_받으면_비었다고_하지_않고_다시_시도로_나온다() {
+        serve()
+        server.on("GET", "/v1/connections", "{}", 500)
+        val hub = ConnectHub(proactive, vault, true)
+        show { ConnectedApps(vault, editing, hub = hub, pickleName = "콩이") { editing = it } }
+        rule.waitUntil(5_000) { hub.settled }
+        rule.waitForIdle()
+        assertEquals(0, count(nothing))
+        await(unloaded)
+        // 못 받은 목록이 있으면 검색에서 「어디에도 없다」고 하지 않는다.
+        search("없는곳")
+        rule.waitForIdle()
+        assertEquals(0, count("없는곳 연결 추가"))
+        rule.onNode(hasSetTextAction()).performTextClearance()
+
+        tap("connected-summary")
+        assertEquals("linked:", editing)
+        await(unloaded)
+        assertEquals(0, count(nothing))
+        accounts("c1")
+        click("다시 시도")
+        await("c1@example.com")
+        gone(unloaded)
+    }
+
+    @Test
+    fun 계정이_늦게_오는_동안에는_비었다고_하지_않는다() {
+        serve()
+        val gate = CountDownLatch(1)
+        hold("/v1/connections", gate)
+        val hub = ConnectHub(proactive, vault, true)
+        show { ConnectedApps(vault, editing, hub = hub, pickleName = "콩이") { editing = it } }
+        rule.waitUntil(5_000) { hub.mcp != null && hub.logins != null }
+        rule.waitForIdle()
+        assertEquals(0, count(nothing))
+        rule.runOnIdle { editing = "linked:" }
+        rule.waitUntilAtLeastOneExists(progress, 5_000)
+        assertEquals(0, count(nothing))
+        gate.countDown()
+        await(nothing)
+        rule.runOnIdle { editing = null }
+        await(nothing)
+    }
+
+    @Test
+    fun 계정을_못_받은_채_연결됨_줄을_누르면_진행_표시_뒤_오류와_다시_시도다() {
+        serve(listOf(rail.copy(linked = listOf("account" to "c1"))))
+        server.on("GET", "/v1/connections", "{}", 500)
+        val gate = CountDownLatch(1)
+        hold("/v1/connections", gate)
+        show()
+        await("예시철도")
+        tap("service:rail")
+        rule.waitUntilAtLeastOneExists(progress, 5_000)
+        gate.countDown()
+        await(unloaded)
+        accounts("c1")
+        click("다시 시도")
+        await("c1@example.com")
+    }
+
+    @Test
+    fun MCP_서버를_못_받은_채_연결됨_줄을_누르면_진행_표시_뒤_오류와_다시_시도다() {
+        serve(listOf(rail.copy(linked = listOf("mcp" to "mine"))))
+        server.on("GET", "/v1/mcp/servers", "{}", 500)
+        val gate = CountDownLatch(1)
+        hold("/v1/mcp/servers", gate)
+        show()
+        await("예시철도")
+        tap("service:rail")
+        rule.waitUntilAtLeastOneExists(progress, 5_000)
+        gate.countDown()
+        await(unloaded)
+        mcp()
+        click("다시 시도")
+        await("끊기")
+        rule.waitUntilAtLeastOneExists(hasText("tools.example.com", substring = true), 5_000)
+    }
+
+    private val many = (1..30).map { "a%02d".format(it) }.toTypedArray()
+
+    /** 「연결됨」에서 아래쪽 줄을 열고 뒤로 오면 그 줄이 같은 자리다. */
+    private fun keepsPlace() {
+        val row = "a25@example.com"
+        await("a01@example.com")
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(row))
+        val before = top(row)
+        click(row)
+        await("연결 끊기")
+        back()
+        gone("연결 끊기")
+        await(row)
+        assertEquals(before, top(row), 1f)
+    }
+
+    @Test
+    @Config(qualifiers = "+h600dp")
+    fun 연결_화면에서_연_연결됨은_뒤로_오면_보던_자리다() {
+        serve()
+        accounts(*many)
+        myTab()
+        summaryCounts(30)
+        tap("connected-summary")
+        keepsPlace()
+    }
+
+    @Test
+    @Config(qualifiers = "+h600dp")
+    fun 나의_피클에서_연_연결됨은_뒤로_오면_보던_자리다() {
+        serve()
+        accounts(*many)
+        myList()
+        block(30)
+        tap("my-connected-icons")
+        keepsPlace()
+    }
+
+    @Test
+    @Config(qualifiers = "+h600dp")
+    fun 서비스의_짝만_담은_연결됨은_뒤로_오면_보던_자리다() {
+        serve(listOf(rail.copy(linked = many.map { "account" to it })))
+        accounts(*many)
+        myTab()
+        await("예시철도")
+        rule.waitUntil(5_000) { marked(rail) }
+        tap("service:rail")
+        keepsPlace()
+    }
+
+    /** [serviceId] 의 그림 요청이 갔다. 화면과 맞추어야 효과에서 시작한 요청이 나간다. */
+    private fun asked(serviceId: String) = rule.waitUntil(5_000) {
+        rule.waitForIdle()
+        "/v1/connect-catalog/$serviceId/icon" in iconRequests()
+    }
+
+    @Test
+    fun 칸이_다른_서비스로_바뀌면_새_그림을_받기_전과_못_받았을_때_글자_원이다() {
+        serve()
+        pictures["/v1/connect-catalog/rail/icon"] = picture()
+        val gate = CountDownLatch(1)
+        hold("/v1/connect-catalog/air/icon", gate)
+        val hub = ConnectHub(proactive, vault, true)
+        fun service(id: String, name: String) = ConnectCatalogService(id, "travel", name, "", icon = "0123456789abcdef")
+        var shown by mutableStateOf(service("rail", "예시철도"))
+        show { CatalogIcon(hub, shown, shown.name) }
+        rule.waitUntil(5_000) { tag("catalog-image:rail") == 1 }
+        // 새 그림을 받는 동안.
+        rule.runOnIdle { shown = service("air", "예시항공") }
+        asked("air")
+        rule.waitForIdle()
+        assertEquals(0, tag("catalog-image:air"))
+        assertEquals(1, tag("catalog-letter:예시항공"))
+        gate.countDown()
+        // 받지 못했을 때: 그림이 있던 칸이 404 인 서비스로 바뀐다.
+        rule.runOnIdle { shown = service("rail", "예시철도") }
+        rule.waitUntil(5_000) { tag("catalog-image:rail") == 1 }
+        rule.runOnIdle { shown = service("stay", "예시숙소") }
+        asked("stay")
+        rule.waitForIdle()
+        assertEquals(0, tag("catalog-image:stay"))
+        assertEquals(1, tag("catalog-letter:예시숙소"))
+    }
+
+    @Test
+    fun 같은_프레임에서_연결을_두_번_눌러도_말은_한_번이다() {
+        serve()
+        detail()
+        show()
+        intro()
+        rule.waitUntilAtLeastOneExists(connectButton and isEnabled(), 5_000)
+        // 다시 그리기 전에 두 번 누른다: 누름 동작을 한 번에 두 번 부른다.
+        val press = rule.onNode(connectButton).fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        rule.runOnUiThread {
+            press()
+            press()
+        }
+        rule.waitForIdle()
+        assertEquals(listOf("예시철도 연결해 줘"), said.toList())
+    }
 
     private val dots = "••••••••"
 

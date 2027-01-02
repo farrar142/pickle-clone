@@ -197,7 +197,7 @@ private fun Safety() {
 
 /**
  * 맨 아래 「연결」. 처음 쓸 수 있는 길로 간다: 기본 연결 → 운영자 MCP 서버 → 채팅에 「{이름} 연결해 줘」 → 「연결 부탁하기」.
- * 목록을 다 묻기 전에는 눌리지 않는다.
+ * 목록을 다 묻기 전에는 눌리지 않는다. 길을 가를 목록을 못 받았으면 다음 길로 넘기지 않고 「다시 시도」다.
  */
 @Composable
 private fun ConnectAction(
@@ -213,8 +213,11 @@ private fun ConnectAction(
     val builtin = service.builtin?.takeIf { it in offeredProviders(hub.connections?.available.orEmpty(), naverReady) }
     val target = service.connectable?.let { id -> hub.mcp?.firstOrNull { it.id == id } }
     val say = LocalSayInChat.current.takeIf { hub.mcpUserServers }
+    val unknown = (service.builtin != null && hub.accountsUnknown) ||
+        (builtin == null && service.connectable != null && hub.mcp == null)
     when {
         !hub.settled -> BottomDock { PickleButton(connect, {}, button, enabled = false) }
+        unknown -> BottomDock { ConnectionsFailed(hub::retry, Modifier.fillMaxWidth()) }
         builtin != null -> BottomDock { PickleButton(connect, { onOpen(consentPage(builtin)) }, button) }
         target != null -> ServerConnect(server, vault, target, hub::refresh)
         say != null -> {
@@ -224,8 +227,11 @@ private fun ConnectAction(
                 PickleButton(
                     connect,
                     {
-                        sent = true
-                        say(words)
+                        // 다시 그리기 전의 둘째 누름은 enabled 로 막히지 않는다.
+                        if (!sent) {
+                            sent = true
+                            say(words)
+                        }
                     },
                     button,
                     enabled = !sent,
