@@ -1,8 +1,8 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { blocks, cards, contacts, events, messages, peerErrands, peerMessages, peerProposals, peerUsage, pickles, users } from '@pickle/db';
-import { PEER_LIMITS, chargeUsage, usageSettings, answerProposal, cancelAppointment, cancelErrand, getCardSnapshot, onDisconnected, postMessage, openErrand, onConnected, runPeer, type PeerChange, type PeerDeps, type Speaker, type SpeakerAction } from '@pickle/events';
-import { PEER_CARD_REF, PEER_RESULT_CARD_REF, type PeerCardState, type PeerResultCardState } from '@pickle/protocol';
+import { PEER_LIMITS, chargeUsage, answerProposal, cancelAppointment, cancelErrand, getCardSnapshot, onDisconnected, postMessage, openErrand, onConnected, runPeer, type PeerChange, type PeerDeps, type Speaker, type SpeakerAction } from '@pickle/events';
+import { PEER_CARD_REF, PEER_RESULT_CARD_REF, type PeerCardState, type PeerResultCardState, loadUsageSettings } from '@pickle/protocol';
 import { PEER_TURNS_PER_PEER, runPeerTurn, sweepPeer } from '../../src/peer/engine.js';
 import { ASK_ALERTS_PER_DAY, kstDay, sendPeerPush, syncPeerCards, type PeerNotifyDeps, sendPeerStartPush } from '../../src/peer/cards.js';
 import { noopPush, type PeerPush } from '@pickle/core/notify/push.js';
@@ -375,7 +375,7 @@ describe('끝난 용건의 답', () => {
 describe('peer 큐', () => {
   it('내 사용량이 소진이면 내 쪽 말하기가 돌지 않고 용건은 남는다', async () => {
     const { a, b } = await pair();
-    await chargeUsage(env.t.db, env.redis, a, usageSettings().dailyUnits);
+    await chargeUsage(env.t.db, env.redis, a, loadUsageSettings(process.env).dailyUnits);
     let spoken = 0;
     const workers = startWorkers({ db: env.t.db, redis: env.redis, prefix: env.prefix, speaker: { speak: async () => (spoken++, reply('돼?')) } });
     const skipped = new Promise<void>((r) => workers.peer!.on('completed', () => r()));

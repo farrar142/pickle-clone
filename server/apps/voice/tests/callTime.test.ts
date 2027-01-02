@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { usageTickets, users } from '@pickle/db';
-import { usageSettings } from '@pickle/events';
+
 import type { UsageSettings } from '@pickle/protocol';
 import { eq } from 'drizzle-orm';
 import { createEnv, newSettingUser, type Env } from '../../worker/tests/helpers.js';
 import { meterCall } from '../src/callTime.js';
 import { ManualClock, settle } from './voiceHelpers.js';
+import { loadUsageSettings } from '@pickle/protocol';
 
 const NOW = new Date('2026-12-22T12:00:00+09:00');
 
@@ -22,7 +23,7 @@ describe('통화의 1분 전 안내', () => {
     const userId = await newSettingUser(e);
     await e.t.db.update(users).set({ ticketAuto: true }).where(eq(users.id, userId));
     await e.t.db.insert(usageTickets).values({ userId, reason: 'purchase', source: kind, kind });
-    const base = usageSettings();
+    const base = loadUsageSettings(process.env);
     const clock = new ManualClock();
     const warn = vi.fn();
     const stop = meterCall({

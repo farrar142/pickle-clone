@@ -164,7 +164,8 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
   const finished = new Promise<void>((resolve) => (settle = resolve));
   const { after, cancelAll } = callTimers(clock, () => over);
 
-  let session: SttSession | null = null;
+  // 열리는 중에 통화가 끝나도 닫는다. 닫지 않으면 게이트웨이의 자리가 남는다.
+  let hearing: Promise<SttSession> | null = null;
   let hear: ((pcm: Int16Array) => Promise<string | null>) | null = null;
   /** `end_call` 로 정해졌고 인사를 다 하면 남길 결과. */
   let ending: PhoneResult | null = null;
@@ -281,7 +282,7 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
   const conversation = new Conversation({
     clock,
     detect: deps.detector(),
-    transcribe: (pcm) => (hear ??= transcriber(deps.stt.open(sttLanguage(locale)).then((s) => (session = s)), clock))(pcm),
+    transcribe: (pcm) => (hear ??= transcriber((hearing = deps.stt.open(sttLanguage(locale))), clock))(pcm),
     synth: (text, signal) => tts.synth(text, null, signal),
     play: (frames, signal) => room.play(frames, signal),
     // 이름이 든 문장이라 만들어 둔 말에 담지 않는다.
@@ -372,7 +373,7 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
       }
       await closeCall({ db, redis }, callId, failed ? 'voice_unavailable' : 'user', deps.now().getTime());
     } finally {
-      (session as SttSession | null)?.close();
+      void (hearing as Promise<SttSession> | null)?.then((s) => s.close(), () => {});
       settle();
     }
   }

@@ -7,6 +7,7 @@ import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
 import { ensureContactId } from './contacts.js';
+import { limitNow } from '@pickle/events';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -44,12 +45,14 @@ export function registerInviteLinkRoutes(app: FastifyInstance, ctx: AppContext):
   route('POST', '/v1/invite-links', async (_req, reply, userId) => {
     const at = new Date(now());
     const code = generateInviteCode();
-    const days = config.inviteLinkTtlDays;
+    // 링크 수와 만료는 만드는 때의 값이다(명세 24). 트랜잭션 밖에서 읽는다.
+    const days = await limitNow(db, 'inviteLinkTtlDays', config.inviteLinkTtlDays);
+    const max = await limitNow(db, 'inviteLinkMax', config.inviteLinkMax);
     const expiresAt = days === null ? null : new Date(at.getTime() + days * DAY_MS);
     const id = await db.transaction(async (tx) => {
       // 동시에 눌러도 한도를 넘지 않게 사용자마다 줄 세운다.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`invite-link:${userId}`}))`);
-      if ((await remainingLinks(tx, userId, at, config.inviteLinkMax)) === 0) throw new ApiError(409, 'invite_limit', '초대 링크를 더 만들 수 없어요.');
+      if ((await remainingLinks(tx, userId, at, max)) === 0) throw new ApiError(409, 'invite_limit', '초대 링크를 더 만들 수 없어요.');
       // 링크로 온 사람에게 나를 「추가 확인」으로 보이려면 ID 가 있어야 한다.
       await ensureContactId(tx, userId);
       const [row] = await tx
@@ -73,7 +76,7 @@ export function registerInviteLinkRoutes(app: FastifyInstance, ctx: AppContext):
         expiresAt: r.expiresAt?.toISOString() ?? '',
       }),
     );
-    const remaining = await remainingLinks(db, userId, at, config.inviteLinkMax);
+    const remaining = await remainingLinks(db, userId, at, await limitNow(db, 'inviteLinkMax', config.inviteLinkMax));
     return { items, remaining, blockedReason: remaining === 0 ? 'invite_limit' : null };
   });
 

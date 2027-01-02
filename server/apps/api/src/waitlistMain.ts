@@ -14,7 +14,12 @@ if (!config.sms || !config.phonebookKey || !Number.isInteger(count) || count < 1
 }
 const handle = createDb(databaseUrlFromEnv(), { max: 1 });
 try {
-  console.log(await admitWaitlist({ db: handle.db, send: SMS_SENDERS[config.sms.provider], secret: config.phonebookKey, publicBaseUrl: config.publicBaseUrl, count, now: new Date() }));
+  const done = await admitWaitlist({ db: handle.db, send: SMS_SENDERS[config.sms.provider], secret: config.phonebookKey, publicBaseUrl: config.publicBaseUrl, count, now: new Date() });
+  if (done) console.log(`보냄 ${done.sent} · 보내지 못함 ${done.failed}`);
+  else {
+    console.error('보내는 중이에요');
+    process.exitCode = 1;
+  }
 } finally {
   await handle.close();
 }

@@ -1,0 +1,1 @@
+ALTER TABLE "mfa_challenges" ADD COLUMN "admin" boolean DEFAULT false NOT NULL;

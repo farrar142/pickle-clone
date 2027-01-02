@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { accountDeletions, connections, contacts, financeConnections, financeFlows, invites, mcpConnections, mcpDeviceFlows, mcpFlows, mcpUserServers, pcPairings, pcs, peerErrands, peerMessages, peerProposals, phoneCalls, sessions, tasks, users, vaultKeys, type Db, type DbExecutor } from '@pickle/db';
+import { accountDeletions, adminActions, connections, contacts, financeConnections, financeFlows, invites, mcpConnections, mcpDeviceFlows, mcpFlows, mcpUserServers, partnerApplications, pcPairings, pcs, peerErrands, peerMessages, peerProposals, phoneCalls, sessions, staffAccessLogs, tasks, users, vaultKeys, type Db, type DbExecutor } from '@pickle/db';
 import { cancelErrand, closeSessionCalls, cutLive, LEDGER_PREFIX, ledgerKey, PC_REQUEST_CHANNEL, postMessage, publishSessionCut, putLedger, runPeer, transferKey, type CallDeps, type LedgerEntry, type PcRequest, type PeerDeps } from '@pickle/events';
 import type { Launcher } from '@pickle/computer';
 import { LockBusy, UserLock } from '@pickle/core/base/userLock.js';
@@ -214,6 +214,11 @@ async function removeRows(deps: DeletionDeps, userId: string): Promise<void> {
     if (user.step !== 'done') await tx.update(invites).set({ usedBy: null, usedAt: null }).where(eq(invites.usedBy, userId));
     await tx.update(invites).set({ revokedAt: at }).where(and(eq(invites.inviterUserId, userId), isNull(invites.usedAt), isNull(invites.revokedAt)));
     await tx.delete(pcPairings).where(sql`${pcPairings.approval}->>'userId' = ${userId}`);
+    // 관리자였거나 관리자가 다룬 계정의 id 를 기록에서 지운다(명세 24). 열람 기록의 대상 id 는 1년 둔다.
+    await tx.update(adminActions).set({ adminId: null }).where(eq(adminActions.adminId, userId));
+    await tx.update(adminActions).set({ target: null }).where(eq(adminActions.target, userId));
+    await tx.update(staffAccessLogs).set({ staff: null }).where(eq(staffAccessLogs.staff, userId));
+    await tx.update(partnerApplications).set({ decidedBy: null }).where(eq(partnerApplications.decidedBy, userId));
     await tx.delete(users).where(eq(users.id, userId));
     await sweepTombstones(tx);
   });

@@ -1,4 +1,5 @@
 // 확인 항목의 번호와 쓰는 사용자, `STAGING_ONLY`(check.mjs).
+import { users as admin } from './admin.mjs';
 import { users as documents } from './documents.mjs';
 import { users as look } from './look.mjs';
 import { users as mcp } from './mcp.mjs';
@@ -6,7 +7,7 @@ import { users as mcpUser } from './mcpUser.mjs';
 import { users as peerShare } from './peerShare.mjs';
 import { users as rewind } from './rewind.mjs';
 
-/** 항목이 초대 코드로 가입하는 사용자. 18 의 남는 계정은 실행마다 새 이름이라 따로 센다. */
+/** 항목이 초대 코드로 가입하는 사용자. 18 의 남는 계정과 26 의 시험 계정 하나는 실행마다 새 이름이라 따로 센다. */
 const USERS = {
   1: ['order'],
   2: ['own-way'],
@@ -30,6 +31,7 @@ const USERS = {
   23: look,
   24: mcpUser,
   25: ['attach'],
+  26: admin,
 };
 
 /** 이번 실행의 사용자. `wants(번호)` 는 돌릴 항목인가. */

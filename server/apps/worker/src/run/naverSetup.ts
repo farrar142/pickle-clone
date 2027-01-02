@@ -16,7 +16,7 @@ import { StoppedError } from './loop/base.js';
 import type { Desk } from './loop/desk.js';
 import type { State } from './loop/state.js';
 import { viewOf } from '../task/liveView.js';
-import { awaitTakeover, endTakeover, forgetLive, openTakeover } from '../task/takeover.js';
+import { awaitTakeover, endTakeover, forgetLive, liveNow, openTakeover } from '../task/takeover.js';
 
 export const APP_PASSWORD_NAME = 'Pickle';
 
@@ -73,14 +73,15 @@ export async function runNaverSetup(d: Desk, s: State): Promise<void> {
       const view = viewOf(session);
       await view?.stop();
       const askedAt = now();
-      const asked = await openTakeover({ db, redis }, live, limits, { userId, taskId, taskCardId: d.card.id, callId: call.id, reason, target, byUser: false, seq: ++s.seq, keep: async () => {}, now: askedAt });
+      const timed = await liveNow(db, live);
+      const asked = await openTakeover({ db, redis }, timed, limits, { userId, taskId, taskCardId: d.card.id, callId: call.id, reason, target, byUser: false, seq: ++s.seq, keep: async () => {}, now: askedAt });
       if (!asked) {
         if (await takeCancel(db, taskId)) throw new StoppedError();
         throw new Halt(HALT_TEXT.stopped);
       }
       await d.follow();
       await publishStatus(redis, userId, null);
-      void d.push.sendPermissionRequest({ ...asked.push, ttlMs: live.holdSeconds * 1000 }).catch(() => {});
+      void d.push.sendPermissionRequest({ ...asked.push, ttlMs: Math.min(timed.holdSeconds * 1000, asked.capAt.getTime() - askedAt.getTime()) }).catch(() => {});
       d.deps.onHeld?.();
       const { requestId, run, capAt } = asked;
       const ended = await awaitTakeover({ db, redis }, live, { taskId, requestId, capAt, target, pollMs: limits.pollMs, now, stop: d.deps.stop, alive: session.alive?.bind(session) });

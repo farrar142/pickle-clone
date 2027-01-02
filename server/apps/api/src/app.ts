@@ -71,8 +71,8 @@ import { registerWalletRoutes } from './routes/wallet.js';
 import { registerWsRoutes } from './routes/ws.js';
 import { registerAttachmentRoutes } from './routes/attachments.js';
 import { registerProfileRoutes } from './routes/profiles.js';
-import { registerStaffRoutes } from './routes/staff.js';
 import { registerPartnerRoutes } from './routes/partners.js';
+import { registerAdminRoutes } from './admin/routes.js';
 import { registerDictationRoutes, type DictationDeps } from './routes/dictation.js';
 import { previewFetcher, type PreviewFetch } from './linkPreview.js';
 import { registerLinkPreviewRoutes } from './routes/linkPreview.js';
@@ -203,6 +203,8 @@ export interface AppContext {
   idps: Map<string, IdpClient>;
   /** `password` 를 끄면 null. */
   mail: MailService | null;
+  /** 시험의 문자 발송기. 없으면 설정의 업체를 쓴다. */
+  smsSender?: SmsSender;
   setupQueue: SetupQueue;
   chatQueue: ChatQueue;
   computerQueue: ComputerQueue;
@@ -256,6 +258,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     redis: deps.redis,
     subscriber,
     previewFetch: deps.previewFetch ?? previewFetcher({ allowHosts: new Set(), timeoutMs: 5_000 }),
+    smsSender: deps.smsSender,
     now: deps.now ?? Date.now,
     idps: new Map(deps.config.oidc.map((p) => [p.name, createIdpClient(p)])),
     setupQueue: deps.setupQueue ?? { enqueue: async () => {} },
@@ -355,7 +358,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerArtifactRoutes(app, ctx);
   registerAttachmentRoutes(app, ctx);
   registerProfileRoutes(app, ctx);
-  registerStaffRoutes(app, ctx);
+  registerAdminRoutes(app, ctx);
   registerPartnerRoutes(app, ctx);
   registerDictationRoutes(app, ctx);
   registerLinkPreviewRoutes(app, ctx);

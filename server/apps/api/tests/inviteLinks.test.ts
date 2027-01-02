@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { consumeInvite, hashInviteCode, invites, pickles, sessions, users } from '@pickle/db';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { consumeInvite, hashInviteCode, invites, pickles, sessions, users, serverLimits } from '@pickle/db';
 import type { CreatedInviteLink, InviteLinksResponse } from '@pickle/protocol';
 import { signAccessToken } from '../src/session.js';
+import { storeLimits } from '@pickle/events/testing';
 import { bearer, createHarness, type Harness } from './helpers.js';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -129,6 +130,25 @@ describe('초대 링크', () => {
       expect((await create(a)).statusCode).toBe(409);
     } finally {
       Object.assign(h.config, { inviteLinkTtlDays: 7, inviteLinkMax: 5 });
+    }
+  });
+
+  it('저장한 링크 수와 만료를 1분 안에 따른다. 만든 링크의 만료는 그대로다', async () => {
+    const a = await member();
+    const first = (await create(a)).json() as CreatedInviteLink;
+    try {
+      await storeLimits(h.t.db, { inviteLinkMax: 1, inviteLinkTtlDays: 1 });
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 61_000 });
+      expect((await create(a)).statusCode).toBe(409);
+      expect((await list(a)).remaining).toBe(0);
+      await storeLimits(h.t.db, { inviteLinkMax: 2 });
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 61_000 });
+      const second = (await create(a)).json() as CreatedInviteLink;
+      expect(Date.parse(second.expiresAt) - h.clock.now).toBe(DAY);
+      expect((await list(a)).items.find((i) => i.id === first.id)!.expiresAt).toBe(first.expiresAt);
+    } finally {
+      vi.useRealTimers();
+      await h.t.db.delete(serverLimits);
     }
   });
 

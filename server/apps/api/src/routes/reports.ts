@@ -6,6 +6,7 @@ import { REPORT_ATTACHMENTS_MAX, REPORT_BODY_MAX, REPORT_BODY_MIN, REPORT_KINDS,
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
+import { limitNow } from '@pickle/events';
 
 const MESSAGE_MAX = 4000;
 const DEVICE_MAX = 100;
@@ -31,7 +32,7 @@ export function registerReportRoutes(app: FastifyInstance, ctx: AppContext): voi
     }
     const userId = req.auth!.userId;
     const now = new Date(ctx.now());
-    const perDay = ctx.config.reportsPerDay;
+    const perDay = await limitNow(db, 'reportsPerDay', ctx.config.reportsPerDay);
     const id = await db.transaction(async (tx) => {
       // 사용자 행을 잠가 하루 한도를 동시에 넘기지 못하게 한다.
       const [u] = await tx.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId)).for('update');

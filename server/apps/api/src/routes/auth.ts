@@ -3,18 +3,16 @@ import { APP_PLATFORMS, localeOf, type AppPlatform, type Locale } from '@pickle/
 import { and, eq, lt } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { authFlows, authIdentities, authTickets, consumeInvite, enterableInvite, invites, users } from '@pickle/db';
+import { finishAdminOidc } from '../admin/login.js';
 import type { AppContext } from '../app.js';
 import { appHref } from '../appLinks.js';
 import { ApiError, sendError } from '../http.js';
 import { randomToken, s256, type Identity } from '../idp.js';
 import type { OidcButton, OidcProvider } from '../oidcConfig.js';
-import { RateLimiter } from '../rateLimit.js';
 import { verifyInviteToken } from '../tokens.js';
+import { startLimiterOf } from './startLimit.js';
 
 const CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/; // SHA-256 을 base64url 로(패딩 없이)
-
-const START_MAX_PER_WINDOW = 60;
-const START_WINDOW_MS = 10 * 60 * 1000;
 
 class SignupRejected extends Error {}
 
@@ -35,7 +33,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
   };
 
   // 인증 없이 부를 수 있는 입구라 IP 당 횟수를 막고, 만료된 진행 값은 새로 만들 때 함께 지운다.
-  const startLimiter = new RateLimiter(START_MAX_PER_WINDOW, START_WINDOW_MS, now);
+  const startLimiter = startLimiterOf(ctx);
 
   app.get('/auth/start', async (req, reply) => {
     const wait = startLimiter.hit(`ip:${req.ip}`);
@@ -91,10 +89,12 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     if (!q.state) return reply.redirect(ticketUrl(null, { error: 'state_expired' }), 302);
     // 진행 값은 한 번만 쓴다. 지우면서 가져와 같은 state 의 재사용·동시 사용을 막는다.
     const [flow] = await db.delete(authFlows).where(eq(authFlows.state, q.state)).returning();
-    if (!flow || flow.expiresAt.getTime() <= now()) return reply.redirect(ticketUrl(flow?.platform ?? null, { error: 'state_expired' }), 302);
+    if (!flow) return reply.redirect(ticketUrl(null, { error: 'state_expired' }), 302);
     const back = (query: Record<string, string>) => reply.redirect(ticketUrl(flow.platform, query), 302);
-    const fail = (error: string) => back({ error });
+    // 관리자 로그인은 앱으로 가지 않고 관리자 로그인 화면에 말한다.
+    const fail = (error: string) => (flow.adminBrowser ? reply.redirect('/admin?error=failed', 303) : back({ error }));
 
+    if (flow.expiresAt.getTime() <= now()) return fail('state_expired');
     if (q.error) return fail(q.error === 'access_denied' ? 'access_denied' : 'server_error');
     if (!q.code) return fail('server_error');
 
@@ -113,6 +113,9 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
       return fail('server_error');
     }
 
+    // 계정·초대·티켓을 만드는 아래 길로 가지 않는다.
+    if (flow.adminBrowser) return finishAdminOidc(ctx, req, reply, flow.adminBrowser, provider, identity);
+
     try {
       const userId = await resolveUser(provider, identity, flow.inviteId, localeOf(req.headers['accept-language']));
       if (userId === 'issuer_mismatch') {
@@ -122,7 +125,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
       if (!userId) return fail('invite_required');
       const [ticket] = await db
         .insert(authTickets)
-        .values({ userId, appChallenge: flow.appChallenge, expiresAt: new Date(now() + config.authTicketTtlSeconds * 1000) })
+        .values({ userId, appChallenge: flow.appChallenge!, expiresAt: new Date(now() + config.authTicketTtlSeconds * 1000) })
         .returning({ id: authTickets.id });
       return back({ t: ticket!.id });
     } catch (e) {

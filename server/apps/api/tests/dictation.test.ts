@@ -1,4 +1,5 @@
-import { chargeUsage, usageSettings } from '@pickle/events';
+import { chargeUsage } from '@pickle/events';
+import { storeLimits } from '@pickle/events/testing';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer } from 'ws';
@@ -6,11 +7,12 @@ import { GatewayStt, HttpVoiceGateway } from '@pickle/voice';
 import { randomUUID } from 'node:crypto';
 import { StubVoiceGateway } from '@pickle/voice/testing';
 import type { SttSession } from '@pickle/voice';
-import { messages, users } from '@pickle/db';
+import { messages, serverLimits, users } from '@pickle/db';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bearer, createHarness, newSession, type Harness, type Session } from './helpers.js';
 import { TestWs } from './wsClient.js';
+import { loadUsageSettings } from '@pickle/protocol';
 
 /** 받은 소리를 그대로 세어 두는 인식기. `fail` 이면 게이트웨이가 거절한 것처럼 연다. */
 const stt = {
@@ -44,7 +46,7 @@ beforeAll(async () => {
             let partial: (text: string) => void = () => {};
             return {
               push: (pcm) => {
-                seen.samples.push(...pcm);
+                for (const sample of pcm) seen.samples.push(sample);
                 partial(`${seen.samples.length}`);
               },
               end: () => final(stt.text),
@@ -108,7 +110,7 @@ describe('받아쓰기 방식', () => {
     down = false;
     gateway.sessions = undefined;
     const userId = (await h.app.inject({ method: 'GET', url: '/v1/me', headers: bearer(s) })).json().user.id as string;
-    await chargeUsage(h.t.db, h.redis, userId, usageSettings().dailyUnits, new Date(h.clock.now));
+    await chargeUsage(h.t.db, h.redis, userId, loadUsageSettings(process.env).dailyUnits, new Date(h.clock.now));
     expect(await session(s)).toEqual({ mode: 'device', maxSeconds: 600 });
   });
 
@@ -168,7 +170,7 @@ describe('이어 올리는 받아쓰기', () => {
     expect((await refused.waitClosed()).code).toBe(1011);
     stt.fail = false;
     const userId = (await h.app.inject({ method: 'GET', url: '/v1/me', headers: bearer(s) })).json().user.id as string;
-    await chargeUsage(h.t.db, h.redis, userId, usageSettings().dailyUnits, new Date(h.clock.now));
+    await chargeUsage(h.t.db, h.redis, userId, loadUsageSettings(process.env).dailyUnits, new Date(h.clock.now));
     const spent = await connect(s);
     await spent.waitForFrame('error');
     expect(stt.opened).toEqual([]);
@@ -232,6 +234,56 @@ describe('받아쓴 구간', () => {
     const [row] = await h.t.db.select().from(messages).where(eq(messages.userId, s.user.id));
     expect(row!.body).toEqual({ text: '내일 치과 가야 해', dictated: [{ start: 0, end: 5 }, { start: 6, end: 10 }] });
     c.ws.close();
+  });
+});
+
+describe('저장한 길이 한도', () => {
+  const seconds = (n: number) => Buffer.alloc(n * 32_000);
+  let ahead = 0;
+  /** 1분 뒤: 읽어 둔 한도는 이보다 오래 남지 않는다. */
+  const passMinute = () => {
+    ahead += 61_000;
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + ahead });
+  };
+  afterEach(async () => {
+    await h.t.db.delete(serverLimits);
+    passMinute();
+    await session(await newSession(h));
+    vi.useRealTimers();
+  });
+
+  it('저장하면 1분 안에 새 길이를 알리고 막으며, 시작한 받아쓰기는 그때 길이를 따른다', async () => {
+    const started = await newSession(h);
+    gateway.dictationStream = true;
+    expect(await session(started)).toMatchObject({ maxSeconds: 600 });
+
+    await storeLimits(h.t.db, { dictationMaxSeconds: 5 });
+    passMinute();
+
+    const s = await newSession(h);
+    expect((await transcribe(s, seconds(8))).statusCode).toBe(413);
+    expect((await transcribe(s, seconds(5))).statusCode).toBe(200);
+    expect(await session(s)).toMatchObject({ maxSeconds: 5, stream: true });
+    gateway.dictationStream = undefined;
+    expect(await session(await newSession(h))).toMatchObject({ mode: 'server', maxSeconds: 5 });
+    down = true;
+    expect(await session(s)).toEqual({ mode: 'device', maxSeconds: 5 });
+
+    expect((await transcribe(started, seconds(8))).statusCode).toBe(200);
+  });
+
+  it('이어 올리기도 저장한 길이까지만 인식기로 넘긴다', async () => {
+    await storeLimits(h.t.db, { dictationMaxSeconds: 1 });
+    passMinute();
+    const s = await newSession(h);
+    if (!h.app.server.listening) await h.app.listen({ host: '127.0.0.1', port: 0 });
+    const c = await TestWs.connect(`ws://127.0.0.1:${(h.app.server.address() as AddressInfo).port}/v1/dictation/stream?lang=ko`, s.accessToken);
+    await c.waitForFrame('ready');
+    c.ws.send(seconds(2));
+    c.ws.send('{"type":"end"}');
+    await c.waitForFrame('final');
+    expect(stt.opened[0]!.samples).toHaveLength(16_000);
   });
 });
 

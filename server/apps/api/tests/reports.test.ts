@@ -1,9 +1,10 @@
 // 문제 신고와 전체 알림 값(명세 16 §10).
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { artifacts, reports, users } from '@pickle/db';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { artifacts, reports, users, serverLimits } from '@pickle/db';
 import { sweepAttachments } from '@pickle/events';
+import { storeLimits } from '@pickle/events/testing';
 import { bearer, createHarness, newSession, type Harness, type Session } from './helpers.js';
 
 let h: Harness;
@@ -55,6 +56,23 @@ describe('문제 신고', () => {
     // 어제 것은 세지 않는다.
     await h.t.db.update(reports).set({ createdAt: new Date(Date.now() - 25 * 3600_000) }).where(eq(reports.userId, s.user.id));
     expect((await report()).statusCode).toBe(201);
+  });
+});
+
+describe('저장한 문제 신고 한도', () => {
+  it('저장한 하루 건수를 1분 안에 따른다', async () => {
+    h.config.reportsPerDay = null;
+    const s = await newSession(h);
+    const report = () => send(s, { kind: 'other', body: '같은 문제가 계속 나요' });
+    expect((await report()).statusCode).toBe(201);
+    try {
+      await storeLimits(h.t.db, { reportsPerDay: 1 });
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 61_000 });
+      expect((await report()).statusCode).toBe(429);
+    } finally {
+      vi.useRealTimers();
+      await h.t.db.delete(serverLimits);
+    }
   });
 });
 

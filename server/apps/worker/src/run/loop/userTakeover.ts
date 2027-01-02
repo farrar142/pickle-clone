@@ -6,7 +6,7 @@ import { REQUEST_TAKEOVER, type AgentCall } from '@pickle/agent';
 import { LIVE_ASK_FULL, liveAskKey } from '@pickle/protocol';
 import { DEFAULT_PERMISSION_LIMITS } from '@pickle/core/task/permission.js';
 import type { Desk } from './desk.js';
-import { holdingRoom, takeoverCap } from '../../task/takeover.js';
+import { holdingRoom, liveNow, takeoverCap } from '../../task/takeover.js';
 
 const PREFIX = 'user-takeover:';
 
@@ -24,7 +24,7 @@ export async function userRoom(d: Desk): Promise<'open' | 'busy' | 'none'> {
   if ((await d.redis.exists(liveAskKey(d.taskId))) !== 1) return 'none';
   if (session.alive && !(await session.alive())) return 'none';
   const now = d.now();
-  if (!takeoverCap(live, session.takeover, now) || !session.takeover.screen.frontHost()) return 'none';
+  if (!takeoverCap(await liveNow(d.db, live), session.takeover, now) || !session.takeover.screen.frontHost()) return 'none';
   if (await holdingRoom(d.db, { ...DEFAULT_PERMISSION_LIMITS, ...d.deps.permission }, now)) return 'open';
   // 앱이 자리를 기다리는 중임을 보인다.
   await d.redis.set(liveAskKey(d.taskId), LIVE_ASK_FULL, 'KEEPTTL', 'XX');

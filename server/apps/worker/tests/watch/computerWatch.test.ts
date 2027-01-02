@@ -5,8 +5,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { LauncherError, type LoginScreen, type PageProbe } from '@pickle/computer';
 import { FakeVaultComputer } from '@pickle/computer/testing';
 import { automations, automationUsage, events, loginBlocks, messages, tasks, users, vaultItems, vaultKeys } from '@pickle/db';
-import { chargeUsage, createAutomation, pullAutomation, updateAutomation, usageSettings } from '@pickle/events';
-import { loadConnectSettings, type WebTrigger } from '@pickle/protocol';
+import { chargeUsage, createAutomation, pullAutomation, updateAutomation } from '@pickle/events';
+import { loadConnectSettings, type WebTrigger, loadUsageSettings } from '@pickle/protocol';
 import { itemBindBytes } from '@pickle/vault';
 import { deviceKeys, fakeRecord, FakeSecretVault, signed } from '@pickle/vault/testing';
 import { runAutomationJob, sweepAutomations } from '@pickle/core/automation/engine.js';
@@ -362,7 +362,7 @@ describe('작업 컴퓨터로 지켜보기', () => {
     const a = await make(userId);
     computer.site.after = 'refuse';
     await watch(userId, a.id);
-    await chargeUsage(e.t.db, e.redis, userId, usageSettings().dailyUnits, new Date(now));
+    await chargeUsage(e.t.db, e.redis, userId, loadUsageSettings(process.env).dailyUnits, new Date(now));
     await runJob(features, { kind: 'login', userId, automationId: a.id });
     await runJob(features, { kind: 'login', userId, automationId: a.id });
     expect(await e.t.db.select().from(tasks).where(eq(tasks.userId, userId))).toEqual([]);

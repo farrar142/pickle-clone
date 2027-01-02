@@ -389,7 +389,7 @@ FEEDBACK_EMAIL=<의견 받을 메일 주소>
 
 ##### 사용 한도
 
-기본이 「없음」이면 막지 않는다.
+기본이 「없음」이면 막지 않는다. `ADMIN_USERS` 를 둔 서버는 `/admin` 의 「한도」에서 값을 고칠 수 있다. 화면에서 저장한 값이 환경값을 이기고, 「환경값 사용」으로 되돌리면 다시 환경값을 따른다.
 
 | 한도 | 환경값 | 기본 |
 |---|---|---|
@@ -532,6 +532,8 @@ ASSETLINKS_EXTRA_SHA256=<내 키로 서명할 때만: 그 키의 SHA256 지문>
 | 끄기 | `./start.sh compose down` |
 | 데이터까지 지우기(되돌릴 수 없다). 계정의 작업 컴퓨터 파일도 지운다 | `./start.sh compose down -v` |
 
+관리자 화면(`/admin`)은 `.env` 의 `ADMIN_USERS` 에 `account list` 의 계정 id 를 적고(쉼표) `./start.sh` 를 다시 돌리면 열린다. 그 계정은 서버에 켠 외부 로그인이나 이메일·비밀번호(메일 코드까지)로 들어온다([명세](docs/spec/24-admin.md)).
+
 #### 포크의 main 에 push 하면 자동 배포
 
 `main` 에 push 하면 [deploy](.github/workflows/deploy.yml) 워크플로가 서버에 ssh 로 들어가 그 커밋을 받고 `./start.sh` 를 돌린다. 실패하면 워크플로가 빨갛게 끝나고 이전에 배포한 커밋으로 되돌린다. 아래 값을 넣지 않으면 아무것도 하지 않는다.
@@ -648,7 +650,7 @@ GITHUB_MCP_CLIENT_SECRET=<값>
 | `GET /orders?key=` | `idempotency-key` 값 | 주문 또는 404 |
 | `GET /orders/{orderId}` | 없음 | `{ status, text }`. `status` 는 `pending`·`done`·`failed` |
 
-업체의 등록 신청은 `/partners/apply` 에서 받고, 직원이 `/staff/partners` 에서 승인해야 목록에 오른다. `STAFF_ACCESS_KEYS` 가 비면 두 길 모두 닫혀 있다.
+업체의 등록 신청은 `/partners/apply` 에서 받고, 관리자가 `/admin` 의 「승인」 칸에서 승인해야 목록에 오른다. `ADMIN_USERS` 가 비면 두 길 모두 닫혀 있다.
 
 ### 어댑터 더하기
 
@@ -813,6 +815,7 @@ IMAGE_API_KEY=<내 키>
 | [19](docs/spec/19-look-widget.md) | 피클 모습, 홈 화면 위젯, MCP 서버 직접 추가 |
 | [20](docs/spec/20-login-card-progress.md) | 로그인 카드, 작업 진행 알림 |
 | [21](docs/spec/21-match-original.md) | 사용량 한도, 피클끼리 답 전하기, 친구 요청, 메일 보내기, 아침 브리핑, 비밀 정보, 받아쓰기, 문서 고치기, 네이버 설정 맡기기, 아이폰 푸시 |
+| [24](docs/spec/24-admin.md) | 관리자 화면: 문제 신고, 사용자, 승인, 번호 차단, 한도 |
 
 수정하고 테스트하려면 [개발 문서](docs/development.md).
 

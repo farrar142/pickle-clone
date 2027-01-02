@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { eq } from 'drizzle-orm';
 import { ticketPurchases, ticketRefundNotices, users } from '@pickle/db';
 import { createPurchase, grantEventTickets, publishUsage, readUsage, settlePurchase, settleStorePurchase, submitReview, usageSettings, useTicket } from '@pickle/events';
-import { TICKET_PRICE_DEFAULT, type TicketPurchaseResponse, type TicketShopResponse, type TicketUseResponse } from '@pickle/protocol';
+import { loadUsageSettings, TICKET_PRICE_DEFAULT, type TicketPurchaseResponse, type TicketShopResponse, type TicketUseResponse } from '@pickle/protocol';
 import type { AppTicketStore, StorePurchase, StoreReceipt } from '@pickle/core/purchase/ticketStore.js';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -17,6 +17,7 @@ const isWebUrl = (value: string): boolean => {
 };
 
 export function registerUsageRoutes(app: FastifyInstance, ctx: AppContext): void {
+  const enabled = async () => (await usageSettings(ctx.db)).dailyUnits > 0;
   const auth = { preHandler: requireAuth(ctx) };
 
   app.get('/v1/usage', auth, async (req) => {
@@ -37,21 +38,20 @@ export function registerUsageRoutes(app: FastifyInstance, ctx: AppContext): void
     const url = (req.body as { url?: unknown } | null)?.url;
     if (typeof url !== 'string' || url.length > 2000 || !isWebUrl(url)) return sendError(reply, new ApiError(400, 'bad_request', '링크를 확인해 주세요.'));
     const userId = req.auth!.userId;
-    if (usageSettings().dailyUnits === 0) return sendError(reply, new ApiError(404, 'usage_disabled', '티켓을 쓸 수 없어요.'));
+    if (!(await enabled())) return sendError(reply, new ApiError(404, 'usage_disabled', '티켓을 쓸 수 없어요.'));
     if (!(await submitReview(ctx.db, userId, url))) return sendError(reply, new ApiError(409, 'review_exists', '이미 낸 후기가 있어요.'));
     return readUsage(ctx.db, userId, new Date(ctx.now()));
   });
 
   // 스토어 결제가 없거나 한도를 끈 서버는 404 라 앱에 구매가 없다.
-  const enabled = () => usageSettings().dailyUnits > 0;
-  const appStore = (platform: unknown) => (enabled() ? ctx.appStores.find((s) => s.platform === platform) : undefined);
-  const webStore = () => (enabled() ? ctx.ticketStore : null);
+  const appStore = async (platform: unknown) => ((await enabled()) ? ctx.appStores.find((s) => s.platform === platform) : undefined);
+  const webStore = async () => ((await enabled()) ? ctx.ticketStore : null);
   const noStore = () => new ApiError(404, 'shop_unavailable', '티켓을 살 수 없어요.');
   const unreadable = () => new ApiError(400, 'bad_request', '요청을 읽지 못했어요.');
-  const prices = () => usageSettings().ticketPrices ?? TICKET_PRICE_DEFAULT;
+  const prices = () => loadUsageSettings(process.env).ticketPrices ?? TICKET_PRICE_DEFAULT;
 
   app.get('/v1/usage/shop', auth, async (req, reply) => {
-    if (!appStore((req.query as { platform?: unknown }).platform) && !webStore()) return sendError(reply, noStore());
+    if (!(await appStore((req.query as { platform?: unknown }).platform)) && !(await webStore())) return sendError(reply, noStore());
     return { currency: 'KRW', items: (['half', 'full'] as const).map((kind) => ({ kind, price: prices()[kind] })) } satisfies TicketShopResponse;
   });
 
@@ -61,8 +61,8 @@ export function registerUsageRoutes(app: FastifyInstance, ctx: AppContext): void
    */
   app.post('/v1/usage/purchases', auth, async (req, reply) => {
     const { kind, key, platform } = (req.body ?? {}) as { kind?: unknown; key?: unknown; platform?: unknown };
-    const inApp = appStore(platform);
-    const web = webStore();
+    const inApp = await appStore(platform);
+    const web = await webStore();
     if (!inApp && !web) return sendError(reply, noStore());
     if ((kind !== 'full' && kind !== 'half') || (key !== undefined && (typeof key !== 'string' || !/^[\w-]{1,100}$/.test(key)))) return sendError(reply, unreadable());
     const userId = req.auth!.userId;
@@ -94,7 +94,7 @@ export function registerUsageRoutes(app: FastifyInstance, ctx: AppContext): void
   /** 앱이 구매 창에서 받은 영수증을 확인한다. `paid`·`refunded` 면 앱이 그 구매를 끝낸다(소모). */
   app.post('/v1/usage/purchases/receipt', auth, async (req, reply) => {
     const { platform, receipt, productId } = (req.body ?? {}) as { platform?: unknown; receipt?: unknown; productId?: unknown };
-    const store = appStore(platform);
+    const store = await appStore(platform);
     if (!store) return sendError(reply, noStore());
     if (typeof receipt !== 'string' || !receipt || receipt.length > 4000 || (productId !== undefined && typeof productId !== 'string')) return sendError(reply, unreadable());
     const bought = await refundNoted(store, await store.check({ receipt, ...(productId ? { productId } : {}) }));
