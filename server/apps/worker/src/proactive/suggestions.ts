@@ -95,7 +95,7 @@ const addressOf = (from: string) => (/<([^<>]+)>\s*$/.exec(from)?.[1] ?? from).t
 const targetsOf = (f: Found) => [hash(`mail:${f.mail.thread}`), ...(f.kind === 'event' ? [hash(`event:${addressOf(f.mail.from)}:${f.event.start}`)] : [])];
 
 const LONG_NUMBER = /\d(?:[\s-]?\d){6,}/g;
-const senderName = (from: string): string => /^\s*"?(.*?)"?\s*<[^<>]*>\s*$/.exec(from)?.[1] || from;
+export const senderName = (from: string): string => /^\s*"?(.*?)"?\s*<[^<>]*>\s*$/.exec(from)?.[1] || from;
 const shown = (text: string, max: number) => outsideLine(text.replace(LONG_NUMBER, MASKED_NUMBER), max);
 
 function payloadOf(connectionId: string, f: Found): SuggestionPayload {

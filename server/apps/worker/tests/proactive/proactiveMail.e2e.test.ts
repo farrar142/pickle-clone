@@ -434,6 +434,9 @@ describe('먼저 말하기: 마감 알림', { timeout: 30_000 }, () => {
     await e.t.db.update(schedules).set({ nextAt: clock }).where(eq(schedules.id, id!));
     await schedulePass();
     expect((await said()).at(-1)).toMatchObject({ text: expect.stringContaining('마감이 있어요 — 「결제 예정 안내」'), external: true, record: '[기록] 마감을 알림' });
+    // 보낸 사람은 이름만 보인다.
+    expect((await said()).map((m) => m.text).join('\n')).toContain('「결제 예정 안내」 · 카드사');
+    expect((await said()).map((m) => m.text).join('\n')).not.toContain('bill@example.com');
 
     expect(await createDeadlines(deps, owner, [due])).toEqual([]);
     await removeSchedule(e.t.db, e.redis, { userId: owner, id: id! }, clock);

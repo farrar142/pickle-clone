@@ -9,6 +9,7 @@ import { connections, users } from '@pickle/db';
 import { createSchedule, postMessage, ScheduleError } from '@pickle/events';
 import { DEFAULT_TIME_ZONE, instantOf, wallTime } from '@pickle/protocol';
 import { DEADLINE_LIMITS, DEADLINE_RING_TIME, DEADLINE_AHEAD_DAYS } from './policy.js';
+import { senderName } from './suggestions.js';
 
 /** 일하는 모델의 이력에 남는 한 줄. */
 export const DEADLINE_RECORD = '[기록] 마감을 알림';
@@ -47,7 +48,7 @@ export function ringAt(date: string, now: Date, timeZone: string): { date: strin
   return { date: soon.slice(0, 10), time: soon.slice(11, 16) };
 }
 
-const sourceOf = (d: Deadline) => `「${outsideLine(d.subject, 60)}」${d.from ? ` · ${outsideLine(d.from, 40)}` : ''}`;
+const sourceOf = (d: Deadline) => `「${outsideLine(d.subject, 60)}」${d.from ? ` · ${outsideLine(senderName(d.from), 40)}` : ''}`;
 
 /** 한도 때문에 예약하지 못한 마감은 한 말풍선으로 알린다. 같은 묶음은 한 번만 남는다. */
 async function tellOverLimit(deps: FeatureDeps, userId: string, over: readonly Deadline[]): Promise<void> {
