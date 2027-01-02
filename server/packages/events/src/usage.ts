@@ -12,7 +12,8 @@ export type UsageStanding = 'ok' | 'exhausted' | 'over';
 /** 서버의 환경값. */
 export const usageSettings = (): UsageSettings => loadUsageSettings(process.env);
 
-const percentOf = (used: number, settings: UsageSettings): number => Math.min(100, Math.floor((used / settings.dailyUnits) * 100));
+/** 하루 사용량의 비율(0–100). 한도를 켠 설정에만 쓴다. */
+export const percentOf = (used: number, settings: UsageSettings): number => Math.min(100, Math.floor((used / settings.dailyUnits) * 100));
 
 export function standingOf(used: number, settings: UsageSettings): UsageStanding {
   if (settings.dailyUnits === 0 || used < settings.dailyUnits) return 'ok';
@@ -80,6 +81,16 @@ export async function usageNow(db: Db, userId: string, now: Date = new Date(), s
     }
   }
   return out;
+}
+
+/** 닿은 주·월·년 한도와 각각의 초기화 때. */
+export async function reachedPeriods(db: Db, userId: string, now: Date = new Date(), settings: UsageSettings = usageSettings()): Promise<{ period: UsagePeriod; resetAt: Date }[]> {
+  if (settings.dailyUnits === 0) return [];
+  const rows = await db.select().from(usagePeriods).where(and(eq(usagePeriods.userId, userId), gt(usagePeriods.resetAt, now)));
+  return periodLimits(settings).flatMap(([period, limit]) => {
+    const row = rows.find((r) => r.period === period);
+    return row && standingOf(row.used, { ...settings, dailyUnits: limit }) !== 'ok' ? [{ period, resetAt: row.resetAt }] : [];
+  });
 }
 
 /** 주·월·년 한도가 닿아 멈출 때 할 말. 하루 한도면 null(자리마다 정한 말을 한다). */

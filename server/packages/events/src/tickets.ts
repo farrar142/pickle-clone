@@ -184,6 +184,57 @@ async function phoneCallsToday(tx: DbExecutor, userId: string, resetAt: Date | n
   return times.sort((a, b) => a - b);
 }
 
+/** 사용량 창을 만들어 잠근다. 셈을 되돌리는 것(티켓, 관리자 초기화)은 이 잠금 안에서 한다. */
+async function lockWindow(tx: DbExecutor, userId: string, timeZone: string, now: Date): Promise<typeof usageWindows.$inferSelect> {
+  await tx.insert(usageWindows).values({ userId, resetAt: nextUsageReset(now, timeZone) }).onConflictDoNothing();
+  const [w] = await tx.select().from(usageWindows).where(eq(usageWindows.userId, userId)).for('update');
+  return w!;
+}
+
+/** 잠근 창의 셈을 `used` 로 되돌린다. 지난 창이면 새 창으로 넘긴다. `phoneResetAt` 을 주면 전화 통수를 그때부터 센다. */
+async function restoreWindow(tx: DbExecutor, w: typeof usageWindows.$inferSelect, o: { timeZone: string; now: Date; used: number; phoneResetAt?: Date }): Promise<void> {
+  await tx
+    .update(usageWindows)
+    .set({ used: o.used, resetAt: w.resetAt > o.now ? w.resetAt : nextUsageReset(o.now, o.timeZone, w.resetAt), ...(o.phoneResetAt ? { phoneResetAt: o.phoneResetAt } : {}), skipNoticedAt: null })
+    .where(eq(usageWindows.userId, w.userId));
+}
+
+/** 관리자가 한 일의 기록처럼 일과 함께 남아야 하는 것. */
+type AlsoInTx = (tx: DbExecutor) => Promise<void>;
+
+/**
+ * 관리자의 바로 초기화(명세 24). 전체 티켓을 쓴 것처럼 오늘 사용량과 전화 통수를 0 으로 하되 티켓은 줄지 않고 알리는 말도 없다.
+ * 주·월·년 한도에 닿아 있어도 한다. 한도를 끈 서버이거나 없는 사용자면 false.
+ */
+export async function resetUsage(db: Db, redis: Redis, userId: string, o: { now: Date; record?: AlsoInTx }, settings: UsageSettings = usageSettings()): Promise<boolean> {
+  if (settings.dailyUnits === 0) return false;
+  const done = await db.transaction(async (tx) => {
+    const [user] = await tx.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId));
+    if (!user) return false;
+    const w = await lockWindow(tx, userId, user.timezone, o.now);
+    await restoreWindow(tx, w, { timeZone: user.timezone, now: o.now, used: 0, phoneResetAt: o.now });
+    await o.record?.(tx);
+    return true;
+  });
+  if (done) await publishUsage(db, redis, userId, o.now, settings);
+  return done;
+}
+
+/**
+ * 관리자가 티켓을 준다(명세 24). 같은 `key`·종류·장수의 요청은 함께 와도 한 번만 준다(표의 유일 색인).
+ * 이번에 새로 줬으면 true. 한도를 끈 서버면 주지 않는다.
+ */
+export async function grantAdminTickets(db: Db, redis: Redis, userId: string, o: { key: string; kind: TicketKind; n: number; now: Date; record?: AlsoInTx }, settings: UsageSettings = usageSettings()): Promise<boolean> {
+  if (settings.dailyUnits === 0) return false;
+  const made = await db.transaction(async (tx) => {
+    if (!(await grant(tx, userId, 'admin', o.n, `${o.key}:${o.kind}:${o.n}`, o.kind))) return false;
+    await o.record?.(tx);
+    return true;
+  });
+  if (made) await publishUsage(db, redis, userId, o.now, settings);
+  return made;
+}
+
 /**
  * 티켓 한 장을 쓴다. 전체는 사용량과 전화 통수를 0 으로, 절반은 하루 양의 절반과 전화 통수의 절반(올림)을 되돌린다.
  * 창 행을 잠그고 상태를 다시 보므로 함께 눌러도 한 장이다. 같은 `key` 는 한 번만 쓴다.
@@ -204,8 +255,7 @@ export async function useTicket(
     const [user] = await tx.select({ timezone: users.timezone, auto: users.ticketAuto }).from(users).where(eq(users.id, userId));
     if (!user) return { result: 'disabled' as const };
     const timeZone = user.timezone ?? DEFAULT_TIME_ZONE;
-    await tx.insert(usageWindows).values({ userId, resetAt: nextUsageReset(now, timeZone) }).onConflictDoNothing();
-    const [w] = await tx.select().from(usageWindows).where(eq(usageWindows.userId, userId)).for('update');
+    const w = await lockWindow(tx, userId, timeZone, now);
     const [same] = await tx.select({ id: usageTickets.id }).from(usageTickets).where(and(eq(usageTickets.userId, userId), eq(usageTickets.useKey, o.key)));
     if (same) return { result: 'used' as const };
     const unused = (kind: TicketKind) => and(eq(usageTickets.userId, userId), eq(usageTickets.kind, kind), isNull(usageTickets.usedAt));
@@ -216,9 +266,8 @@ export async function useTicket(
       const [left] = await tx.select({ n: count() }).from(usageTickets).where(unused(asked));
       if (left!.n < o.have) return { result: 'used' as const };
     }
-    const open = w!.resetAt > now;
-    const used = open ? w!.used : 0;
-    const calls = await phoneCallsToday(tx, userId, w!.phoneResetAt, now);
+    const used = w.resetAt > now ? w.used : 0;
+    const calls = await phoneCallsToday(tx, userId, w.phoneResetAt, now);
     // 주·월·년 한도는 티켓으로 풀리지 않으니, 닿은 동안에는 쓰지 않고 둔다.
     if ((await usageNow(tx as Db, userId, now, settings)).period) return { result: 'unused' as const };
     let kind = asked;
@@ -232,15 +281,11 @@ export async function useTicket(
     if (!ticket) return { result: 'no_ticket' as const };
     await tx.update(usageTickets).set({ usedAt: now, useKey: o.key }).where(eq(usageTickets.id, ticket.id));
     const restored = calls[Math.ceil(calls.length / 2) - 1];
-    await tx
-      .update(usageWindows)
-      .set({
-        used: kind === 'full' ? 0 : Math.max(0, used - half),
-        resetAt: open ? w!.resetAt : nextUsageReset(now, timeZone, w!.resetAt),
-        ...(kind === 'full' ? { phoneResetAt: now } : restored === undefined ? {} : { phoneResetAt: new Date(restored + 1) }),
-        skipNoticedAt: null,
-      })
-      .where(eq(usageWindows.userId, userId));
+    await restoreWindow(tx, w, {
+      timeZone,
+      now,
+      ...(kind === 'full' ? { used: 0, phoneResetAt: now } : { used: Math.max(0, used - half), ...(restored === undefined ? {} : { phoneResetAt: new Date(restored + 1) }) }),
+    });
     const text = kind === 'full' ? (o.auto ? TICKET_AUTO_USED_TEXT : TICKET_USED_TEXT) : o.auto ? HALF_TICKET_AUTO_USED_TEXT : HALF_TICKET_USED_TEXT;
     const told = await postMessageTx(tx, { userId, role: 'pickle', kind: 'text', body: { text }, clientId: `ticket:${ticket.id}` });
     return { result: 'used' as const, env: told.env };
