@@ -2,21 +2,24 @@ package app.pickleclone
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.interpreter.parseBundle
 import app.pickleclone.interpreter.toValue
 import app.pickleclone.protocol.ConnectFlow
 import app.pickleclone.protocol.ProactiveServer
 import app.pickleclone.protocol.ServerEvent
-import app.pickleclone.ui.proactive.ConnectSection
+import app.pickleclone.ui.proactive.ConnectList
 import app.pickleclone.ui.proactive.LocalProactive
 import app.pickleclone.ui.proactive.LocalSayInChat
 import app.pickleclone.ui.proactive.McpSection
@@ -36,7 +39,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** 직접 추가하는 MCP 서버의 카드와 「연결 추가」(명세 19 §4). */
+/** 직접 추가하는 MCP 서버의 카드와 「연결 추가」(명세 19 §4, 23 §2). */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class McpUserScreenTest {
@@ -62,7 +65,7 @@ class McpUserScreenTest {
         val bundle = parseBundle(java.io.File(System.getProperty("pickle.fixtures"), "bundles/mcp-add-card.bundle.json").readText())!!
         val state = buildJsonObject {
             put("actionId", "a1"); put("version", 0); put("name", "회사 위키"); put("url", "https://wiki.example.test/mcp"); put("host", "wiki.example.test")
-            put("serverId", null as String?); put("status", "open"); put("statusText", null as String?)
+            put("serverId", null as String?); put("status", "open"); put("statusText", null as String?); put("source", "registry")
         }.toValue()
         rule.setContent {
             PickleTheme {
@@ -72,6 +75,8 @@ class McpUserScreenTest {
             }
         }
         rule.onNodeWithText("https://wiki.example.test/mcp").assertExists()
+        rule.onNodeWithText("찾은 주소예요").assertExists()
+        rule.onNodeWithText("출처: 레지스트리").assertExists()
         assertEquals(0, server.count("/v1/mcp/user-servers"))
         rule.onNodeWithText("연결").performClick()
         await("ABCD-EFGH")
@@ -133,24 +138,54 @@ class McpUserScreenTest {
     }
 
     @Test
-    fun 연결_추가에서_찾지_못하면_채팅에_말한다() {
+    fun 연결_추가는_시트_없이_채팅에_말하고_검색에_없으면_그_이름을_보낸다() {
         server.on("GET", "/v1/connections", """{"available":["google"],"connections":[]}""")
         server.on("GET", "/v1/features", """{"mcpUserServers":true}""")
         server.on("GET", "/v1/mcp/servers", """{"servers":[{"id":"notion","name":"Notion","auth":"oauth","status":"none"}]}""")
         var said: String? = null
+        show { said = it }
+        await("연결 추가")
+        await("Notion")
+        rule.onNodeWithText("연결 추가").performScrollTo().performClick()
+        assertEquals("내가 쓰는 서비스를 연결하고 싶어.", said)
+
+        // 검색은 두 구획의 줄을 함께 거른다.
+        search("noti")
+        rule.onNodeWithText("Notion").assertExists()
+        rule.onNodeWithText("구글").assertDoesNotExist()
+        rule.onNodeWithText("noti 연결 추가").assertDoesNotExist()
+        search("Linear")
+        rule.onNodeWithText("Notion").assertDoesNotExist()
+        rule.onNodeWithText("Linear 연결 추가").performScrollTo().performClick()
+        assertEquals("Linear 연결하고 싶어", said)
+    }
+
+    @Test
+    fun 직접_추가할_수_없는_서버에는_목록의_줄과_부탁하는_줄만_있다() {
+        server.on("GET", "/v1/connections", """{"available":["google"],"connections":[]}""")
+        server.on("GET", "/v1/features", """{"connectRequests":true}""")
+        server.on("GET", "/v1/mcp/servers", """{"servers":[]}""")
+        show { }
+        await("구글")
+        rule.onNodeWithText("연결 추가").assertDoesNotExist()
+        search("Linear")
+        await("「Linear」 연결 부탁하기")
+        rule.onNodeWithText("Linear 연결 추가").assertDoesNotExist()
+    }
+
+    private fun show(say: (String) -> Unit) {
         rule.setContent {
             PickleTheme {
-                CompositionLocalProvider(LocalProactive provides ProactiveUi(server = proactive), LocalSayInChat provides { said = it }) {
-                    ConnectSection(vault) {}
+                CompositionLocalProvider(LocalProactive provides ProactiveUi(server = proactive), LocalSayInChat provides say) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) { ConnectList(vault) {} }
                 }
             }
         }
-        await("연결 추가")
-        rule.waitUntil(5_000) { server.count("/v1/mcp/servers") >= 1 }
-        rule.onNodeWithText("연결 추가").performClick()
-        rule.onNodeWithContentDescription("서비스 이름이나 MCP 서버 주소").performTextInput("Linear")
-        rule.onNodeWithText("Linear 연결 추가").performScrollTo().performClick()
-        assertEquals("Linear 연결하고 싶어", said)
+    }
+
+    private fun search(text: String) {
+        rule.onNodeWithContentDescription("서비스 이름").performScrollTo().performTextReplacement(text)
+        rule.waitForIdle()
     }
 
     @Test
@@ -177,26 +212,5 @@ class McpUserScreenTest {
         vault.closeSetup()
         rule.waitUntil(5_000) { server.count("/v1/mcp/user-servers") >= 1 }
         assertEquals(1, server.count("/v1/mcp/user-servers"))
-    }
-
-    @Test
-    fun 주소를_치면_주소의_서버를_연결하자고_채팅에_말한다() {
-        server.on("GET", "/v1/connections", """{"available":["google"],"connections":[]}""")
-        server.on("GET", "/v1/features", """{"mcpUserServers":true}""")
-        server.on("GET", "/v1/mcp/servers", """{"servers":[]}""")
-        var said: String? = null
-        rule.setContent {
-            PickleTheme {
-                CompositionLocalProvider(LocalProactive provides ProactiveUi(server = proactive), LocalSayInChat provides { said = it }) {
-                    ConnectSection(vault) {}
-                }
-            }
-        }
-        await("연결 추가")
-        rule.waitUntil(5_000) { server.count("/v1/mcp/servers") >= 1 }
-        rule.onNodeWithText("연결 추가").performClick()
-        rule.onNodeWithContentDescription("서비스 이름이나 MCP 서버 주소").performTextInput("mcp.example.com/mcp")
-        rule.onNodeWithText("이 주소의 MCP 서버 연결").performScrollTo().performClick()
-        assertEquals("mcp.example.com/mcp 연결하고 싶어", said)
     }
 }

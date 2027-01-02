@@ -5,7 +5,7 @@ import { automations, connectFlows, connections, memories, memorySources, pendin
 import { connectionToolSet, readerProviders, type AgentCall } from '@pickle/agent';
 import { hasCalendarDevice, missingConnection, patchCardTx, postMessage, publishEnvelope, publishEvent, triggerOf, type Envelope } from '@pickle/events';
 import { itemBindBytes, VaultError, verifyVaultSignature, type VaultRecord } from '@pickle/vault';
-import { CARD, RESUME_MS } from '../connect/reconnect.js';
+import { CARD, PROVIDER_NAMES, RESUME_MS } from '../connect/reconnect.js';
 import { NAVER_SITE, GOOGLE_CALENDAR_SCOPE, GOOGLE_DRIVE_SCOPE, GOOGLE_MAIL_SCOPE, GOOGLE_MAIL_WRITE_SCOPE, GOOGLE_SCOPES, hasMicrosoftScope, isOAuthProvider, MICROSOFT_CALENDAR_SCOPE, MICROSOFT_MAIL_SCOPES, NAVER_FLOW, OAUTH_PROVIDERS, readScopes, unreadScopes, type ConnectionFailedReason, type ConnectProvider, type NaverFlowPayload, type OAuthProvider, type PatchOp } from '@pickle/protocol';
 import type { ConnectJob } from '@pickle/queues';
 import { pauseAutomation } from './engine.js';
@@ -469,8 +469,22 @@ async function sweep(deps: FeatureDeps): Promise<void> {
   for (const row of stale) await markReconnect(deps, row);
 }
 
+/** 채팅에서 계정 연결 카드를 띄울 수 있는 공급자. 읽는 모델이 없으면 연결을 열지 않는다. */
+async function accountProviders(deps: FeatureDeps, userId: string): Promise<ConnectProvider[]> {
+  if (!deps.connect.enabled || readerProviders(deps.router, userId, deps.connect.personalDataProviders).length === 0) return [];
+  return [...(deps.connect.google ? ['google' as const] : []), ...(deps.connect.microsoft ? ['microsoft' as const] : []), 'naver'];
+}
+
+/** 앱의 기본 연결을 이름으로 부탁했다(명세 23 §3). 계정이 이미 있어도 카드를 띄운다. 띄울 수 없으면 false. */
+async function offerAccountCard(deps: FeatureDeps, o: { userId: string; messageId: string; provider: ConnectProvider }): Promise<boolean> {
+  if (!(await accountProviders(deps, o.userId)).includes(o.provider)) return false;
+  await offerConnectCard(deps, { ...o, card: CARD[o.provider] });
+  return true;
+}
+
 export const linkFeature: WorkerFeature = {
   name: 'connect-link',
+  accountCard: offerAccountCard,
   connectJobs: { complete, disconnect, naver_setup: naverSetupTask, naver_setup_expire: naverSetupExpired },
   sweep,
   async taskTools(deps) {
@@ -484,14 +498,15 @@ export const linkFeature: WorkerFeature = {
     if (deps.connect.naverSetup) guides.push(SETUP_GUIDE);
     // 읽는 모델이 없으면 연결을 열지 않는다.
     const offered: (keyof typeof CARD)[] = [];
+    // 이미 계정이 있는 연결. 계정을 더 연결해 달라는 말에만 카드를 띄운다.
+    const held = new Set<keyof typeof CARD>();
     const phone = await hasCalendarDevice(deps.db, ctx.userId);
-    if (readerProviders(deps.router, ctx.userId, deps.connect.personalDataProviders).length > 0) {
-      if (!(have.mail && have.calendar)) {
-        if (deps.connect.google) offered.push('google');
-        if (deps.connect.microsoft) offered.push('microsoft');
-      }
+    const accounts = await accountProviders(deps, ctx.userId);
+    if (accounts.length > 0) {
+      offered.push(...accounts);
+      if (have.mail && have.calendar) for (const p of accounts) if (p !== 'naver') held.add(p);
       const [naver] = await deps.db.select({ id: connections.id }).from(connections).where(and(eq(connections.userId, ctx.userId), eq(connections.provider, 'naver'))).limit(1);
-      if (!naver) offered.push('naver');
+      if (naver) held.add('naver');
       if (!phone) offered.push('device-calendar');
     }
     // 번호 연락처는 읽는 모델을 쓰지 않는다. 한 번이라도 다 불러왔으면 연결된 것이다.
@@ -501,14 +516,16 @@ export const linkFeature: WorkerFeature = {
       const [synced] = await deps.db.select({ id: phonebookSyncs.id }).from(phonebookSyncs).where(and(eq(phonebookSyncs.userId, ctx.userId), isNotNull(phonebookSyncs.endedAt))).limit(1);
       if (!synced) offered.push('phonebook');
     }
+    const wants = (p: keyof typeof CARD) => offered.includes(p) && !held.has(p);
     if (offered.length === 0) return guides.length ? { tools: {}, guides, plain: true, run: async () => [] } : null;
     return {
       tools: connectionToolSet([...new Set(offered.map((p) => (p === 'device-calendar' || p === 'phonebook' ? 'device' : p)))], { phonebook: offered.includes('phonebook') }),
       plain: true,
       guides: [
         ...guides,
-        ...(offered.includes('google') || offered.includes('microsoft') ? ['메일이나 일정을 지금 봐야 하는 부탁인데 그것이 연결돼 있지 않으면 request_connection 을 부른다. 지켜보거나 되풀이해 달라는 부탁은 create_automation 만 부른다(연결 카드는 서버가 띄운다).'] : []),
-        ...(offered.includes('naver') ? ['사용자가 네이버 메일을 말했는데 네이버 메일이 연결돼 있지 않으면 request_connection 을 provider=naver 로 부른다.'] : []),
+        ...(held.size > 0 ? [`${[...held].map((p) => PROVIDER_NAMES[p as ConnectProvider]).join('·')}은 이미 연결돼 있다. 사용자가 그 계정을 (하나 더) 연결해 달라고 말했을 때만 request_connection 을 service=mail 과 그 provider 로 부른다. 메일·일정을 쓰는 부탁에는 부르지 않는다.`] : []),
+        ...(wants('google') || wants('microsoft') ? ['메일이나 일정을 지금 봐야 하는 부탁인데 그것이 연결돼 있지 않으면 request_connection 을 부른다. 지켜보거나 되풀이해 달라는 부탁은 create_automation 만 부른다(연결 카드는 서버가 띄운다).'] : []),
+        ...(wants('naver') ? ['사용자가 네이버 메일을 말했는데 네이버 메일이 연결돼 있지 않으면 request_connection 을 provider=naver 로 부른다.'] : []),
         ...(offered.includes('phonebook')
           ? [havePeople
               ? '휴대폰 주소록이 연결돼 있지 않다. 「연락처」·「주소록」을 연결해 달라고 할 때만 request_connection 을 service=phonebook 으로 부른다.'
@@ -538,7 +555,9 @@ export const linkFeature: WorkerFeature = {
               : have.calendar || phone
                 ? []
                 : offered.filter((p) => p === 'google' || p === 'microsoft' || p === 'device-calendar')
-          : [input.provider === 'naver' || input.provider === 'microsoft' ? input.provider : (offered.find((p) => p === 'google' || p === 'microsoft' || p === 'naver') ?? 'google')];
+          : [input.provider === 'naver' || input.provider === 'microsoft' || input.provider === 'google' ? input.provider : (offered.find((p) => (p === 'google' || p === 'microsoft' || p === 'naver') && !held.has(p)) ?? 'google')];
+        // provider 를 말하지 않았으면 이미 있는 연결의 카드는 띄우지 않는다.
+        if (!calendar && input.service !== 'phonebook' && !input.provider && held.has(wanted[0]!)) wanted.length = 0;
         const cards = wanted.filter((p) => offered.includes(p));
         if (cards.length === 0) return calls.map((call) => ({ call, ok: false, text: '지금 띄울 수 있는 연결 카드가 아니다.' }));
         const resumeUntil = new Date(deps.now().getTime() + RESUME_MS).toISOString();

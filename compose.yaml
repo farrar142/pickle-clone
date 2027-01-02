@@ -85,6 +85,8 @@ services:
       MCP_SERVERS_FILE: /etc/pickle/mcp-servers.json
       # `0` 이면 사용자가 MCP 서버를 더하고 쓰는 기능을 끈다(명세 19 §4).
       MCP_USER_SERVERS: ${MCP_USER_SERVERS:-1}
+      # 이름만 말한 서비스의 MCP 주소를 찾는 레지스트리(명세 23 §3). 빈 값이면 끈다.
+      MCP_REGISTRY_URL: ${MCP_REGISTRY_URL-https://registry.modelcontextprotocol.io}
     volumes:
       - ${MCP_SERVERS_FILE:-/dev/null}:/etc/pickle/mcp-servers.json:ro
     depends_on:

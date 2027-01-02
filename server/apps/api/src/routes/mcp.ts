@@ -373,7 +373,7 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
 
   const userMetadata = async (server: McpServerConfig) => {
     const found = await discoverUser(server, userFetch);
-    if (!found) throw new McpUserError('mcp_auth_unsupported');
+    if (typeof found === 'string') throw new McpUserError('mcp_auth_unsupported');
     return { metadata: found.metadata, resource: server.url };
   };
 

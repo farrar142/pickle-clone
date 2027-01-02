@@ -12,10 +12,12 @@
     <string name="mcp_user_reads">읽기는 묻지 않기</string>
     <string name="mcp_user_ask">매번 묻기</string>
     <string name="mcp_user_skipped">쓸 수 없어 뺀 도구 %1$d개</string>
-    <string name="mcp_user_search">서비스 이름이나 MCP 서버 주소</string>
     <string name="mcp_user_add">%1$s 연결 추가</string>
     <string name="mcp_user_say">%1$s 연결하고 싶어</string>
-    <string name="mcp_user_add_address">이 주소의 MCP 서버 연결</string>
+    <string name="mcp_user_connect_say">내가 쓰는 서비스를 연결하고 싶어.</string>
+    <string name="mcp_user_found">찾은 주소예요</string>
+    <string name="mcp_user_source">출처: %1$s</string>
+    <string name="mcp_user_source_registry">레지스트리</string>
     <string name="mcp_user_tool_read">읽기 (서버 설명)</string>
     <string name="mcp_user_tool_list">도구 %1$d개 보기</string>
     <string name="mcp_user_tool_list_close">도구 접기</string>

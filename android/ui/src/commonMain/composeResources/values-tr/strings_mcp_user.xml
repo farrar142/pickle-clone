@@ -12,10 +12,12 @@
     <string name="mcp_user_reads">Okurken sorma</string>
     <string name="mcp_user_ask">Her seferinde sor</string>
     <string name="mcp_user_skipped">Kullanılamadığı için çıkarılan araç: %1$d</string>
-    <string name="mcp_user_search">Hizmet adı veya MCP sunucu adresi</string>
     <string name="mcp_user_add">%1$s bağlantısı ekle</string>
     <string name="mcp_user_say">%1$s bağlamak istiyorum</string>
-    <string name="mcp_user_add_address">Bu adresteki MCP sunucusunu bağla</string>
+    <string name="mcp_user_connect_say">Kullandığım bir hizmeti bağlamak istiyorum.</string>
+    <string name="mcp_user_found">Bulunan adres</string>
+    <string name="mcp_user_source">Kaynak: %1$s</string>
+    <string name="mcp_user_source_registry">Kayıt defteri</string>
     <string name="mcp_user_tool_read">Okuma (sunucu beyanı)</string>
     <string name="mcp_user_tool_list">Araçları göster (%1$d)</string>
     <string name="mcp_user_tool_list_close">Araçları gizle</string>

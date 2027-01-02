@@ -172,7 +172,9 @@ DEV_LLM_ALLOW=1
 
 | 말 | 결과 |
 |---|---|
-| `https://…/mcp 연결해 줘` · `…/mcp 붙여 줘` | `add_mcp_server` |
+| `https://mcp.example.com/mcp 연결해 줘` · `mcp.example.com/mcp 붙여 줘` | `add_mcp_server` |
+| `내가 쓰는 서비스를 연결하고 싶어.` | 어디를 연결할지 되묻는다 |
+| `노션 연결하고 싶어` · `memoland 연결해 줘` | `find_mcp_server`. 되물음에 답한 이름도 같고, 사이트 주소면 `add_mcp_server`. 연결 요청을 남길지 물은 뒤 「응」이면 `request_service` |
 | `했어` · `승인했는데?` (승인 안내를 한 뒤) | `check_mcp_connection` |
 | `연결을 끊고 저장한 설정도 지워 줘` (더한 서버가 있을 때) | `remove_mcp_server` |
 | `더한 서버에서 회의록 찾아 줘` · `더한 서버에서 회의록 적어 줘` | 더한 서버의 `search_notes` · `add_note` |

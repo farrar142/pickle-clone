@@ -65,6 +65,8 @@ export interface ChatToolContext {
    * `read`(메일·첨부·웹·다른 피클의 글을 읽었다)는 차례가 도는 동안 바뀐다.
    */
   latest?: { text: string; dictated: boolean; read: boolean };
+  /** 앱의 기본 연결 카드를 띄운다. `loadChatTools` 가 [WorkerFeature.accountCard] 로 채운다. */
+  accountCard?(provider: AccountProvider): Promise<boolean>;
 }
 
 export interface ChatToolResult extends SettingResult {
@@ -155,6 +157,8 @@ export interface LoginTask {
   forget(): Promise<void>;
 }
 
+export type AccountProvider = 'google' | 'naver' | 'microsoft';
+
 export interface WorkerFeature {
   name: string;
   connectJobs?: Handlers<ConnectJob>;
@@ -168,6 +172,8 @@ export interface WorkerFeature {
   automationJob?(deps: FeatureDeps, job: AutomationJob): Promise<void>;
   /** 자동화를 끈 배포다. `automationJob` 은 먼저 말하기의 연결 확인만 돌린다. */
   automationsOff?: boolean;
+  /** 앱의 기본 연결 카드를 띄운다(명세 23 §3). 계정이 이미 있어도 띄우고, 띄울 수 없으면 false. */
+  accountCard?(deps: FeatureDeps, o: { userId: string; messageId: string; provider: AccountProvider }): Promise<boolean>;
   /** 주 대화의 도구. null 이면 없다. */
   chatTools?(deps: FeatureDeps, ctx: ChatToolContext): Promise<ChatTools | null>;
   /** 작업의 도구. 부탁 작업에는 주지 않는다. */
@@ -225,7 +231,9 @@ export async function loadLoginTask(f: Features | undefined, o: { userId: string
 }
 
 export async function loadChatTools(f: Features | undefined, ctx: ChatToolContext) {
-  const all = merge<ChatTools>(await Promise.all((f?.list ?? []).map((m) => m.chatTools?.(f!.deps, ctx))));
+  const accounts = f?.list.find((m) => m.accountCard);
+  const withAccounts: ChatToolContext = accounts ? { ...ctx, accountCard: (provider) => accounts.accountCard!(f!.deps, { userId: ctx.userId, messageId: ctx.messageId, provider }) } : ctx;
+  const all = merge<ChatTools>(await Promise.all((f?.list ?? []).map((m) => m.chatTools?.(f!.deps, withAccounts))));
   return {
     ...all,
     handsOff: (call: AgentCall): boolean => all.parts.some((p) => Object.hasOwn(p.tools, call.name) && p.handsOff?.(call) === true),

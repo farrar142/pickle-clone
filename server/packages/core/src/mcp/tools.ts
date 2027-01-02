@@ -7,7 +7,8 @@ import type { FeatureDeps, WorkerFeature } from '../base/feature.js';
 import { markTask, readNow, taskMarks } from '../base/marks.js';
 import { asksAlways, callMcp, hashOf, mcpEntries, needsCard, toolTitle, type McpEntry } from './calls.js';
 import { expireCard, expireDisconnected } from './cards.js';
-import { addGuide, addItem } from './chat/add.js';
+import { addItem, TASK_ADD_GUIDE } from './chat/add.js';
+import { findItem } from './chat/find.js';
 import { checkItem } from './chat/check.js';
 import { removeItem } from './chat/remove.js';
 import { connectedItem, directGuides, mcpCard, stateGuides, toolSet } from './chat/connected.js';
@@ -23,7 +24,8 @@ import { probeConnected } from './probe.js';
 import { sayConnected } from './say.js';
 import { findUserServer, hasAddress, isUserServerId, userServerConfig, userServerRows, noConnectTask } from './userServers.js';
 
-export { ADD_MCP_SERVER } from './chat/add.js';
+export { ADD_MCP_SERVER, FIND_MCP } from './chat/add.js';
+export { REQUEST_SERVICE } from './chat/find.js';
 export { CHECK_MCP } from './chat/check.js';
 export { REMOVE_MCP } from './chat/remove.js';
 
@@ -36,7 +38,7 @@ const servicesGuides = (services: McpTurn['services'], adds: boolean): string[] 
 const servicesItem: McpChatItemMaker = ({ services, adds }) => ({ guides: servicesGuides(services, adds) });
 
 /** 글 채팅의 도구 항목. 안내문은 이 차례로 실린다. */
-const CHAT_ITEMS: readonly McpChatItemMaker[] = [servicesItem, addItem, checkItem, removeItem, connectedItem];
+const CHAT_ITEMS: readonly McpChatItemMaker[] = [servicesItem, addItem, findItem, checkItem, removeItem, connectedItem];
 
 /** 연결한 MCP 서버의 도구(명세 18 §9, 19 §4). 도구가 없으면 모델에 보이지 않는다. */
 export function createMcpFeature(settings: McpSettings): WorkerFeature {
@@ -122,7 +124,7 @@ export function createMcpFeature(settings: McpSettings): WorkerFeature {
       const needs = async (entry: McpEntry, args: unknown) => needsCard(entry, args, (await taskMarks(deps.db, ctx.taskId)).tainted, results.get(entry.server.id));
       return {
         tools: toolSet(entries),
-        guides: [...servicesGuides(loaded.services, loaded.adds), ...(loaded.adds ? [addGuide(false)] : []), ...stateGuides(loaded.services), ...directGuides(entries)], plain: entries.length === 0,
+        guides: [...servicesGuides(loaded.services, loaded.adds), ...(loaded.adds ? [TASK_ADD_GUIDE] : []), ...stateGuides(loaded.services), ...directGuides(entries)], plain: entries.length === 0,
         ownsTime: entries.map((e) => e.name),
         async confirm(call) {
           const entry = find(call.name);

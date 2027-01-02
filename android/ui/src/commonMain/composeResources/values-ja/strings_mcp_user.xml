@@ -12,10 +12,12 @@
     <string name="mcp_user_reads">読み取りは確認しない</string>
     <string name="mcp_user_ask">毎回確認</string>
     <string name="mcp_user_skipped">使えないため除いたツール %1$d件</string>
-    <string name="mcp_user_search">サービス名かMCPサーバーのアドレス</string>
     <string name="mcp_user_add">%1$sを追加</string>
     <string name="mcp_user_say">%1$sを連携したい</string>
-    <string name="mcp_user_add_address">このアドレスのMCPサーバーを連携</string>
+    <string name="mcp_user_connect_say">使っているサービスを連携したい。</string>
+    <string name="mcp_user_found">見つけたアドレスです</string>
+    <string name="mcp_user_source">出典: %1$s</string>
+    <string name="mcp_user_source_registry">レジストリ</string>
     <string name="mcp_user_tool_read">読み取り（サーバーの説明）</string>
     <string name="mcp_user_tool_list">ツールを表示（%1$d件）</string>
     <string name="mcp_user_tool_list_close">ツールを閉じる</string>

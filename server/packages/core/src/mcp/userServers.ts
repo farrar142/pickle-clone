@@ -94,10 +94,16 @@ export function spokenAddress(said: string, asked: string, allowHosts: ReadonlyS
   if (!url || !addressed(url, allowHosts)) return { refused: 'invalid' };
   // 말에 없는 주소의 모양(http 등)은 사용자에게 말할 까닭이 아니라 먼저 가른다.
   if (!chunkURLs(said).some((u) => u.href === url.href)) return { refused: 'not_said' };
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && allowHosts.has(url.hostname))) return { refused: 'scheme' };
-  if (url.username || url.password || url.hash) return { refused: 'userinfo' };
-  if ([...url.searchParams.keys()].some((k) => SECRET_KEY.test(k))) return { refused: 'secret' };
-  return { url };
+  const refused = refusedAddress(url, allowHosts);
+  return refused ? { refused } : { url };
+}
+
+/** 주소를 받을 수 없는 모양. 말한 주소와 찾은 주소가 같이 쓴다. */
+export function refusedAddress(url: URL, allowHosts: ReadonlySet<string>): Exclude<AddressRefusal, 'invalid' | 'not_said'> | null {
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && allowHosts.has(url.hostname))) return 'scheme';
+  if (url.username || url.password || url.hash) return 'userinfo';
+  if ([...url.searchParams.keys()].some((k) => SECRET_KEY.test(k))) return 'secret';
+  return null;
 }
 
 /** 사용자의 말에 있는 이름만 쓰고 없으면 호스트다. 이미 있는 서비스 이름과 같으면 호스트를 붙인다. */

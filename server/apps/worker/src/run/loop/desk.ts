@@ -165,7 +165,8 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
         // 컨테이너를 새로 띄워도 값 가리기·화면 사진 거절은 이어진다.
         if (d.resume?.state.vaultMark && resumeRequestId) opened.vault?.restoreMark(d.resume.state.vaultMark);
         if (request?.kind === 'vault') opened.vault?.blockScreenshot();
-        if (!peer && deps.loginStates && opened.vault) {
+        // 주소 찾기는 공개 페이지만 읽는다: 저장한 로그인을 되살리지 않는다.
+        if (!peer && !handoff?.find && deps.loginStates && opened.vault) {
           // 되살린 로그인은 사이트에서 누른 것과 같이 센다(명세 §7).
           const onRestore = (): void => {
             s.everTouched = true;

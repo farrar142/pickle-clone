@@ -118,7 +118,7 @@ const GRANTS = ['authorization_code', 'refresh_token'];
 export async function startTaskFlow(d: McpAttachDeps, t: McpTaskFlow): Promise<{ url: string; state: string }> {
   const server = userServerConfig(t.row);
   const found = await discoverUser(server, d.fetch);
-  if (!found) throw new McpUserError('mcp_auth_unsupported');
+  if (typeof found === 'string') throw new McpUserError('mcp_auth_unsupported');
   const client = await clientFor({ db: d.db, settings: d.settings, server, metadata: found.metadata, redirectUri: d.redirectUri, fetch: d.fetch, grantTypes: GRANTS }).catch((e: unknown) => {
     d.warn(server, 'register', e);
     throw new McpUserError('mcp_connect_failed');
@@ -156,7 +156,7 @@ export async function finishTaskFlow(d: McpAttachDeps, t: McpTaskFlow & { state:
   if (!flow) return 'no_flow';
   if (t.iss !== undefined && t.iss !== flow.issuer) throw new McpUserError('mcp_connect_failed');
   const found = await discoverUser(server, d.fetch);
-  if (!found || found.metadata.issuer !== flow.issuer) throw new McpUserError('mcp_connect_failed');
+  if (typeof found === 'string' || found.metadata.issuer !== flow.issuer) throw new McpUserError('mcp_connect_failed');
   const client = await clientFor({ db: d.db, settings: d.settings, server, metadata: found.metadata, redirectUri: d.redirectUri, fetch: d.fetch, grantTypes: GRANTS });
   const oauth: McpOAuth = { metadata: found.metadata, client, resource: server.url };
   if (flow.codeVerifier === NODE_FLOW) {

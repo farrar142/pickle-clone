@@ -35,6 +35,7 @@ import app.pickleclone.protocol.ProactiveServer
 import app.pickleclone.protocol.ServerEvent
 import app.pickleclone.ui.ConnectedApps
 import app.pickleclone.ui.proactive.ConnectOverlay
+import app.pickleclone.ui.proactive.ConnectList
 import app.pickleclone.ui.proactive.ConnectSection
 import app.pickleclone.ui.proactive.ExploreTab
 import app.pickleclone.ui.proactive.KnownByPickle
@@ -209,9 +210,7 @@ class ProactiveScreenshotTest {
         server.on("GET", "/v1/connections", """{"available":[],"connections":[]}""")
         server.on("GET", "/v1/features", """{"connectRequests":true}""")
         server.on("POST", "/v1/connection-requests", "", 204)
-        show { Column(Modifier.verticalScroll(rememberScrollState())) { ConnectSection(vault) {} } }
-        await("연결 추가")
-        rule.onNodeWithText("연결 추가").performClick()
+        show { Column(Modifier.verticalScroll(rememberScrollState())) { ConnectList(vault) {} } }
         rule.waitUntil(5_000) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
         rule.onNode(hasSetTextAction()).performTextInput("메모 앱")
         await("「메모 앱」 연결 부탁하기")

@@ -27,7 +27,12 @@ export interface McpSettings {
   user: { enabled: boolean; allowHosts: ReadonlySet<string> };
   /** 기본 목록에서 짝의 한쪽이 비어 숨긴 항목의 빠진 환경값 이름. */
   missing: string[];
+  /** 이름으로 주소를 찾는 MCP 레지스트리(`MCP_REGISTRY_URL`). 빈 값으로 두면 null 이고 레지스트리를 묻지 않는다. */
+  registry: string | null;
 }
+
+/** 공식 MCP 레지스트리(명세 23 §3). */
+export const DEFAULT_REGISTRY_URL = 'https://registry.modelcontextprotocol.io';
 
 const ID = /^[a-z0-9-]{1,16}$/;
 const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
@@ -85,7 +90,8 @@ export function loadMcpSettings(env: Record<string, string | undefined>): McpSet
     throw new Error(`MCP_SERVERS_FILE(${file}) 을 읽지 못했다: ${(e as Error).message}`, { cause: e });
   }
   const known = knownServers(env, new Set(listed.map((s) => s.id)));
-  return { servers: [...listed, ...known.servers], missing: known.missing, allowHosts, env, user };
+  const registry = env.MCP_REGISTRY_URL === undefined ? DEFAULT_REGISTRY_URL : env.MCP_REGISTRY_URL.trim() || null;
+  return { servers: [...listed, ...known.servers], missing: known.missing, allowHosts, env, user, registry };
 }
 
 /** 서버가 뜰 때 한 번: 값은 적지 않고 빠진 환경값의 이름만 남긴다. */

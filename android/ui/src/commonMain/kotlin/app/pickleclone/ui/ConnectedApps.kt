@@ -47,12 +47,11 @@ import app.pickleclone.designsystem.SectionTitle
 import app.pickleclone.designsystem.Text
 import app.pickleclone.ui.proactive.CONNECT_PAGE
 import app.pickleclone.ui.proactive.ConnectPage
-import app.pickleclone.ui.proactive.ConnectSection
+import app.pickleclone.ui.proactive.ConnectList
 import app.pickleclone.ui.proactive.PhoneCalendarSection
 import app.pickleclone.ui.proactive.PhoneDataSection
 import app.pickleclone.ui.proactive.LocalProactive
 import app.pickleclone.ui.proactive.FinanceSection
-import app.pickleclone.ui.proactive.McpSection
 import app.pickleclone.ui.proactive.PartnerSection
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.cancel
@@ -94,7 +93,6 @@ fun ConnectedApps(vault: Vault, editing: String?, onSignOut: () -> Unit = {}, on
         val status = vault.status()
         if (status is VaultResult.Ok && status.value.key != KeyState.Ready) vault.openSetup()
     }
-    var mcpConnected by remember { mutableStateOf(false) }
     SecureScreen()
     val ready = LocalProactive.current.ready
     if (ready.connections && editing?.startsWith(CONNECT_PAGE) == true) return ConnectPage(vault, editing, onEdit)
@@ -113,8 +111,7 @@ fun ConnectedApps(vault: Vault, editing: String?, onSignOut: () -> Unit = {}, on
                     // 빈 상태 글도 목록 안에 둔다: 목록에 덮인 요소는 화면 읽기의 트리에서 빠진다.
                     LazyColumn(Modifier.fillMaxSize()) {
                         item { AccessBanner(vault) { onEdit(ACCESS_LOG) } }
-                        if (ready.connections) item { ConnectSection(vault, otherConnected = mcpConnected, onOpen = onEdit) }
-                        item { McpSection(vault) { mcpConnected = it } }
+                        item { ConnectList(vault, ready.connections, onOpen = onEdit) }
                         item { FinanceSection(vault) }
                         item { PartnerSection() }
                         if (ready.connections) item { PhoneCalendarSection() }
