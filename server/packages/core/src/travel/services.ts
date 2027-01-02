@@ -84,17 +84,20 @@ const TIMEOUT_MS = 10_000;
 const MAP_BYTES = 5 * 1024 * 1024;
 const DAYS = 3;
 
-const STUB_SOURCE = '시험용';
+export const STUB_SOURCE = '시험용';
 
 const STUB_AT: [LatLng, LatLng] = [{ lat: 37.5665, lng: 126.978 }, { lat: 37.4979, lng: 127.0276 }];
 
+/** 업체처럼 하늘 상태는 사용자의 말로 답한다. */
+const STUB_SKY: Record<Lang, string> = { ko: '맑음', en: 'Sunny', ja: '晴れ', 'zh-Hant': '晴朗', tr: 'Güneşli' };
+
 export const stubWeather = (): WeatherService => ({
   source: STUB_SOURCE,
-  read: async (spot) => ({
+  read: async (spot, lang) => ({
     place: typeof spot === 'string' ? spot : '현재 위치',
     at: typeof spot === 'string' ? STUB_AT[0] : spot,
-    now: { sky: '맑음', celsius: 21, feelsLike: 20, humidity: 40, rainPercent: 10 },
-    days: [{ date: '2026-01-01', sky: '맑음', low: 15, high: 24, rainPercent: 10 }],
+    now: { sky: STUB_SKY[lang], celsius: 21, feelsLike: 20, humidity: 40, rainPercent: 10 },
+    days: [{ date: '2026-01-01', sky: STUB_SKY[lang], low: 15, high: 24, rainPercent: 10 }],
   }),
 });
 

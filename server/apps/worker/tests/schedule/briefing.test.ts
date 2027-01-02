@@ -493,7 +493,19 @@ describe('날씨와 제안', () => {
     await sweep();
     for (const id of [known, failing, off]) await located(id);
     const card = await deliver(known);
-    expect(card.sections[0]).toEqual({ title: '날씨', lines: ['맑음 · 최저 15°C 최고 24°C'] });
+    expect(card.sections[0]).toEqual({ title: '날씨', lines: ['맑음 · 최저 15°C 최고 24°C · 출처: 시험용'] });
+    // 실제 모듈의 줄에는 표시가 없다.
+    const real = await connected();
+    await sweep();
+    await located(real);
+    const google = createBriefingFeature({ ...stubWeather(), source: 'Google' });
+    expect(section(await deliver(real, google), /날씨/)).toEqual(['맑음 · 최저 15°C 최고 24°C']);
+    // 영어 사용자의 줄은 하늘 상태와 표시까지 영어다.
+    const english = await connected();
+    await e.t.db.update(users).set({ locale: 'en' }).where(eq(users.id, english));
+    await sweep();
+    await located(english);
+    expect((await deliver(english)).sections[0]!.lines).toEqual(['Sunny · Low 15°C, high 24°C · Source: test']);
     expect(section(await deliver(unknown), /날씨/)).toBeUndefined();
     const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const broken = createBriefingFeature({ source: 'broken', read: async () => Promise.reject(new Error('down')) });
