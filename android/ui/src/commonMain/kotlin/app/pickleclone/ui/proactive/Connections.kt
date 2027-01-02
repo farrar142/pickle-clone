@@ -124,7 +124,7 @@ internal const val CONNECTIONS_READY = true
 /** 「연결된 앱 및 서비스」의 `editing` 값이 이것으로 시작하면 연결의 하위 화면이다. */
 const val CONNECT_PAGE = "connect:"
 
-private fun consentPage(provider: String, connectionId: String? = null, account: String? = null) =
+internal fun consentPage(provider: String, connectionId: String? = null, account: String? = null) =
     "$CONNECT_PAGE$provider:${connectionId.orEmpty()}" + account?.let { ":$it" }.orEmpty()
 
 /** 연결 화면의 목록: 검색 칸 아래에 「연결」과 MCP 서버의 두 구획(명세 23 §2). 검색은 두 구획의 줄을 함께 거른다. */
@@ -139,9 +139,9 @@ fun ConnectList(vault: Vault, connections: Boolean = true, naverReady: Boolean =
 }
 
 /** 새 연결을 시작하는 줄. [category] 는 갈래(#1486)가 얹힐 자리다. */
-private data class ConnectRow(val name: String, val detail: String, val open: () -> Unit, val category: String? = null)
+internal data class ConnectRow(val name: String, val detail: String, val open: () -> Unit, val category: String? = null)
 
-private fun String.found(query: String) = contains(query.trim(), ignoreCase = true)
+internal fun String.found(query: String) = contains(query.trim(), ignoreCase = true)
 
 /**
  * 「연결된 앱 및 서비스」 위쪽의 검색 칸과 「연결」(#470). [onOpen] 에 [CONNECT_PAGE] 로 시작하는 값을 주면 [ConnectPage] 가 열린다.
@@ -216,27 +216,8 @@ fun ConnectSection(
                 ConnectionRow(server, connection, shown.connections.filter { it.provider == connection.provider }.map { it.id }, naverReady, onReconnect = { onOpen(consentPage(connection.provider, connection.id, connection.accountEmail)) }) { attempt++ }
             }
         }
-        // 이미 연결한 곳도 둔다: 계정을 하나 더 연결한다.
-        val rows = shown.available
-            .filter { it == ConnectRequest.GOOGLE || it == ConnectRequest.MICROSOFT || (naverReady && it == ConnectRequest.NAVER) }
-            .map { provider ->
-                val detail = when (provider) {
-                    ConnectRequest.GOOGLE -> Res.string.connect_reads_google
-                    ConnectRequest.MICROSOFT -> Res.string.connect_reads_microsoft
-                    else -> Res.string.connect_reads_naver
-                }
-                ConnectRow(providerLabel(provider), stringResource(detail), { onOpen(consentPage(provider)) })
-            }
-            .filter { it.name.found(wanted) }
-        for (row in rows) {
-            ListRow(
-                row.name,
-                detail = row.detail,
-                onClick = row.open,
-                leading = { InitialAvatar(row.name, Modifier.clearAndSetSemantics {}, photo = false) },
-                trailing = { Chevron() },
-            )
-        }
+        val rows = newConnectRows(shown.available, naverReady, onOpen).filter { it.name.found(wanted) }
+        for (row in rows) NewConnectRow(row)
         val say = LocalSayInChat.current.takeIf { userServers }
         if (wanted.isNotEmpty() && connections.isEmpty() && rows.isEmpty() && mcp.none { it.name.found(wanted) }) {
             if (say != null) {
@@ -252,13 +233,38 @@ fun ConnectSection(
     }
 }
 
+/** 새 연결 줄. 이미 연결한 곳도 둔다: 계정을 하나 더 연결한다. */
 @Composable
-private fun providerLabel(provider: String): String =
+internal fun newConnectRows(available: List<String>, naverReady: Boolean, onOpen: (String) -> Unit): List<ConnectRow> =
+    available
+        .filter { it == ConnectRequest.GOOGLE || it == ConnectRequest.MICROSOFT || (naverReady && it == ConnectRequest.NAVER) }
+        .map { provider ->
+            val detail = when (provider) {
+                ConnectRequest.GOOGLE -> Res.string.connect_reads_google
+                ConnectRequest.MICROSOFT -> Res.string.connect_reads_microsoft
+                else -> Res.string.connect_reads_naver
+            }
+            ConnectRow(providerLabel(provider), stringResource(detail), { onOpen(consentPage(provider)) })
+        }
+
+@Composable
+internal fun NewConnectRow(row: ConnectRow) {
+    ListRow(
+        row.name,
+        detail = row.detail,
+        onClick = row.open,
+        leading = { InitialAvatar(row.name, Modifier.clearAndSetSemantics {}, photo = false) },
+        trailing = { Chevron() },
+    )
+}
+
+@Composable
+internal fun providerLabel(provider: String): String =
     stringResource(if (provider == ConnectRequest.NAVER) Res.string.connect_row_naver else providerName(provider))
 
 /** 목록에 없는 서비스의 연결을 부탁하는 줄. */
 @Composable
-private fun RequestRow(server: ProactiveServer, wanted: String) {
+internal fun RequestRow(server: ProactiveServer, wanted: String) {
     val scope = rememberCoroutineScope()
     var asked by remember { mutableStateOf<String?>(null) }
     var failed by remember(wanted) { mutableStateOf(false) }
@@ -290,7 +296,7 @@ internal fun ConnectPage(vault: Vault, page: String, onOpen: (String?) -> Unit) 
 }
 
 @Composable
-private fun ConnectionRow(server: ProactiveServer, connection: Connection, sameService: List<String>, naverReady: Boolean, onReconnect: () -> Unit, onChanged: () -> Unit) {
+internal fun ConnectionRow(server: ProactiveServer, connection: Connection, sameService: List<String>, naverReady: Boolean, onReconnect: () -> Unit, onChanged: () -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }

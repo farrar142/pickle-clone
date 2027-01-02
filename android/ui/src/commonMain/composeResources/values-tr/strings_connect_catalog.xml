@@ -1,0 +1,17 @@
+<resources>
+    <string name="connect_protected">Şifrelemeyle korunuyor</string>
+    <string name="connect_protected_detail">Şifreler yalnızca size ait anahtarla şifrelenerek saklanır</string>
+    <string name="connect_category_all">Tümü</string>
+    <string name="connect_category_travel">Seyahat</string>
+    <string name="connect_category_food">Yemek</string>
+    <string name="connect_category_shopping">Alışveriş</string>
+    <string name="connect_category_finance">Finans</string>
+    <string name="connect_category_living">Yaşam</string>
+    <string name="connect_category_health">Sağlık</string>
+    <string name="connect_category_culture">Kültür</string>
+    <string name="connect_category_work">İş</string>
+    <string name="connect_see_all">Tümünü gör</string>
+    <string name="connect_footer_title">Aradığınız hizmet listede yok mu?</string>
+    <string name="connect_footer_body">Burada olmayan bir hizmet de tarayıcıda kullanılabiliyorsa %1$s onu bağlayabilir.</string>
+    <string name="connect_catalog_failed">Hizmet listesi yüklenemedi</string>
+</resources>

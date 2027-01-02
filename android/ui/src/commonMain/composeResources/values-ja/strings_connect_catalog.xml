@@ -1,0 +1,17 @@
+<resources>
+    <string name="connect_protected">暗号化で保護されています</string>
+    <string name="connect_protected_detail">パスワードは自分だけの鍵で暗号化して保管します</string>
+    <string name="connect_category_all">すべて</string>
+    <string name="connect_category_travel">旅行</string>
+    <string name="connect_category_food">グルメ</string>
+    <string name="connect_category_shopping">ショッピング</string>
+    <string name="connect_category_finance">金融</string>
+    <string name="connect_category_living">生活</string>
+    <string name="connect_category_health">健康</string>
+    <string name="connect_category_culture">文化</string>
+    <string name="connect_category_work">仕事</string>
+    <string name="connect_see_all">すべて表示</string>
+    <string name="connect_footer_title">お探しのサービスがありませんか？</string>
+    <string name="connect_footer_body">ここにないサービスも、ブラウザで使えるサービスなら%1$sが連携できます。</string>
+    <string name="connect_catalog_failed">サービス一覧を読み込めませんでした</string>
+</resources>

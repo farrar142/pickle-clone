@@ -177,6 +177,17 @@ import app.pickleclone.vault.Vault
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.StringResource
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.size
+import app.pickleclone.designsystem.PickleIcons
+import org.jetbrains.compose.resources.painterResource
+import app.pickleclone.ui.resources.close
+import app.pickleclone.ui.proactive.connectedPage
+import app.pickleclone.ui.proactive.connectedTitle
+import app.pickleclone.ui.proactive.currentPage
+import app.pickleclone.ui.proactive.popPage
+import app.pickleclone.ui.proactive.rememberConnectHub
 
 /** 나의 피클에서 들어가는 화면. */
 private enum class MyPage(val title: StringResource, val parent: MyPage? = null) {
@@ -359,13 +370,20 @@ fun MyTab(
         if (page == MyPage.Pcs && open?.startsWith(PC_LEVEL) == true) {
             editing = open.removePrefix(PC_LEVEL)
         } else if (open != null) {
-            editing = null
+            // 연결 화면의 안쪽 화면은 하나씩 걷는다.
+            editing = if (page == MyPage.ConnectedApps) popPage(open) else null
         } else if (onExit != null && page?.name == entry) {
             onExit()
         } else {
             page = page?.parent
         }
     }
+    // 닫기는 연결 화면을 열기 전 화면으로 간다.
+    val closeConnect = {
+        editing = null
+        if (onExit != null && page?.name == entry) onExit() else page = page?.parent
+    }
+    val hub = vault?.let { rememberConnectHub(it) }
     BackHandler(enabled = page != null) { back() }
     when (val p = page) {
         null -> {
@@ -421,6 +439,7 @@ fun MyTab(
         MyPage.History -> HistoryPage { back() }
         else -> SubPage(
             when {
+                p == MyPage.ConnectedApps && connectedPage(currentPage(editing)) -> connectedTitle(hub, currentPage(editing).orEmpty())
                 p == MyPage.Pcs && editing == PC_NEW -> stringResource(Res.string.pc_add)
                 p == MyPage.Pcs && editing?.startsWith(PC_LEVEL) == true -> stringResource(Res.string.pc_level_title)
                 p == MyPage.Pcs && editing != null -> stringResource(Res.string.pc_settings)
@@ -431,12 +450,17 @@ fun MyTab(
                 p == MyPage.Payments && editing == NEW_ITEM -> stringResource(Res.string.vault_card_add)
                 p == MyPage.Secrets && editing == NEW_ITEM -> stringResource(Res.string.vault_secret_add)
                 p == MyPage.PersonalInfo && editing == NEW_ITEM -> stringResource(Res.string.vault_info_add)
-                p == MyPage.ConnectedApps && editing?.startsWith(CONNECT_PAGE) == true -> connectPageTitle(editing.orEmpty())
+                p == MyPage.ConnectedApps && currentPage(editing)?.startsWith(CONNECT_PAGE) == true -> connectPageTitle(currentPage(editing).orEmpty())
                 p == MyPage.ConnectedApps -> stringResource(p.title, pickleName)
                 else -> stringResource(p.title)
             },
             onBack = { back() },
-            actions = { if (p in VAULT_PAGES && editing == ACCESS_LOG && vault != null) LogSettingsButton(vault) },
+            actions = {
+                if (p in VAULT_PAGES && editing == ACCESS_LOG && vault != null) LogSettingsButton(vault)
+                if (p == MyPage.ConnectedApps && connectedPage(currentPage(editing))) {
+                    IconButton({ closeConnect() }) { Icon(painterResource(PickleIcons.Close), stringResource(Res.string.close), Modifier.size(PickleTheme.sizes.iconMd)) }
+                }
+            },
         ) {
             when (p) {
                 MyPage.Sharing -> SharingScreen()
@@ -501,7 +525,7 @@ fun MyTab(
                 MyPage.Widget -> LocalWidgetPin.current?.let { WidgetScreen(pickleName, it) }
                 MyPage.Security -> LocalAppLock.current?.let { SecurityPage(it) }
                 MyPage.Permission -> PermissionScreen(pickleName, permission, onTalk)
-                MyPage.ConnectedApps -> if (vault != null) ConnectedApps(vault, editing, onSignOut) { editing = it }
+                MyPage.ConnectedApps -> if (vault != null && hub != null) ConnectedApps(vault, editing, onSignOut, hub, pickleName) { editing = it }
                 MyPage.Payments -> if (vault != null) DeviceLocked(stringResource(p.title), onDenied = { back() }) { PaymentMethods(vault, editing) { editing = it } }
                 MyPage.Never -> if (contacts != null) NeverPage(contacts)
                 MyPage.Facts -> if (contacts != null) KnownByPickle({ (contacts.service.facts() as? ApiResult.Ok)?.value?.isEmpty() == true }) { FactsPage(contacts) }

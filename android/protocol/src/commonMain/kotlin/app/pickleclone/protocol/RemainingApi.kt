@@ -14,7 +14,7 @@ data class ReplyQuote(val messageId: String, val seq: Long? = null, val text: St
 data class ReactionRequest(val emoji: String, val on: Boolean)
 
 @Serializable
-data class Features(val documents: Boolean = false, val imageGeneration: Boolean = false, val mediaReading: Boolean = false, val pickleLook: Boolean = false, val mcpUserServers: Boolean = false, val vaultForgotId: Boolean = false, val connectRequests: Boolean = false, val mcpServerBrowser: Boolean = false)
+data class Features(val documents: Boolean = false, val imageGeneration: Boolean = false, val mediaReading: Boolean = false, val pickleLook: Boolean = false, val mcpUserServers: Boolean = false, val vaultForgotId: Boolean = false, val connectRequests: Boolean = false, val mcpServerBrowser: Boolean = false, val connectCatalog: Boolean = false)
 
 /** 직접 추가한 서버의 읽기 도구. */
 @Serializable

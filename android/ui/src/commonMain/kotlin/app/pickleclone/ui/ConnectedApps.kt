@@ -18,6 +18,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.saveable.rememberSaveable
+import app.pickleclone.ui.proactive.ConnectCatalogScreen
+import app.pickleclone.ui.proactive.ConnectHub
+import app.pickleclone.ui.proactive.ConnectionScreen
+import app.pickleclone.ui.proactive.LINKED_PAGE
+import app.pickleclone.ui.proactive.LinkedScreen
+import app.pickleclone.ui.proactive.connectedPage
+import app.pickleclone.ui.proactive.currentPage
+import app.pickleclone.ui.proactive.popPage
+import app.pickleclone.ui.proactive.pushPage
+import app.pickleclone.ui.proactive.rememberConnectHub
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -76,9 +89,19 @@ import app.pickleclone.vault.VaultResult
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
-/** 「연결된 앱 및 서비스」: 저장한 로그인의 목록과 바꾸기·연결 끊기. [editing] 은 연 항목의 id. */
+/**
+ * 「연결된 앱 및 서비스」: 저장한 로그인의 목록과 바꾸기·연결 끊기. [editing] 은 연 화면([pushPage] 로 쌓은 것)이다.
+ * `features.connectCatalog` 가 참이면 [ConnectCatalogScreen] 이다(명세 25). [hub] 는 그 화면이 메모리에 둔 목록이다.
+ */
 @Composable
-fun ConnectedApps(vault: Vault, editing: String?, onSignOut: () -> Unit = {}, onEdit: (String?) -> Unit) {
+fun ConnectedApps(
+    vault: Vault,
+    editing: String?,
+    onSignOut: () -> Unit = {},
+    hub: ConnectHub = rememberConnectHub(vault),
+    pickleName: String = appName(),
+    onEdit: (String?) -> Unit,
+) {
     val revision by vault.revision.collectAsState()
     var attempt by remember { mutableIntStateOf(0) }
     var items by remember { mutableStateOf<VaultResult<List<VaultItemView>>?>(null) }
@@ -94,29 +117,70 @@ fun ConnectedApps(vault: Vault, editing: String?, onSignOut: () -> Unit = {}, on
         if (status is VaultResult.Ok && status.value.key != KeyState.Ready) vault.openSetup()
     }
     SecureScreen()
+    hub.Watch()
+    // 안쪽 화면에서 돌아오면 보던 검색어·거르기·스크롤이다.
+    var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf<String?>(null) }
+    val listState = rememberLazyListState()
     val ready = LocalProactive.current.ready
-    if (ready.connections && editing?.startsWith(CONNECT_PAGE) == true) return ConnectPage(vault, editing, onEdit)
-    if (editing == PHONE_CONTACTS_PAGE) return PhoneVerifyHost { LocalContacts.current?.phonebook?.let { PhonebookPage(it, rememberPhonebook(it)) } }
-    if (editing == ACCESS_LOG) return AccessLogScreen(vault)
-    if (editing == KEY_SEND) return KeySendScreen(vault, onClose = { onEdit(null) }, onSignOut = onSignOut)
+    val page = currentPage(editing)
+    val open = { next: String -> onEdit(pushPage(editing, next)) }
+    val close = { onEdit(popPage(editing)) }
+    if (ready.connections && page?.startsWith(CONNECT_PAGE) == true) return ConnectPage(vault, page) { close() }
+    if (page == PHONE_CONTACTS_PAGE) return PhoneVerifyHost { LocalContacts.current?.phonebook?.let { PhonebookPage(it, rememberPhonebook(it)) } }
+    if (page == ACCESS_LOG) return AccessLogScreen(vault)
+    if (page == KEY_SEND) return KeySendScreen(vault, onClose = close, onSignOut = onSignOut)
+    if (connectedPage(page)) {
+        when {
+            hub.catalogOn == null -> Box(Modifier.fillMaxSize()) { Progress(Modifier.align(Alignment.Center)) }
+            page.orEmpty().startsWith(LINKED_PAGE) -> LinkedScreen(hub, page.orEmpty().removePrefix(LINKED_PAGE).ifEmpty { null }, open)
+            else -> ConnectionScreen(hub, vault, page.orEmpty(), open, close)
+        }
+        return
+    }
+    // 두 화면이 같이 두는 구획. 줄의 키는 위의 줄 수가 바뀌어도 구획의 상태가 남게 한다.
+    val sections: LazyListScope.() -> Unit = {
+        item("finance") { FinanceSection(vault) }
+        item("partner") { PartnerSection() }
+        if (ready.connections) item("calendar") { PhoneCalendarSection() }
+        item("phone-data") { PhoneDataSection() }
+        item("phone-contacts") { PhoneContactsCard { open(PHONE_CONTACTS_PAGE) } }
+    }
+    val keys: LazyListScope.() -> Unit = {
+        item("key-transfer") { KeyTransferRows(vault) { open(KEY_SEND) } }
+        item("key-gate") { Box(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)) { KeyGate(vault) {} } }
+        item("admin") { AdminNote() }
+    }
     Box(Modifier.fillMaxSize()) {
         when (val s = items) {
             null -> Progress(Modifier.align(Alignment.Center))
             is VaultResult.Failed -> LoadFailed(stringResource(vaultMessage(s.error, Res.string.vault_load_failed)), { items = null; attempt++ })
             is VaultResult.Ok -> {
-                val item = s.value.firstOrNull { it.id == editing }
+                val item = s.value.firstOrNull { it.id == page }
                 if (item != null) {
-                    EditLogin(vault, item) { onEdit(null) }
-                } else {
+                    EditLogin(vault, item) { close() }
+                } else when (hub.catalogOn) {
+                    null -> Progress(Modifier.align(Alignment.Center))
+                    true -> ConnectCatalogScreen(
+                        hub,
+                        vault,
+                        pickleName,
+                        query,
+                        { query = it },
+                        filter,
+                        { filter = it },
+                        listState,
+                        onAccessLog = { open(ACCESS_LOG) },
+                        onOpen = open,
+                    ) {
+                        sections()
+                        keys()
+                    }
                     // 빈 상태 글도 목록 안에 둔다: 목록에 덮인 요소는 화면 읽기의 트리에서 빠진다.
-                    LazyColumn(Modifier.fillMaxSize()) {
+                    false -> LazyColumn(Modifier.fillMaxSize()) {
                         item { AccessBanner(vault) { onEdit(ACCESS_LOG) } }
                         item { ConnectList(vault, ready.connections, onOpen = onEdit) }
-                        item { FinanceSection(vault) }
-                        item { PartnerSection() }
-                        if (ready.connections) item { PhoneCalendarSection() }
-                        item { PhoneDataSection() }
-                        item { PhoneContactsCard { onEdit(PHONE_CONTACTS_PAGE) } }
+                        sections()
                         item { SectionTitle(stringResource(Res.string.vault_apps_logins)) }
                         if (s.value.isEmpty()) item {
                             Text(
@@ -129,9 +193,7 @@ fun ConnectedApps(vault: Vault, editing: String?, onSignOut: () -> Unit = {}, on
                         items(s.value, key = { it.id }) { row ->
                             ListRow(row.site.orEmpty(), detail = row.username.orEmpty(), onClick = { onEdit(row.id) }, trailing = { Chevron() })
                         }
-                        item { KeyTransferRows(vault) { onEdit(KEY_SEND) } }
-                        item { Box(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)) { KeyGate(vault) {} } }
-                        item { AdminNote() }
+                        keys()
                     }
                 }
             }

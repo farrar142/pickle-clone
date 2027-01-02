@@ -21,7 +21,7 @@ class TranslationTest {
     private fun folder(root: String, language: String) = if (language == "zh" && root == "app/src/main/res") "values-zh-rTW" else "values-$language"
 
     /** 한국어 조사 자리는 다른 언어에 없다. */
-    private val particles = mapOf("setting_in_progress" to "%2\$s")
+    private val particles = mapOf("setting_in_progress" to "%2\$s", "connect_footer_body" to "%2\$s")
 
     /** 이름(복수형·배열은 항목까지) → 글. */
     private fun read(file: File): Map<String, String> {

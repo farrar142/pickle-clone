@@ -1,0 +1,17 @@
+<resources>
+    <string name="connect_protected">암호화로 보호 중이에요</string>
+    <string name="connect_protected_detail">비밀번호는 나만의 키로 암호화해 보관해요</string>
+    <string name="connect_category_all">전체</string>
+    <string name="connect_category_travel">여행</string>
+    <string name="connect_category_food">음식</string>
+    <string name="connect_category_shopping">쇼핑</string>
+    <string name="connect_category_finance">금융</string>
+    <string name="connect_category_living">생활</string>
+    <string name="connect_category_health">건강</string>
+    <string name="connect_category_culture">문화</string>
+    <string name="connect_category_work">업무</string>
+    <string name="connect_see_all">전체 보기</string>
+    <string name="connect_footer_title">찾는 서비스가 없으신가요?</string>
+    <string name="connect_footer_body">여기에 없는 서비스도 브라우저로 이용할 수 있는 서비스라면 %1$s%2$s 연결할 수 있어요.</string>
+    <string name="connect_catalog_failed">서비스 목록을 불러오지 못했어요</string>
+</resources>
