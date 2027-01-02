@@ -262,7 +262,10 @@ describe('연결 작업', () => {
     await runTask(taskDeps(), taskId);
 
     expect(computer.presses).toBe(0);
-    expect((await consentsOf(taskId)).length).toBe(1);
+    const [card, ...more] = await consentsOf(taskId);
+    expect(more).toEqual([]);
+    // 비밀번호 칸이 있는 화면(로그인 전)에는 계정 줄이 없다.
+    if ('secretField' in screen) expect((await collectCard(card!.id)).consent).not.toHaveProperty('account');
   });
 
   it('누름 관문을 지나쳐 동의 화면 없이 돌아오면 그 code 를 버리고 카드를 띄우며, 「허락」 뒤 새 state 의 code 로 연결된다', async () => {
