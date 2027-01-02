@@ -12,14 +12,16 @@ import { PC_REQUEST_CHANNEL, type PcRequest } from './pc.js';
 // 사용량·티켓은 끊기 길(통화·전화)을 거치지 않고 이것만 가져온다.
 export { isSuspended } from './suspended.js';
 
-/** `record` 는 정지·해제를 적는 트랜잭션에서 함께 남긴다(관리자 기록). 없는 사용자면 부르지 않는다. */
+/** `record` 는 정지·해제를 적는 트랜잭션에서 함께 남긴다(관리자 기록). 없는 사용자이거나 바뀌는 것이 없으면(두 번 누름) 부르지 않는다. */
 type RecordTx = (tx: DbExecutor) => Promise<void>;
 
 const mark = (db: Db, userId: string, set: { suspendedAt: Date | null; suspensionReason: string | null }, record?: RecordTx): Promise<boolean> =>
   db.transaction(async (tx) => {
-    const rows = await tx.update(users).set(set).where(eq(users.id, userId)).returning({ id: users.id });
-    if (rows.length === 0) return false;
-    await record?.(tx);
+    const [was] = await tx.select({ at: users.suspendedAt, reason: users.suspensionReason }).from(users).where(eq(users.id, userId)).for('update');
+    if (!was) return false;
+    await tx.update(users).set(set).where(eq(users.id, userId));
+    const changed = (was.at === null) !== (set.suspendedAt === null) || was.reason !== set.suspensionReason;
+    if (changed) await record?.(tx);
     return true;
   });
 

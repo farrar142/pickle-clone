@@ -313,6 +313,15 @@ describe('정지', () => {
     expect(JSON.stringify(await h.t.db.select().from(adminActions))).not.toContain('약관 위반');
   });
 
+  it('두 번 눌러도 바뀐 때만 기록한다', async () => {
+    const id = await person();
+    await post(`/admin/users/${id}/unsuspend`);
+    expect(await actions(id)).toEqual([]);
+    for (let i = 0; i < 2; i += 1) await post(`/admin/users/${id}/suspend`, { reason: '도배' });
+    for (let i = 0; i < 2; i += 1) await post(`/admin/users/${id}/unsuspend`);
+    expect(await actions(id)).toEqual(['user.suspend', 'user.unsuspend']);
+  });
+
   it('관리자 자신과 다른 관리자는 정지할 수 없다', async () => {
     const other = await person({ name: '다른 관리자' });
     admins.add(other);

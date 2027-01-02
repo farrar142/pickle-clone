@@ -17,8 +17,10 @@ import { MailService } from '../src/mail/service.js';
 import { MemoryMailSender } from '../src/mail/sender.js';
 import { runAccount } from '../src/password/account.js';
 import { newRecoveryCodes } from '../src/password/codes.js';
+import { AuthLimits, MINUTE } from '../src/password/limits.js';
 import { cutSignIns, setPasswordHash } from '../src/password/cut.js';
 import { hashPassword } from '../src/password/passwords.js';
+import { limitPasswordIp } from '../src/password/routes.js';
 import { Browser as AdminBrowser, newIp } from './adminBrowser.js';
 import { appPair, bearer, createHarness, login, newSession, TEST_ENV, type Harness } from './helpers.js';
 import type { CodeSpec } from './fakeIdp.js';
@@ -106,6 +108,13 @@ async function signInByOidc(browser: Browser, sub: string, o: { tamper?: Partial
   const code = h.idp.issueCode({ sub, nonce: authorize.searchParams.get('nonce')!, challenge: authorize.searchParams.get('code_challenge')!, ...o.tamper });
   await o.before?.();
   return (o.callbackAs ?? browser).get(`/auth/callback?${o.query?.(code, state) ?? `code=${code}&state=${state}`}`);
+}
+
+/** 그 브라우저 값 쿠키를 이미 가진 브라우저. */
+function withBrowserCookie(value: string): Browser {
+  const browser = new Browser();
+  browser.jar.set('__Host-pickle_admin_browser', value);
+  return browser;
 }
 
 const entered = async (browser: Browser) => (await browser.get('/admin/reports')).statusCode === 200;
@@ -288,11 +297,13 @@ describe('비밀번호 로그인', () => {
     const appCode = await codeTo(me.email);
     expect(lastMail(me.email).text).toContain('10분 안에 앱에 넣어 주세요');
     h.clock.now += 61_000;
-    const browser = new Browser();
+    // 앱의 기기 id 와 브라우저 값이 같아도 용도가 다르면 통하지 않는다.
+    const browser = withBrowserCookie(device.id);
     const { flow } = await toCode(browser, me.email);
     const adminCode = await codeTo(me.email);
     expect(adminCode).not.toBe(appCode);
 
+    expect((await browser.post('/admin/login/code', { flow: started.flowId, code: appCode })).headers.location).toBe('/admin?error=failed');
     expect((await browser.post('/admin/login/code', { flow, code: appCode })).body).toContain('코드를 확인해 주세요.');
     expect((await app('login/verify', { flowId: flow, code: adminCode, device })).error?.code).toBe('code_invalid');
     expect((await app('login/verify', { flowId: started.flowId, code: adminCode, device })).error?.code).toBe('code_invalid');
@@ -334,6 +345,42 @@ describe('비밀번호 로그인', () => {
     const app = await h.app.inject({ method: 'POST', url: '/v1/auth/password/login', remoteAddress: browser.ip, payload: { email: me.email, password: PASSWORD, device: { id: randomUUID(), model: 'Pixel', appVersion: '1.0' } } });
     expect(app.statusCode).toBe(429);
   });
+
+  /** 앱과 함께 세는 한도를 미리 채운다. */
+  const filled = async (times: number, count: (limits: AuthLimits) => Promise<unknown>) => {
+    const limits = new AuthLimits(h.redis, () => h.clock.now);
+    for (let i = 0; i < times; i += 1) await count(limits);
+  };
+
+  it('비밀번호 시도는 IP 마다 15분에 100번까지다', async () => {
+    const me = await account();
+    const browser = new Browser();
+    await filled(100, (limits) => limitPasswordIp(limits, browser.ip));
+    const blocked = await browser.post('/admin/login/password', { email: me.email, password: PASSWORD });
+    expect([blocked.statusCode, !!blocked.headers['retry-after']]).toEqual([429, true]);
+    expect(await mailCount(me.email)).toBe(0);
+  });
+
+  it('코드 입력은 IP 마다 10분에 60번까지다', async () => {
+    const me = await account();
+    const browser = new Browser();
+    const { flow } = await toCode(browser, me.email);
+    await filled(60, (limits) => limits.check('code-ip', browser.ip, 60, 10 * MINUTE));
+    const blocked = await browser.post('/admin/login/code', { flow, code: await codeTo(me.email) });
+    expect([blocked.statusCode, !!blocked.headers['retry-after']]).toEqual([429, true]);
+    expect(await entered(browser)).toBe(false);
+  });
+
+  it('복구 코드 시도는 하루 10번까지다', async () => {
+    const me = await account();
+    const [recovery] = await newRecoveryCodes(h.t.db, me.id);
+    const browser = new Browser();
+    const { flow } = await toCode(browser, me.email);
+    await filled(10, (limits) => limits.checkAddressDay('recovery-day', me.email, browser.ip, 10));
+    const blocked = await browser.post('/admin/login/code', { flow, recoveryCode: recovery! });
+    expect([blocked.statusCode, !!blocked.headers['retry-after']]).toEqual([429, true]);
+    expect(await entered(browser)).toBe(false);
+  });
 });
 
 describe('외부 로그인', () => {
@@ -369,6 +416,8 @@ describe('외부 로그인', () => {
       ['발급자 오류', { tamper: { nonce: 'another' } }],
       ['만료', { before: () => void (h.clock.now += h.config.authFlowTtlSeconds * 1000) }],
       ['다른 브라우저', { callbackAs: new Browser() }],
+      // 쿠키를 가진 다른 브라우저: 값이 시작한 것과 다르다.
+      ['다른 값의 브라우저', { callbackAs: withBrowserCookie(randomUUID()) }],
     ];
     for (const [name, o] of cases) {
       const browser = new Browser();

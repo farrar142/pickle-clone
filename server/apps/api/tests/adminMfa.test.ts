@@ -344,6 +344,30 @@ describe('앱의 2단계와 함께', () => {
     expect((await h.t.db.select({ n: count() }).from(smsSends).where(eq(smsSends.userId, me.id)))[0]!.n).toBe(1);
   });
 
+  it('서버의 하루·월 문자 상한이 찼으면 보내지 않고, 남은 방법으로 들어간다', async () => {
+    const DAY = 86_400_000;
+    const other = await account();
+    await h.t.db.insert(smsSends).values({ id: randomUUID(), userId: other.id, numberHash: 'other', ipHash: 'other', outcome: 'sent', at: new Date(h.clock.now) });
+    const caps = { dailyCap: config.sms!.dailyCap, monthlyCap: config.sms!.monthlyCap };
+    try {
+      // 하루 상한은 오늘 보낸 것으로, 월 상한은 오늘 보낸 것이 없는 이틀 뒤에 본다.
+      for (const [later, cap] of [[0, { dailyCap: 1 }], [2 * DAY, { monthlyCap: 1 }]] as const) {
+        h.clock.now += later + 61_000;
+        Object.assign(config.sms!, caps, cap);
+        const me = await account({ sms: true });
+        const browser = new Browser();
+        const { flow } = await toMfa(browser, me.email);
+        const before = texts.length;
+        const sent = await browser.post('/admin/login/mfa/sms', { flow });
+        expect((await browser.get(sent.headers.location as string)).body).toContain('시도가 너무 많아요');
+        expect(texts).toHaveLength(before);
+        expect((await verify(browser, flow, me.code())).headers.location).toBe('/admin/reports');
+      }
+    } finally {
+      Object.assign(config.sms!, caps);
+    }
+  });
+
   it('앱의 진행으로 관리자 세션을, 관리자의 진행으로 앱 세션을 얻을 수 없다', async () => {
     const me = await account();
     const app = await appSignIn(me.email);
