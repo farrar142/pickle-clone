@@ -12,6 +12,10 @@ export interface Press {
   title: string;
   url: string;
   cardField: boolean;
+  /** 보이는 비밀번호·인증번호 칸이 있다. 없으면(모르면) 거짓이다. */
+  secretField?: boolean;
+  /** 누르는 것이나 화면의 글을 읽지 못했다. 빈 값이 「없다」는 뜻이 아니다. */
+  unread?: boolean;
   headings: string[];
   text: string;
 }

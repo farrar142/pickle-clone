@@ -1,0 +1,2 @@
+ALTER TABLE "mcp_connections" ADD COLUMN "source_item_id" uuid;--> statement-breakpoint
+ALTER TABLE "mcp_connections" ADD CONSTRAINT "mcp_connections_source_item_id_vault_items_id_fk" FOREIGN KEY ("source_item_id") REFERENCES "public"."vault_items"("id") ON DELETE set null ON UPDATE no action;

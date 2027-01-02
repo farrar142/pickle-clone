@@ -168,6 +168,7 @@ Testing 인 동안 사용자가 「액세스 차단됨」을 보면 그 구글 �
 |---|---|
 | `MCP_USER_SERVERS` | 비우면 켠다. `0` 이면 추가·연결·도구를 끈다(더한 서버는 목록에 남고 끊을 수 있다) |
 | `MCP_USER_ALLOW_HOSTS` | 시험용. 운영 compose 는 빈 값으로 고정한다 |
+| `MCP_REGISTRY_URL` | 이름만 말한 서비스의 주소를 찾는 레지스트리. 적지 않으면 `https://registry.modelcontextprotocol.io`, 빈 값이면 끄고 검색 작업으로 간다. 보내는 것은 말한 이름과 로마자 표기뿐이다 |
 
 - 금고와 `CONNECTIONS_ENABLED` 가 켜져 있어야 한다. `MCP_SERVERS_FILE` 은 비어 있어도 된다.
 - 사용자가 더한 서버는 `https` 공개 주소만 받는다.

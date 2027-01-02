@@ -8,17 +8,20 @@
     <string name="mcp_user_auth_host">%1$s asks you to sign in at %2$s</string>
     <string name="mcp_user_code">Sign-in code</string>
     <string name="mcp_user_open_login">Open sign-in</string>
-    <string name="mcp_user_tools">Tools to use without asking: %1$d</string>
-    <string name="mcp_user_tools_note">“Read-only” is only what this server says and hasn’t been checked. What you search for is sent to this server.</string>
-    <string name="mcp_user_allow">Allow</string>
+    <string name="mcp_user_in_chat">Sign in through the connection task</string>
+    <string name="mcp_user_reads">Don’t ask before reading</string>
     <string name="mcp_user_ask">Ask every time</string>
-    <string name="mcp_user_allow_again">Allow again</string>
     <string name="mcp_user_skipped">Unusable tools left out: %1$d</string>
-    <string name="mcp_user_search">Service name or MCP server address</string>
     <string name="mcp_user_add">Add %1$s</string>
     <string name="mcp_user_say">I want to connect %1$s</string>
-    <string name="mcp_user_add_address">Connect the MCP server at this address</string>
+    <string name="mcp_user_connect_say">I want to connect a service I use.</string>
+    <string name="mcp_user_found">Found address</string>
+    <string name="mcp_user_source">Source: %1$s</string>
+    <string name="mcp_user_source_registry">Registry</string>
     <string name="mcp_user_tool_read">Read (per the server)</string>
     <string name="mcp_user_tool_list">Show tools (%1$d)</string>
     <string name="mcp_user_tool_list_close">Hide tools</string>
+    <string name="mcp_saved_connect">Connect with a saved secret</string>
+    <string name="mcp_saved_none">No saved secret can be used with this server. Add its site under “Other saved secrets”</string>
+    <string name="mcp_secret_site">This secret can’t be used with this server. Add the site under “Other saved secrets”</string>
 </resources>

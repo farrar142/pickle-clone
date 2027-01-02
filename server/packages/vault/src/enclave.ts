@@ -95,9 +95,9 @@ export class EnclaveNodeVault implements SecretVault {
     this.base = config.url.replace(/\/+$/, '');
   }
 
-  /** 출처가 `authorizeOpen` 의 `from` 쪽이면 다른 쪽으로 바꾼다. */
+  /** 앞부분(출처나 경로)이 `authorizeOpen` 의 `from` 쪽이면 다른 쪽으로 바꾼다. */
   private moved(url: string, from: 0 | 1): string {
-    const pair = this.config.authorizeOpen?.find((p) => url === p[from] || url.startsWith(`${p[from]}/`));
+    const pair = this.config.authorizeOpen?.find((p) => url === p[from] || url.startsWith(`${p[from]}/`) || url.startsWith(`${p[from]}?`));
     return pair ? `${pair[1 - from]}${url.slice(pair[from].length)}` : url;
   }
 

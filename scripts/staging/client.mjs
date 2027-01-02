@@ -148,9 +148,10 @@ export async function createClient({ api, sub, invites, signal: first, onDrop, s
   await next(0, (f) => f.type === 'hello', 'hello');
 
   const send = (type, payload) => ws.send(JSON.stringify({ type, payload }));
-  const say = (text, attachments) => {
+  /** [more] 는 메시지에 더 싣는 것(앱이 서버 브라우저를 쓸 수 있다고 알리는 `browser: 'server'` 등). */
+  const say = (text, attachments, more) => {
     const from = frames.length;
-    send('message.send', { clientId: randomUUID(), text, ...(attachments?.length ? { attachments } : {}) });
+    send('message.send', { clientId: randomUUID(), text, ...(attachments?.length ? { attachments } : {}), ...more });
     return from;
   };
   const answer = (requestId, optionId) => send('permission.answer', { requestId, optionId });
@@ -275,6 +276,13 @@ export async function createClient({ api, sub, invites, signal: first, onDrop, s
       await complete(requestId, { oneTimeId: id });
     },
     completeAccess: (requestId) => complete(requestId, {}),
+    /** 「추가 비밀 정보」에 저장한다. 빈 `sites` 는 「특정 사이트에서만 사용」을 끈 것이다. 저장한 항목의 id. */
+    async saveSecret(label, value, sites) {
+      // 스위치를 끈 항목의 기록에는 `"any"` 를 적는다. 빈 목록이면 노드가 값을 내주지 않는다(명세 21 §9).
+      const item = record('vault_secret', secretPlaintext(value, `SECRET_${randomBytes(4).toString('hex').toUpperCase()}`, sites.length ? sites : 'any'));
+      const bind = sign(itemBindBytes({ userId, recordIds: [item.id], sites, allowPlain: false }));
+      return (await call('POST', '/v1/vault/items', { kind: 'secret', record: item, label, sites, allowPlain: false, bind })).id;
+    },
     /** 앱 비밀번호를 봉해 네이버 메일 연결을 낸다. 로그인은 worker 가 하고 결과는 사건으로 온다. */
     async connectNaver(email, password) {
       const item = record('vault_secret', secretPlaintext(password, `CONN_${randomBytes(4).toString('hex').toUpperCase()}`, ['naver.com']));

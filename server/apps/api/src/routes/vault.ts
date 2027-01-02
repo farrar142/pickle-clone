@@ -23,6 +23,9 @@ import {
   type VaultRequestData,
   revokeLoginState,
 } from '@pickle/vault';
+import { emit } from '@pickle/core/connect/events.js';
+import { releaseMcp } from '@pickle/core/mcp/attach.js';
+import { forgetSecretSource } from '@pickle/core/mcp/secretSource.js';
 import type { AppContext, VaultAdapters } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
@@ -118,6 +121,12 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
     transferUploads: perMinute(TRANSFERS_PER_MINUTE),
   };
 
+  /** 지운 비밀 정보로 했던 MCP 연결의 기록을 버린다(명세 23 §5). */
+  const releaseSources = async (userId: string, dropped: Awaited<ReturnType<typeof forgetSecretSource>>) => {
+    for (const { serverId, record } of dropped) await releaseMcp(ctx.connectQueue, { userId, serverId, record, revoke: false });
+    if (dropped.length) await emit({ db, redis }, userId, 'mcp.changed', {});
+  };
+
   const route = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, limit: RateLimiter | null, handle: Handler, bodyLimit = 128 * 1024) =>
     app.route({
       method,
@@ -188,13 +197,16 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
       await vault.loginStates.delete({ userId });
     }
     const at = new Date(now());
-    await db.transaction(async (tx) => {
+    const dropped = await db.transaction(async (tx) => {
+      const records = await forgetSecretSource(tx, userId);
       // 옛 키의 것은 풀 수 없다. 확인한 곳은 항목과 함께 지워진다.
       await tx.delete(vaultItems).where(eq(vaultItems.userId, userId));
       await tx.delete(vaultOneTime).where(eq(vaultOneTime.userId, userId));
       const content = { keyId, signPk, logPk, accessUntil: null, takenByModel: null, takenAt: null, createdAt: at };
       await tx.insert(vaultKeys).values({ userId, ...content }).onConflictDoUpdate({ target: vaultKeys.userId, set: content });
+      return records;
     });
+    await releaseSources(userId, dropped);
     await clearTransfer(redis, userId);
     return { keyId };
   });
@@ -365,7 +377,12 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
     if (row.kind === 'login') {
       await forgetLogin(userId, vault, row);
     }
-    await db.delete(vaultItems).where(eq(vaultItems.id, row.id));
+    const dropped = await db.transaction(async (tx) => {
+      const records = await forgetSecretSource(tx, userId, row.id);
+      await tx.delete(vaultItems).where(eq(vaultItems.id, row.id));
+      return records;
+    });
+    await releaseSources(userId, dropped);
     return {};
   });
 

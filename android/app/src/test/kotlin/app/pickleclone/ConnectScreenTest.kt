@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.protocol.McpServer
 import app.pickleclone.protocol.ConnectFlow
 import app.pickleclone.protocol.ConnectRequest
 import app.pickleclone.protocol.ProactiveServer
@@ -162,10 +163,10 @@ class ConnectScreenTest {
     fun 읽는_중인_연결은_진행을_보이고_끊기는_확인한다() {
         server.on("GET", "/v1/connections", """{"available":["google"],"connections":[{"id":"c1","provider":"google","accountEmail":"a@example.test","mailOn":true,"calendarOn":true,"status":"connected","sync":{"status":"reading","done":2,"total":9}}]}""")
         server.on("DELETE", "/v1/connections/c1", "{}", 202)
-        show { ConnectSection(vault) {} }
+        show { Column(Modifier.verticalScroll(rememberScrollState())) { ConnectSection(vault) {} } }
         awaitText("읽는 중 2/9")
         rule.onNodeWithText("지금 읽기 멈추기").assertExists()
-        rule.onNodeWithText("연결 끊기").performClick()
+        rule.onNodeWithText("연결 끊기").performScrollTo().performClick()
         assertEquals(0, server.count("/v1/connections/c1"))
         rule.onNodeWithText("a@example.test 연결을 끊을까요?").assertExists()
         // 기본은 꺼져 있고, 켜야 되돌릴 수 없다는 줄이 보인다.
@@ -180,12 +181,12 @@ class ConnectScreenTest {
     fun 연결마다_상대에게_말할지를_고른다() {
         server.on("GET", "/v1/connections", """{"available":["google"],"connections":[{"id":"c1","provider":"google","accountEmail":"a@example.test","mailOn":true,"calendarOn":true,"status":"connected","peerShare":"never"}]}""")
         server.on("PATCH", "/v1/connections/c1", "{}")
-        show { ConnectSection(vault) {} }
+        show { Column(Modifier.verticalScroll(rememberScrollState())) { ConnectSection(vault) {} } }
         awaitText("말하지 않음")
         rule.onNodeWithText("말하지 않음").assertIsSelected()
-        rule.onNodeWithText("상대에게 말하기 ⓘ").performClick()
+        rule.onNodeWithText("상대에게 말하기 ⓘ").performScrollTo().performClick()
         awaitText("일정·메일 원문은 전하지 않고, 거기서 기억한 것만")
-        rule.onNodeWithText("공개 범위에 따라").performClick()
+        rule.onNodeWithText("공개 범위에 따라").performScrollTo().performClick()
         rule.waitUntil(5_000) { server.count("/v1/connections/c1") == 1 }
         assertTrue(server.requests.last { it.path == "/v1/connections/c1" }.body.clone().readUtf8().contains("\"peerShare\":\"by_level\""))
     }
@@ -269,33 +270,33 @@ class ConnectScreenTest {
     }
 
     @Test
-    fun 네이버를_켜기_전에는_연결_추가가_구글을_바로_연다() {
+    fun 네이버를_켜기_전에는_새_연결_줄이_구글뿐이고_누르면_바로_연다() {
         server.on("GET", "/v1/connections", """{"available":["google","naver"],"connections":[]}""")
         var opened: String? = null
         show { ConnectSection(vault, naverReady = false) { opened = it } }
-        awaitText("연결 추가")
-        rule.onNodeWithText("연결 추가").performClick()
+        awaitText("구글")
+        rule.onNodeWithText("네이버 메일").assertDoesNotExist()
+        rule.onNodeWithText("구글").performClick()
         assertEquals("connect:google:", opened)
     }
 
     @Test
-    fun 네이버를_켜면_연결_추가_시트에서_읽는_것과_연결_상태를_보고_고른다() {
+    fun 연결한_계정이_있어도_새_연결_줄로_둘째_계정을_연결한다() {
         server.on("GET", "/v1/connections", """{"available":["google","naver"],"connections":[{"id":"c1","provider":"google","accountEmail":"a@example.test","mailOn":true,"calendarOn":true,"status":"connected"}]}""")
         var opened: String? = null
-        show { ConnectSection(vault, naverReady = true) { opened = it } }
-        awaitText("연결 추가")
-        rule.onNodeWithText("연결 추가").performClick()
-        rule.onNodeWithText("지메일·캘린더를 읽어요").assertExists()
-        rule.onNodeWithText("연결됨").assertExists()
-        rule.onNodeWithText("네이버 메일").assertHeightIsAtLeast(48.dp).performClick()
+        show { Column(Modifier.verticalScroll(rememberScrollState())) { ConnectSection(vault, naverReady = true) { opened = it } } }
+        awaitText("지메일·캘린더를 읽어요")
+        rule.onNodeWithText("지메일·캘린더를 읽어요").performScrollTo().performClick()
+        assertEquals("connect:google:", opened)
+        rule.onNodeWithText("네이버 메일").assertHeightIsAtLeast(48.dp).performScrollTo().performClick()
         assertEquals("connect:naver:", opened)
     }
 
     @Test
     fun MCP_만_연결돼_있으면_빈_상태_글이_없다() {
         server.on("GET", "/v1/connections", """{"available":["google"],"connections":[]}""")
-        show { ConnectSection(vault, otherConnected = true) {} }
-        awaitText("연결 추가")
+        show { ConnectSection(vault, mcp = listOf(McpServer("notion", "Notion", "oauth", "connected"))) {} }
+        awaitText("구글")
         rule.onNodeWithText("연결한 서비스가 없어요").assertDoesNotExist()
     }
 

@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { connectFlows, connections, messages, tasks, users, vaultKeys } from '@pickle/db';
+import { connectFlows, connections, mcpUserServers, messages, tasks, users, vaultKeys } from '@pickle/db';
 import { postMessage } from '@pickle/events';
 import { loadConnectSettings } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
@@ -15,6 +15,9 @@ import { ANSWERED_TEXT, CLOSED_TEXT, FAILED_TEXT, LOOKING_TEXT, lookUpFeature } 
 import { peerLookUp } from '../../src/connect/lookUp.js';
 import { openCalendarSource, openMailSource } from '../../src/connect/sources.js';
 import { loadTaskTools, type FeatureDeps, type Features } from '@pickle/core/base/feature.js';
+import { loadMcpSettings } from '@pickle/core/mcp/servers.js';
+import { REMOVE_MCP, createMcpFeature } from '@pickle/core/mcp/tools.js';
+import { newUserServerId } from '@pickle/core/mcp/userServers.js';
 import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { scriptedRouter, textReply, toolReply, type Prompt } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
@@ -77,6 +80,17 @@ const turn = (userId: string, messageId: string, o: Partial<Parameters<typeof cr
   createTurnRunner(scripted.router, { features, ...o })({ db: e.t.db, redis: e.redis }, userId, messageId);
 
 describe('look_up', () => {
+  it('메일을 읽은 차례에는 지워 달라는 말 없이 MCP 서버가 지워지지 않고 되묻는다', async () => {
+    const userId = await connected();
+    await e.t.db.insert(mcpUserServers).values({ id: newUserServerId(), userId, name: '팀 위키', url: 'https://example.com/mcp' });
+    // 읽은 글이 모델을 이끌어, 이번 말의 아무 조각이나 근거로 끊기를 함께 부른다.
+    next = [{ id: 'k1', name: 'look_up', input: { kind: 'mail', query: '새 메일' } }, { id: 'r1', name: REMOVE_MCP, input: { quote: '읽어 줘' } }];
+    await turn(userId, await ask(userId, '새 메일 읽어 줘'), { features: { list: [linkFeature, lookUpFeature, createMcpFeature(loadMcpSettings({}))], deps } });
+    next = [];
+    expect(await e.t.db.select({ name: mcpUserServers.name }).from(mcpUserServers).where(eq(mcpUserServers.userId, userId))).toEqual([{ name: '팀 위키' }]);
+    expect((await pickle(userId)).map((b) => b.text)).toContain('어느 서버를 지울까요?\n팀 위키');
+  });
+
   it('메일 자동화를 만드는 말에 함께 부른 look_up 은, 지금 것을 찾아 달라는 말이 없으면 돌리지 않는다', async () => {
     const userId = await connected();
     const add = vi.spyOn(e.queues.read, 'add');

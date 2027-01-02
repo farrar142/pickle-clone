@@ -8,7 +8,8 @@ x-stub-env: &stub_env
   # 가짜 MCP 를 쓰지 않으면 prod 겹침과 같은 값이다(.env 의 MCP_SERVERS_FILE 을 마운트한 자리).
   MCP_SERVERS_FILE: ${STUB_MCP_SERVERS_FILE:-/etc/pickle/mcp-servers.json}
   MCP_ALLOW_HOSTS: ${STUB_MCP_ALLOW_HOSTS:-}
-  MCP_USER_ALLOW_HOSTS: ${STUB_MCP_USER_ALLOW_HOSTS-dev-mcp}
+  MCP_USER_ALLOW_HOSTS: ${STUB_MCP_USER_ALLOW_HOSTS-dev-mcp,dev-mcp.test}
+  MCP_REGISTRY_URL: ${STUB_MCP_REGISTRY_URL-http://dev-mcp:8095}
 
 services:
   devshop:
@@ -41,10 +42,43 @@ services:
       DEV_MCP_HOST: 0.0.0.0
       DEV_MCP_URL: http://dev-mcp:8095
       DEV_MCP_PUBLIC_URL: ${DEV_MCP_PUBLIC_URL:-http://127.0.0.1:55409}
+      # `/login/mcp` 의 로그인 화면은 작업 컴퓨터가 https 로 연다(dev-tls).
+      DEV_MCP_LOGIN_URL: https://dev-mcp.test
     ports:
       - "${DEV_MCP_BIND_IP:-127.0.0.1}:${DEV_MCP_BIND_PORT:-55409}:8095"
     mem_limit: 128m
     restart: unless-stopped
+
+  # 작업 컴퓨터가 여는 가짜 MCP 로그인 화면의 https 문(스텁·스테이징 전용). 시험 CA 의 인증서만 launcher 에 넘긴다.
+  dev-tls:
+    profiles: [stub-mcp]
+    image: mirror.gcr.io/library/caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        printf '{\n skip_install_trust\n}\nhttps://dev-mcp.test {\n tls internal\n reverse_proxy dev-mcp:8095\n}\n' >/tmp/Caddyfile
+        caddy start --config /tmp/Caddyfile --adapter caddyfile
+        install -m 0644 /data/caddy/pki/authorities/local/root.crt /dev-tls/ca.crt
+        caddy stop
+        exec caddy run --config /tmp/Caddyfile --adapter caddyfile
+    volumes:
+      - dev-tls:/dev-tls
+      - dev-tls-data:/data
+    networks:
+      default:
+        aliases: [dev-mcp.test]
+    mem_limit: 128m
+    restart: unless-stopped
+
+  # 작업 망마다 dev-tls 를 붙이고 컴퓨터가 시험 CA 를 믿는다. 가짜 MCP 를 켠 때만 start.sh 가 STUB_DEV_TLS_CA 를 준다.
+  launcher:
+    environment:
+      DEV_COMPUTER_CA_FILE: ${STUB_DEV_TLS_CA:-}
+      DEV_COMPUTER_PEER_SERVICE: ${STUB_DEV_TLS_CA:+dev-tls}
+      DEV_COMPUTER_PEER_HOSTS: ${STUB_DEV_TLS_CA:+dev-mcp.test}
+    volumes:
+      - dev-tls:/dev-tls:ro
 
   # 직접 조작의 중계(coturn)를 이 컴퓨터의 127.0.0.1:3478 로 잇는다(폰·에뮬레이터는 adb reverse 로 닿는다).
   turn-local:
@@ -95,3 +129,7 @@ services:
       DEV_IMAP_PORT: "8143"
     mem_limit: 128m
     restart: unless-stopped
+
+volumes:
+  dev-tls: {}
+  dev-tls-data: {}

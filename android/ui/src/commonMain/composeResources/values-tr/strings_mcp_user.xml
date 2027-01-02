@@ -8,17 +8,20 @@
     <string name="mcp_user_auth_host">%1$s, %2$s için giriş istiyor</string>
     <string name="mcp_user_code">Giriş kodu</string>
     <string name="mcp_user_open_login">Girişi aç</string>
-    <string name="mcp_user_tools">Sormadan kullanılacak araç: %1$d</string>
-    <string name="mcp_user_tools_note">“Salt okunur” yalnızca bu sunucunun beyanıdır, doğrulanmadı. Aradıkların bu sunucuya gönderilir.</string>
-    <string name="mcp_user_allow">İzin ver</string>
+    <string name="mcp_user_in_chat">Bağlantı görevinde giriş yapın</string>
+    <string name="mcp_user_reads">Okurken sorma</string>
     <string name="mcp_user_ask">Her seferinde sor</string>
-    <string name="mcp_user_allow_again">Yeniden izin ver</string>
     <string name="mcp_user_skipped">Kullanılamadığı için çıkarılan araç: %1$d</string>
-    <string name="mcp_user_search">Hizmet adı veya MCP sunucu adresi</string>
     <string name="mcp_user_add">%1$s bağlantısı ekle</string>
     <string name="mcp_user_say">%1$s bağlamak istiyorum</string>
-    <string name="mcp_user_add_address">Bu adresteki MCP sunucusunu bağla</string>
+    <string name="mcp_user_connect_say">Kullandığım bir hizmeti bağlamak istiyorum.</string>
+    <string name="mcp_user_found">Bulunan adres</string>
+    <string name="mcp_user_source">Kaynak: %1$s</string>
+    <string name="mcp_user_source_registry">Kayıt defteri</string>
     <string name="mcp_user_tool_read">Okuma (sunucu beyanı)</string>
     <string name="mcp_user_tool_list">Araçları göster (%1$d)</string>
     <string name="mcp_user_tool_list_close">Araçları gizle</string>
+    <string name="mcp_saved_connect">Kayıtlı gizli bilgiyle bağlan</string>
+    <string name="mcp_saved_none">Bu sunucuda kullanılabilecek gizli bilgi yok. “Diğer gizli bilgiler” bölümünden siteyi ekleyin</string>
+    <string name="mcp_secret_site">Bu gizli bilgi bu sunucuda kullanılamaz. “Diğer gizli bilgiler” bölümünden siteyi ekleyin</string>
 </resources>

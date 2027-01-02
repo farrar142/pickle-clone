@@ -77,6 +77,7 @@ services:
       MCP_ALLOW_HOSTS: ""
       MCP_USER_SERVERS: ${MCP_USER_SERVERS:-1}
       MCP_USER_ALLOW_HOSTS: ""
+      MCP_REGISTRY_URL: ${MCP_REGISTRY_URL-https://registry.modelcontextprotocol.io}
       VAULT_LOG_NAME: *vault_log_name
       # 회선 값이 없으면 연습 전화다(명세 14 §15). 개발용 길은 .env 에 무엇을 적어도 운영에서 켜지지 않는다.
       PHONE_LINE: ${PHONE_LINE:-practice}
@@ -133,6 +134,7 @@ services:
       MCP_ALLOW_HOSTS: ""
       MCP_USER_SERVERS: ${MCP_USER_SERVERS:-1}
       MCP_USER_ALLOW_HOSTS: ""
+      MCP_REGISTRY_URL: ${MCP_REGISTRY_URL-https://registry.modelcontextprotocol.io}
       # 회선 값이 없으면 연습 전화다(명세 14 §15). 개발용 길은 .env 에 무엇을 적어도 운영에서 켜지지 않는다.
       PHONE_LINE: ${PHONE_LINE:-practice}
       PHONE_FAKE_ALLOW: ""

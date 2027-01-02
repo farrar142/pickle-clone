@@ -3,17 +3,19 @@
  * 받는 길과 내렸다 잇는 길이 함께 쓴다.
  */
 import { eq } from 'drizzle-orm';
-import { BrowserToolError } from '@pickle/computer';
+import { BrowserToolError, registrableDomain } from '@pickle/computer';
 import { permissionRequests, pickles, tasks, users, type Db } from '@pickle/db';
-import { cardContacts, ASK_PERMISSION, CHOOSE_LOGIN_METHOD, COMPUTER_CLOSED_TEXT, INPUT_ALONE_TEXT, logFailure, permissionTaskLimitText, permissionWaitingLimitText, parsePermissionInput, type PermissionInput, parseRequestCodeInput, parseRequestSecretInput, parseTakeoverInput, PERMISSION_ALONE_TEXT, permissionResultText, strictAutonomy, TAKEOVER_ALONE_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_REFUSED_TEXT, TAKEOVER_TIMEOUT_TEXT, toolResultMessage, TRUNCATED_CALL_TEXT, USER_TAKEOVER_DISMISSED_TEXT, USER_TAKEOVER_DONE_TEXT, type AgentCall } from '@pickle/agent';
+import { cardContacts, ASK_PERMISSION, CHOOSE_LOGIN_METHOD, CONFIRM_ON_DEVICE, COMPUTER_CLOSED_TEXT, INPUT_ALONE_TEXT, logFailure, permissionTaskLimitText, permissionWaitingLimitText, parsePermissionInput, type PermissionInput, parseRequestCodeInput, parseRequestSecretInput, parseTakeoverInput, PERMISSION_ALONE_TEXT, permissionResultText, strictAutonomy, TAKEOVER_ALONE_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_REFUSED_TEXT, TAKEOVER_TIMEOUT_TEXT, toolResultMessage, TRUNCATED_CALL_TEXT, USER_TAKEOVER_DISMISSED_TEXT, USER_TAKEOVER_DONE_TEXT, type AgentCall } from '@pickle/agent';
 import { closeTakeover, createPermissionCardTx, declinesOption, publishStatus } from '@pickle/events';
 import type { ToolConfirm } from '@pickle/core/base/feature.js';
 import { mcpPinOf } from '@pickle/core/mcp/cards.js';
+import { McpStopped } from '@pickle/core/mcp/connectTask.js';
+import { consentOf } from '@pickle/core/task/consent.js';
 import type { VaultRequestData } from '@pickle/vault';
 import { changeInstruction } from '@pickle/core/chat/chatAnswer.js';
 import { pendingInterrupt } from '@pickle/core/task/interrupt.js';
 import { logToolFailed } from './base.js';
-import { answeredCardOf, askChoice, askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, openWait, optionLabelOf, requestCount, tooManyWaiting, WAITING_LABEL, type Opened, type WaitInput } from '@pickle/core/task/permission.js';
+import { answeredCardOf, askChoice, askDevice, askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, openWait, optionLabelOf, requestCount, tooManyWaiting, WAITING_LABEL, type Opened, type WaitInput } from '@pickle/core/task/permission.js';
 import { alreadyApprovedText, covered, missingCardText, namesSavedCard, paysFor, payLabels, previousPayment, PREVIOUS_LABEL, purchaseApproval, sameSite } from '@pickle/core/purchase/purchase.js';
 import { approveWallet, picksWallet, walletOptionLabel, walletRefused, type WalletResult } from '@pickle/core/purchase/wallet.js';
 import { isLoginService } from '@pickle/core/purchase/loginServices.js';
@@ -30,7 +32,9 @@ import { liveAskKey } from '@pickle/protocol';
 import type { ComputerSession } from '../../computer/computer.js';
 import type { Pause } from './pause.js';
 import { TakeoverLostError } from './base.js';
+import { consentAnswered } from './consent.js';
 import type { Desk } from './desk.js';
+import type { LoginRun } from './login.js';
 import { currentHost } from './guard.js';
 import { checkStepLimit, handOverOf, type Step } from './route.js';
 import type { State, ToolResults } from './state.js';
@@ -39,7 +43,7 @@ const ACCESS_REMINDED = 'access-off';
 const ACCESS_FIRST_TEXT = '허락 카드를 띄우지 않았다. 카드·연결 접근이 꺼져 있어 저장한 카드를 쓸 수 없다. request_access 를 먼저 부르고, 접근이 켜지면 허락을 묻는다.';
 
 /** 대기를 여는 데 필요한 것. */
-export type Prepared = { open: (db: Db, base: WaitInput) => Promise<Opened>; opened: () => Promise<void>; title: string; input: boolean; code?: boolean; choice?: boolean };
+export type Prepared = { open: (db: Db, base: WaitInput) => Promise<Opened>; opened: () => Promise<void>; title: string; input: boolean; code?: boolean; choice?: boolean; /** 모델이 부른 도구가 아니다: 답은 사용자 말로 붙인다. */ synthetic?: boolean };
 
 const limitsOf = (d: Desk) => ({ ...DEFAULT_PERMISSION_LIMITS, ...d.deps.permission });
 
@@ -47,6 +51,15 @@ const limitsOf = (d: Desk) => ({ ...DEFAULT_PERMISSION_LIMITS, ...d.deps.permiss
 function heardInput(s: State, result: VaultRequestData['result']): void {
   if (result === 'dismissed') s.refusedIdle = true;
   else if (result !== 'forgot' && result !== 'expired') s.refusedIdle = false;
+}
+
+/** 연결 작업의 로그인 카드에서 그만뒀거나 카드가 만료됐으면 까닭을 남기고 끝낸다. 입력한 뒤의 로그인은 다시 허락받는다. */
+function heardLogin(run: LoginRun, request: typeof permissionRequests.$inferSelect, input: VaultRequestData | null): void {
+  const declined = input ? input.result === 'dismissed' || input.result === 'forgot' : request.choice && declinesOption(request.options, request.optionId);
+  // 자리를 비켜 주느라 닫힌 카드는 화면을 다시 열어 잇는다.
+  const expired = input ? input.result === 'expired' && input.closedBy !== 'yield' : request.answeredBy === 'expired';
+  if (declined || expired) run.outcome = { error: new McpStopped(declined ? 'declined' : 'expired') };
+  else if (input?.form === 'login' || input?.form === 'code') run.allowed = null;
 }
 
 /** `mustAsk`·`limitRefused` 를 거두는 답인가. */
@@ -102,8 +115,11 @@ export async function applyAnswer(d: Desk, s: State, request: typeof permissionR
   }
   // 사람이 답했으면 진전이 있다.
   s.repeated = { turn: '', times: 0 };
+  const consent = consentOf(request);
+  if (consent) return consentAnswered(d, request, consent, o);
   const input = request.kind === 'vault' ? (request.vault as VaultRequestData) : null;
   if (input) heardInput(s, input.result);
+  if (d.login) heardLogin(d.login, request, input);
   // 간편결제는 승인까지 받아야 허락이다.
   const wallet = await askWallet(d, request);
   if (wallet && wallet !== 'approved') s.refusedIdle = true;
@@ -114,6 +130,7 @@ export async function applyAnswer(d: Desk, s: State, request: typeof permissionR
   const changedTo = await afterAnswer(d, s, request.id);
   if (input) return { name: toolOfForm(input.form), text: `${await inputResultText(db, userId, request.id, o.resumed ? { resumed: true } : {})}${changedTo}` };
   const answer = permissionResultText(request.answeredBy, request.answerText ?? '', optionLabelOf(request), answeredCardOf(request));
+  if (request.choice && (request.options as Array<{ device?: boolean }>)[0]?.device) return { name: CONFIRM_ON_DEVICE, text: `${answer}\n휴대폰에서 승인했는지는 browser_read 로 다시 읽어 확인한다.${changedTo}` };
   if (request.choice) return { name: CHOOSE_LOGIN_METHOD, text: `${answer}\n로그인 방법을 고른 것이며 어떤 동작의 허락도 아니다.${changedTo}` };
   return { name: ASK_PERMISSION, text: `${answer}${wallet ? walletText(wallet, d.deps.wallet?.name ?? '간편결제') : ''}${changedTo}` };
 }
@@ -155,11 +172,26 @@ async function prepareChoice(d: Desk, call: AgentCall): Promise<{ error: string;
   }
 }
 
+/** 다른 기기 승인 확인 카드. 화면의 숫자만 짧게 싣는다. */
+async function prepareDevice(d: Desk, call: AgentCall): Promise<Prepared> {
+  const raw = (call.input as { number?: unknown } | null)?.number;
+  const number = typeof raw === 'string' && /^[0-9A-Za-z ]{1,8}$/.test(raw.trim()) ? raw.trim() : undefined;
+  const host = (await d.session?.vault?.currentSite().then((site) => site.host, () => undefined)) ?? new URL(d.login!.task.url).hostname;
+  return {
+    open: (db, base) => askDevice({ db, redis: d.redis }, limitsOf(d), { ...base, host, ...(number ? { number } : {}) }),
+    opened: async () => {},
+    title: `${host} 휴대폰 승인`,
+    input: true,
+    choice: true,
+  };
+}
+
 /** 대기를 여는 호출 하나를 준비한다. 열 수 없으면 모델에 돌려줄 오류 글. */
 async function prepareWait(d: Desk, s: State, call: AgentCall): Promise<{ error: string; reason: string } | Prepared> {
   const { db, redis, userId, taskId, task, peer, vault, runId } = d;
   if (d.computerGone) return { error: COMPUTER_CLOSED_TEXT, reason: 'computer_closed' };
   if (call.name === CHOOSE_LOGIN_METHOD) return prepareChoice(d, call);
+  if (d.login && call.name === CONFIRM_ON_DEVICE) return prepareDevice(d, call);
   const form = inputFormOf(call.name);
   if (form) {
     if (d.unattended && (form === 'login' || form === 'code')) return { error: UNATTENDED_TEXT, reason: 'unattended' };
@@ -189,7 +221,8 @@ async function prepareWait(d: Desk, s: State, call: AgentCall): Promise<{ error:
       }
       const signIn = form === 'login' || form === 'code';
       const icon = signIn && isLoginService(site, topHost) ? await d.session.vault.favicon(site) : null;
-      return inputWait(d, { form, site, ...secret, ...again, ...(signIn ? { topHost } : {}), ...(icon ? { icon } : {}) });
+      const other = d.login && form === 'login' && registrableDomain(site) !== registrableDomain(new URL(d.login.task.url).hostname);
+      return inputWait(d, { form, site, ...secret, ...again, ...(signIn ? { topHost } : {}), ...(icon ? { icon } : {}), ...(other ? { forServer: d.login!.task.name } : {}) });
     } catch (e) {
       // 비밀 값은 열어 둔 화면이 없어도 받는다. 인증번호·로그인은 그 화면의 것이다.
       if (e instanceof BrowserToolError && form === 'secret') return inputWait(d, { form, site: null, ...secret });
@@ -264,7 +297,7 @@ async function withWallet(d: Desk, input: PermissionInput): Promise<PermissionIn
  */
 export function cardPause(d: Desk, s: State, call: AgentCall, prepared: Prepared, others: ToolResults, then: () => Step | Promise<Step>, heldAnswer?: (request: typeof permissionRequests.$inferSelect, text: string) => Step): Pause {
   const { db, redis, userId, taskId, task, deps, now } = d;
-  const answered = (ok: boolean, text: string) => s.messages.push(toolResultMessage([...others, { call, ok, text }]));
+  const answered = (ok: boolean, text: string) => s.messages.push(prepared.synthetic ? { role: 'user', content: text } : toolResultMessage([...others, { call, ok, text }]));
   return {
     kind: 'card',
     callId: call.id,

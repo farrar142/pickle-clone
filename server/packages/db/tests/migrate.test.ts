@@ -291,3 +291,28 @@ describe('0110 상태에서 올리기', () => {
     }
   });
 });
+
+describe('0112 상태에서 올리기', () => {
+  it('허락해 둔 도구가 없는 MCP 서버는 읽기를 계속 묻고, 있는 서버는 묻지 않는다', async () => {
+    const t = await createTestDb({ migrate: false });
+    const old = await mkdtemp(join(tmpdir(), 'drizzle-0112-'));
+    try {
+      await cp(migrationsFolder, old, { recursive: true });
+      const journal = join(old, 'meta', '_journal.json');
+      const j = JSON.parse(await readFile(journal, 'utf8')) as { entries: Array<{ idx: number }> };
+      await writeFile(journal, JSON.stringify({ ...j, entries: j.entries.filter((e) => e.idx <= 112) }));
+      await migrate(t.db, { migrationsFolder: old });
+      await t.pool.query(`INSERT INTO users (id) VALUES ('00000000-0000-0000-0000-000000000001')`);
+      await t.pool.query(`INSERT INTO mcp_user_servers (id, user_id, name, url, allowed) VALUES
+        ('u-empty', '00000000-0000-0000-0000-000000000001', 'a', 'https://a.example.com/mcp', '{}'),
+        ('u-allow', '00000000-0000-0000-0000-000000000001', 'b', 'https://b.example.com/mcp', '{"search": "hash"}')`);
+      await runMigrations(t.db);
+      await t.pool.query(`INSERT INTO mcp_user_servers (id, user_id, name, url) VALUES ('u-new', '00000000-0000-0000-0000-000000000001', 'c', 'https://c.example.com/mcp')`);
+      const { rows } = await t.pool.query(`SELECT id, ask_reads FROM mcp_user_servers ORDER BY id`);
+      expect(rows.map((r) => [r.id, r.ask_reads])).toEqual([['u-allow', false], ['u-empty', true], ['u-new', false]]);
+    } finally {
+      await rm(old, { recursive: true, force: true });
+      await t.drop();
+    }
+  });
+});

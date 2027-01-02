@@ -97,6 +97,8 @@ async function seedEveryTable(userId: string, otherId: string): Promise<void> {
         await parent('phone_data_devices');
         values.set(c.name, made.get('devices'));
       }
+      // 흐름은 앱 세션이나 작업 가운데 하나에 묶여야 한다(검사 제약). 작업에 묶는다.
+      else if (table === 'mcp_flows' && c.name === 'task_id') values.set(c.name, made.get('tasks') ?? (await parent('tasks')));
       else if (fixed !== undefined) values.set(c.name, typeof fixed === 'object' ? JSON.stringify(fixed) : fixed);
       else if (c.required && c.ref) values.set(c.name, made.get(c.ref) ?? (await parent(c.ref)));
       else if (c.required) values.set(c.name, value(c));

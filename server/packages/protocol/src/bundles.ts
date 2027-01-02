@@ -675,6 +675,7 @@ export const VAULT_CARD_BUNDLE: Bundle = {
     "channel": "{{ state.channel }}",
     "icon": "{{ state.icon }}",
     "topHost": "{{ state.topHost }}",
+    "forServer": "{{ state.forServer }}",
     "fallback": {
       "type": "Text",
       "text": "앱을 업데이트해 주세요"

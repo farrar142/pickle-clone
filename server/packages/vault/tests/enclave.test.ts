@@ -125,6 +125,12 @@ describe('연결한 앱의 정의', () => {
     expect(begun.authorizationUrl).toBe('http://127.0.0.1:55404/auth?state=s');
   });
 
+  it('경로까지 적은 짝은 그 경로의 동의 주소만 되돌린다', () => {
+    const vault = secretVaultFromEnv('api', { VAULT_GATE_URL: 'http://vault-gate:8090', VAULT_GATE_API_TOKEN: 'fake', DEV_AUTHORIZE_OPEN: 'https://fake.test/authorize=http://127.0.0.1:55404/authorize' })!;
+    expect(vault.connected.definedAuthorizeUrl!('http://127.0.0.1:55404/authorize?state=s')).toBe('https://fake.test/authorize?state=s');
+    expect(vault.connected.definedAuthorizeUrl!('http://127.0.0.1:55404/authorizes')).toBe('http://127.0.0.1:55404/authorizes');
+  });
+
   it('노드의 규칙: 고를 수 없는 scope 는 scope_param 을 비우고, 경로 하나만 쓰는 곳은 exact 다', () => {
     const url = 'https://app.example/mcp';
     const made = oauthDefinitions('mcp_app', { authUrl: `${url}/authorize`, tokenUrl: 'https://app.example/token', revokeUrl: null, api: [{ url }] }, { secretless: true })!;

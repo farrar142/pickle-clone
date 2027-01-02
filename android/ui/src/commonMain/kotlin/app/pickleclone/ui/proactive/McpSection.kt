@@ -50,21 +50,20 @@ import app.pickleclone.ui.resources.mcp_needs_reconnect
 import app.pickleclone.ui.resources.mcp_reconnect
 import app.pickleclone.ui.resources.mcp_title
 import app.pickleclone.ui.resources.mcp_token
-import app.pickleclone.ui.resources.mcp_user_allow_again
 import app.pickleclone.ui.resources.mcp_user_ask
 import app.pickleclone.ui.resources.mcp_user_tool_list
 import app.pickleclone.ui.resources.mcp_user_tool_list_close
 import app.pickleclone.ui.resources.mcp_user_tool_read
+import app.pickleclone.ui.resources.mcp_user_reads
 import app.pickleclone.ui.resources.mcp_user_skipped
-import app.pickleclone.ui.resources.mcp_user_tools
 import app.pickleclone.ui.resources.peer_share_hint_apps
 import app.pickleclone.vault.Vault
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
-/** 「연결된 앱」의 MCP 서버 줄(명세 18 §9, 명세 19 §4). 서버 목록이 비었으면 아무것도 그리지 않는다. */
+/** 「연결된 앱」의 MCP 서버 줄(명세 18 §9, 명세 19 §4). [query] 에 맞는 서버가 없으면 아무것도 그리지 않는다. [onServers] 는 거르지 않은 목록이다. */
 @Composable
-fun McpSection(vault: Vault, onConnected: (Boolean) -> Unit = {}) {
+fun McpSection(vault: Vault, query: String = "", onServers: (List<McpServer>) -> Unit = {}) {
     val server = LocalProactive.current.server ?: return
     val revision by server.connect.mcpRevision.collectAsState()
     val returnFailed by server.connect.mcpFailed.collectAsState()
@@ -77,17 +76,18 @@ fun McpSection(vault: Vault, onConnected: (Boolean) -> Unit = {}) {
     // 기기 코드 로그인은 서버가 끝내고 알린다.
     LaunchedEffect(server) { server.events.collect { if (it.type == "mcp.changed") attempt++ } }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { attempt++ }
-    LaunchedEffect(servers) { onConnected(servers.any { it.status != "none" }) }
-    if (servers.isEmpty()) return
+    LaunchedEffect(servers) { onServers(servers) }
+    val shown = servers.filter { it.name.contains(query.trim(), ignoreCase = true) }
+    if (shown.isEmpty()) return
 
     Column(Modifier.fillMaxWidth()) {
         SectionTitle(stringResource(Res.string.mcp_title))
-        for (target in servers) key(target.id) { McpServerRow(vault, target) { attempt++ } }
+        for (target in shown) key(target.id) { McpServerRow(vault, target) { attempt++ } }
         if (returnFailed) Column(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)) { ErrorBox(stringResource(Res.string.mcp_failed)) }
     }
 }
 
-/** MCP 서버 한 줄: 연결·다시 연결·끊기, 직접 추가한 서버는 「묻지 않고 쓸 도구」까지. [onChanged] 면 목록을 다시 읽는다. */
+/** MCP 서버 한 줄: 연결·다시 연결·끊기, 직접 추가한 서버는 「읽기는 묻지 않기」까지. [onChanged] 면 목록을 다시 읽는다. */
 @Composable
 internal fun McpServerRow(vault: Vault, target: McpServer, onChanged: () -> Unit) {
     val server = LocalProactive.current.server ?: return
@@ -97,7 +97,6 @@ internal fun McpServerRow(vault: Vault, target: McpServer, onChanged: () -> Unit
     var typing by remember { mutableStateOf(false) }
     var token by remember { mutableStateOf("") }
     var leaving by remember { mutableStateOf(false) }
-    var allowing by remember { mutableStateOf(false) }
     val connected = target.status != "none"
     val side = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal)
 
@@ -135,7 +134,6 @@ internal fun McpServerRow(vault: Vault, target: McpServer, onChanged: () -> Unit
     suspend fun allow(tools: List<McpAllowedTool>) {
         val r = server.sessions.authorized { server.api.setMcpAllowed(it, target.id, tools) }
         if (r !is ApiResult.Ok) attempt.error = mcpError((r as? ApiResult.Failure)?.error?.code)
-        allowing = false
         onChanged()
     }
 
@@ -176,7 +174,7 @@ internal fun McpServerRow(vault: Vault, target: McpServer, onChanged: () -> Unit
                 vault,
                 target.name,
                 if (connected) Res.string.mcp_reconnect else Res.string.mcp_connect,
-                start = { access, challenge, typed -> server.api.connectUserMcp(access, target.id, challenge, typed) },
+                start = { access, challenge, typed, _, serverBrowser -> server.api.connectUserMcp(access, target.id, challenge, typed, serverBrowser) },
                 onConnected = onChanged,
             )
         }
@@ -199,18 +197,12 @@ internal fun McpServerRow(vault: Vault, target: McpServer, onChanged: () -> Unit
     }
     val tools = target.readTools
     if (target.user && target.status == "connected" && tools.isNotEmpty()) {
-        val on = tools.any { it.allowed }
         SwitchRow(
-            stringResource(Res.string.mcp_user_tools, tools.size),
-            on,
-            { checked -> if (checked) allowing = true else run { allow(emptyList()) } },
+            stringResource(Res.string.mcp_user_reads),
+            tools.any { it.allowed },
+            { on -> run { allow(if (on) tools.map { McpAllowedTool(it.name, it.hash) } else emptyList()) } },
             enabled = !attempt.busy,
         )
-        Column(side) {
-            // 새로 생기거나 바뀐 도구가 있으면 다시 허락받는다.
-            if (on && !allowing && tools.any { !it.allowed }) PickleButton(stringResource(Res.string.mcp_user_allow_again), { allowing = true }, kind = ButtonKind.Text, enabled = !attempt.busy)
-            if (allowing) McpAllow(tools, attempt.busy, onAllow = { run { allow(tools.map { McpAllowedTool(it.name, it.hash) }) } }, onAsk = { allowing = false })
-        }
     }
     if (target.user && target.status == "connected") McpServerTools(target)
     Column(side, Arrangement.spacedBy(PickleTheme.spacing.sm)) { McpProblem(attempt) }

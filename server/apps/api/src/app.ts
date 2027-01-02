@@ -104,8 +104,9 @@ export interface ChatQueue {
   enqueueChoiceConfirm(userId: string, messageId: string, choiceId: string): Promise<void>;
 }
 
-/** `computer` 큐에 일을 넣는 자리(허락 답 뒤 재개). */
+/** `computer` 큐에 일을 넣는 자리(허락 답 뒤 재개, MCP 연결 작업). */
 export interface ComputerQueue {
+  enqueue(taskId: string, userId: string): Promise<void>;
   enqueueResume(taskId: string, userId: string, requestId: string): Promise<void>;
 }
 
@@ -270,7 +271,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     appStores: deps.appStores ?? [],
     reauth: deps.reauth ?? sessionReauth(deps.redis),
     relay: deps.relay ?? (deps.config.live ? new CoturnRelay(deps.config.live.turnUrls, deps.config.live.turnSecret) : null),
-    computerQueue: deps.computerQueue ?? { enqueueResume: async () => {} },
+    computerQueue: deps.computerQueue ?? { enqueue: async () => {}, enqueueResume: async () => {} },
     chatQueue: deps.chatQueue ?? { enqueueTurn: async () => {}, enqueueChoiceConfirm: async () => {} },
     connect: deps.connect ?? loadConnectSettings(process.env),
     finance: deps.finance === undefined ? financeProvider(process.env) : deps.finance,

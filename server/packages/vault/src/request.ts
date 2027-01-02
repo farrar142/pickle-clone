@@ -34,6 +34,8 @@ export interface VaultRequestData {
 export type VaultAskReason = 'wrong_password' | 'wrong_code';
 
 export interface VaultCardState {
+  /** MCP 연결 작업의 로그인 화면 도메인이 그 서버와 다를 때만: 서버 이름(명세 23 §6). */
+  forServer?: string;
   /** 로그인·인증번호: 맨 위 문서의 호스트가 `site` 와 다를 때만(명세 20 §2). */
   topHost?: string;
   /** 로그인 페이지의 파비콘을 다시 그린 64×64 PNG(base64). 없으면 앱이 글자 원을 그린다. */

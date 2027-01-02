@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectionRequests } from '@pickle/db';
-import { CONNECTION_REQUESTS_MAX } from '../src/routes/connectionRequests.js';
+import { CONNECTION_REQUESTS_MAX } from '@pickle/core/base/connectionRequests.js';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 
 let h: Harness;

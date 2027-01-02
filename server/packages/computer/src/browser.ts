@@ -27,6 +27,8 @@ export interface BrowserOptions {
   askTimeoutMs?: number;
   /** 페이지가 컨테이너 자신(loopback)의 컴퓨터 API·CDP 를 부르지 못하게 한다. */
   guard?: GuardOptions;
+  /** 모델에게 주는 화면 주소와 링크에서 쿼리·조각을 뺀다(명세 23 §7). */
+  bareUrls?: boolean;
   /** 스테이징 가짜 사이트만: 이 호스트의 `http` 에도 비밀을 넣는다. */
   allowHttpHosts?: string[];
   /** 붙는 동안 어느 기다림에 들어가는지 알린다(고정 이름, 멈춘 자리 로그용). */
@@ -61,6 +63,9 @@ const REMOUNT_MAX = 2;
 
 /** 접근성 트리에서 안이 빈 iframe: 자식이 아예 없거나 `/baseURI` 같은 속성 줄뿐이다. */
 const EMPTY_IFRAME = /^( *)- iframe((?: \[[^\]]*\])*)(?::(?:\n\1 +- \/[^\n]*)+)?(?=\n(?!\1 )|(?![\s\S]))/gm;
+
+/** 접근성 트리의 링크 주소 줄. */
+const SNAPSHOT_URL = /^( *- \/url: )(.*)$/gm;
 
 /** 문서에 그릴 것이 생겼는가. 브라우저 안에서 돈다. */
 const HAS_CONTENT = `!!document.body && ([...document.body.children].some((e) => !/^(SCRIPT|STYLE|NOSCRIPT|LINK|TEMPLATE)$/.test(e.tagName)) || document.body.innerText.trim() !== '')`;
@@ -119,8 +124,8 @@ function pressedLine(target: ElementHandle | Locator): Promise<string> {
 }
 
 /** 누르는 요소(`submit` 이면 Enter 가 누르게 되는 양식의 보내기 버튼)의 이름·역할·둘레 글. 못 읽으면 이름이 없는 것이다. */
-function pressTarget(target: ElementHandle | Locator, submit: boolean): Promise<Pick<Press, 'names' | 'pick' | 'role' | 'around' | 'link'>> {
-  const unread = { names: [] as string[], pick: false, role: '', around: '' };
+function pressTarget(target: ElementHandle | Locator, submit: boolean): Promise<Pick<Press, 'names' | 'pick' | 'role' | 'around' | 'link' | 'unread'>> {
+  const unread = { names: [] as string[], pick: false, role: '', around: '', unread: true };
   return (target as Locator)
     .evaluate(
       (node, submitting) => {
@@ -151,8 +156,8 @@ function pressTarget(target: ElementHandle | Locator, submit: boolean): Promise<
     .catch(() => unread);
 }
 
-/** 그때의 화면: 카드 번호 칸(프레임 안 포함)·제목·글. */
-async function pressPage(page: Page): Promise<Pick<Press, 'url' | 'title' | 'cardField' | 'headings' | 'text'>> {
+/** 그때의 화면: 카드 번호 칸·비밀번호·인증번호 칸(프레임 안 포함)·제목·글. */
+async function pressPage(page: Page): Promise<Pick<Press, 'url' | 'title' | 'cardField' | 'secretField' | 'headings' | 'text' | 'unread'>> {
   const frames = await Promise.all(
     page.frames().map((f) =>
       f
@@ -164,16 +169,24 @@ async function pressPage(page: Page): Promise<Pick<Press, 'url' | 'title' | 'car
             const cardField = [...body.querySelectorAll('input')].some((i) =>
               /^cc-(?:number|csc)|card[ _-]?(?:num|no\b)|카드\s*번호|カード番号/i.test([i.getAttribute('autocomplete'), i.name, i.getAttribute('aria-label'), i.placeholder, ...[...(i.labels ?? [])].map((l) => l.textContent)].join(' | ')) && i.getClientRects().length > 0,
             );
+            const secretField = [...body.querySelectorAll('input:not([type=hidden])')].some(
+              (i) =>
+                i.getClientRects().length > 0 &&
+                (i.type === 'password' ||
+                  /one-time-code|\botp\b|one[-_ ]?time|verification.?code|인증\s*(?:번호|코드)|確認コード|認証コード|验证码|驗證碼|doğrulama kodu/i.test([i.getAttribute('autocomplete'), i.name, i.id, i.getAttribute('aria-label'), i.placeholder, ...[...(i.labels ?? [])].map((l) => l.textContent)].join(' | '))),
+            );
             const headings: string[] = [...body.querySelectorAll('h1, h2, h3, [role=heading]')].map((h) => h.innerText ?? '');
-            return { cardField, headings, text: String(body.innerText ?? '') };
+            return { cardField, secretField, headings, text: String(body.innerText ?? '') };
           },
           undefined,
           { timeout: 500 },
         )
-        .catch(() => ({ cardField: false, headings: [] as string[], text: '' })),
+        .catch(() => ({ cardField: false, secretField: false, headings: [] as string[], text: '', unread: true })),
     ),
   );
-  return { url: page.url(), title: await page.title().catch(() => ''), cardField: frames.some((f) => f.cardField), headings: frames.flatMap((f) => f.headings), text: frames.map((f) => f.text).join('\n') };
+  // 읽었을 때는 싣지 않는다: 누르는 것을 못 읽었다는 표시를 덮지 않는다.
+  const unread = frames.some((f) => 'unread' in f) ? { unread: true } : {};
+  return { ...unread, url: page.url(), title: await page.title().catch(() => ''), cardField: frames.some((f) => f.cardField), secretField: frames.some((f) => f.secretField), headings: frames.flatMap((f) => f.headings), text: frames.map((f) => f.text).join('\n') };
 }
 
 /**
@@ -272,7 +285,7 @@ export class BrowserSession {
     private readonly browser: Browser,
     context: BrowserContext,
     page: Page,
-    private readonly opts: { actionTimeoutMs: number; navigationTimeoutMs: number; frameWaitMs: number; askTimeoutMs: number },
+    private readonly opts: { actionTimeoutMs: number; navigationTimeoutMs: number; frameWaitMs: number; askTimeoutMs: number; bareUrls: boolean },
     o: BrowserOptions,
   ) {
     this.page = page;
@@ -481,7 +494,7 @@ export class BrowserSession {
 
   /** `cdpUrl` 예: `http://127.0.0.1:9222`. */
   static async connect(cdpUrl: string, o: BrowserOptions = {}): Promise<BrowserSession> {
-    const opts = { actionTimeoutMs: o.actionTimeoutMs ?? 10_000, navigationTimeoutMs: o.navigationTimeoutMs ?? 30_000, frameWaitMs: o.frameWaitMs ?? 2_000, askTimeoutMs: o.askTimeoutMs ?? 5_000 };
+    const opts = { actionTimeoutMs: o.actionTimeoutMs ?? 10_000, navigationTimeoutMs: o.navigationTimeoutMs ?? 30_000, frameWaitMs: o.frameWaitMs ?? 2_000, askTimeoutMs: o.askTimeoutMs ?? 5_000, bareUrls: o.bareUrls ?? false };
     const wait = o.onWait ?? (() => {});
     wait('cdp_connect');
     const mine = o.mine ?? (() => Promise.resolve(true));
@@ -508,6 +521,8 @@ export class BrowserSession {
           cdpUrl,
           mine,
           blocked,
+          capture: o.guard.capture,
+          sealWorkerSockets: !!o.guard.deny,
           beforeNavigate: async (url) => {
             if (!session.ownTabs) await session.vault.beforeNavigate(url);
           },
@@ -559,7 +574,7 @@ export class BrowserSession {
     // 묻는 사이에 닫혔으면 돌아간 창을 답한다.
     if (page.isClosed() && this.current !== page) return this.info();
     // 내 탭의 주소는 쿼리·조각을 빼고 싣는다.
-    return { url: this.lent.has(page) ? bare(page.url()) : page.url(), title: title === TIMED_OUT ? '' : title };
+    return { url: this.opts.bareUrls || this.lent.has(page) ? bare(page.url()) : page.url(), title: title === TIMED_OUT ? '' : title };
   };
 
   async open(rawUrl: unknown): Promise<PageInfo & { status: number | null }> {
@@ -637,6 +652,7 @@ export class BrowserSession {
     for (const e of empty.waiting) if (e.frame) this.gaveUp.set(e.frame, e.src);
     pendingFrames = Math.max(pendingFrames, empty.count);
     if ((pendingFrames > 0 || remounted > 0) && this.onEmptyFrame) this.onEmptyFrame(await this.diagnose(pendingFrames, remounted));
+    if (this.opts.bareUrls) snapshot = snapshot.replace(SNAPSHOT_URL, (_, head: string, url: string) => head + url.replace(/[?#][^"]*/, ''));
     return { ...(await this.info()), snapshot, pendingFrames, refused: this.refused.get(this.current) ?? false };
   }
 

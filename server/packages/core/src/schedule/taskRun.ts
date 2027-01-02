@@ -67,8 +67,11 @@ export async function createRunTaskTx(tx: DbExecutor, deps: FeatureDeps, o: { us
   return task!.id;
 }
 
+/** 작업 카드를 띄우고 큐에 넣는 데 드는 것. */
+export type RunTaskDeps = Pick<FeatureDeps, 'db' | 'redis'> & { queues: { computerQueue: Pick<FeatureDeps['queues']['computerQueue'], 'enqueue'> } };
+
 /** 작업 카드를 띄우고 `computer` 큐에 넣는다. 둘 다 여러 번 불러도 하나다. */
-export async function openRunTask(deps: FeatureDeps, o: { userId: string; taskId: string; title: string }): Promise<void> {
+export async function openRunTask(deps: RunTaskDeps, o: { userId: string; taskId: string; title: string }): Promise<void> {
   const state: TaskCardState = { title: o.title, status: 'queued', currentLabel: null, startedAt: null, finishedAt: null, steps: [] };
   await createTaskCard(deps.db, deps.redis, { userId: o.userId, taskId: o.taskId, state });
   await deps.queues.computerQueue.enqueue(o.taskId, o.userId);

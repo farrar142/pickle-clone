@@ -2,14 +2,14 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { cards, mcpConnections, pendingActions, vaultKeys } from '@pickle/db';
+import { cards, mcpConnections, mcpFlows, mcpUserServers, pendingActions, tasks, vaultKeys } from '@pickle/db';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { callMcp } from '@pickle/core/mcp/calls.js';
 import { listUserTools, withMcpClient } from '@pickle/core/mcp/client.js';
 import { openMcp, saveConnection, sealSecret } from '@pickle/core/mcp/connection.js';
 import { loadMcpSettings } from '@pickle/core/mcp/servers.js';
 import { ADD_MCP_SERVER, createMcpFeature } from '@pickle/core/mcp/tools.js';
-import { findUserServer, userServerConfig } from '@pickle/core/mcp/userServers.js';
+import { findUserServer, newUserServerId, userServerConfig } from '@pickle/core/mcp/userServers.js';
 import { loadConnectSettings, type McpUserConnectResponse } from '@pickle/protocol';
 import type { ConnectJob } from '@pickle/queues';
 import { VaultError, type VaultErrorCode } from '@pickle/vault';
@@ -89,7 +89,7 @@ async function connected(o: { follow?: boolean } = {}) {
   const userId = s.user.id;
   await h.t.db.insert(vaultKeys).values({ userId, keyId: `fake-${userId}`, signPk: 'x', logPk: 'x' });
   const call = (method: 'POST' | 'DELETE', url: string, payload?: object) => h.app.inject({ method, url, headers: bearer(s), ...(payload ? { payload } : {}) });
-  const chat = (await feature.chatTools!(deps(), { userId, messageId: '00000000-0000-0000-0000-000000000000', userText: `${APP}/mcp 연결해 줘` }))!;
+  const chat = (await feature.chatTools!(deps(), { userId, messageId: '00000000-0000-0000-0000-000000000000', userText: `이 주소야\n${APP}/mcp 연결해 줘` }))!;
   await chat.run([{ id: 'a', name: ADD_MCP_SERVER, input: { url: `${APP}/mcp` } }]);
   const [action] = await h.t.db.select().from(pendingActions).where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'mcp_add')));
   const appVerifier = randomBytes(32).toString('base64url');
@@ -233,5 +233,52 @@ describe('노드를 거치는 MCP 앱', () => {
     const record = await sealSecret(secrets, { userId: c.userId, keyId: `fake-${c.userId}`, server: c.server, secret, context: '시험' });
     await saveConnection(h.t.db, { userId: c.userId, serverId: c.server.id, record, tools: [] });
     await expect(c.use()).rejects.toMatchObject({ reason: 'reconnect' });
+  });
+});
+
+/** 사용자가 더한 서버와 그 연결 작업. 로그인 걸음은 worker 가 이 값으로 부른다(명세 23 §6). */
+async function connectTask() {
+  const s = await newSession(h);
+  const userId = s.user.id;
+  await h.t.db.insert(vaultKeys).values({ userId, keyId: `fake-${userId}`, signPk: 'x', logPk: 'x' });
+  const serverId = newUserServerId();
+  await h.t.db.insert(mcpUserServers).values({ id: serverId, userId, name: 'node app', url: `${APP}/mcp` });
+  const [task] = await h.t.db.insert(tasks).values({ userId, title: '연결', status: 'running', mcpServerId: serverId }).returning({ id: tasks.id });
+  // 바꾼 fetch 를 쓰도록 새로 불러온 모듈로 만든다.
+  const fresh = (await import('@pickle/core/mcp/tools.js')).createMcpFeature(settings);
+  const login = (await fresh.loginTask!(deps(), { userId, taskId: task!.id, serverId }))!;
+  return { userId, serverId, taskId: task!.id, login };
+}
+
+describe('연결 작업의 노드 흐름', () => {
+  it('worker 가 노드에서 시작해 잡은 code 를 노드가 바꾸고, 다른 사용자의 작업은 그 흐름을 쓰지 못한다', async () => {
+    const mine = await connectTask();
+    const other = await connectTask();
+    const { state } = await mine.login.start();
+    const code = `fake-code-${mine.userId}`;
+    secrets.grants.set(code, { sub: 'fake-sub', email: 'fake@provider.example', scope: 'notes' });
+    secrets.nodeCalls.length = 0;
+    expect(await other.login.finish({ state, code })).toBe('no_flow');
+    expect(secrets.nodeCalls).toEqual([]);
+    expect(await h.t.db.select().from(mcpFlows).where(eq(mcpFlows.state, state))).toMatchObject([{ userId: mine.userId, taskId: mine.taskId }]);
+
+    expect(await mine.login.finish({ state, code })).toBe('connected');
+    expect(secrets.nodeCalls).toContain('oauthComplete');
+    const [connection] = await h.t.db.select().from(mcpConnections).where(eq(mcpConnections.userId, mine.userId));
+    expect(connection).toMatchObject({ serverId: mine.serverId, status: 'connected', tools: [{ name: 'search_notes' }] });
+    expect(await h.t.db.select().from(mcpConnections).where(eq(mcpConnections.userId, other.userId))).toEqual([]);
+  });
+
+  it('게이트가 옛 판이라 worker 의 begin 을 거절하면 휴대폰 브라우저 길의 카드를 올린다', async () => {
+    const c = await connectTask();
+    // 허용 목록에 없는 경로에 게이트가 답하는 404 는 `internal` 로 읽힌다.
+    // 새로 불러온 모듈이 알아보도록 오류 클래스도 거기서 가져온다.
+    const Refused = (await import('@pickle/vault')).VaultError;
+    vi.spyOn(secrets.connected, 'oauthBegin').mockRejectedValueOnce(new Refused('internal'));
+    const failed = await c.login.start().catch((e: unknown) => e);
+    expect(await c.login.failedText(failed)).toContain('휴대폰에서 로그인');
+    const open = await h.t.db.select().from(pendingActions).where(and(eq(pendingActions.userId, c.userId), eq(pendingActions.kind, 'mcp_add'), eq(pendingActions.state, 'open')));
+    expect(open).toHaveLength(1);
+    expect(await h.t.db.select().from(mcpFlows).where(eq(mcpFlows.userId, c.userId))).toEqual([]);
   });
 });

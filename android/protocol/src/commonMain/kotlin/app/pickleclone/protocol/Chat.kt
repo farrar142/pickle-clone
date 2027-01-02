@@ -160,12 +160,13 @@ data class DictatedSpan(val start: Int, val end: Int)
 
 /** 앱 → 서버. */
 object ClientMessages {
-    /** `attachments` 가 있으면 `text` 는 빈 글이어도 된다. `dictated` 는 받아쓴 구간이다. */
-    fun send(clientId: String, text: String, attachments: List<String> = emptyList(), dictated: List<DictatedSpan> = emptyList(), replyTo: String? = null): String {
+    /** `attachments` 가 있으면 `text` 는 빈 글이어도 된다. `dictated` 는 받아쓴 구간이다. [serverBrowser] 면 로그인을 서버 브라우저에서 할 수 있다고 알린다. */
+    fun send(clientId: String, text: String, attachments: List<String> = emptyList(), dictated: List<DictatedSpan> = emptyList(), replyTo: String? = null, serverBrowser: Boolean = false): String {
         val files = if (attachments.isEmpty()) "" else ""","attachments":${JsonArray(attachments.map(::JsonPrimitive))}"""
         val spans = if (dictated.isEmpty()) "" else dictated.joinToString(",", ""","dictated":[""", "]") { """{"start":${it.start},"end":${it.end}}""" }
         val reply = if (replyTo == null) "" else ""","replyTo":${JsonPrimitive(replyTo)}"""
-        return """{"type":"message.send","payload":{"clientId":${JsonPrimitive(clientId)},"text":${JsonPrimitive(text)}$files$spans$reply}}"""
+        val browser = if (serverBrowser) ""","browser":"server"""" else ""
+        return """{"type":"message.send","payload":{"clientId":${JsonPrimitive(clientId)},"text":${JsonPrimitive(text)}$files$spans$reply$browser}}"""
     }
 
     fun answer(requestId: String, optionId: String): String =

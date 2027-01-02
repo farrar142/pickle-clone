@@ -37,6 +37,8 @@ export interface FeaturesResponse {
   vaultForgotId: boolean;
   /** 내 MCP 서버 직접 추가(명세 19 §4). */
   mcpUserServers: boolean;
+  /** MCP 로그인 화면을 서버 브라우저에서 지날 수 있다(명세 23 §6). */
+  mcpServerBrowser: boolean;
   /** 목록에 없는 서비스의 연결을 부탁받는다. */
   connectRequests: boolean;
 }
@@ -82,13 +84,19 @@ export interface McpUserServerRequest {
   actionId: string;
   appChallenge?: string;
   token?: string;
+  /** 키 대신 쓸 저장한 비밀 정보(명세 23 §5). */
+  secretId?: string;
 }
 /** `POST /v1/mcp/user-servers` 와 내 서버의 `POST /v1/mcp/{serverId}/connect`. */
 export type McpUserConnectResponse =
   | { kind: 'connected'; serverId: string }
   | { kind: 'oauth'; serverId: string; url: string; authHost?: string }
   | { kind: 'device'; serverId: string; userCode: string; verificationUri: string; expiresAt: string; authHost?: string }
-  | { kind: 'token'; serverId: string };
+  | { kind: 'token'; serverId: string }
+  /** 서버 브라우저에서 로그인하는 연결 작업(명세 23 §6). */
+  | { kind: 'task'; serverId: string; taskId: string }
+  /** 저장한 키를 worker 가 확인하는 중이다. 결과는 카드에 온다. */
+  | { kind: 'pending'; serverId: string };
 export const MCP_USER_ERRORS = ['mcp_address_blocked', 'mcp_unreachable', 'mcp_not_mcp', 'mcp_auth_unsupported'] as const;
 export interface McpServersResponse {
   servers: McpServerView[];

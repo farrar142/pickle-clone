@@ -10,6 +10,8 @@ export interface OpenPermission {
   rows?: Array<{ label: string; value: string }>;
   /** 허락이 아니라 로그인 방법을 고르는 카드. */
   choice?: boolean;
+  /** 「허락」은 카드의 단추로만 받는다. 채팅 말로는 그만두는 것만 된다. */
+  buttonOnly?: boolean;
 }
 
 /** 허락 카드가 열려 있지 않은 도는 작업. */

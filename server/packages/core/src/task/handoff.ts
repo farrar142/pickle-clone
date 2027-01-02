@@ -2,6 +2,7 @@
 import type { ModelMessage } from 'ai';
 import type { AgentCall } from '@pickle/agent';
 import type { PhoneCallKind, PhoneSecret, PhoneTerms } from '@pickle/protocol';
+import type { McpFind } from '../mcp/find.js';
 import type { ResumeState } from './permission.js';
 
 type Existing = { date?: string; time?: string; name?: string };
@@ -51,4 +52,6 @@ export interface Handoff {
   marks?: { freeAnswer: boolean; changed: boolean; declined: boolean; gaveUp: boolean; cutOff: boolean; takeoverMissed: boolean };
   /** 번호 찾기 작업(명세 14 §6.2): 카드에 붙일 처음 부탁의 값. */
   phone?: PhoneLookup;
+  /** MCP 주소 찾기 작업(명세 23 §3): 검색과 페이지 읽기만 한다. */
+  find?: McpFind;
 }

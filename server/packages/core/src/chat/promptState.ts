@@ -9,6 +9,7 @@ import { listRules } from '../base/settings.js';
 import { joinMarks, NO_MARKS, type Marks } from '../base/marks.js';
 import { buttonCards } from './buttonCards.js';
 import { optionLabelOf } from '../task/permission.js';
+import { consentOf } from '../task/consent.js';
 import { peerRecordText } from '../peer/task.js';
 import { paysFor } from '../purchase/purchase.js';
 import { askedLevelText, doneLineText, permissionOutcomeText } from '../base/texts.js';
@@ -38,7 +39,7 @@ export async function openPermissions(db: Db, userId: string): Promise<WaitingPe
     .leftJoin(messages, and(eq(messages.id, cards.messageId), notRewound))
     .where(and(eq(permissionRequests.userId, userId), eq(permissionRequests.status, 'open'), eq(tasks.status, 'awaiting_permission'), isNull(tasks.peerErrandId)))
     .orderBy(asc(permissionRequests.createdAt));
-  return rows.map(({ kind, vault, choice, ...r }) => ({ ...r, ...(choice ? { choice: true } : {}), ...(kind === 'vault' || kind === 'pc' ? { input: true } : {}), ...(kind === 'takeover' ? { input: true, takeover: true } : {}), ...((vault as VaultRequestData | null)?.form === 'login' ? { login: true } : {}), task: r.task ?? '작업', options: r.options as OpenPermission['options'], rows: r.rows as OpenPermission['rows'] }));
+  return rows.map(({ kind, vault, choice, ...r }) => ({ ...r, ...(choice ? { choice: true } : {}), ...(consentOf(r) ? { buttonOnly: true } : {}), ...(kind === 'vault' || kind === 'pc' ? { input: true } : {}), ...(kind === 'takeover' ? { input: true, takeover: true } : {}), ...((vault as VaultRequestData | null)?.form === 'login' ? { login: true } : {}), task: r.task ?? '작업', options: r.options as OpenPermission['options'], rows: r.rows as OpenPermission['rows'] }));
 }
 
 /** 문맥에 싣는 최근 허락의 수와 기간. */
@@ -215,7 +216,7 @@ export async function promptState(db: Db, userId: string, taskId?: string, o: { 
     // 내 PC 를 쓰는 사람에게는 주소의 경로·쿼리(페이지가 지은 글일 수 있다)를 싣지 않는다.
     addresses: o.originsOnly ? [...new Set((await visitedAddresses(db, userId)).map((a) => `${new URL(a).origin}/`))] : await visitedAddresses(db, userId),
     marks: await promptMarks(db, userId, records),
-    waiting: waiting.map((w) => ({ id: w.requestId, task: w.task, title: w.title, rows: w.rows, options: w.options, askedAt: w.input ? undefined : askedLevelText(w.autonomy), reminded: reminded.has(w.requestId), ...(w.input ? { input: true } : {}), ...(w.choice ? { choice: true } : {}) })),
+    waiting: waiting.map((w) => ({ id: w.requestId, task: w.task, title: w.title, rows: w.rows, options: w.options, askedAt: w.input ? undefined : askedLevelText(w.autonomy), reminded: reminded.has(w.requestId), ...(w.input ? { input: true } : {}), ...(w.choice ? { choice: true } : {}), ...(w.buttonOnly ? { buttonOnly: true } : {}) })),
     open: waiting,
     buttons: taskId ? [] : await buttonCards(db, userId),
   };

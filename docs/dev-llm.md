@@ -166,6 +166,22 @@ DEV_LLM_ALLOW=1
 | `회사 사람들 다 처음 보는 사이로 해 줘` · `공개 범위 바꿔 줘` | `open_screen`: 「공개 범위 열기」 카드. 단계는 바꾸지 않는다 |
 | `{별명}한테는 이사 간다고 말하지 마` · `{별명}은 친한 사이로 해 줘` | `open_screen`: 그 연락처의 「연락처 열기」 카드 |
 
+## MCP 서버
+
+가짜 MCP(`dev-mcp`) 앞에서 쓴다.
+
+| 말 | 결과 |
+|---|---|
+| `https://mcp.example.com/mcp 연결해 줘` · `mcp.example.com/mcp 붙여 줘` | `add_mcp_server` |
+| `내가 쓰는 서비스를 연결하고 싶어.` | 어디를 연결할지 되묻는다 |
+| `노션 연결하고 싶어` · `memoland 연결해 줘` | `find_mcp_server`. 되물음에 답한 이름도 같고, 사이트 주소면 `add_mcp_server`. 연결 요청을 남길지 물은 뒤 「응」이면 `request_service` |
+| `했어` · `승인했는데?` (승인 안내를 한 뒤) | `check_mcp_connection` |
+| `연결을 끊고 저장한 설정도 지워 줘` (더한 서버가 있을 때) | `remove_mcp_server` |
+| `더한 서버에서 회의록 찾아 줘` · `더한 서버에서 회의록 적어 줘` | 더한 서버의 `search_notes` · `add_note` |
+| 도구 풀이를 만드는 호출(도구 없음) | 도구 이름마다 한 줄 풀이 |
+
+로그인 화면이 있는 OAuth 서버는 스텁 compose 의 `http://dev-mcp:8095/login/mcp` 다(아이디 `pickle@example.com`, 비밀번호 `dev-mcp-password`, 인증번호 `246810`). 화면은 `https://dev-mcp.test` 라 작업 컴퓨터만 연다. 연결 작업에서 스텁은 `request_login`·`request_code` 카드를 띄우고 `vault_fill` 로 넣는다.
+
 ## 예약
 
 서버에 연결 기능이 켜져 있을 때.

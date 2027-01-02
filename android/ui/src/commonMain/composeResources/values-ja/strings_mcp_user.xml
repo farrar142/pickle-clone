@@ -8,17 +8,20 @@
     <string name="mcp_user_auth_host">%1$sが%2$sでのログインを求めています</string>
     <string name="mcp_user_code">ログインコード</string>
     <string name="mcp_user_open_login">ログインを開く</string>
-    <string name="mcp_user_tools">確認なしで使うツール %1$d件</string>
-    <string name="mcp_user_tools_note">「読み取り専用」はこのサーバーの説明で、確認されたものではありません。検索する内容はこのサーバーに送られます。</string>
-    <string name="mcp_user_allow">許可</string>
+    <string name="mcp_user_in_chat">接続タスクでログインします</string>
+    <string name="mcp_user_reads">読み取りは確認しない</string>
     <string name="mcp_user_ask">毎回確認</string>
-    <string name="mcp_user_allow_again">もう一度許可</string>
     <string name="mcp_user_skipped">使えないため除いたツール %1$d件</string>
-    <string name="mcp_user_search">サービス名かMCPサーバーのアドレス</string>
     <string name="mcp_user_add">%1$sを追加</string>
     <string name="mcp_user_say">%1$sを連携したい</string>
-    <string name="mcp_user_add_address">このアドレスのMCPサーバーを連携</string>
+    <string name="mcp_user_connect_say">使っているサービスを連携したい。</string>
+    <string name="mcp_user_found">見つけたアドレスです</string>
+    <string name="mcp_user_source">出典: %1$s</string>
+    <string name="mcp_user_source_registry">レジストリ</string>
     <string name="mcp_user_tool_read">読み取り（サーバーの説明）</string>
     <string name="mcp_user_tool_list">ツールを表示（%1$d件）</string>
     <string name="mcp_user_tool_list_close">ツールを閉じる</string>
+    <string name="mcp_saved_connect">保存した秘密情報で接続</string>
+    <string name="mcp_saved_none">このサーバーで使える秘密情報がありません。「追加の秘密情報」でサイトを追加してください</string>
+    <string name="mcp_secret_site">この秘密情報はこのサーバーには使えません。「追加の秘密情報」でサイトを追加してください</string>
 </resources>

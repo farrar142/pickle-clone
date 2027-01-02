@@ -146,6 +146,8 @@ async function tell(deps: Deps, t: CardTurn, taskIds: string[], kind: 'cancel' |
 
 type Verdict = { result: 'done' | 'lost' | 'refused' } | { result: 'invalid'; text: string };
 
+const BUTTON_ONLY = '이 카드는 단추로만 된다. 말로 승인하거나 바꿀 수 없다. 카드의 단추를 눌러 달라고 한다. 그만두려면 cancel_work 를 부른다.';
+
 const invalid = (text: string): Verdict => ({ result: 'invalid', text });
 
 /** 카드 도구 호출 하나. [reply] 는 안전장치가 본다. */
@@ -179,6 +181,7 @@ async function runCardCall(deps: Deps, t: CardTurn, c: CardCall, reply: Reply | 
     if (button(c.card)) return invalid('이 카드는 단추로만 된다. 말로 승인되지 않는다. 단추를 눌러 달라고 한다.');
     const card = cardOf(c.card);
     if (!card) return invalid(UNKNOWN_ID);
+    if (card.buttonOnly) return invalid(BUTTON_ONLY);
     if (card.input) return invalid('입력 카드는 채팅 말로 승인되지 않는다. 사용자가 카드에서 입력해야 한다.');
     // 간편결제는 콕 집어 말해야 고른다. 그냥 「응」은 원래의 선택지다.
     const yes = card.options.filter((o) => !o.declines && !o.wallet);
@@ -202,6 +205,7 @@ async function runCardCall(deps: Deps, t: CardTurn, c: CardCall, reply: Reply | 
     if (!closable([c.id], false)) return { result: 'refused' };
     const said = `${c.instruction} (${t.text})`;
     const card = cardOf(c.id);
+    if (card?.buttonOnly) return invalid(BUTTON_ONLY);
     if (card && !card.takeover && (await confirm(deps, t, { card, optionId: null, kind: 'change', instruction: c.instruction }))) return done(true);
     return done(await tell(deps, t, [taskOf(c.id)], 'change', said));
   }
@@ -273,7 +277,7 @@ const unnamedPay = (card: WaitingPermission, text: string): boolean => card.opti
  */
 export async function approveAtOnce(deps: Deps, t: CardTurn): Promise<boolean> {
   const [card] = t.open;
-  if (!card || t.open.length !== 1 || t.running.length > 0 || card.input || card.seq == null || card.seq >= t.firstSeq) return false;
+  if (!card || t.open.length !== 1 || t.running.length > 0 || card.input || card.buttonOnly || card.seq == null || card.seq >= t.firstSeq) return false;
   if ((t.said && t.said.seq > card.seq) || hasRuleTalk(t.text)) return false;
   const yes = card.options.filter((o) => !o.declines && !o.wallet);
   const said = pickOption(t.text, card);

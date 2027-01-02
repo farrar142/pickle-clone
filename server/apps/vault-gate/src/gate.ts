@@ -32,6 +32,9 @@ export const ALLOWED: Record<Caller, ReadonlySet<string>> = {
     'POST /v4/store',
     // 연결한 앱의 토큰을 받고, 붙여서 보내고, 회수하는 것은 worker 만 부른다(명세 03 §11).
     'POST /v4/definitions',
+    // 로그인 화면 OAuth 를 서버 브라우저로 끝내는 연결 작업은 worker 가 인가 주소를 만든다(명세 23 §6).
+    // 돌아오는 것은 주소와 state 뿐이고 PKCE verifier 는 노드가 갖는다.
+    'POST /v4/oauth/begin',
     'POST /v4/oauth/complete',
     'POST /v4/refresh',
     'POST /v4/revoke',

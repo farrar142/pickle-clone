@@ -175,6 +175,18 @@ class TakeoverTest {
     }
 
     @Test
+    fun 넘겨받을_수_없는_작업의_화면에는_직접_조작이_없다() {
+        fake.on("POST", "/v1/tasks/t1/live-view/prepare", "{}", status = 202)
+        fake.on("GET", "/v1/tasks/t1/live-view", """{"status":"ready","error":null,"url":"https://live.example.test/s/#t","takeover":false}""")
+        val t = takeovers()
+        rule.setContent { PickleTheme { TakeoverHost(t, now = { 0 }) } }
+        rule.runOnIdle { t.view("t1") }
+        rule.waitUntil(5_000) { t.open.value?.engine?.state?.value?.page != null }
+        rule.runOnIdle { t.open.value!!.engine.pageState(1, "ready") }
+        rule.onNodeWithText("직접 조작").assertDoesNotExist()
+    }
+
+    @Test
     fun 보던_화면에서_직접_조작을_누르면_기다렸다가_열린_요청_화면으로_바꾼다() {
         fake.on("POST", "/v1/tasks/t1/live-view/prepare", "{}", status = 202)
         fake.on("GET", "/v1/tasks/t1/live-view", """{"status":"ready","error":null,"url":"https://live.example.test/s/#t"}""")
@@ -185,6 +197,8 @@ class TakeoverTest {
         val t = takeovers(pollMs = 10)
         rule.setContent { PickleTheme { TakeoverHost(t, now = { 0 }) } }
         rule.runOnIdle { t.view("t1") }
+        // 단추는 서버가 넘겨받을 수 있다고 답한 뒤에 나온다.
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("직접 조작").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("직접 조작").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("피클이 멈추면 바로 넘겨받아요").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("직접 조작").assertIsNotEnabled()

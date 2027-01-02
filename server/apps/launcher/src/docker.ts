@@ -62,7 +62,8 @@ export interface DockerEngine {
   listNetworks(label: string): Promise<NetworkInfo[]>;
   createNetwork(spec: NetworkSpec): Promise<string>;
   removeNetwork(id: string): Promise<void>;
-  connect(networkId: string, containerId: string): Promise<void>;
+  /** [aliases] 는 그 네트워크에서 이 컨테이너를 부르는 다른 이름이다. */
+  connect(networkId: string, containerId: string, aliases?: string[]): Promise<void>;
   disconnect(networkId: string, containerId: string): Promise<void>;
   listContainers(filters: { label?: string[]; status?: string[]; name?: string; id?: string }): Promise<ContainerInfo[]>;
   createContainer(spec: ContainerSpec): Promise<string>;
@@ -155,10 +156,10 @@ export class DockerClient implements DockerEngine {
     await this.request('DELETE', `/networks/${encodeURIComponent(id)}`, undefined, [404]);
   }
 
-  async connect(networkId: string, containerId: string): Promise<void> {
+  async connect(networkId: string, containerId: string, aliases?: string[]): Promise<void> {
     try {
       // docker 는 이름이 앞선 네트워크를 기본 게이트웨이로 삼는다. 뒤에 붙는 것이 가져가면 게시한 포트의 응답 길이 바뀐다.
-      await this.request('POST', `/networks/${encodeURIComponent(networkId)}/connect`, { Container: containerId, EndpointConfig: { GwPriority: -1 } });
+      await this.request('POST', `/networks/${encodeURIComponent(networkId)}/connect`, { Container: containerId, EndpointConfig: { GwPriority: -1, ...(aliases ? { Aliases: aliases } : {}) } });
     } catch (e) {
       // 이미 붙어 있으면 그대로 둔다.
       if (!(e instanceof DockerError && /already exists in network|endpoint with name .* already exists/i.test(e.message))) throw e;

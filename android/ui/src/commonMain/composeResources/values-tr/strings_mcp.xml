@@ -2,6 +2,7 @@
 <resources>
     <string name="mcp_title">Diğer hizmetler</string>
     <string name="mcp_connect">Bağla</string>
+    <string name="mcp_phone_login">Telefondan giriş yap</string>
     <string name="mcp_reconnect">Yeniden bağla</string>
     <string name="mcp_disconnect">Bağlantıyı kes</string>
     <string name="mcp_connected">Bağlı</string>
@@ -11,4 +12,10 @@
     <string name="mcp_disconnect_failed">Bağlantı kesilemedi. Tekrar dene</string>
     <string name="mcp_token">Erişim belirteci</string>
     <string name="mcp_disconnect_confirm">%1$s bağlantısı kesilsin mi?</string>
+    <string name="consent_signed_in">%1$s hesabıyla giriş yapıldı</string>
+    <string name="consent_resource">Kaynak</string>
+    <string name="consent_scopes">İstenen izinler</string>
+    <string name="consent_storage">Saklama</string>
+    <string name="consent_storage_note">İzin verirseniz verilen belirteç yalnızca güvenli depoda saklanır; Pickle onu göremez</string>
+    <string name="consent_returned">Onay ekranı gösterilmeden geri dönüldü</string>
 </resources>

@@ -22,20 +22,22 @@ export interface McpEntry {
   server: McpServerConfig;
   tool: McpTool;
   read: boolean;
-  /** 사용자가 더한 서버의 읽기 도구를 「묻지 않고 쓸 도구」로 허락했는가. */
-  allowed?: boolean;
+  /** 사용자가 더한 서버의 「읽기는 묻지 않기」를 껐는가. */
+  askReads?: boolean;
 }
 
 /** `readOnlyHint` 가 참이고 `destructiveHint` 가 참이 아닌 것만 읽기다. */
 export const isRead = (tool: McpTool): boolean => tool.annotations?.readOnlyHint === true && tool.annotations.destructiveHint !== true;
 
 /** 모델에 줄 도구. 쓸 수 없는 이름과 겹치는 이름은 빼고 모두 합쳐 [MCP_MAX_TOOLS] 개까지. */
-export function mcpEntries(connected: ReadonlyArray<{ server: McpServerConfig; tools: readonly McpTool[]; allowed?: Record<string, string> }>): McpEntry[] {
-  return connected.flatMap(({ server, tools, allowed }) => usableTools(server, tools).map((tool) => {
-    const read = isRead(tool);
-    return { name: entryName(server, tool), server, tool, read, ...(server.user ? { allowed: read && allowed?.[tool.name] === hashOf(server, tool) } : {}) };
-  })).slice(0, MCP_MAX_TOOLS);
+export function mcpEntries(connected: ReadonlyArray<{ server: McpServerConfig; tools: readonly McpTool[]; askReads?: boolean }>): McpEntry[] {
+  return connected
+    .flatMap(({ server, tools, askReads }) => usableTools(server, tools).map((tool) => ({ name: entryName(server, tool), server, tool, read: isRead(tool), ...(server.user ? { askReads: !!askReads } : {}) })))
+    .slice(0, MCP_MAX_TOOLS);
 }
+
+/** 바깥 글과 상관없이 늘 카드인 도구: 쓰기와, 읽기를 묻게 둔 서버의 읽기. */
+export const asksAlways = (entry: McpEntry): boolean => !entry.read || !!entry.askReads;
 
 const entryName = (server: McpServerConfig, tool: McpTool) => `mcp__${server.id}__${tool.name}`;
 
@@ -60,7 +62,7 @@ const stable = (v: unknown): string =>
 export const toolHash = (tool: McpTool): string =>
   createHash('sha256').update(stable([tool.name, tool.description ?? '', tool.inputSchema, tool.annotations ?? {}])).digest('hex');
 
-/** 허락 카드와 「묻지 않고 쓸 도구」에 고정하는 해시. 사용자가 더한 서버는 사람에게 보인 `title` 까지 본다. */
+/** 허락 카드와 화면의 도구 목록에 고정하는 해시. 사용자가 더한 서버는 사람에게 보인 `title` 까지 본다. */
 export const hashOf = (server: McpServerConfig, tool: McpTool): string =>
   server.user ? createHash('sha256').update(stable([toolHash(tool), tool.title ?? ''])).digest('hex') : toolHash(tool);
 
@@ -91,11 +93,11 @@ function copiedFrom(value: unknown, schema: unknown, sources: readonly string[])
 
 /**
  * 허락 카드를 거치는 호출인가. 쓰기는 늘, 읽기는 바깥 글을 읽은 뒤에 밖으로 나갈 수 있을 때.
- * 사용자가 더한 서버는 허락하지 않은 읽기도 카드다. 바깥 글을 읽은 뒤에는 인자가 [sources](사용자의 말과 그 서버의 결과)에서 옮긴 것일 때만 바로 부른다.
+ * 사용자가 더한 서버는 읽기를 묻게 둔 것도 카드다. 바깥 글을 읽은 뒤에는 인자가 [sources](사용자의 말과 그 서버의 결과)에서 옮긴 것일 때만 바로 부른다.
  */
 export const needsCard = (entry: McpEntry, args: unknown, tainted: boolean, sources: readonly string[] = []): boolean => {
-  if (!entry.read) return true;
-  if (entry.server.user) return !entry.allowed || (tainted && !copiedFrom(args ?? {}, entry.tool.inputSchema, sources));
+  if (asksAlways(entry)) return true;
+  if (entry.server.user) return tainted && !copiedFrom(args ?? {}, entry.tool.inputSchema, sources);
   return tainted && (entry.tool.annotations?.openWorldHint === true || hasUrlInput(entry.tool.inputSchema) || /https?:\/\//i.test(JSON.stringify(args ?? null)));
 };
 
@@ -141,7 +143,7 @@ export async function callMcp(
         const now = tools.find((t) => t.name === o.tool && !t.skipped);
         if (!now || hashOf(o.server, now) !== o.hash) {
           await deps.db.update(mcpConnections).set({ tools }).where(and(eq(mcpConnections.userId, o.userId), eq(mcpConnections.serverId, o.server.id)));
-          return { ok: false, changed: true, text: '허락을 받은 뒤 도구가 바뀌어 부르지 않았다. 필요하면 다시 불러 새로 허락을 받는다.' };
+          return { ok: false, changed: true, text: o.read ? '도구가 바뀌어 부르지 않았다. 필요하면 다시 부른다.' : '허락을 받은 뒤 도구가 바뀌어 부르지 않았다. 필요하면 다시 불러 새로 허락을 받는다.' };
         }
       }
       sent = true;

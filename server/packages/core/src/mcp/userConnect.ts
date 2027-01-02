@@ -3,7 +3,7 @@ import { discoverAuthorizationServerMetadata, discoverOAuthProtectedResourceMeta
 import type { AuthorizationServerMetadata } from '@modelcontextprotocol/sdk/shared/auth.js';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { and, eq } from 'drizzle-orm';
-import { mcpUserServers, type DbExecutor } from '@pickle/db';
+import { mcpUserServers, type DbExecutor, vaultItems } from '@pickle/db';
 import type { MCP_USER_ERRORS } from '@pickle/protocol';
 import type { SecretVault, VaultRecord } from '@pickle/vault';
 import { listUserTools, withMcpClient, type McpFetch, type McpTool } from './client.js';
@@ -45,12 +45,17 @@ export interface UserDiscovery {
   /** device grant 를 시작하는 주소. 있으면 먼저 쓴다. */
   device?: string;
   pkce: boolean;
+  /** 서버가 지원한다고 알린 scope. */
+  scopes?: string[];
 }
 
 const bare = (url: string) => url.replace(/\/+$/, '');
 
-/** 인증 서버를 찾는다. 동적 등록이 없으면 null(토큰으로 받는다). `resource` 와 `issuer` 가 맞지 않으면 던진다. */
-export async function discoverUser(server: McpServerConfig, fetch: McpFetch): Promise<UserDiscovery | null> {
+/** 로그인할 수 없는 까닭: OAuth 정보가 아예 없다 · 있지만 동적 등록이나 로그인 방식이 없다. 둘 다 토큰으로 받는다. */
+export type McpKeyReason = 'no_oauth' | 'no_register';
+
+/** 인증 서버를 찾는다. 로그인할 수 없으면 그 까닭이다. `resource` 와 `issuer` 가 맞지 않으면 던진다. */
+export async function discoverUser(server: McpServerConfig, fetch: McpFetch): Promise<UserDiscovery | McpKeyReason> {
   const blocked = (e: unknown) => {
     if (e instanceof McpBlocked) throw new McpUserError('mcp_address_blocked');
     return undefined;
@@ -59,13 +64,13 @@ export async function discoverUser(server: McpServerConfig, fetch: McpFetch): Pr
   if (resource?.resource && new URL(resource.resource).origin !== new URL(server.url).origin) throw new McpUserError('mcp_auth_unsupported');
   const issuer = resource?.authorization_servers?.[0] ?? new URL('/', server.url).toString();
   const found = await discoverAuthorizationServerMetadata(issuer, { fetchFn: fetch }).catch(blocked);
-  if (!found) return null;
+  if (!found) return resource ? 'no_register' : 'no_oauth';
   if (bare(found.issuer) !== bare(String(issuer))) throw new McpUserError('mcp_auth_unsupported');
   const extra = found as { device_authorization_endpoint?: unknown; revocation_endpoint?: unknown };
-  if (!found.registration_endpoint) return null;
+  if (!found.registration_endpoint) return 'no_register';
   const device = typeof extra.device_authorization_endpoint === 'string' ? extra.device_authorization_endpoint : undefined;
   const pkce = !found.code_challenge_methods_supported || found.code_challenge_methods_supported.includes('S256');
-  if (!device && !pkce) return null;
+  if (!device && !pkce) return 'no_register';
   const metadata = {
     issuer: found.issuer,
     authorization_endpoint: found.authorization_endpoint,
@@ -75,7 +80,8 @@ export async function discoverUser(server: McpServerConfig, fetch: McpFetch): Pr
     ...(typeof extra.revocation_endpoint === 'string' ? { revocation_endpoint: extra.revocation_endpoint } : {}),
     ...(found.token_endpoint_auth_methods_supported ? { token_endpoint_auth_methods_supported: found.token_endpoint_auth_methods_supported } : {}),
   } as AuthorizationServerMetadata;
-  return { metadata, ...(device ? { device } : {}), pkce };
+  const scopes = [...new Set([...(resource?.scopes_supported ?? []), ...(found.scopes_supported ?? [])])];
+  return { metadata, ...(device ? { device } : {}), pkce, ...(scopes.length ? { scopes } : {}) };
 }
 
 const MAX_URL = 512;
@@ -145,19 +151,24 @@ export async function pollDevice(o: { server: McpServerConfig; metadata: Authori
 }
 
 /**
- * 토큰을 봉하고 연결을 저장한다. 그 사이 서버를 지웠으면 저장하지 않고 null.
+ * 토큰을 봉하고 연결을 저장한다. 그 사이 서버나 고른 비밀 정보를 지웠으면 저장하지 않는다.
  * 저장했으면 `replaced` 에 덮인 옛 기록이 있다. `dropped` 는 저장하지 못해 버릴 새 기록이다.
  */
 export async function saveUserConnection(
   db: DbExecutor,
   vault: SecretVault,
-  o: { userId: string; keyId: string; server: McpServerConfig; secret: McpSecret; tools: McpTool[] },
-): Promise<{ replaced: VaultRecord | null } | { dropped: VaultRecord }> {
+  o: { userId: string; keyId: string; server: McpServerConfig; secret: McpSecret; tools: McpTool[]; sourceItemId?: string },
+): Promise<{ replaced: VaultRecord | null } | { dropped: VaultRecord; sourceGone?: boolean }> {
   const record = await sealSecret(vault, { userId: o.userId, keyId: o.keyId, server: o.server, secret: o.secret, context: `${o.server.name} 연결` });
   return db.transaction(async (tx) => {
+    // 비밀 정보를 지우는 쪽과 같은 순서(항목 → 연결)로 잠근다.
+    if (o.sourceItemId) {
+      const [item] = await tx.select({ id: vaultItems.id }).from(vaultItems).where(and(eq(vaultItems.userId, o.userId), eq(vaultItems.id, o.sourceItemId))).for('key share');
+      if (!item) return { dropped: record, sourceGone: true };
+    }
     const [row] = await tx.select({ id: mcpUserServers.id }).from(mcpUserServers).where(and(eq(mcpUserServers.userId, o.userId), eq(mcpUserServers.id, o.server.id))).for('update');
     if (!row) return { dropped: record };
     await tx.update(mcpUserServers).set({ auth: o.server.auth }).where(eq(mcpUserServers.id, row.id));
-    return { replaced: await saveConnection(tx, { userId: o.userId, serverId: o.server.id, record, tools: o.tools }) };
+    return { replaced: await saveConnection(tx, { userId: o.userId, serverId: o.server.id, record, tools: o.tools, ...(o.sourceItemId ? { sourceItemId: o.sourceItemId } : {}) }) };
   });
 }

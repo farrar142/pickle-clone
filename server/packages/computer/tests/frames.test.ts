@@ -2,6 +2,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { BrowserSession } from '../src/browser.js';
+import type { Press } from '../src/press.js';
 import { ComputerTools, PENDING_FRAMES_NOTE } from '../src/tools.js';
 import { findChromium, launchChromium, type RunningChromium } from './chromium.js';
 
@@ -20,6 +21,8 @@ function site(): Server {
     res.setHeader('content-type', 'text/html; charset=utf-8');
     // 문서는 다 받았는데 칸은 그 뒤에 그려진다: 기다릴 일이 없어 보이는 빈 프레임(#346).
     if (u.pathname === '/late') return void res.end('<meta charset="utf-8"><body><script>setTimeout(() => document.body.insertAdjacentHTML("beforeend", "<label>카드 번호<input></label>"), 150)</script>');
+    if (u.pathname === '/nobody') return void res.end('<meta charset="utf-8"><body><script>document.body.remove()</script>');
+    if (u.pathname === '/allow') return void res.end(`<!doctype html><meta charset="utf-8"><button>허용</button><iframe src="${u.searchParams.get('src')}"></iframe>`);
     if (u.pathname === '/blank') return void res.end('<meta charset="utf-8"><body>');
     if (u.pathname === '/slow') {
       res.write(`<!doctype html><meta charset="utf-8"><body>${' '.repeat(2048)}`);
@@ -92,6 +95,17 @@ describe.skipIf(!exe)('늦게 뜨는 안쪽 프레임(#337)', () => {
     } finally {
       skipped.mockRestore();
     }
+  });
+
+  it.each([
+    ['/blank', false],
+    ['/nobody', true],
+  ])('누름 관문에 프레임(%s)의 글을 읽지 못했는지 알린다', async (frame, unread) => {
+    await session.open(`${origin}/allow?${new URLSearchParams({ src: frame })}`);
+    const { read } = await timed();
+    const seen: Press[] = [];
+    await tools.execute('browser_click', { ref: /button "허용"[^\n]*\[ref=(\w+)\]/.exec(read.text)![1] }, { seq: 2, gate: async (p) => (seen.push(p), '막음') });
+    expect(seen.map((p) => p.unread === true)).toEqual([unread]);
   });
 
   it('감시를 켠 채 빈 프레임이 남으면 주소 없이 진단을 낸다(#350)', async () => {

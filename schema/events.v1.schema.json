@@ -388,6 +388,7 @@
                 "clientId": { "type": "string", "minLength": 1 },
                 "text": { "type": "string" },
                 "replyTo": { "$ref": "#/$defs/uuid" },
+                "browser": { "const": "server" },
                 "attachments": { "type": "array", "items": { "$ref": "#/$defs/uuid" }, "uniqueItems": true },
                 "dictated": {
                   "type": "array",

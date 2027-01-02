@@ -302,7 +302,7 @@ private fun Header(open: OpenTakeover, state: LiveViewState, answer: TakeoverAns
         }
         tools()
         if (open.viewOnly) {
-            if (!over) PickleButton(stringResource(Res.string.takeover_take), onTake, enabled = !open.asked)
+            if (!over && state.takeover) PickleButton(stringResource(Res.string.takeover_take), onTake, enabled = !open.asked)
             return@Row
         }
         if (live) PickleButton(stringResource(Res.string.takeover_done), { onAnswer(true) }, enabled = answerable)

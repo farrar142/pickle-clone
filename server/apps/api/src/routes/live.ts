@@ -154,6 +154,12 @@ export function registerLiveRoutes(app: FastifyInstance, ctx: AppContext): void 
   };
   const viewable = async (taskId: string): Promise<boolean> => (await redis.exists(liveLeaseKey(taskId))) === 1;
 
+  /** MCP 연결 작업인가. 보기는 되고 넘겨받기는 안 된다. */
+  const connectTask = async (taskId: string): Promise<boolean> => {
+    const [task] = await db.select({ server: tasks.mcpServerId }).from(tasks).where(eq(tasks.id, taskId));
+    return !!task?.server;
+  };
+
   app.post<{ Params: { id: string } }>(
     '/v1/tasks/:id/live-view/prepare',
     { preHandler: auth },
@@ -175,7 +181,8 @@ export function registerLiveRoutes(app: FastifyInstance, ctx: AppContext): void 
       limit(views, userId);
       const taskId = await myTask(userId, req.params.id);
       void reply.header('cache-control', 'no-store');
-      const view = (status: LiveViewStatus, error: string | null = null, url: string | null = null): LiveViewResponse => ({ status, error, url });
+      const kept = (await connectTask(taskId)) ? { takeover: false as const } : {};
+      const view = (status: LiveViewStatus, error: string | null = null, url: string | null = null): LiveViewResponse => ({ status, error, url, ...kept });
       if (!(await viewable(taskId))) return view('not_pending');
       const conn = await connOf(taskId);
       if (!conn || conn.state === 'preparing') return view('preparing');
@@ -202,6 +209,8 @@ export function registerLiveRoutes(app: FastifyInstance, ctx: AppContext): void 
       limit(takes, userId);
       const taskId = await myTask(userId, req.params.id);
       void reply.header('cache-control', 'no-store');
+      // 연결 작업의 화면은 넘기지 않는다(명세 23 §7).
+      if (await connectTask(taskId)) return { asked: false, requestId: null };
       const before = await takeoverOf(taskId);
       // 컴퓨터가 열려 있을 때만 뜻을 받는다.
       if (ask && !before.requestId && (await viewable(taskId))) {

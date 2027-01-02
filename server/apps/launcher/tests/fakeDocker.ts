@@ -61,10 +61,13 @@ export class FakeDocker implements DockerEngine {
     if (n.containerIds.length) throw new DockerError(403, `network ${n.name} has active endpoints`);
     this.networks.delete(id);
   }
-  async connect(networkId: string, containerId: string): Promise<void> {
+  /** 붙일 때 준 다른 이름(컨테이너 id → 이름들). */
+  readonly aliases = new Map<string, string[]>();
+  async connect(networkId: string, containerId: string, aliases?: string[]): Promise<void> {
     this.fail('connect');
     const n = this.networks.get(networkId)!;
     const c = this.find(containerId);
+    if (aliases) this.aliases.set(c.id, aliases);
     if (!n.containerIds.includes(c.id)) n.containerIds.push(c.id);
     c.ips[n.name] = this.ip(n);
   }

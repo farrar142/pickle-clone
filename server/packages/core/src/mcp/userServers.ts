@@ -1,8 +1,8 @@
 // 사용자가 더한 MCP 서버(명세 19 §4): 주소와 이름의 규칙, 행 읽기와 지우기. 모든 조회는 그 사용자 것만 본다.
 import { randomInt } from 'node:crypto';
-import { and, asc, eq, sql } from 'drizzle-orm';
-import { mcpClients, mcpConnections, mcpDeviceFlows, mcpFlows, mcpUserServers, type DbExecutor } from '@pickle/db';
-import { bumpShareVersion } from '@pickle/events';
+import { and, asc, eq, inArray, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
+import { mcpClients, mcpConnections, mcpDeviceFlows, mcpFlows, mcpUserServers, tasks, type DbExecutor } from '@pickle/db';
+import { ACTIVE_STATUSES, bumpShareVersion } from '@pickle/events';
 import type { VaultRecord } from '@pickle/vault';
 import type { McpServerConfig } from './servers.js';
 
@@ -25,11 +25,15 @@ export async function findUserServer(db: DbExecutor, userId: string, id: string)
   return row ?? null;
 }
 
+/** 이 서버의 끝나지 않은 연결 작업이 없다. 있는 동안은 서버 행을 지우지 않는다(명세 23 §6). */
+export const noConnectTask = (userId: SQLWrapper | string, serverId: SQLWrapper | string): SQL =>
+  sql`not exists (select 1 from ${tasks} where ${tasks.mcpServerId} = ${serverId} and ${tasks.userId} = ${userId} and ${inArray(tasks.status, [...ACTIVE_STATUSES])})`;
+
 /** 한 번도 연결하지 못한 서버의 행을 지운다(실패·만료·취소). 연결했던 서버는 둔다. */
 export async function dropUnconnected(db: DbExecutor, userId: string, serverId: string): Promise<void> {
   await db
     .delete(mcpUserServers)
-    .where(and(eq(mcpUserServers.userId, userId), eq(mcpUserServers.id, serverId), sql`not exists (select 1 from ${mcpConnections} where ${mcpConnections.userId} = ${userId} and ${mcpConnections.serverId} = ${serverId})`));
+    .where(and(eq(mcpUserServers.userId, userId), eq(mcpUserServers.id, serverId), sql`not exists (select 1 from ${mcpConnections} where ${mcpConnections.userId} = ${userId} and ${mcpConnections.serverId} = ${serverId})`, noConnectTask(userId, serverId)));
 }
 
 /**
@@ -66,6 +70,21 @@ const addressed = (url: URL, allowHosts: ReadonlySet<string>): boolean =>
 
 const chunkURLs = (said: string) => (said.match(CHUNKS) ?? []).map(normalize).filter((u): u is URL => u !== null);
 
+/** 주소 밖의 글이 이보다 길면 옮겨 온 글일 수 있다(명세 23 §2, 우리 값). */
+const MAX_AROUND = 100;
+
+/** 옮겨 온 글일 수 있는 말: 여러 줄, 주소 둘 이상, 주소 밖의 글이 긺. 그런 말의 주소로는 누르기 전에 접속하지 않는다. */
+export function maybePasted(said: string, allowHosts: ReadonlySet<string>): boolean {
+  const text = said.trim();
+  if (/[\r\n]/.test(text)) return true;
+  const chunks = (text.match(CHUNKS) ?? []).filter((c) => {
+    const url = normalize(c);
+    return !!url && addressed(url, allowHosts);
+  });
+  const around = chunks.reduce((rest, c) => rest.replace(c, ''), text).trim();
+  return chunks.length > 1 || [...around].length > MAX_AROUND;
+}
+
 /** 말에 주소로 읽히는 것이 있는가. */
 export const hasAddress = (said: string, allowHosts: ReadonlySet<string>): boolean => chunkURLs(said).some((u) => addressed(u, allowHosts));
 
@@ -75,10 +94,16 @@ export function spokenAddress(said: string, asked: string, allowHosts: ReadonlyS
   if (!url || !addressed(url, allowHosts)) return { refused: 'invalid' };
   // 말에 없는 주소의 모양(http 등)은 사용자에게 말할 까닭이 아니라 먼저 가른다.
   if (!chunkURLs(said).some((u) => u.href === url.href)) return { refused: 'not_said' };
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && allowHosts.has(url.hostname))) return { refused: 'scheme' };
-  if (url.username || url.password || url.hash) return { refused: 'userinfo' };
-  if ([...url.searchParams.keys()].some((k) => SECRET_KEY.test(k))) return { refused: 'secret' };
-  return { url };
+  const refused = refusedAddress(url, allowHosts);
+  return refused ? { refused } : { url };
+}
+
+/** 주소를 받을 수 없는 모양. 말한 주소와 찾은 주소가 같이 쓴다. */
+export function refusedAddress(url: URL, allowHosts: ReadonlySet<string>): Exclude<AddressRefusal, 'invalid' | 'not_said'> | null {
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && allowHosts.has(url.hostname))) return 'scheme';
+  if (url.username || url.password || url.hash) return 'userinfo';
+  if ([...url.searchParams.keys()].some((k) => SECRET_KEY.test(k))) return 'secret';
+  return null;
 }
 
 /** 사용자의 말에 있는 이름만 쓰고 없으면 호스트다. 이미 있는 서비스 이름과 같으면 호스트를 붙인다. */

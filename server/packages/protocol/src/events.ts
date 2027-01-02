@@ -99,8 +99,9 @@ export type ServerEvent =
 export type ClientEvent =
   | {
       type: 'message.send';
-      /** `attachments` 가 있으면 `text` 는 빈 글이어도 된다. `dictated` 는 받아쓴 구간(UTF-16 위치, `end` 는 다음 자리). */
-      payload: { clientId: string; text: string; attachments?: string[]; dictated?: Array<{ start: number; end: number }>; replyTo?: string };
+      /** `attachments` 가 있으면 `text` 는 빈 글이어도 된다. `dictated` 는 받아쓴 구간(UTF-16 위치, `end` 는 다음 자리).
+       * `browser` 는 MCP 로그인을 서버 브라우저에서 지날 수 있는 앱이 싣는다(명세 23 §6). */
+      payload: { clientId: string; text: string; attachments?: string[]; dictated?: Array<{ start: number; end: number }>; replyTo?: string; browser?: 'server' };
     }
   | { type: 'choice.select'; payload: { messageId: string; choiceId: string } }
   | { type: 'permission.answer'; payload: { requestId: string; optionId: string } };

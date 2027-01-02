@@ -88,6 +88,8 @@ export interface LiveViewResponse {
   status: LiveViewStatus;
   error: string | null;
   url: string | null;
+  /** 거짓이면 넘겨받을 수 없는 화면이다(MCP 연결 작업, 명세 23 §7): 앱은 「직접 조작」 단추를 두지 않는다. */
+  takeover?: false;
 }
 
 /** `POST /v1/requests/{id}/takeover/done`·`…/dismiss`. 이미 닫혔으면 `closed`(200). */

@@ -81,6 +81,7 @@ UPSTREAM_VECTORS=$tmp/vectors.json \
   VAULT_ROOT_USER=fakeroot VAULT_ROOT_PASSWORD=fake-root-password-for-tests \
   VAULT_READER_USER=fakereaduser VAULT_READER_PASSWORD=fake-read-secret-for-tests \
   VAULT_STOP_MINIO="${compose[*]} stop minio" \
+  VAULT_COMPOSE="${compose[*]}" \
   pnpm --filter @pickle/vault exec vitest run tests/node.e2e.test.ts
 
 if "${compose[@]}" logs 2>&1 | grep -qE 'fake-api-key-value-not-real|fake-(api|worker)-token|fake-(node|read)-secret'; then

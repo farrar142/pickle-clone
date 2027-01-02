@@ -3,7 +3,7 @@
  * `PERSONAL_DATA_PROVIDERS` 안에서만 고른다. 실패 기록에는 요청도 답도 남기지 않는다.
  */
 import type { ReaderModel } from '@pickle/protocol';
-import { generateText } from 'ai';
+import { generateText, type ToolSet } from 'ai';
 import type { CallPriority } from './ollama.js';
 import { DEFAULT_PROVIDER } from './providers.js';
 import type { ModelRouter } from './router.js';
@@ -48,6 +48,19 @@ export interface ReaderCall {
   maxOutputTokens?: number;
   abortSignal?: AbortSignal;
   log?: (line: string) => void;
+}
+
+/** 읽기 도구 하나를 고르게 한다(명세 23 §6). 도구를 돌리지 않고 고른 것만 돌려준다. */
+export async function pickReadTool(router: ModelRouter, o: { system: string; tools: ToolSet }): Promise<Array<{ toolName: string; input: unknown }>> {
+  const r = await withModelPurpose('read', () => generateText({
+    model: router.model('main'),
+    system: o.system,
+    messages: [{ role: 'user', content: '읽기 도구 하나를 부른다.' }],
+    tools: o.tools,
+    maxOutputTokens: 2_000,
+    providerOptions: { pickle: { priority: 'urgent' } },
+  }));
+  return r.toolCalls;
 }
 
 /** 시간 한도는 읽는 공급자의 것(라우터의 무응답 한도·줄 대기)을 쓴다. */

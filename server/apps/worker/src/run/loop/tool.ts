@@ -3,7 +3,7 @@ import { authoredBy, rememberUrls } from '@pickle/core/base/seenUrls.js';
 import { eq } from 'drizzle-orm';
 import { stepLabel } from '@pickle/computer';
 import { cards, tasks, taskSteps } from '@pickle/db';
-import { END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, isComputerToolName, isPcOnlyToolName, logFailure, OPEN_ATTACHMENT, parseVaultFillInput, REPORT_PROGRESS, REQUEST_TAKEOVER, saysUnable, toolResultMessage, TRUNCATED_CALL_TEXT, USE_PC, USER_TAKEOVER_SKIPPED_TEXT, VAULT_FILL, VAULT_READ, type AgentCall } from '@pickle/agent';
+import { END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, isComputerToolName, isLoginTool, isPcOnlyToolName, logFailure, OPEN_ATTACHMENT, parseVaultFillInput, REPORT_PROGRESS, REQUEST_TAKEOVER, saysUnable, toolResultMessage, TRUNCATED_CALL_TEXT, USE_PC, USER_TAKEOVER_SKIPPED_TEXT, VAULT_FILL, VAULT_READ, type AgentCall } from '@pickle/agent';
 import { createPermissionCardTx, isSuspended, publishStatus, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import { openCardView } from '@pickle/protocol';
 import { isScreenTool, maskScreenInput } from '@pickle/pc-protocol';
@@ -29,12 +29,13 @@ import { DECLINED_TEXT, INTERRUPTED_CALL_TEXT, UNABLE_TEXT } from '@pickle/core/
 import { transitionTask } from '@pickle/core/task/taskState.js';
 import type { Handoff } from '../task.js';
 import { logToolFailed, withStall } from './base.js';
+import { AFTER_CONSENT_TEXT, consentGate, consentWait, type PendingConsent } from './consent.js';
 import type { Desk } from './desk.js';
 import { guard, payJudge } from './guard.js';
 import { checkStepLimit, type Step } from './route.js';
 import { snapshot, type State, type ToolResults } from './state.js';
 import { userAsked } from './userTakeover.js';
-import { cardPause, inputWait, toolCardPause } from './wait.js';
+import { cardPause, inputWait, toolCardPause, type Prepared } from './wait.js';
 
 /** 확인 카드 때문에 같은 응답에서 실행하지 않은 호출에 주는 글. */
 const AFTER_CONFIRM_TEXT = '카드를 넣는 곳의 확인을 먼저 받느라 실행하지 않았다.';
@@ -51,15 +52,15 @@ function loggedInput(input: unknown): unknown {
   return o;
 }
 
-/** 호출 하나를 실행한 뒤. `confirm` 은 확인 카드를 띄워야 하고, `pcWait` 은 PC 를 기다리며 내려놓는다. */
-type Ran = { result: ToolResults[number] } | { confirm: InputRequest } | { pcWait: PcWait; seq: number } | { card: ToolConfirm; seq: number };
+/** 호출 하나를 실행한 뒤. `confirm`·`consent` 는 카드를 띄워야 하고, `pcWait` 은 PC 를 기다리며 내려놓는다. */
+type Ran = { result: ToolResults[number] } | { confirm: InputRequest } | { consent: PendingConsent } | { pcWait: PcWait; seq: number } | { card: ToolConfirm; seq: number };
 
 export async function tools(d: Desk, s: State): Promise<Step> {
   checkStepLimit(d, s);
   const results: ToolResults = s.carried;
   s.carried = [];
-  /** 이 호출은 확인 카드를 띄운다. 남은 호출은 실행하지 않는다. */
-  let confirm: { call: AgentCall; request: InputRequest } | null = null;
+  /** 이 호출은 카드를 띄운다. 남은 호출은 실행하지 않는다. */
+  let confirm: { call: AgentCall; prepared: Prepared; rest: string } | null = null;
   // 출력 상한에 걸리면 잘린 것은 마지막 호출뿐이다(모델 출력은 순서대로 나온다). 앞의 온전한 호출까지 버리면
   // 나눠 쓴 문서를 한 응답에 몰아 쓴 경우 매번 전부 버려져 같은 시도를 되풀이하다 단계 상한에 닿는다.
   const cutIndex = s.truncated ? s.pending.length - 1 : -1;
@@ -77,7 +78,7 @@ export async function tools(d: Desk, s: State): Promise<Step> {
     }
     if (confirm) {
       logToolFailed(d.taskId, call.name, 'after_confirm');
-      results.push({ call, ok: false, text: AFTER_CONFIRM_TEXT });
+      results.push({ call, ok: false, text: confirm.rest });
       continue;
     }
     // 사용자가 넘겨받겠다고 했다: 화면을 만지는 남은 호출은 하지 않는다.
@@ -106,12 +107,13 @@ export async function tools(d: Desk, s: State): Promise<Step> {
     const ran = await runCall(d, s, call, cut);
     if ('pcWait' in ran) return waitForPc(d, s, { call, seq: ran.seq, rest: s.pending.slice(index + 1) }, ran.pcWait, results);
     if ('card' in ran) return d.suspend(toolCardPause(d, s, { call, seq: ran.seq, rest: s.pending.slice(index + 1) }, ran.card, results, () => afterBatch(d, s), ran.card.pin.serverId === 'browser'));
-    if ('confirm' in ran) confirm = { call, request: ran.confirm };
+    if ('confirm' in ran) confirm = { call, prepared: inputWait(d, ran.confirm), rest: AFTER_CONFIRM_TEXT };
+    else if ('consent' in ran) confirm = { call, prepared: consentWait(d, ran.consent), rest: AFTER_CONSENT_TEXT };
     else results.push(ran.result);
   }
   await rememberUrls(d.db, d.userId, results.map((r) => r.text), authoredBy(s.messages));
   if (!confirm) s.messages.push(toolResultMessage(results));
-  else return d.suspend(cardPause(d, s, confirm.call, inputWait(d, confirm.request), results, () => afterBatch(d, s)));
+  else return d.suspend(cardPause(d, s, confirm.call, confirm.prepared, results, () => afterBatch(d, s)));
   if (declinedAgain && (await sealTask(d.db, d.taskId))) {
     const byUser = !s.gaveUp && (s.permitted || s.changed || s.refusedIdle || (d.vault !== undefined && (await inputRefused(d.db, d.taskId))));
     s.answer = byUser ? DECLINED_TEXT : UNABLE_TEXT;
@@ -189,6 +191,9 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
   const gate: PressGate | undefined = d.peer
     ? undefined
     : async (press) => {
+        // 동의 화면의 누름은 자율 수준과 상관없이 먼저 묻는다(명세 23 §6).
+        const held = d.login ? await consentGate(d, press, call.name) : null;
+        if (held) return held;
         pay.judged = await judgePress(db, { userId, taskId, fromCall: task.fromCallId !== null || task.fromSuggestion, press, after: s.changedAt, at: d.now(), judge: payJudge(d, s) });
         return pay.judged.held?.text ?? pay.judged.undo ?? null;
       };
@@ -208,6 +213,8 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
     if (resumed?.handedBack) return { ok: true, label: '직접 하셨어요', text: resumed.handedBack };
     if (ranPc && 'outcome' in ranPc) return ranPc.outcome;
     if (cut) return failed(TRUNCATED_CALL_TEXT);
+    // 연결 작업은 주지 않은 도구를 지어 불러도 실행하지 않는다.
+    if (d.login && !isLoginTool(call.name)) return failed('이 작업에서는 쓸 수 없는 도구다.');
     if (blocked) return failed(blocked.text);
     if (upload && 'error' in upload) return failed(upload.error);
     if (isComputerToolName(call.name) && !pcMode) return d.runTool(call, seq, isAction, gate, upload && 'file' in upload ? upload.file : undefined);
@@ -228,6 +235,12 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
   if ('confirm' in outcome) {
     d.attempting = false;
     return { confirm: outcome.confirm };
+  }
+  const consent = d.login?.pending;
+  if (consent) {
+    d.login!.pending = null;
+    d.attempting = false;
+    return { consent };
   }
   // 받은 파일은 보관함에 넣은 결과까지 도구의 결과다.
   if (outcome.ok && 'attach' in outcome && outcome.attach) {

@@ -813,6 +813,27 @@
       "when": 1798895726293,
       "tag": "0115_admin_mfa",
       "breakpoints": true
+    },
+    {
+      "idx": 116,
+      "version": "7",
+      "when": 1798902711431,
+      "tag": "0116_mcp_ask_reads",
+      "breakpoints": true
+    },
+    {
+      "idx": 117,
+      "version": "7",
+      "when": 1798902713031,
+      "tag": "0117_mcp_source_item",
+      "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1798902714671,
+      "tag": "0118_mcp_connect_task",
+      "breakpoints": true
     }
   ]
 }

@@ -8,17 +8,20 @@
     <string name="mcp_user_auth_host">%1$s 要求登入 %2$s</string>
     <string name="mcp_user_code">登入代碼</string>
     <string name="mcp_user_open_login">開啟登入</string>
-    <string name="mcp_user_tools">不詢問就使用的工具 %1$d 個</string>
-    <string name="mcp_user_tools_note">「唯讀」只是這個伺服器的說明，未經確認。搜尋內容會傳到這個伺服器。</string>
-    <string name="mcp_user_allow">允許</string>
+    <string name="mcp_user_in_chat">在連線工作中登入</string>
+    <string name="mcp_user_reads">讀取時不詢問</string>
     <string name="mcp_user_ask">每次詢問</string>
-    <string name="mcp_user_allow_again">重新允許</string>
     <string name="mcp_user_skipped">無法使用而排除的工具 %1$d 個</string>
-    <string name="mcp_user_search">服務名稱或 MCP 伺服器網址</string>
     <string name="mcp_user_add">新增 %1$s 連結</string>
     <string name="mcp_user_say">我想連結 %1$s</string>
-    <string name="mcp_user_add_address">連結這個網址的 MCP 伺服器</string>
+    <string name="mcp_user_connect_say">我想連結我在用的服務。</string>
+    <string name="mcp_user_found">這是找到的網址</string>
+    <string name="mcp_user_source">來源：%1$s</string>
+    <string name="mcp_user_source_registry">登錄庫</string>
     <string name="mcp_user_tool_read">讀取（依伺服器說明）</string>
     <string name="mcp_user_tool_list">查看 %1$d 個工具</string>
     <string name="mcp_user_tool_list_close">收合工具</string>
+    <string name="mcp_saved_connect">使用已儲存的機密資訊連接</string>
+    <string name="mcp_saved_none">沒有可用於此伺服器的機密資訊。請在「其他機密資訊」中新增網站</string>
+    <string name="mcp_secret_site">此機密資訊無法用於這個伺服器。請在「其他機密資訊」中新增網站</string>
 </resources>

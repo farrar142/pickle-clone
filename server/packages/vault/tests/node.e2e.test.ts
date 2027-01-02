@@ -1,10 +1,11 @@
 // 진짜 vault-node ↔ MinIO 한 바퀴. deploy/vault-node/test.sh 가 띄운 때만 돈다.
 import { execFileSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { setTimeout as pause } from 'node:timers/promises';
 import { Client } from 'minio';
 import { MemoryStore } from '@pickle/storage';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { oauthDefinitions } from '../src/connectedDefinitions.js';
 import { EnclaveNodeVault } from '../src/enclave.js';
 import { VaultError } from '../src/errors.js';
 import { NodeLoginStateStore } from '../src/loginState.js';
@@ -219,6 +220,55 @@ describe.runIf(nodeUrl)('EnclaveNodeVault 와 진짜 노드', { timeout: 30_000 
     await expect(worker.release({ ...at, source: { record }, origin: 'https://evil.example' })).rejects.toMatchObject({ code: 'not_allowed' });
   });
 
+  // 명세 23 §6: 연결 작업의 worker 가 로그인 주소를 만든다. PKCE verifier 는 노드 밖으로 나오지 않는다.
+  it('worker 의 oauth/begin 은 주소와 state 만 주고, 응답과 노드 로그에 PKCE verifier 가 없다', async () => {
+    const definitions = oauthDefinitions(
+      'mcp_app',
+      { authUrl: 'https://auth.example.com/authorize', tokenUrl: 'https://auth.example.com/token', revokeUrl: null, api: [{ url: 'https://mcp.example.com/mcp' }] },
+      { secretless: true },
+    )!;
+    await ok('definitions', { definitions: definitions.bytes.toString('base64url') });
+    const res = await fetch(`${nodeUrl}/v4/oauth/begin`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(env.VAULT_GATE_WORKER_TOKEN ? { authorization: `Bearer ${env.VAULT_GATE_WORKER_TOKEN}` } : {}) },
+      body: JSON.stringify({
+        user_id: userId,
+        key_id: keys.keyId,
+        definitions_sha256: definitions.sha256,
+        provider: 'mcp_app',
+        client: { client_id: 'fake-client', redirect_uri: 'https://app.example.com/v1/mcp/callback', publishable_key: '' },
+        params: {},
+        operator_state: b64u(randomBytes(16)),
+      }),
+    });
+    const answer = await res.text();
+    expect(res.status).toBe(200);
+    const body = JSON.parse(answer) as Record<string, unknown>;
+    expect(Object.keys(body).sort()).toEqual(['authorization_url', 'expires_ms', 'state', 'statement']);
+    const challenge = new URL(body.authorization_url as string).searchParams.get('code_challenge')!;
+    expect(challenge).toBeTruthy();
+    // 서명한 문장처럼 base64 안에 담긴 글도 펼쳐 본다.
+    const opened = (value: unknown, depth = 0): string[] => {
+      if (typeof value === 'object' && value !== null) return Object.values(value).flatMap((v) => opened(v, depth));
+      const text = String(value);
+      if (depth > 2 || !/^[A-Za-z0-9_+/=-]{16,}$/.test(text)) return [text];
+      const inner = Buffer.from(text, 'base64url').toString();
+      let parsed: unknown = inner;
+      try {
+        parsed = JSON.parse(inner);
+      } catch {
+        // JSON 이 아니면 글 그대로 본다.
+      }
+      return [text, inner, ...(typeof parsed === 'object' ? opened(parsed, depth + 1) : [])];
+    };
+    const [program, ...args] = env.VAULT_COMPOSE!.split(' ');
+    const logs = execFileSync(program!, [...args, 'logs', '--no-color', 'vault-node']).toString();
+    // verifier 는 43~128자이고 S256 이 challenge 다.
+    const words = [...opened(body), answer, logs].join('\n').match(/[A-Za-z0-9._~-]{43,128}/g) ?? [];
+    expect(words.length).toBeGreaterThan(0);
+    expect(words.filter((w) => createHash('sha256').update(w).digest('base64url') === challenge)).toEqual([]);
+  });
+
   it('다른 사용자의 기록은 거절한다', async () => {
     const worker = adapter('worker');
     const refused = await worker.release({ ...at, userId: 'user-fake-3', source: { record } }).catch((e: unknown) => e);
@@ -322,8 +372,9 @@ describe.runIf(nodeUrl)('노드·저장소가 끊길 때', { timeout: 30_000 }, 
     const [command, ...args] = env.VAULT_COMPOSE!.split(' ');
     const compose = (...more: string[]) => execFileSync(command!, [...args, ...more], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     compose('restart', 'vault-node');
-    // 호스트 포트를 정해 두지 않아 다시 시작하면 바뀔 수 있다.
-    nodeUrl = `http://${compose('port', 'vault-node', '8080')}`;
+    // 노드에 바로 붙을 때(test.sh)는 호스트 포트를 정해 두지 않아 다시 시작하면 바뀔 수 있다.
+    // gate 를 거칠 때(gate_test.sh)는 노드 포트가 밖에 없고 gate 주소는 그대로다.
+    if (!env.VAULT_GATE_API_TOKEN) nodeUrl = `http://${compose('port', 'vault-node', '8080')}`;
     await booted();
     await expect(adapter('worker').release({ ...at, source: { record } })).rejects.toMatchObject({ code: 'delegation_absent', retryable: false });
   });

@@ -1,4 +1,4 @@
-import type { NaverSetup, NaverSetupUrls, PageProbe, PressGate, ToolOutcome, VaultComputer, UploadFile } from '@pickle/computer';
+import type { NaverSetup, NaverSetupUrls, PageProbe, PressGate, ToolOutcome, VaultComputer, UploadFile, GuardOptions } from '@pickle/computer';
 import type { TakeoverTarget } from '../task/takeover.js';
 
 /** 작업 하나가 쓰는 컴퓨터(브라우저·파일). 작업이 끝나면 `close()` 로 내린다. */
@@ -19,7 +19,12 @@ export interface ComputerSession {
   setup?(urls: NaverSetupUrls): NaverSetup;
   /** 화면을 사용자에게 넘기는 데 드는 것. 없으면 넘길 수 없다. */
   takeover?: TakeoverTarget;
+  /** 코드가 주소를 여는 것(MCP 연결 작업의 인가 주소). 모델 도구가 아니고 주소는 어디에도 남기지 않는다. */
+  navigate?(url: string): Promise<void>;
 }
+
+/** MCP 연결 작업의 화면(명세 23 §6·§7): 돌아오는 주소를 가로채고 사설·내부 주소를 막고, 주소의 쿼리는 모델에게 주지 않는다. */
+export type LoginScreen = Required<Pick<GuardOptions, 'capture' | 'deny'>>;
 
 /** 컨테이너는 준비됐는데 붙는 쪽이 제 한도 안에 돌아오지 않았다. 던지는 쪽이 컨테이너를 이미 지웠다. */
 export class ComputerStuckError extends Error {
@@ -32,7 +37,7 @@ export class ComputerStuckError extends Error {
 /** 작업마다 컴퓨터를 하나 연다. 실제 구현은 launcher 와 CDP 로 붙고, 시험은 가짜를 끼운다. */
 export interface ComputerProvider {
   /** `busyWaitMs`: 칸이 다 찼을 때 여기서 기다릴 한도. 부르는 쪽이 job 을 미룰 수 있으면 0 을 준다. */
-  open(o: { taskId: string; userId: string; busyWaitMs?: number }): Promise<ComputerSession>;
+  open(o: { taskId: string; userId: string; busyWaitMs?: number; login?: LoginScreen }): Promise<ComputerSession>;
   /** 세션을 못 받고 끝난 작업의 뒷정리(여는 도중 멈춘 경우 등). */
   cleanup?(o: { taskId: string }): Promise<void>;
 }

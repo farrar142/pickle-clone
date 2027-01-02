@@ -23,7 +23,7 @@ const SLOT = /\{(\d+)\}/g;
 /** 틀의 한글이 이보다 적으면 빈칸에 한국어가 남는 맞춤은 버린다(사용자가 쓴 글에 잘못 맞지 않게). */
 const SHORT = 5;
 /** 서버가 틀의 빈칸에 넣는 짧은 낱말. 그 밖의 짧은 값은 이름일 수 있어 옮기지 않는다. */
-const SLOT_WORDS = new Set(['주문', '구매', '결제', '예약', '신청', '가게의 ', '한 번', '메일을', '일정을', '구글을', '메일과 ', '일정과 ']);
+const SLOT_WORDS = new Set(['주문', '구매', '결제', '예약', '신청', '가게의 ', '한 번', '메일을', '일정을', '구글을', '메일과 ', '일정과 ', '비밀 정보']);
 const DAY = '\\d{1,2}월 \\d{1,2}일(?: \\([일월화수목금토]\\))?';
 const TIME = '(?:오전|오후) \\d{1,2}시(?: \\d{1,2}분)?';
 /** 서버가 만든 날짜·시각 꼴. 짧아도 빈칸·마디에서 옮긴다. */
@@ -157,6 +157,8 @@ const LABELLED = new Set(['rows', 'options', 'steps', 'sections', 'receipts']);
 const AUTHORED = new Set(['title', 'body']);
 /** 서버가 붙이는 짧은 제목. [AUTHORED] 자리에서도 옮긴다. */
 const SERVER_TITLES = new Set(['전화 걸기', '전화 대행', '연습 전화', '📄 문서 정리', '🔎 웹 조사']);
+/** 빈칸이 있는 서버 제목은 끝말로 알아본다. */
+const isServerTitle = (text: string): boolean => SERVER_TITLES.has(text) || text.endsWith(' MCP 권한 허락');
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const CARD_TIME = '(오전|오후) (\\d{1,2})시(?: (\\d{1,2})분)?';
@@ -207,7 +209,7 @@ export function localizeDeep<T>(locale: Locale, value: T, keepShort = false): T 
   const walk = (v: unknown, key: string | null, list: string | null): unknown => {
     if (typeof v === 'string') {
       const shown = key === null || SHOWN.has(key) || (key === 'label' && list !== null);
-      return !shown || (keepShort && key !== null && AUTHORED.has(key) && hangulCount(v) < SHORT && !SERVER_TITLES.has(v)) ? v : localize(locale, v);
+      return !shown || (keepShort && key !== null && AUTHORED.has(key) && hangulCount(v) < SHORT && !isServerTitle(v)) ? v : localize(locale, v);
     }
     if (Array.isArray(v)) return v.map((item) => walk(item, key, key !== null && LABELLED.has(key) ? key : list));
     if (v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype) {

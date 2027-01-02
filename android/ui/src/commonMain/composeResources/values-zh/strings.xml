@@ -16,6 +16,7 @@
     <string name="vault_forgot_id">我不知道帳號</string>
     <string name="vault_skip_login">我不要登入</string>
     <string name="vault_via">透過 %1$s 的 %2$s</string>
+    <string name="vault_for_server">這是為了連接 %1$s 的 %2$s 登入</string>
     <string name="vault_protect_login">你在這裡輸入的密碼會加密儲存，不會傳給 AI 模型</string>
     <string name="vault_protect_code">你在這裡輸入的驗證碼不會傳給 AI 模型</string>
     <string name="vault_protect_secret_once">你在這裡輸入的值會加密後短暫保管，不會傳給 AI 模型</string>

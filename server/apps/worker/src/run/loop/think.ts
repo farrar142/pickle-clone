@@ -3,7 +3,7 @@ import { promptClean } from '@pickle/core/base/sample.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { eq, and } from 'drizzle-orm';
 import { messages, pickles, tasks, users, notRewound } from '@pickle/db';
-import { ASK_PERMISSION, ATTACHMENT_GUIDE, CHOOSE_LOGIN_METHOD, END_DECLINED, isVaultRequestName, REPORT_PROGRESS, buildSystemPrompt, computerToolSet, declineToolSet, progressNudge, progressToolSet, hitsNever, pcToolSet, permissionToolSet, screenToolSet, takeoverToolSet, noResultAnswer, onlyNowSentence, usePcToolSet, vaultToolSet, withoutInternalMarks } from '@pickle/agent';
+import { ASK_PERMISSION, ATTACHMENT_GUIDE, CHOOSE_LOGIN_METHOD, CONFIRM_ON_DEVICE, END_DECLINED, isVaultRequestName, REPORT_PROGRESS, buildLoginPrompt, buildSystemPrompt, computerToolSet, loginToolSet, declineToolSet, progressNudge, progressToolSet, hitsNever, pcToolSet, permissionToolSet, screenToolSet, takeoverToolSet, noResultAnswer, onlyNowSentence, usePcToolSet, vaultToolSet, withoutInternalMarks } from '@pickle/agent';
 import { isSuspended, ensureUsage, lastSaid, neverTexts, usageStanding, userLocale, waitNonePending } from '@pickle/events';
 import { sealTask, takeInterrupt } from '@pickle/core/task/interrupt.js';
 import { promptState } from '@pickle/core/chat/promptState.js';
@@ -18,6 +18,8 @@ import { DEFAULT_PERMISSION_LIMITS, requestCount } from '@pickle/core/task/permi
 import { languageOf } from '@pickle/protocol';
 import { REPEATED_TURNS_MAX, StepLimitError, StoppedError, TimeLimitError, UsageOverError } from './base.js';
 import type { Desk } from './desk.js';
+import { McpStopped } from '@pickle/core/mcp/connectTask.js';
+import { LATE_REDIRECT_MS, settleLogin } from './login.js';
 import { route, type Step } from './route.js';
 import { userAsked, userCall, userRoom } from './userTakeover.js';
 import type { State } from './state.js';
@@ -39,7 +41,12 @@ const unread = (name: string): boolean => name in computerToolSet() || name in p
 async function systemNow(d: Desk, said: string): Promise<string> {
   const { db, userId, taskId, task, deps, pcMode, screen, vault, feature } = d;
   const [u] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
-  if (d.peer) await spoil(d);
+  if (d.peer || d.login) await spoil(d);
+  // 연결 작업의 프롬프트에는 로그인에 드는 것만 넣는다: 기록·지난 작업·연 주소는 넣지 않는다.
+  if (d.login) {
+    const [p] = await db.select({ name: pickles.name }).from(pickles).where(eq(pickles.userId, userId));
+    return buildLoginPrompt({ pickleName: p?.name ?? '피클', server: d.login.task.name, secrets: vault ? await vaultSecrets(db, userId) : [], reopened: d.login.reopened });
+  }
   // 부탁 작업의 프롬프트에는 기록·지난 작업·연 주소·대기 중 카드·비밀 목록·예외를 넣지 않는다.
   if (d.peer) {
     const [p] = await db.select({ name: pickles.name }).from(pickles).where(eq(pickles.userId, userId));
@@ -59,7 +66,9 @@ async function systemNow(d: Desk, said: string): Promise<string> {
 }
 
 const toolsNow = (d: Desk) =>
-  d.pcMode
+  d.login
+    ? loginToolSet(!!d.vault)
+    : d.pcMode
     ? { ...pcToolSet(d.pcTabs), ...(d.screen ? screenToolSet(d.screen.images) : {}), ...usePcToolSet(), ...takeoverToolSet(), ...permissionToolSet(), ...declineToolSet(), ...progressToolSet(), ...d.feature.tools, ...d.attachments?.tools }
     : { ...computerToolSet(), ...permissionToolSet(), ...declineToolSet(), ...progressToolSet(), ...(d.vault ? vaultToolSet() : {}), ...(d.deps.live ? takeoverToolSet() : {}), ...(d.pcAllowed ? usePcToolSet() : {}), ...d.feature.tools, ...d.attachments?.tools };
 
@@ -94,6 +103,10 @@ export async function think(d: Desk, s: State): Promise<Step> {
     s.changed = true;
   }
   if (d.runId && d.now().getTime() - s.startedAt.getTime() > RUN_LIMIT_MS) throw new TimeLimitError('예약한 작업의 시간 한도를 넘었다');
+  if (d.login) {
+    const settled = await settleLogin(d, s);
+    if (settled) return settled;
+  }
   if (!d.askTried && (await userAsked(d))) {
     // 모델을 부르는 사이에는 한 번만 연다: 못 열면 모델이 잇고 다음에 다시 본다.
     d.askTried = true;
@@ -103,7 +116,7 @@ export async function think(d: Desk, s: State): Promise<Step> {
   }
   const lang = languageOf(said, await userLocale(db, userId));
   // 서버의 안내는 이번 호출에만 싣는다: 바깥 글이 담긴 도구 결과와 섞지 않고 이력에도 남기지 않는다.
-  const nudge = progressNudge(s.messages);
+  const nudge = d.login ? null : progressNudge(s.messages);
   const ask = { system: d.system, messages: nudge ? [...s.messages, { role: 'user' as const, content: nudge }] : s.messages, tools: toolsNow(d), ...(lang && lang !== 'ko' ? { said: lang } : {}) };
   if (s.modelCalls >= d.maxModelCalls) throw new StepLimitError(`모델 호출이 ${d.maxModelCalls}번을 넘는다`);
   // 정지한 계정의 작업은 다음 단계에서 멈춘다.
@@ -112,6 +125,16 @@ export async function think(d: Desk, s: State): Promise<Step> {
   if ((await usageStanding(db, userId, d.now())) === 'over' && (d.runId || !(await ensureUsage(db, redis, userId, d.now())))) throw new UsageOverError('하루 사용량이 150% 에 닿았다');
   s.modelCalls += 1;
   let step = await d.askModel(ask);
+  // 연결 작업이 아무것도 부르지 않으면 더 할 수 있는 것이 없다. 모델의 말은 싣지 않는다.
+  if (d.login && step.calls.length === 0) {
+    await d.login.wait(d.deps.lateRedirectMs ?? LATE_REDIRECT_MS);
+    const settled = await settleLogin(d, s);
+    if (settled) return settled;
+    if (!(await sealTask(db, taskId))) return 'think';
+    // 카드로 못 푸는 화면(캡차·패스키만 남은 화면)이다.
+    d.login.outcome = { error: new McpStopped('blocked') };
+    return 'finish';
+  }
   // 「[지금]」 줄에 답했거나 다음 할 일만 물었으면 결과를 다시 묻는다. 또 그러면 하지 못한 것이다.
   const empty = () => step.calls.length === 0 && (onlyNowSentence(step.text, said) || noResultAnswer(step.text, said, d.now()));
   if (empty()) step = await d.askModel({ ...ask, messages: [...s.messages, { role: 'user', content: ANSWER_NOW }] });
@@ -151,7 +174,7 @@ export async function think(d: Desk, s: State): Promise<Step> {
     return 'finish';
   }
   // 화면을 다루지 않는 호출만 같은 입력으로 이어지면 진전이 없다. 읽기·스크롤처럼 같은 입력이 정상인 도구는 세지 않는다.
-  const idle = step.calls.every((c) => c.name === END_DECLINED || c.name === REPORT_PROGRESS || c.name === ASK_PERMISSION || c.name === CHOOSE_LOGIN_METHOD || isVaultRequestName(c.name));
+  const idle = step.calls.every((c) => c.name === END_DECLINED || c.name === REPORT_PROGRESS || c.name === ASK_PERMISSION || c.name === CHOOSE_LOGIN_METHOD || c.name === CONFIRM_ON_DEVICE || isVaultRequestName(c.name));
   const turn = idle ? JSON.stringify(step.calls.map((c) => [c.name, c.input])) : '';
   s.repeated = { turn, times: turn && s.repeated.turn === turn ? s.repeated.times + 1 : 1 };
   if (s.repeated.times > REPEATED_TURNS_MAX) throw new StepLimitError('같은 호출이 진전 없이 이어진다');

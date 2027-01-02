@@ -40,6 +40,16 @@ export interface TaskPlan {
 }
 
 /** 허락 카드 상태(`permission-card` 번들이 읽는 값). */
+export interface McpConsentView {
+  account?: string;
+  resource: string;
+  scopes: Array<{ name: string; text?: string }>;
+  /** scope 이름을 모를 때의 화면 권한 줄. */
+  lines?: string[];
+  /** 동의 화면 없이 돌아왔다. */
+  returned?: true;
+}
+
 export interface PermissionCardState {
   requestId: string;
   emoji: string;
@@ -51,6 +61,8 @@ export interface PermissionCardState {
   status: 'open' | 'answered';
   /** 로그인 방법을 고르는 카드다. 허락이 아니다. */
   choice?: true;
+  /** MCP 권한 허락 카드(명세 23 §6). 새 앱은 `rows` 대신 이것을 그린다. */
+  consent?: McpConsentView;
   /** 답한 뒤의 첫 줄·그 종류·덧줄·내 답(`AnswerView`). */
   resultText?: string;
   result?: 'answered' | 'no';

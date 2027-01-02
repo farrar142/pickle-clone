@@ -19,6 +19,8 @@ import type { ResumeState } from '@pickle/core/task/permission.js';
 import type { BusyWait, Handoff, TaskDeps } from '../task.js';
 import type { NoSlot } from '../task.js';
 import { ComputerOpenError, DEFAULT_LOGIN_STATE_SAVE_MS, DEFAULT_MAX_MODEL_CALLS, DEFAULT_MAX_STEPS, DEFAULT_STALL_MS, DEFAULT_START_STALL_MS, JUDGE_WAIT_MS, SeatFullError, StalledError, StartStalledError, withStall } from './base.js';
+import type { LoginRun } from './login.js';
+import { openLogin } from './loginOpen.js';
 import type { Pause } from './pause.js';
 import type { Step } from './route.js';
 import type { State } from './state.js';
@@ -38,13 +40,15 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
   const userId = task.userId;
   const handoff = task.handoff as Handoff | null;
   const peer = task.peerErrandId !== null || handoff?.peer === true;
-  const { router, provider } = pickRouter(deps.router, userId, handoff?.provider ?? (peer ? undefined : DEFAULT_PROVIDER));
-  // 부탁 작업은 첫 실행 때 정한 공급자를 끝까지 쓴다.
-  if (peer && handoff && !handoff.provider) await db.update(tasks).set({ handoff: { ...handoff, provider } }).where(eq(tasks.id, taskId));
+  /** MCP 연결 작업: 로그인만 한다(명세 23 §6). */
+  const connect = task.mcpServerId !== null;
+  const { router, provider } = pickRouter(deps.router, userId, handoff?.provider ?? (peer || connect ? undefined : DEFAULT_PROVIDER));
+  // 부탁 작업과 연결 작업은 첫 실행 때 정한 공급자를 끝까지 쓴다.
+  if ((peer || connect) && handoff && !handoff.provider) await db.update(tasks).set({ handoff: { ...handoff, provider } }).where(eq(tasks.id, taskId));
   /** 화면 도구를 주는가와 모델이 그림을 보는가. 작업의 공급자로 정해 끝까지 같다(명세 10 §10). */
   // 사람이 앱에서 시작한 일에만 준다: 예약 실행·통화에서 시작한 일은 뺀다(명세 10 §16).
   const fromSomeoneElse = task.scheduleRunId !== null || task.fromCallId !== null || task.fromSuggestion;
-  const screen = deps.pc && !fromSomeoneElse ? { images: router.seesImages?.(provider) ?? deps.router.seesImages?.(provider) ?? true } : undefined;
+  const screen = deps.pc && !fromSomeoneElse && !connect ? { images: router.seesImages?.(provider) ?? deps.router.seesImages?.(provider) ?? true } : undefined;
   const stallMs = deps.stallMs ?? DEFAULT_STALL_MS;
   const startStallMs = Math.min(deps.startStallMs ?? DEFAULT_START_STALL_MS, stallMs);
   const modelStallMs = deps.stallMs ?? router.patience?.stallMs ?? DEFAULT_STALL_MS;
@@ -65,7 +69,7 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
     heading: runId ? `${(origin ? automationHeading : runHeading)(task.title ?? '작업')}\n` : '',
     fromAutomation: origin ? { automationId: origin.automationId } : {},
     // 바깥 신호(메일·일정·웹)가 시작시킨 일은 내 PC 로 옮기지 않는다(명세 11).
-    pcAllowed: !peer && !origin?.outside && !!deps.pc,
+    pcAllowed: !peer && !connect && !origin?.outside && !!deps.pc,
     // 부탁 작업에는 비밀 보관이 없다: 로그인·카드 입력은 주인이 직접 조작으로 한다. PC 작업에도 없다.
     vault: peer || pcMode ? undefined : deps.vault,
     /** 인증번호 카드에 답이 없었다: 이어 가는 길에서 비밀번호를 거듭 넣지 않는다. */
@@ -74,6 +78,8 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
     receipts: [...((card.state as { receipts?: string[] }).receipts ?? [])],
 
     session: null as ComputerSession | null,
+    /** 연결 작업의 로그인 흐름. 컴퓨터를 열기 전에 채운다. */
+    login: null as LoginRun | null,
     loginState: null as ComputerLoginState | null,
     /** 직접 조작 뒤 컨테이너를 내렸다: 새 컨테이너를 열지 않고 지금까지의 결과로 마무리한다. */
     computerGone: false,
@@ -97,7 +103,7 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
     pcTabs: 'none' as PcTabsSupport,
     feature: null as unknown as Awaited<ReturnType<typeof loadTaskTools>>,
     /** 지난 첨부를 보는 도구(명세 15 §3.4). 부탁 작업과 바깥 신호가 띄운 작업에는 없다. */
-    attachments: !peer && !origin?.outside && deps.store ? await attachmentSession({ db, store: deps.store, ...(deps.extractor ? { extractor: deps.extractor } : {}) }, userId, seesOf(router, deps.router, provider)) : null,
+    attachments: !peer && !connect && !origin?.outside && deps.store ? await attachmentSession({ db, store: deps.store, ...(deps.extractor ? { extractor: deps.extractor } : {}) }, userId, seesOf(router, deps.router, provider)) : null,
     /** 사람을 기다리려 멈춘다. 그래프를 돌리는 job 이 바꿔 끼운다. */
     suspend: (() => Promise.reject(new Error('대기를 받을 그래프가 없다'))) as (p: Pause) => Promise<Step>,
 
@@ -112,7 +118,7 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
     /** 밖으로 나가는 글에서 푼 값을 가린다(명세 §6). */
     redact: async (text: string): Promise<string> => (d.session?.vault ? d.session.vault.redact(text) : text),
     // 부탁 작업의 제목은 「{별명}님 부탁」 그대로다.
-    retitle: async (done?: string) => (peer || runId ? [] : retitleOps({ db, router, redact: d.redact }, task, done)),
+    retitle: async (done?: string) => (peer || connect || runId ? [] : retitleOps({ db, router, redact: d.redact }, task, done)),
     /** 끝나기 전의 작업 줄 제목 연산. */
     whileOpen: async (ops: Awaited<ReturnType<typeof retitleOps>>) => (ops.length > 0 && (await hasClosedCard(db, taskId)) ? [] : ops),
     /** 끝날 때: 그동안 미룬 제목까지 맞춘다. */
@@ -156,11 +162,12 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
         const noSeat = busy ? await busy.take() : null;
         if (noSeat) throw new SeatFullError(noSeat);
         // 부르는 쪽이 job 을 미룰 수 있으면 여기서 기다리지 않는다. 이미 연 적이 있는 job 이 새로 띄울 때는 기다린다.
-        const opened = await withStall(stallMs, 'open', () => deps.computer.open({ taskId, userId, ...(busy && !d.restarted ? { busyWaitMs: 0 } : {}) }));
+        const opened = await withStall(stallMs, 'open', () => deps.computer.open({ taskId, userId, ...(busy && !d.restarted ? { busyWaitMs: 0 } : {}), ...(d.login ? { login: d.login.screen } : {}) }));
         // 컨테이너를 새로 띄워도 값 가리기·화면 사진 거절은 이어진다.
         if (d.resume?.state.vaultMark && resumeRequestId) opened.vault?.restoreMark(d.resume.state.vaultMark);
         if (request?.kind === 'vault') opened.vault?.blockScreenshot();
-        if (!peer && deps.loginStates && opened.vault) {
+        // 주소 찾기는 공개 페이지만 읽는다: 저장한 로그인을 되살리지 않는다.
+        if (!peer && !handoff?.find && deps.loginStates && opened.vault) {
           // 되살린 로그인은 사이트에서 누른 것과 같이 센다(명세 §7).
           const onRestore = (): void => {
             s.everTouched = true;
@@ -233,6 +240,7 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
         d.session = null;
         await current.close().catch((ce) => console.error('[worker] 컴퓨터 내리기 실패', { taskId }, ce));
         d.session = await d.openSession();
+        if (d.login) await openLogin(d);
         return d.runTool(call, seq, isAction, gate, file);
       }
     },
