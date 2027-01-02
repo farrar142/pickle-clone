@@ -138,10 +138,15 @@ export async function proactiveClash(c, { origin, signal, account }) {
   await put('dentist', '치과', '15:00', '16:00');
   const from = c.frames.length;
   const offer = () => c.frames.slice(from).find((f) => f.type === 'card.created' && f.payload.bundleRef.startsWith('suggestion-card@') && f.payload.state.approveLabel === '옮겨 줘');
-  // 일정의 첫 확인은 지금 위치만 잡는다. 제안이 올 때까지 일정을 다시 고치고 확인을 당긴다.
+  // 당길 때마다 메일 확인도 지금이 되어 임대를 먼저 잡는다. 한 번 당기고 훑기 두 번(30초씩)을 넘게 기다린 뒤에 다시 한다.
+  // 첫 확인이 지금 위치만 잡았을 수 있어 다시 할 때는 일정을 고쳐 둔다.
+  let pulled = 0;
   await until(async () => {
-    await put('meet', '거래처 미팅', '15:30', '16:30');
-    await pullCheck(c);
+    if (!offer() && Date.now() - pulled > 70_000) {
+      await put('meet', '거래처 미팅', '15:30', '16:30');
+      await pullCheck(c);
+      pulled = Date.now();
+    }
     return !!offer();
   }, signal);
   const card = offer().payload.state;
