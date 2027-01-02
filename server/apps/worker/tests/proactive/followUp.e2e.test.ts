@@ -104,7 +104,7 @@ describe('다시 꺼내기', () => {
 
     notices.length = 0;
     await ring(userId, '2026-12-24T09:30:00Z');
-    expect((await bubbles(userId)).at(-1)).toEqual({ text: '산책 어땠어요?\n맑음 · 최저 15°C 최고 24°C' });
+    expect((await bubbles(userId)).at(-1)).toEqual({ text: '산책 어땠어요?\n맑음 · 최저 15°C 최고 24°C · 출처: 시험용' });
     expect(notices).toEqual([REMINDER_TITLE]);
   });
 
