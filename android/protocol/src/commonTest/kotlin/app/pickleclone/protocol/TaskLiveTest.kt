@@ -140,6 +140,18 @@ class TaskLiveTest {
     }
 
     @Test
+    fun 끈_뒤에는_못_띄웠던_작업이_뜨지_않고_다시_켠_뒤의_새_작업은_뜬다() {
+        surface.startable = false
+        board.handle(data(1))
+        board.off()
+        surface.startable = true
+        board.handle(data(2))
+        assertTrue(surface.live.isEmpty())
+        board.handle(data(1) + ("taskId" to "t2"))
+        assertEquals(listOf("t2"), surface.live.keys.toList())
+    }
+
+    @Test
     fun 끄면_모두_닫고_로그아웃하면_적은_것도_비운다() {
         board.handle(data(1))
         board.off()

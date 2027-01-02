@@ -286,6 +286,20 @@ describe('아이폰 푸시와 잠금 화면 현황', () => {
     expect(published).toHaveLength(1);
   });
 
+  it('「작업 진행」을 끄면 이미 띄운 작업의 갱신은 보내지 않고 끝만 보낸다', async () => {
+    const userId = await newSettingUser(e);
+    await e.t.db.insert(devices).values({ userId, platform: 'ios' });
+    const published: string[] = [];
+    const redis = { publish: async (_: string, raw: string) => published.push(raw) } as never;
+    const push = new IosSocketPush(e.t.db, redis);
+    const data = { type: 'task_progress' as const, userId, taskId: 't', cardId: 'c', seq: '1', state: 'running' as const, title: '제목', body: '' };
+    await e.t.db.update(users).set({ notifyProgress: false }).where(eq(users.id, userId));
+    expect(await push.progress(data, { priority: 'NORMAL' })).toBe(false);
+    expect(published).toHaveLength(0);
+    expect(await push.progress({ ...data, seq: '2', state: 'done', ended: '1' }, { priority: 'NORMAL' })).toBe(true);
+    expect(published).toHaveLength(1);
+  });
+
   it('통화 진행은 토큰 있는 아이폰에도 WebSocket 으로 보내 현황을 만들게 한다', async () => {
     const userId = await newSettingUser(e);
     await e.t.db.insert(devices).values({ userId, platform: 'ios', fcmToken: `i-${userId}` });

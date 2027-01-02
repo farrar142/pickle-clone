@@ -174,8 +174,11 @@ class TaskLiveBoard(
         surface.shown().firstOrNull { it.taskId == taskId }?.let(::close) ?: mark(taskId) { it.copy(closed = true) }
     }
 
-    /** 「작업 진행」을 껐다. */
-    fun off() = surface.shown().forEach { surface.end(it, null) }
+    /** 「작업 진행」을 껐다. 못 띄웠던 작업도 뒤늦게 온 갱신으로 뜨지 않게 아는 작업을 모두 닫는다. */
+    fun off() {
+        marks().filterValues { !it.closed }.keys.forEach { taskId -> mark(taskId) { it.copy(closed = true) } }
+        surface.shown().forEach { surface.end(it, null) }
+    }
 
     /** 로그아웃: 적어 둔 것을 비운다. 떠 있는 것은 부른 쪽이 닫는다. */
     fun clear() = save("")

@@ -13,15 +13,11 @@ struct PickleLiveActivity: Widget {
                     PickleActivityView(context: context)
                 }
             } compactLeading: {
-                Image(systemName: "sparkles")
+                Image(systemName: "sparkles").accessibilityHidden(true)
             } compactTrailing: {
-                if let steps = steps(context.state) {
-                    Text(verbatim: "\(steps.done)/\(steps.segments.count)").monospacedDigit()
-                } else {
-                    Text(stateName(context))
-                }
+                Text(stateName(context))
             } minimal: {
-                Image(systemName: "sparkles")
+                Image(systemName: "sparkles").accessibilityHidden(true)
             }
         }
     }
@@ -40,22 +36,38 @@ private struct PickleActivityView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(stateName(context)).font(.caption).foregroundStyle(.secondary)
-            if !hidden {
-                Text(context.state.title).font(.headline).lineLimit(1)
-                // 작업의 「지금 하는 일」은 도는 동안만 보인다(안드로이드와 같다).
-                if !context.state.body.isEmpty, context.attributes.task != true || context.state.state == "running" {
-                    Text(context.state.body).font(.subheadline).lineLimit(2)
+            if context.attributes.task == true {
+                taskText
+            } else {
+                Text(stateName(context)).font(.caption).foregroundStyle(.secondary)
+                if !hidden {
+                    Text(context.state.title).font(.headline).lineLimit(1)
+                    if !context.state.body.isEmpty {
+                        Text(context.state.body).font(.subheadline).lineLimit(2)
+                    }
                 }
             }
             if let steps = steps(context.state) {
-                HStack(spacing: 8) {
-                    StepBar(segments: steps.segments, done: steps.done, color: accent)
-                    Text(verbatim: "\(steps.done)/\(steps.segments.count)").font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                }
+                StepBar(segments: steps.segments, done: steps.done, color: accent)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// 안드로이드의 작업 진행 알림과 같은 두 줄: 도는 동안은 일 제목과 지금 하는 일, 그 밖은 상태 말과 일 제목.
+    /// 내용을 숨기면 상태 말만 보인다.
+    @ViewBuilder private var taskText: some View {
+        let state = context.state
+        let running = state.state == "running"
+        if hidden || !running || state.title.isEmpty {
+            Text(stateName(context)).font(.headline).lineLimit(1)
+        } else {
+            Text(state.title).font(.headline).lineLimit(1)
+        }
+        let text = running ? state.body : state.title
+        if !hidden, !text.isEmpty {
+            Text(text).font(.subheadline).lineLimit(2)
+        }
     }
 
     /** `designsystem/Color.kt` 의 `primary`(밝게·어둡게). */
