@@ -2,7 +2,10 @@ package app.pickleclone
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -131,6 +134,23 @@ class ReportScreenTest {
         rule.onNodeWithText("보냈어요. 보내 주셔서 고마워요").assertExists()
         assertEquals("문제\n답이 오지 않아요 계속\n\n재현\n두 번 보냄\n\n기대\n답\n\n실제\n없음", sent.single().body)
         assertTrue(opened.single().startsWith("mailto:help@example.com?subject="))
+    }
+
+    @Test
+    fun 관련_항목은_여덟_개가_정한_차례로_서고_프로필을_골라_보낸다() {
+        show()
+        rule.tab("나의 피클")
+        scrollTap("문제 신고")
+        val kinds = rule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)).fetchSemanticsNodes()
+        assertEquals(
+            listOf("계정", "채팅", "음성·아바타", "친구·다른 피클", "개인정보·공개 범위", "프로필", "연결된 앱", "기타"),
+            kinds.map { node -> node.config[SemanticsProperties.Text].joinToString { it.text } },
+        )
+        scrollTap("프로필")
+        write("프로필 사진이 바뀌지 않아요")
+        tap("보내기")
+        rule.waitForIdle()
+        assertEquals("profile", sent.single().kind)
     }
 
     @Test

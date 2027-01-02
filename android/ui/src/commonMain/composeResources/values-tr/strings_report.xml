@@ -12,6 +12,7 @@
     <string name="report_kind_friends">Arkadaşlar ve diğer Pickle'lar</string>
     <string name="report_kind_privacy">Gizlilik ve paylaşım</string>
     <string name="report_kind_account">Hesap</string>
+    <string name="report_kind_profile">Profil</string>
     <string name="report_kind_other">Diğer</string>
     <string name="report_attach">Bu metni de gönder</string>
     <string name="report_send">Gönder</string>

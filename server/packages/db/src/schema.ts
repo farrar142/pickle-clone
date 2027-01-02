@@ -1741,7 +1741,7 @@ export const reports = pgTable(
   {
     id: id(),
     userId: userRef('user_id'),
-    kind: text('kind').$type<'chat' | 'voice' | 'apps' | 'friends' | 'privacy' | 'account' | 'other'>().notNull(),
+    kind: text('kind').$type<'chat' | 'voice' | 'apps' | 'friends' | 'privacy' | 'account' | 'profile' | 'other'>().notNull(),
     body: text('body').notNull(),
     /** 말풍선에서 열고 체크했을 때만 붙는 그 글. */
     messageText: text('message_text'),
@@ -1752,7 +1752,7 @@ export const reports = pgTable(
   },
   (t) => [
     index('reports_user_idx').on(t.userId, t.createdAt),
-    check('reports_kind_check', sql`${t.kind} IN ('chat', 'voice', 'apps', 'friends', 'privacy', 'account', 'other')`),
+    check('reports_kind_check', sql`${t.kind} IN ('chat', 'voice', 'apps', 'friends', 'privacy', 'account', 'profile', 'other')`),
   ],
 );
 

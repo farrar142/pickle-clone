@@ -12,6 +12,7 @@
     <string name="report_kind_friends">朋友・其他 Pickle</string>
     <string name="report_kind_privacy">個資・公開範圍</string>
     <string name="report_kind_account">帳號</string>
+    <string name="report_kind_profile">個人檔案</string>
     <string name="report_kind_other">其他</string>
     <string name="report_attach">一併傳送這段文字</string>
     <string name="report_send">送出</string>
