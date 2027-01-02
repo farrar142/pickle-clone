@@ -23,3 +23,9 @@
 "activity.done" = "完了";
 "activity.failed" = "できませんでした";
 "activity.removed" = "削除";
+"task.running" = "作業中";
+"task.choice" = "選択が必要です";
+"task.input" = "入力が必要です";
+"task.approval" = "許可が必要です";
+"task.done" = "作業が終わりました";
+"task.failed" = "できませんでした";
