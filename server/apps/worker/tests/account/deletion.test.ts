@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq, sql, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { accountDeletions, calls, connections, contacts, financeConnections, friendRequests, invites, mcpConnections, messages, pcs, peerErrands, peerProposals, permissionRequests, tasks, ticketPurchases, users, vaultKeys } from '@pickle/db';
+import { accountDeletions, adminActions, partnerApplications, staffAccessLogs, calls, connections, contacts, financeConnections, friendRequests, invites, mcpConnections, messages, pcs, peerErrands, peerProposals, permissionRequests, tasks, ticketPurchases, users, vaultKeys } from '@pickle/db';
 import { NO_PEER_TASKS, openErrand, contactNames, PC_REQUEST_CHANNEL, peerNameOf, sessionCutChannel, settlePurchase, transferKey } from '@pickle/events';
 import { DELETED_USER_NAME, LIVE_KILL_CHANNEL } from '@pickle/protocol';
 import { QUEUE_COMPUTER } from '@pickle/queues';
@@ -172,6 +172,7 @@ const ALLOWED = {
   column: ['account_deletions.user_id', 'mcp_device_flows.user_code', 'staff_access_logs.target_user_id', 'vault_items.username'],
   table: [
     'account_deletions', // 장부
+    'admin_actions', // 한 사람·대상의 id 는 삭제 job 이 비운다. 1년 뒤 worker 가 지운다
     'auth_flows', // 짧게 산다
     'checkpoint_blobs', 'checkpoint_migrations', 'checkpoint_writes', 'checkpoints', // tasks 트리거와 삭제 job
     'invites',
@@ -220,6 +221,14 @@ describe('계정 삭제 job', () => {
     await seedEveryTable(userId, otherId);
     await store.put(`users/${userId}/uploads/a`, new Uint8Array(1), 'image/png');
     await store.put(`users/${otherId}/uploads/b`, new Uint8Array(1), 'image/png');
+    // 관리자 화면의 기록은 `users` 를 가리키지 않는 열에 id 를 담는다(명세 24).
+    const at = deps.now();
+    await e.t.db.insert(adminActions).values([
+      { adminId: userId, action: 'user.suspend', target: otherId, createdAt: at },
+      { adminId: otherId, action: 'user.suspend', target: userId, createdAt: at },
+    ]);
+    await e.t.db.insert(staffAccessLogs).values({ staff: userId, targetUserId: otherId, reason: '문의', createdAt: at });
+    await e.t.db.insert(partnerApplications).values({ name: '가게', kind: 'gift', method: 'browser', url: 'https://shop.example.com', description: '소개', contact: '담당', status: 'approved', decidedBy: userId, decidedAt: at, createdAt: at });
     await request(deps, userId);
     clock.now += DRAIN_MS;
 
