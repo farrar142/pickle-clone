@@ -520,8 +520,11 @@ describe('날씨와 제안', () => {
     const card = await deliver(userId);
     expect(section(card, /제안/)).toEqual(['답장 제안: 「김하늘」의 「회의」', '알아볼 일: 택배 확인', '일정 제안: 저녁 · 12월 30일']);
     expect(section(card, /결정/)).toBeUndefined();
-    const [row] = await e.t.db.select({ state: pendingActions.state }).from(pendingActions).where(eq(pendingActions.id, held));
-    expect(row!.state).toBe('expired');
+    // 실은 것은 그 브리핑에 답해 받을 수 있게 보여 준 것이 된다.
+    const [row] = await e.t.db.select({ state: pendingActions.state, payload: pendingActions.payload, expiresAt: pendingActions.expiresAt }).from(pendingActions).where(eq(pendingActions.id, held));
+    expect(row!.state).toBe('open');
+    expect(row!.payload).toEqual({ type: 'errand', name: '택배 확인', posted: true, briefed: true });
+    expect(row!.expiresAt!.getTime()).toBeGreaterThan(clock.getTime() + HOUR * 23);
   });
 
   it('정한 때의 앞뒤 7분 안에서 사용자·날마다 흩어 보내고, 화면의 시각은 그대로이며, 흩은 때 전에는 밀린 것이 아니다', async () => {

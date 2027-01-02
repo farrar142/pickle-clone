@@ -49,6 +49,8 @@ export interface ClashEvent {
 
 
 const DAY = 86_400_000;
+/** 이만큼 지나도 올리는 중이면 죽은 것이다. */
+export const POSTING_MS = 60_000;
 const PAYLOAD_KEEP_MS = 30 * DAY;
 const SEEN_KEEP_MS = 90 * DAY;
 
@@ -78,8 +80,12 @@ export interface SuggestionPayload {
   taskId?: string;
   /** 겹친 일정 둘. */
   events?: ClashEvent[];
-  /** 채팅에 올렸거나 올리는 중이다. */
+  /** 채팅에 올렸거나 아침 브리핑에 실어 보여 줬다. */
   posted?: true;
+  /** 아침 브리핑에 실었다. */
+  briefed?: true;
+  /** 올리는 중이면 잡은 때(ms). */
+  posting?: number;
 }
 
 const hash = (value: string) => createHash('sha256').update(value).digest('base64url');
@@ -213,7 +219,9 @@ export async function postSuggestion(deps: FeatureDeps, userId: string, id: stri
   }
   const event = payload.event!;
   const calendar = await calendarConnection(deps, userId);
-  if (calendar && (await alreadyThere(deps, userId, calendar, event, timeZone, null))) {
+  // 올리다 죽어 다시 올릴 때는 만든 카드를 또 만들지 않는다.
+  const [proposed] = await deps.db.select({ id: pendingActions.id }).from(pendingActions).where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'calendar_add'), sql`${pendingActions.payload}->>'suggestionId' = ${id}`)).limit(1);
+  if (calendar && !proposed && (await alreadyThere(deps, userId, calendar, event, timeZone, null))) {
     if (!payload.reply) {
       await deps.db.update(pendingActions).set({ state: 'dismissed' }).where(eq(pendingActions.id, id));
       return false;
@@ -226,7 +234,7 @@ export async function postSuggestion(deps: FeatureDeps, userId: string, id: stri
   const { message } = await bubble(deps, userId, id, calendar ? EVENT_TEXT : CONNECT_EVENT_TEXT);
   if (!calendar) await offerConnectCard(deps, { userId, messageId: message.id, provider: 'google', card: CARD.google });
   // 바로 하는 말(`direct`)이 없어 「허용」 설정이어도 카드다.
-  else if ((await propose(deps, { userId, event, timeZone, sender: payload.sender!, phone: false, suggestionId: id })).result === 'shown') {
+  else if (proposed || (await propose(deps, { userId, event, timeZone, sender: payload.sender!, phone: false, suggestionId: id })).result === 'shown') {
     await deps.db.update(pendingActions).set({ payload: sql`${pendingActions.payload} || '{"card": true}'::jsonb` }).where(eq(pendingActions.id, id));
   }
   if (payload.reply) await buttons(deps, userId, id, REPLY_DRAFT_LABEL, false);
@@ -253,11 +261,13 @@ export async function moveSuggestion(deps: Pick<FeatureDeps, 'db' | 'redis'>, us
 /** 아직 올리지 않은 제안을 올리고 폰 알림은 하나만 보낸다. */
 export async function postSuggestions(deps: FeatureDeps, userId: string, o: { createdBefore?: Date; deadlines?: string[] } = {}): Promise<void> {
   if (await isSuspended(deps.db, userId)) return;
-  const open = and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'suggestion'), eq(pendingActions.state, 'open'), sql`NOT ${pendingActions.payload} ? 'posted' AND NOT ${pendingActions.payload} ? 'held'`);
+  const now = deps.now().getTime();
+  // 잡아 둔 채 오래된 것은 올리다 죽은 것이라 다시 잡는다.
+  const open = and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'suggestion'), eq(pendingActions.state, 'open'), sql`NOT ${pendingActions.payload} ? 'posted' AND NOT ${pendingActions.payload} ? 'held' AND coalesce((${pendingActions.payload}->>'posting')::bigint, 0) <= ${now - POSTING_MS}`);
   // 먼저 잡아 같은 것을 두 번 올리지 않는다.
   const claimed = await deps.db
     .update(pendingActions)
-    .set({ payload: sql`${pendingActions.payload} || '{"posted": true}'::jsonb` })
+    .set({ payload: sql`${pendingActions.payload} || jsonb_build_object('posting', ${now}::bigint)` })
     .where(and(open, o.createdBefore ? lte(pendingActions.createdAt, o.createdBefore) : undefined))
     .returning({ id: pendingActions.id, payload: pendingActions.payload, createdAt: pendingActions.createdAt });
   const posted: string[] = [];
@@ -265,10 +275,13 @@ export async function postSuggestions(deps: FeatureDeps, userId: string, o: { cr
     try {
       // 줄에 든 사이에 껐으면 올리지 않는다.
       if (isOff(await proactiveOf(deps.db, userId), suggestionKind(payload as SuggestionPayload))) await deps.db.update(pendingActions).set({ state: 'dismissed' }).where(eq(pendingActions.id, id));
-      else if (await postSuggestion(deps, userId, id, payload as SuggestionPayload)) posted.push(id);
+      else if (await postSuggestion(deps, userId, id, payload as SuggestionPayload)) {
+        await deps.db.update(pendingActions).set({ payload: sql`(${pendingActions.payload} - 'posting') || '{"posted": true}'::jsonb` }).where(eq(pendingActions.id, id));
+        posted.push(id);
+      }
     } catch (e) {
       logFailure('suggestion_post_failed', { suggestionId: id }, e);
-      await deps.db.update(pendingActions).set({ payload: sql`${pendingActions.payload} - 'posted'` }).where(eq(pendingActions.id, id));
+      await deps.db.update(pendingActions).set({ payload: sql`${pendingActions.payload} - 'posting'` }).where(eq(pendingActions.id, id));
     }
   }
   // 한 번의 확인에 폰 알림은 하나다. 제안이 없고 마감만 찾았으면 예약 알림으로 보낸다.

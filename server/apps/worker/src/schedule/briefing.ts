@@ -20,6 +20,7 @@ import { openCalendarSource, openMailSource } from '../connect/sources.js';
 import type { ChatToolContext, ChatToolResult, FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { NOTICE_SENT_TEXT, QUOTE_MISMATCH_TEXT } from '@pickle/core/base/settings.js';
 import { deliverableRun, finishRun, heartbeatRun, readyRun, startRun } from '@pickle/core/schedule/runs.js';
+import { SUGGESTION_TTL_MS } from '../proactive/policy.js';
 
 export const READY_PUSH_TITLE = '아침 브리핑이 준비됐어요';
 export const LOCKED_NOTE = '앱을 열면 메일과 일정을 다시 읽어요';
@@ -265,7 +266,7 @@ async function suggestionLines(deps: FeatureDeps, userId: string): Promise<Array
   const open = await deps.db
     .select({ id: pendingActions.id, payload: pendingActions.payload })
     .from(pendingActions)
-    .where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'suggestion'), eq(pendingActions.state, 'open'), gt(pendingActions.expiresAt, now)))
+    .where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'suggestion'), eq(pendingActions.state, 'open'), gt(pendingActions.expiresAt, now), sql`NOT ${pendingActions.payload} ? 'briefed'`))
     .orderBy(pendingActions.createdAt);
   // 일정 카드까지 간 제안은 그 카드에 답하지 않았을 때만 남는다.
   const added = await deps.db
@@ -380,7 +381,8 @@ export async function deliverBriefing(deps: FeatureDeps, runId: string, weather:
     const state: BriefingCardState = { runId, title: BRIEFING_TITLE, sections, note };
     const { envs } = await insertCard(tx, { userId, bundleRef: BRIEFING_CARD_REF, state, briefingRunId: runId });
     const handed = suggested.flatMap((s) => (s.held ? [s.held] : []));
-    if (handed.length > 0) await tx.update(pendingActions).set({ state: 'expired' }).where(inArray(pendingActions.id, handed));
+    // 브리핑에 답해 받을 수 있게 보여 준 제안이 된다. 다음 브리핑에는 다시 싣지 않는다.
+    if (handed.length > 0) await tx.update(pendingActions).set({ payload: sql`(${pendingActions.payload} - 'held') || '{"posted": true, "briefed": true}'::jsonb`, expiresAt: new Date(deps.now().getTime() + SUGGESTION_TTL_MS) }).where(inArray(pendingActions.id, handed));
     return { envs, sent: true, asks: !!taken?.asks };
   });
   if (!out) return;

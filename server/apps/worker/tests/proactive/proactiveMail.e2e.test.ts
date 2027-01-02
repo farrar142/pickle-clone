@@ -4,7 +4,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { and, asc, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createModelRouter, loadLlmConfig } from '@pickle/agent';
 import { linkFeature } from '@pickle/core/automation/link.js';
 import { automationNoticeFeature } from '@pickle/core/automation/notices.js';
@@ -26,7 +26,7 @@ import { applyProactive } from '../../src/proactive/off.js';
 import { changeOf, proactiveOffFeature } from '../../src/proactive/offTools.js';
 import { judgeMails, type Found } from '../../src/proactive/judge.js';
 import { suggestionTools } from '../../src/proactive/tool.js';
-import { moveSuggestion, saveSuggestions, type SuggestionPayload } from '../../src/proactive/suggestions.js';
+import { moveSuggestion, postSuggestions, saveSuggestions, type SuggestionPayload } from '../../src/proactive/suggestions.js';
 import { scheduleEngineFeature, sweepSchedules } from '../../src/schedule/engine.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 
@@ -267,6 +267,21 @@ describe('먼저 말하기: 약속 메일', { timeout: 30_000 }, () => {
     await schedulePass();
     const texts = (await e.t.db.select().from(messages).where(eq(messages.userId, owner))).map((m) => (m.body as { text: string }).text);
     expect(texts).toContain('서류 챙기기');
+  });
+
+  it('올리다 죽은 제안은 다음 바퀴에 마저 올린다', async () => {
+    const owner = await newSettingUser(e);
+    clock = new Date();
+    const [row] = await e.t.db.insert(pendingActions).values({ userId: owner, kind: 'suggestion', payload: { type: 'reply', who: '김하늘', subject: '회의' }, createdAt: clock, expiresAt: new Date(clock.getTime() + 86_400_000) }).returning({ id: pendingActions.id });
+    // 말풍선을 적은 뒤 알리는 데서 돌아오지 않는다.
+    const stuck = new Proxy(deps.redis, { get: () => () => new Promise(() => {}) });
+    void postSuggestions({ ...deps, redis: stuck }, owner);
+    const said = () => e.t.db.select().from(messages).where(eq(messages.userId, owner));
+    await vi.waitFor(async () => expect(await said()).toHaveLength(1), { interval: 5 });
+    clock = new Date(clock.getTime() + 11 * 60_000);
+    await proactiveFeature.sweep!(deps);
+    expect(await e.t.db.select().from(cards).where(eq(cards.actionId, row!.id))).toHaveLength(1);
+    expect((await said()).filter((m) => m.clientId === `suggestion:${row!.id}`)).toHaveLength(1);
   });
 
   it('끄는 값은 이번 말에 있는 것만 받는다', () => {
