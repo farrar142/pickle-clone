@@ -36,6 +36,16 @@ export const errandTitle = errandWork;
 export const DRAFT_LABEL = '초안 써 줘';
 export const REPLY_DRAFT_LABEL = '답장 초안';
 export const DELEGATE_LABEL = '맡길게';
+export const CLASH_LABEL = '옮겨 줘';
+export const clashAskText = (month: number, day: number) => `${month}월 ${day}일 일정 둘이 겹쳐요. 하나를 옮길까요?`;
+
+export interface ClashEvent {
+  id: string;
+  title: string;
+  /** ISO 시각. */
+  start: string;
+  end: string;
+}
 
 
 const DAY = 86_400_000;
@@ -66,6 +76,8 @@ export interface SuggestionPayload {
   name?: string;
   /** 맡길 일로 만든 작업. */
   taskId?: string;
+  /** 겹친 일정 둘. */
+  events?: ClashEvent[];
   /** 채팅에 올렸거나 올리는 중이다. */
   posted?: true;
 }
@@ -102,30 +114,66 @@ async function saidToday(db: DbExecutor, userId: string, today: Date): Promise<n
   return said!.n;
 }
 
+interface Fresh {
+  /** 같은 대상 기록. 하나라도 있으면 다시 제안하지 않는다. */
+  targets: string[];
+  muted: { from?: string; titles: string[] };
+  payload: SuggestionPayload;
+}
+
 /** 같은 대상과 끈 것을 거르고 적는다. 하루 상한을 넘은 것은 올리지 않고 둔다. */
-export async function saveSuggestions(tx: DbExecutor, o: { userId: string; connectionId: string; found: readonly Found[]; timeZone: string; now: Date }): Promise<void> {
-  if (o.found.length === 0) return;
+async function save(tx: DbExecutor, o: { userId: string; timeZone: string; now: Date }, kind: 'mail' | 'calendar', items: readonly Fresh[]): Promise<void> {
+  if (items.length === 0) return;
   // 한 사용자의 연결 여럿이 함께 돌아도 상한을 넘지 않게 사용자 행을 잠근다.
   await tx.select({ id: users.id }).from(users).where(eq(users.id, o.userId)).for('update');
   const proactive = await proactiveOf(tx, o.userId);
-  if (isOff(proactive, 'mail')) return;
+  if (isOff(proactive, kind)) return;
   let left = DAILY_SUGGESTIONS - (await saidToday(tx, o.userId, dayStart(o.now, o.timeZone)));
-  for (const f of o.found) {
-    if (muted(proactive.mutes, { from: f.mail.from, titles: [f.mail.subject, ...(f.kind === 'event' ? [f.event.title] : f.kind === 'errand' ? [f.name] : [])] })) continue;
-    const targets = targetsOf(o.connectionId, f);
+  for (const item of items) {
+    if (muted(proactive.mutes, item.muted)) continue;
     const [seen] = await tx
       .select({ hash: suggestionSeen.targetHash })
       .from(suggestionSeen)
-      .where(and(eq(suggestionSeen.userId, o.userId), sql`${suggestionSeen.targetHash} IN ${targets}`))
+      .where(and(eq(suggestionSeen.userId, o.userId), sql`${suggestionSeen.targetHash} IN ${item.targets}`))
       .limit(1);
     if (seen) continue;
-    await tx.insert(suggestionSeen).values(targets.map((targetHash) => ({ userId: o.userId, targetHash, createdAt: o.now }))).onConflictDoNothing();
+    await tx.insert(suggestionSeen).values(item.targets.map((targetHash) => ({ userId: o.userId, targetHash, createdAt: o.now }))).onConflictDoNothing();
     const held = left <= 0;
-    const payload: SuggestionPayload = { ...payloadOf(o.connectionId, f), ...(held ? { held: true as const } : {}) };
+    const payload: SuggestionPayload = { ...item.payload, ...(held ? { held: true as const } : {}) };
     await tx.insert(pendingActions).values({ userId: o.userId, kind: 'suggestion', payload, createdAt: o.now, expiresAt: new Date(o.now.getTime() + (held ? HELD_TTL_MS : SUGGESTION_TTL_MS)) });
     left -= 1;
   }
 }
+
+export const saveSuggestions = (tx: DbExecutor, o: { userId: string; connectionId: string; found: readonly Found[]; timeZone: string; now: Date }): Promise<void> =>
+  save(
+    tx,
+    o,
+    'mail',
+    o.found.map((f) => ({
+      targets: targetsOf(o.connectionId, f),
+      muted: { from: f.mail.from, titles: [f.mail.subject, ...(f.kind === 'event' ? [f.event.title] : f.kind === 'errand' ? [f.name] : [])] },
+      payload: payloadOf(o.connectionId, f),
+    })),
+  );
+
+export interface Clash {
+  events: [ClashEvent, ClashEvent];
+  /** 이 확인에서 새로 생기거나 바뀐 일정의 id. 닫힌 뒤 같은 일정은 다시 제안하지 않는다. */
+  changed: string[];
+}
+
+export const saveClashes = (tx: DbExecutor, o: { userId: string; connectionId: string; clashes: readonly Clash[]; timeZone: string; now: Date }): Promise<void> =>
+  save(
+    tx,
+    o,
+    'calendar',
+    o.clashes.map((c) => ({
+      targets: c.changed.map((id) => hash(`clash:${o.connectionId}:${id}`)),
+      muted: { titles: c.events.map((e) => e.title) },
+      payload: { type: 'clash', connectionId: o.connectionId, events: c.events },
+    })),
+  );
 
 const bubble = (deps: FeatureDeps, userId: string, id: string, text: string) =>
   postMessage(deps.db, deps.redis, { userId, role: 'pickle', kind: 'text', body: { text, external: true, record: RECORD }, clientId: `suggestion:${id}` });
@@ -154,9 +202,16 @@ async function post(deps: FeatureDeps, userId: string, id: string, payload: Sugg
     await buttons(deps, userId, id, DELEGATE_LABEL, true);
     return true;
   }
-  const event = payload.event!;
   const [u] = await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId));
   const timeZone = u?.timezone ?? DEFAULT_TIME_ZONE;
+  if (payload.type === 'clash') {
+    // 겹치기 시작하는 때의 날짜.
+    const from = wallTime(new Date(Math.max(...payload.events!.map((e) => Date.parse(e.start)))), timeZone);
+    await bubble(deps, userId, id, clashAskText(from.getUTCMonth() + 1, from.getUTCDate()));
+    await buttons(deps, userId, id, CLASH_LABEL, true);
+    return true;
+  }
+  const event = payload.event!;
   const calendar = await calendarConnection(deps, userId);
   if (calendar && (await alreadyThere(deps, userId, calendar, event, timeZone, null))) {
     if (!payload.reply) {
@@ -283,5 +338,24 @@ export async function closeReplied(deps: FeatureDeps, o: { userId: string; conne
     }
   } catch (e) {
     logFailure('proactive_reply_check_failed', { connectionId: o.connectionId }, e);
+  }
+}
+
+/** 옮기거나 지워 더는 겹치지 않는 일정의 제안을 닫는다. [changed] 는 이 확인에서 바뀐 일정이다. */
+export async function closeResolved(deps: FeatureDeps, o: { userId: string; connectionId: string; changed: ReadonlyArray<{ id: string; start: Date | null; end: Date | null; cancelled: boolean; declined: boolean }> }): Promise<void> {
+  if (o.changed.length === 0) return;
+  const open = await deps.db
+    .select({ id: pendingActions.id, payload: pendingActions.payload })
+    .from(pendingActions)
+    .where(and(eq(pendingActions.userId, o.userId), eq(pendingActions.kind, 'suggestion'), eq(pendingActions.state, 'open'), sql`${pendingActions.payload}->>'type' = 'clash' AND ${pendingActions.payload}->>'connectionId' = ${o.connectionId}`));
+  const now = new Map(o.changed.map((e) => [e.id, e]));
+  for (const a of open) {
+    const [x, y] = (a.payload as SuggestionPayload).events!.map((e) => {
+      const got = now.get(e.id);
+      if (!got) return { start: Date.parse(e.start), end: Date.parse(e.end) };
+      return got.cancelled || got.declined || !got.start || !got.end ? null : { start: got.start.getTime(), end: got.end.getTime() };
+    });
+    if (x && y && x.start < y.end && y.start < x.end) continue;
+    await moveSuggestion(deps, o.userId, a.id, ['open'], 'dismissed', '이제 겹치지 않아요');
   }
 }

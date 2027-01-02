@@ -35,7 +35,7 @@
 | 종류 | 끄기 갈래 | 만드는 곳 | 모델 |
 |---|---|---|---|
 | 일정 등록·답장 초안·맡길 일 제안 | `mail` | 새 메일 | 읽는 모델 |
-| 일정 살피기 제안 | `calendar` | 새 일정·바뀐 일정 | 겹침은 코드, 날짜 어긋남은 읽는 모델 |
+| 일정 살피기 제안 | `calendar` | 새 일정·바뀐 일정 | 겹침은 코드 |
 | 마감 알림 | `deadline` | 새 메일·새 일정·첫 읽기 | 읽는 모델 |
 | 다시 꺼내기 | `followup` | 대화·통화·작업 | 일하는 모델 |
 | 답장 확인 | `reply_check` | 보낸 메일, 메일을 찾아 답한 차례 | 일하는·읽는 모델 |
@@ -339,7 +339,7 @@ flowchart LR
 
 값 없이 띄운 `start.sh` 서버에서 전체 흐름이 돈다.
 
-- 연습용 모델(`devLlm`)에 갈래를 더한다: 제안 판정, 마감 날짜, 일정 어긋남, 답장 초안, `follow_up`·`answer_suggestion`·`set_proactive` 호출, `expectReplyBy`.
+- 연습용 모델(`devLlm`)에 갈래를 더한다: 제안 판정, 마감 날짜, 답장 초안, `follow_up`·`answer_suggestion`·`set_proactive` 호출, `expectReplyBy`.
 - 메일·일정은 가짜 Google(`POST /__dev/mail`·`/__dev/calendar`)과 가짜 네이버 메일, 날씨는 스텁, 푸시는 `PUSH_OVER_SOCKET`.
 - 스텁 compose 확인(`scripts/ci`)이 약속 메일 → 말풍선 → 알림을 본다.
 

@@ -10,7 +10,7 @@ import { moveSuggestion, type SuggestionPayload } from './suggestions.js';
 const ERRAND_NAMES = { refund: '환불', booking: '예약', cancel: '해지', claim: '보상 청구', other: '기타' } as const;
 
 /** 말로 답할 것이 있는 제안. 답장이 없는 일정 제안은 일정 카드의 단추만 있다. */
-const answerable = (p: SuggestionPayload): boolean => p.type === 'reply' || p.type === 'errand' || (p.type === 'event' && p.reply === true);
+const answerable = (p: SuggestionPayload): boolean => p.type === 'reply' || p.type === 'errand' || p.type === 'clash' || (p.type === 'event' && p.reply === true);
 
 const openOf = async (deps: FeatureDeps, userId: string) =>
   (
@@ -21,7 +21,7 @@ const openOf = async (deps: FeatureDeps, userId: string) =>
       .orderBy(asc(pendingActions.createdAt))
   ).filter((a) => answerable(a.payload as SuggestionPayload));
 
-const kindOf = (p: SuggestionPayload): string => (p.type === 'errand' ? `맡길 일(${ERRAND_NAMES[p.errand ?? 'other']} 알아보기)` : '답장 초안');
+const kindOf = (p: SuggestionPayload): string => (p.type === 'clash' ? '겹친 일정 옮기기' : p.type === 'errand' ? `맡길 일(${ERRAND_NAMES[p.errand ?? 'other']} 알아보기)` : '답장 초안');
 
 async function answer(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall): Promise<{ ok: boolean; text: string }> {
   const input = call.input as { id?: unknown; accept?: unknown };
@@ -37,7 +37,9 @@ async function answer(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall):
   await acceptSuggestion(deps, { userId: ctx.userId, actionId: action.id, messageId: ctx.messageId });
   const [after] = await deps.db.select({ state: pendingActions.state }).from(pendingActions).where(eq(pendingActions.id, action.id));
   if (after?.state !== 'done') return { ok: true, text: '하지 못했다. 사용자에게 알릴 것은 이미 말풍선이나 카드로 나갔다.' };
-  return { ok: true, text: (action.payload as SuggestionPayload).type === 'errand' ? '일을 맡았고 작업 카드가 떴다.' : '답장 초안 카드를 올렸다. 아직 보내지 않았다.' };
+  const { type } = action.payload as SuggestionPayload;
+  if (type === 'clash') return { ok: true, text: '어느 일정을 언제로 옮길지 묻는 말풍선이 나갔다. 아직 옮기지 않았다.' };
+  return { ok: true, text: type === 'errand' ? '일을 맡았고 작업 카드가 떴다.' : '답장 초안 카드를 올렸다. 아직 보내지 않았다.' };
 }
 
 export async function suggestionTools(deps: FeatureDeps, ctx: ChatToolContext): Promise<ChatTools | null> {

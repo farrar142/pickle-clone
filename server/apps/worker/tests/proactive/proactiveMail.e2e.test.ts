@@ -381,3 +381,51 @@ describe('먼저 말하기: 마감 알림', { timeout: 30_000 }, () => {
     expect(await createDeadlines(deps, owner, [{ key: 'b', date, subject: '서류 제출' }])).toEqual([]);
   });
 });
+
+describe('먼저 말하기: 일정 살피기', { timeout: 30_000 }, () => {
+  beforeAll(async () => {
+    await e.t.db.delete(automationUsage).where(eq(automationUsage.userId, userId));
+    await e.t.db.delete(pendingActions).where(eq(pendingActions.userId, userId));
+    await e.t.db.delete(suggestionSeen).where(eq(suggestionSeen.userId, userId));
+    await e.t.db.update(users).set({ proactiveOff: {}, proactiveMutes: [] }).where(eq(users.id, userId));
+    clock = new Date();
+    await check();
+  });
+
+  // 30일 뒤 서울의 날짜와 시각.
+  const at = (time: string) => `${new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10)}T${time}:00+09:00`;
+  const put = (id: string, summary: string, from: string, to: string) =>
+    fetch(`${google.url}/__dev/calendar`, { method: 'POST', body: JSON.stringify({ account, id, summary, start: { dateTime: at(from) }, end: { dateTime: at(to) } }) });
+  const clashes = async () => (await suggestions()).filter((a) => (a.payload as SuggestionPayload).type === 'clash');
+
+  it('겹치는 새 일정 → 제안, 「옮겨 줘」 → 어느 것을 언제로 옮길지 묻는다', async () => {
+    await put('dentist', '치과', '15:00', '16:00');
+    await check();
+    expect(await clashes()).toEqual([]);
+    await put('meet', '거래처 미팅', '15:30', '16:30');
+    await check();
+    await check();
+    const [suggestion] = await clashes();
+    expect(await clashes()).toHaveLength(1);
+    const [, month, day] = at('15:00').slice(0, 10).split('-').map(Number);
+    expect(await bubbles()).toContainEqual(expect.objectContaining({ text: `${month}월 ${day}일 일정 둘이 겹쳐요. 하나를 옮길까요?`, external: true }));
+    await moveSuggestion(deps, userId, suggestion!.id, ['open'], 'approved', null);
+    await runConnectJob(features, { kind: 'suggestion', userId, actionId: suggestion!.id });
+    expect(await bubbles()).toContainEqual(expect.objectContaining({ text: '「거래처 미팅」(15:30)·「치과」(15:00) 가운데 어느 일정을 언제로 옮길까요?', external: true }));
+    expect((await clashes())[0]!.state).toBe('done');
+  });
+
+  it('옮겨서 겹치지 않으면 제안을 닫고, 같은 일정은 다시 말하지 않는다', async () => {
+    await put('lunch', '점심', '12:00', '13:00');
+    await put('call', '전화', '12:30', '13:30');
+    await check();
+    const open = (await clashes()).filter((a) => a.state === 'open');
+    expect(open).toHaveLength(1);
+    await put('call', '전화', '17:00', '18:00');
+    await check();
+    expect((await clashes()).filter((a) => a.state === 'open')).toEqual([]);
+    await put('call', '전화', '12:30', '13:30');
+    await check();
+    expect((await clashes()).filter((a) => a.state === 'open')).toEqual([]);
+  });
+});

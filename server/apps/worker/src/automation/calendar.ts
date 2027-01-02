@@ -13,8 +13,9 @@ import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { notifySchedule } from '@pickle/core/schedule/runs.js';
 import type { AutomationRow, ConnectionRow, ConnectionWatcher, Signal } from '@pickle/core/base/automationContract.js';
 import { createDeadlines, type Deadline } from '../proactive/deadline.js';
+import { findClashes } from '../proactive/clash.js';
 import { judgeEvents } from '../proactive/judge.js';
-import { postSuggestions } from '../proactive/suggestions.js';
+import { closeResolved, postSuggestions, saveClashes } from '../proactive/suggestions.js';
 import { droppedSince, saveWatchCursor, watchCursor } from './cursor.js';
 import { readFailed } from './failure.js';
 import { watchSecret } from './secrets.js';
@@ -281,6 +282,10 @@ export const calendarWatcher: ConnectionWatcher = {
         if (got.told.length > 0) (next.told ??= {})[a.id] = got.told;
         results.push({ automationId: a.id, signals: got.signals, waiting: null, ...(got.nextCheckAt ? { nextCheckAt: got.nextCheckAt } : {}) });
       }
+      // 자동화의 신호가 된 일정은 자동화의 알림만 낸다(명세 22 §4).
+      const alerted = results.flatMap((r) => r.signals.map((s) => s.dedupeKey));
+      const unsaid = events.filter((e) => !alerted.some((k) => k.startsWith(`calendar:${connection.id}:${e.seriesId ?? e.id}:`)));
+      const clashes = watching ? await findClashes(deps, { userId: connection.userId, since: connection.proactiveSince!, watch, events: unsaid }) : [];
       const commit = async (tx: Parameters<typeof saveWatchCursor>[0]) => {
         const dropped = await droppedSince(tx, automations);
         const value: CalendarState = { ...next, told: { ...next.told } };
@@ -291,11 +296,15 @@ export const calendarWatcher: ConnectionWatcher = {
         }
         if (dropped.some(({ before: a, on }) => on && a.baselineAt && triggerOfCalendar(a).when === 'changed')) Object.assign(value, { token: state.token, checkedAt: state.checkedAt, seen: state.seen });
         await save(value)(tx);
+        await saveClashes(tx, { userId: connection.userId, connectionId: connection.id, clashes, timeZone, now });
         // 미리 알림은 시작이 지나면 못 보내므로 다음 간격을 기다리지 않는다.
         const again = dropped.filter((d) => d.on).map((d) => d.before.id);
         if (again.length > 0) await tx.update(automationRows).set({ nextCheckAt: now }).where(inArray(automationRows.id, again));
       };
-      const after = async () => postSuggestions(deps, connection.userId, { deadlines: await createDeadlines(deps, connection.userId, proactive.deadlines) });
+      const after = async () => {
+        await closeResolved(deps, { userId: connection.userId, connectionId: connection.id, changed: updated });
+        await postSuggestions(deps, connection.userId, { deadlines: await createDeadlines(deps, connection.userId, proactive.deadlines) });
+      };
       return { automations: results, commit, after };
     } catch (e) {
       return readFailed(e, { connectionId: connection.id, automations, now, refused: state.refused ?? 0, saveRefused: (refused) => save({ ...state, refused }) });

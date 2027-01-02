@@ -120,3 +120,35 @@ export async function proactiveAnswers(c, { origin, signal, account }) {
   await c.next(from, (f) => f.type === 'message.created' && f.payload.message.role === 'user' && f.payload.message.body.fromSuggestion === true && f.payload.message.body.text === '환불 알아보기 맡길게', '「맡길게」의 내 메시지');
   await asks(from, '맡은 일의 허락 카드');
 }
+
+/**
+ * 겹치는 새 일정 → 제안, 「옮겨 줘」 → 어느 것을 언제로 옮길지 묻고, 답하면 일정 바꾸기 카드가 뜬다.
+ * [origin] 의 연결(캘린더 포함)이 켜지고 첫 확인이 끝난 뒤에 부른다.
+ */
+export async function proactiveClash(c, { origin, signal, account }) {
+  await c.call('GET', '/v1/me', undefined, { 'x-time-zone': 'Asia/Seoul' });
+  await c.call('POST', '/__dev/proactive/forget');
+  const day = new Date(Date.now() + 33 * 3_600_000).toISOString().slice(0, 10);
+  const id = Date.now().toString(36);
+  const put = async (key, summary, from, to) => {
+    const at = (time) => ({ dateTime: `${day}T${time}:00+09:00` });
+    const res = await fetch(`${origin}/__dev/calendar`, { method: 'POST', signal, body: JSON.stringify({ account, id: `${key}-${id}`, summary, start: at(from), end: at(to) }) });
+    check(res.ok, `가짜 Google /__dev/calendar: ${res.status}`);
+  };
+  await put('dentist', '치과', '15:00', '16:00');
+  const from = c.frames.length;
+  const offer = () => c.frames.slice(from).find((f) => f.type === 'card.created' && f.payload.bundleRef.startsWith('suggestion-card@') && f.payload.state.approveLabel === '옮겨 줘');
+  // 일정의 첫 확인은 지금 위치만 잡는다. 제안이 올 때까지 일정을 다시 고치고 확인을 당긴다.
+  await until(async () => {
+    await put('meet', '거래처 미팅', '15:30', '16:30');
+    await pullCheck(c);
+    return !!offer();
+  }, signal);
+  const card = offer().payload.state;
+  let at = c.frames.length;
+  await c.call('POST', `/v1/actions/${card.actionId}/approve`, { version: card.version });
+  await c.next(at, (f) => f.type === 'message.created' && f.payload.message.role === 'pickle' && f.payload.message.body.text?.includes('언제로 옮길까요') && f.payload, '옮길 때를 묻는 말풍선');
+  at = c.frames.length;
+  c.say('거래처 미팅 일정 내일 오후 5시로 옮겨 줘');
+  await c.next(at, (f) => f.type === 'card.created' && /^calendar-/.test(f.payload.bundleRef) && (f.payload.state.rows ?? []).some((r) => r.value.includes('17:00')) && f.payload, '일정 바꾸기 카드');
+}

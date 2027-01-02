@@ -111,7 +111,7 @@ export async function applyProactive(deps: FeatureDeps, userId: string, c: Chang
     const ids = open
       .filter(({ payload }) => {
         const s = payload as SuggestionPayload;
-        return c.kinds.includes(suggestionKind(s)) || muted(mute, { from: s.from, titles: [s.subject ?? '', s.event?.title ?? '', s.name ?? ''] });
+        return c.kinds.includes(suggestionKind(s)) || muted(mute, { from: s.from, titles: [s.subject ?? '', s.event?.title ?? '', s.name ?? '', ...(s.events ?? []).map((e) => e.title)] });
       })
       .map((r) => r.id);
     const envs = await retract(tx, userId, ids);

@@ -3,7 +3,7 @@
 //   node scripts/ci/start_briefing.mjs <api 주소> <로그인 응답 JSON>
 import { createClient } from '../staging/client.mjs';
 import { freshBriefing, disconnect } from '../staging/connect.mjs';
-import { proactiveAnswers, proactiveMail } from '../staging/proactiveMail.mjs';
+import { proactiveAnswers, proactiveClash, proactiveMail } from '../staging/proactiveMail.mjs';
 
 const [api, session] = process.argv.slice(2);
 // 전체 한도. 그 안에서는 사건을 기다린다.
@@ -30,6 +30,7 @@ console.log('아침 브리핑: 메일 요약');
 await c.call('DELETE', `/v1/schedules/${id}`);
 await proactiveMail(c, { origin, signal, account: 'ci@example.com' });
 await proactiveAnswers(c, { origin, signal, account: 'ci@example.com' });
+await proactiveClash(c, { origin, signal, account: 'ci@example.com' });
 console.log('먼저 말하기: 약속 메일의 제안·알림, 밤에 온 것은 모아서');
 await disconnect(c);
 await c.vault.off();
