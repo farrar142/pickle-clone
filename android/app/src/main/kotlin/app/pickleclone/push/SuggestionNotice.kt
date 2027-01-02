@@ -10,5 +10,5 @@ private const val SUGGESTION_ID = 18
 internal fun suggestionNotice(context: Context, data: Map<String, String>): Notice? {
     if (data["type"] != "suggestion") return null
     val title = data["title"]?.takeIf { it.isNotBlank() } ?: return null
-    return Notice("suggestion", SUGGESTION_ID, "suggestion", R.string.suggestion_channel, title, replies = true)
+    return Notice("suggestion", SUGGESTION_ID, PushNotifier.PEER_CHANNEL_ID, R.string.push_peer_channel, title, replies = true, urgent = true)
 }

@@ -79,7 +79,7 @@ class BriefingTest {
         assertTrue(PushNotifier(context).handle(mapOf("type" to "suggestion", "title" to "확인해 볼 것이 있어요")))
         val shown = shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications.single()
         assertEquals("확인해 볼 것이 있어요", shown.extras.getString(Notification.EXTRA_TITLE))
-        assertEquals("suggestion", shown.channelId)
+        assertEquals(PushNotifier.PEER_CHANNEL_ID, shown.channelId)
         assertEquals(PushNotifier.ACTION_OPEN_CHAT, shadowOf(shown.contentIntent).savedIntent.action)
     }
 }
