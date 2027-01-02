@@ -18,4 +18,7 @@
     <string name="mcp_user_tool_read">讀取（依伺服器說明）</string>
     <string name="mcp_user_tool_list">查看 %1$d 個工具</string>
     <string name="mcp_user_tool_list_close">收合工具</string>
+    <string name="mcp_saved_connect">使用已儲存的機密資訊連接</string>
+    <string name="mcp_saved_none">沒有可用於此伺服器的機密資訊。請在「其他機密資訊」中新增網站</string>
+    <string name="mcp_secret_site">此機密資訊無法用於這個伺服器。請在「其他機密資訊」中新增網站</string>
 </resources>

@@ -18,4 +18,7 @@
     <string name="mcp_user_tool_read">Read (per the server)</string>
     <string name="mcp_user_tool_list">Show tools (%1$d)</string>
     <string name="mcp_user_tool_list_close">Hide tools</string>
+    <string name="mcp_saved_connect">Connect with a saved secret</string>
+    <string name="mcp_saved_none">No saved secret can be used with this server. Add its site under “Other saved secrets”</string>
+    <string name="mcp_secret_site">This secret can’t be used with this server. Add the site under “Other saved secrets”</string>
 </resources>

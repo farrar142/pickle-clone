@@ -260,6 +260,8 @@ export interface McpAddCardState {
   serverId: string | null;
   /** 이미 연결돼 정상인 주소다. 화면의 단추는 「다시 연결」이다. */
   connected?: boolean;
+  /** 키를 넣는 칸과 저장한 비밀 정보 고르기를 연 채로 보인다(명세 23 §5). */
+  key?: boolean;
   /** 고른 채로 보일 저장한 비밀 정보(명세 23 §5). */
   secretId?: string;
   /** 찾은 주소의 출처: 레지스트리 또는 페이지 호스트(명세 23 §3). */

@@ -37,7 +37,7 @@ import app.pickleclone.vault.Vault
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
-/** `mcp-add-card@1` 의 상태. [secretId]·[source]·[taskId] 는 있을 때만 온다. */
+/** `mcp-add-card@1` 의 상태. [secretId]·[source]·[taskId] 는 있을 때만 온다. [key] 면 키 칸을 열고 보인다. */
 internal data class McpAddFields(
     val actionId: String,
     val version: Int,
@@ -46,6 +46,7 @@ internal data class McpAddFields(
     val url: String,
     val statusText: String?,
     val connected: Boolean,
+    val key: Boolean,
     val serverId: String?,
     val secretId: String?,
     val source: String?,
@@ -63,6 +64,7 @@ internal data class McpAddFields(
                 url = text("url").orEmpty(),
                 statusText = text("statusText"),
                 connected = (fields["connected"] as? Value.Bool)?.v == true,
+                key = (fields["key"] as? Value.Bool)?.v == true,
                 serverId = text("serverId"),
                 secretId = text("secretId"),
                 source = text("source"),
@@ -98,9 +100,11 @@ internal fun McpAddCard(card: ProactiveCard, vault: Vault) {
                         vault,
                         name,
                         if (fields.connected) Res.string.mcp_reconnect else Res.string.mcp_connect,
-                        start = { access, challenge, token -> server.api.addUserMcp(access, actionId, challenge, token) },
+                        start = { access, challenge, token, secretId -> server.api.addUserMcp(access, actionId, challenge, token, secretId) },
                         onConnected = {},
                         armed = card.armed,
+                        keyFirst = fields.key,
+                        saved = McpSaved(fields.url, fields.secretId),
                     ) { enabled ->
                         PickleButton(
                             stringResource(Res.string.cancel),

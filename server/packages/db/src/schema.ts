@@ -1033,6 +1033,8 @@ export const mcpConnections = pgTable(
     tools: jsonb('tools'),
     /** 피클끼리 대화에서 말해도 되는지(명세 21 §16.10). */
     peerShare: text('peer_share').$type<'never' | 'by_level'>().notNull().default('never'),
+    /** 저장한 비밀 정보로 연결했으면 그 항목(명세 23 §5). 연결을 저장할 때마다 새로 쓴다. */
+    sourceItemId: uuid('source_item_id').references(() => vaultItems.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
   },
   (t) => [

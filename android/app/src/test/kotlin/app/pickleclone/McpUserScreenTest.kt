@@ -2,7 +2,13 @@ package app.pickleclone
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -23,6 +29,7 @@ import app.pickleclone.ui.proactive.McpSection
 import app.pickleclone.ui.proactive.ProactiveCard
 import app.pickleclone.ui.proactive.ProactiveUi
 import app.pickleclone.ui.proactive.proactiveCardFor
+import app.pickleclone.vault.VaultResult
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.buildJsonObject
@@ -30,6 +37,7 @@ import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -127,6 +135,72 @@ class McpUserScreenTest {
         rule.onNodeWithContentDescription("서비스 이름이나 MCP 서버 주소").performTextInput("Linear")
         rule.onNodeWithText("Linear 연결 추가").performScrollTo().performClick()
         assertEquals("Linear 연결하고 싶어", said)
+    }
+
+    /** 키 칸이 열린 카드. [secretId] 는 말로 고른 비밀 정보다. */
+    private fun keyCard(secretId: String? = null) {
+        val bundle = parseBundle(java.io.File(System.getProperty("pickle.fixtures"), "bundles/mcp-add-card.bundle.json").readText())!!
+        val state = buildJsonObject {
+            put("actionId", "a1"); put("version", 0); put("name", "회사 위키"); put("url", "https://wiki.example.test/mcp"); put("host", "wiki.example.test")
+            put("serverId", "u-abcd1234"); put("status", "open"); put("statusText", null as String?); put("key", true)
+            secretId?.let { put("secretId", it) }
+        }.toValue()
+        rule.setContent {
+            PickleTheme {
+                CompositionLocalProvider(LocalProactive provides ProactiveUi(server = proactive)) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        proactiveCardFor("mcp-add-card")!!(ProactiveCard(bundle, state, "2026-01-01T00:00:00.000Z", vault) { true })
+                    }
+                }
+            }
+        }
+    }
+
+    /** 지금 키로 저장한 비밀 정보들. 이름과 적어 둔 사이트. */
+    private fun savedSecrets(vararg secrets: Pair<String, String>) {
+        val keyId = runBlocking { (vault.status() as VaultResult.Ok).value.overview.key!!.keyId }
+        node.items = secrets.withIndex().joinToString(",", "[", "]") { (i, it) ->
+            val sites = if (it.second.isEmpty()) "[]" else """["${it.second}"]"""
+            """{"id":"s${i + 1}","keyId":"$keyId","kind":"secret","label":"${it.first}","sites":$sites,"record":{"v":1,"id":"r${i + 1}","user_id":"u","key_id":"$keyId","custody":"user","kind":"vault_secret","provider":"","nonce":"","ct":""}}"""
+        }
+    }
+
+    private fun sent(path: String) = server.requests.last { it.path == path }.body.readUtf8()
+
+    @Test
+    fun 키_칸이_열린_카드는_말로_고른_비밀_정보로_바로_연결하고_확인_중에도_다시_누를_수_있다() {
+        runBlocking { assertNull(vault.createKey()) }
+        savedSecrets("위키 키" to "example.test", "다른 곳 키" to "other.example.test", "어디서나 키" to "")
+        server.on("POST", "/v1/mcp/user-servers", """{"kind":"pending","serverId":"u-abcd1234"}""")
+        keyCard(secretId = "s1")
+        await("저장한 비밀 정보로 연결")
+        rule.onNodeWithText("위키 키").assertIsSelected()
+        rule.onNodeWithText("어디서나 키").assertExists()
+        rule.onNodeWithText("다른 곳 키").assertDoesNotExist()
+        assertEquals(0, server.count("/v1/mcp/user-servers"))
+
+        rule.onNodeWithText("연결").performScrollTo().performClick()
+        rule.waitUntil(5_000) { server.count("/v1/mcp/user-servers") == 1 }
+        val body = sent("/v1/mcp/user-servers")
+        assertTrue(body, "\"secretId\":\"s1\"" in body && "token" !in body)
+        // 결과는 카드에 온다. 실패해 카드가 열린 채면 그대로 다시 누른다.
+        rule.waitUntil(5_000) { runCatching { rule.onNodeWithText("연결").assertIsEnabled() }.isSuccess }
+        rule.onNodeWithText("위키 키").assertIsSelected()
+    }
+
+    @Test
+    fun 카드에_넣은_키를_보내고_맞는_비밀_정보가_없으면_사이트를_더하라고_알린다() {
+        runBlocking { assertNull(vault.createKey()) }
+        savedSecrets("다른 곳 키" to "other.example.test")
+        server.on("POST", "/v1/mcp/user-servers", """{"kind":"connected","serverId":"u-abcd1234"}""")
+        keyCard()
+        await("이 서버에 쓸 수 있는 비밀 정보가 없어요. 「추가 비밀 정보」에서 사이트를 더해 주세요")
+        rule.onNodeWithText("연결").assertIsNotEnabled()
+        rule.onNodeWithContentDescription("액세스 토큰").performTextInput("fake-typed-key")
+        rule.onNodeWithText("연결").performScrollTo().performClick()
+        rule.waitUntil(5_000) { server.count("/v1/mcp/user-servers") == 1 }
+        val body = sent("/v1/mcp/user-servers")
+        assertTrue(body, "\"token\":\"fake-typed-key\"" in body && "secretId" !in body)
     }
 
     @Test

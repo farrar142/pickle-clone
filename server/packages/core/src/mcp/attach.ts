@@ -4,6 +4,7 @@ import { mcpClients, mcpConnections, mcpDeviceFlows, pendingActions, type Db } f
 import { publishEnvelope, type Envelope } from '@pickle/events';
 import type { Redis } from 'ioredis';
 import { VaultError, type SecretVault, type VaultRecord } from '@pickle/vault';
+import type { FeatureDeps } from '../base/feature.js';
 import { closeMcpCardsTx, patchMcpCardTx, type McpAddPayload } from './addCard.js';
 import type { McpFetch, McpTool } from './client.js';
 import { announceMcp, enqueueDevicePoll, mcpChanged, type DeviceFlowOAuth } from './devicePoll.js';
@@ -34,14 +35,16 @@ export interface McpAttachWho {
   actionId?: string;
   /** 채팅에서 시작했다. 카드를 눌렀거나 카드를 닫은 연결도 그렇게 본다. */
   chat?: boolean;
+  /** 저장한 비밀 정보로 연결한다(명세 23 §5). 그 항목의 id 다. */
+  sourceItemId?: string;
 }
 export type McpAttachTarget = McpAttachWho & { row: McpUserServerRow };
 
-/** `access_off`: 접근이 꺼져 토큰을 봉하지 못했다. `gone`: 그 사이 서버를 지웠다. */
-export type McpAttachFailure = McpUserErrorCode | 'access_off' | 'gone';
+/** `access_off`: 접근이 꺼져 토큰을 봉하지 못했다. `gone`: 그 사이 서버를 지웠다. `secret_gone`: 그 사이 고른 비밀 정보를 지웠다. */
+export type McpAttachFailure = McpUserErrorCode | 'access_off' | 'gone' | 'secret_gone';
 
 export class McpAttachError extends Error {
-  constructor(readonly code: 'access_off' | 'gone') {
+  constructor(readonly code: 'access_off' | 'gone' | 'secret_gone') {
     super(code);
     this.name = 'McpAttachError';
   }
@@ -61,6 +64,19 @@ export async function attemptMcp<T>(db: Db, userId: string, serverId: string, ru
     throw e;
   }
 }
+
+/** worker(채팅·작업)가 쓰는 [McpAttachDeps]. [fetch] 는 사용자가 더한 서버의 것이다. */
+export const featureAttachDeps = (deps: FeatureDeps, settings: McpSettings, fetch: McpFetch): McpAttachDeps => ({
+  db: deps.db,
+  redis: deps.redis,
+  now: deps.now,
+  vault: deps.vault!,
+  queue: deps.queues.connect,
+  settings,
+  fetch,
+  redirectUri: `${settings.env.PUBLIC_BASE_URL || 'https://self.invalid'}/v1/mcp/callback`,
+  warn: (server, step, e) => console.warn('[worker] MCP 연결 실패', { server: server.id, step, error: (e as Error).name }),
+});
 
 /** 옛 토큰 기록을 버리는 일을 줄에 세운다. */
 export async function releaseMcp(queue: McpAttachDeps['queue'], o: { userId: string; serverId: string; record: VaultRecord; revoke: boolean; server?: { url: string; name: string } }): Promise<void> {
@@ -82,14 +98,14 @@ export async function detachMcp(d: Pick<McpAttachDeps, 'db' | 'redis' | 'queue'>
 async function keep(d: McpAttachDeps, t: McpAttachWho, server: McpServerConfig, secret: McpSecret, tools: McpTool[]): Promise<void> {
   let saved;
   try {
-    saved = await saveUserConnection(d.db, d.vault, { userId: t.userId, keyId: t.keyId, server, secret, tools });
+    saved = await saveUserConnection(d.db, d.vault, { userId: t.userId, keyId: t.keyId, server, secret, tools, ...(t.sourceItemId ? { sourceItemId: t.sourceItemId } : {}) });
   } catch (e) {
     if (e instanceof VaultError && e.code === 'delegation_absent') throw new McpAttachError('access_off');
     throw e;
   }
   if ('dropped' in saved) {
     await releaseMcp(d.queue, { userId: t.userId, serverId: server.id, record: saved.dropped, revoke: false });
-    throw new McpAttachError('gone');
+    throw new McpAttachError(saved.sourceGone ? 'secret_gone' : 'gone');
   }
   if (saved.replaced) await releaseMcp(d.queue, { userId: t.userId, serverId: server.id, record: saved.replaced, revoke: false });
 }

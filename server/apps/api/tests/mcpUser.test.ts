@@ -2,17 +2,19 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { cards, messages, mcpClients, mcpConnections, mcpDeviceFlows, mcpFlows, mcpUserServers, pendingActions, vaultKeys } from '@pickle/db';
+import { cards, messages, mcpClients, mcpConnections, mcpDeviceFlows, mcpFlows, mcpUserServers, pendingActions, vaultItems, vaultKeys } from '@pickle/db';
 import type { ChatToolContext, FeatureDeps } from '@pickle/core/base/feature.js';
 import { historyOf } from '@pickle/core/chat/turn.js';
 import { newUserServerId, spokenAddress, userServerName } from '@pickle/core/mcp/userServers.js';
 import { explanationsOf } from '@pickle/core/mcp/say.js';
+import { secretFits } from '@pickle/core/mcp/secretSource.js';
 import { loadMcpSettings } from '@pickle/core/mcp/servers.js';
-import { ADD_MCP_SERVER, CHECK_MCP, REMOVE_MCP, createMcpFeature } from '@pickle/core/mcp/tools.js';
+import { ADD_MCP_SERVER, CHECK_MCP, REMOVE_MCP, USE_SAVED_KEY, createMcpFeature } from '@pickle/core/mcp/tools.js';
 import { loadConnectSettings, type McpServerView, type McpUserConnectResponse } from '@pickle/protocol';
 import { postMessage } from '@pickle/events';
 import type { ConnectJob } from '@pickle/queues';
-import { FakeLoginStateStore, FakeSecretVault, FakeUseLogReader } from '@pickle/vault/testing';
+import { itemBindBytes, keyProofBytes } from '@pickle/vault';
+import { deviceKeys, fakeRecord, FakeLoginStateStore, FakeSecretVault, FakeUseLogReader, signed, type DeviceKeys } from '@pickle/vault/testing';
 import { startDevMcp, type DevMcp } from '../src/dev/devMcp.js';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 
@@ -554,5 +556,241 @@ describe('말한 주소를 바로 확인한다', () => {
     const names = Object.keys(chat.tools);
     expect(names.some((n) => n.endsWith('__search_notes'))).toBe(true);
     expect(names.some((n) => n.endsWith('__add_note'))).toBe(false);
+  });
+});
+
+const sign = (d: DeviceKeys, bytes: Uint8Array) => signed(d, '', bytes).sig;
+
+/** 앱이 하듯 암호화 키를 올린다. */
+async function newKey(s: Session) {
+  const d = deviceKeys(randomBytes(32));
+  const { challenge } = (await call(s, 'POST', '/v1/vault/key/challenge', {})).json<{ challenge: string }>();
+  const keys = { signPk: d.signPk.toString('base64url'), logPk: d.logPk.toString('base64url') };
+  expect((await call(s, 'POST', '/v1/vault/key', { ...keys, challenge, proof: sign(d, keyProofBytes({ userId: s.user.id, challenge, ...keys })) })).statusCode).toBe(200);
+  return d;
+}
+
+/** 비밀 정보를 저장할 수 있는 사용자. */
+async function keyed() {
+  const s = await newSession(h);
+  return { s, d: await newKey(s) };
+}
+type Owner = Awaited<ReturnType<typeof keyed>>;
+
+/** 「추가 비밀 정보」에 저장한다. 빈 `sites` 는 「특정 사이트에서만 사용」을 끈 것이다. */
+async function secretItem({ s, d }: Owner, value: string, sites: string[] = []): Promise<string> {
+  const record = fakeRecord({ id: `fake-secret-${randomUUID()}`, userId: s.user.id, keyId: d.keyId });
+  const bind = sign(d, itemBindBytes({ userId: s.user.id, recordIds: [record.id], sites, allowPlain: false }));
+  const res = await call(s, 'POST', '/v1/vault/items', { kind: 'secret', record, label: '가짜 키', sites, allowPlain: false, bind });
+  expect(res.statusCode).toBeLessThan(300);
+  secrets.put(s.user.id, record.id, 'value', value);
+  return res.json<{ id: string }>().id;
+}
+
+const connectionRow = async (s: Session) => (await h.t.db.select().from(mcpConnections).where(eq(mcpConnections.userId, s.user.id)))[0];
+const keyJob = () => jobs.find((j) => j.kind === 'mcp_key_check')!;
+
+/** 카드에서 저장한 비밀 정보를 골라 누르고 worker 의 확인까지 돈다. */
+async function connectSaved(owner: Owner, itemId: string, url = `${tokenOnly.url}/mcp`) {
+  const actionId = await card(owner.s, url);
+  jobs.length = 0;
+  const res = await press(owner.s, actionId, { secretId: itemId });
+  expect(res.json()).toMatchObject({ kind: 'pending' });
+  await runJob(keyJob());
+  return { actionId, serverId: res.json<{ serverId: string }>().serverId };
+}
+
+describe('저장한 비밀 정보로 연결', () => {
+  it('api 는 값을 열지 않고 pending, worker 가 확인해 연결하고 도구를 묻는다', async () => {
+    const owner = await keyed();
+    const itemId = await secretItem(owner, 'dev-mcp-token');
+    const actionId = await card(owner.s, `${tokenOnly.url}/mcp`);
+    jobs.length = 0;
+    const opened = () => secrets.calls.filter((c) => c.method === 'release').length;
+    const before = opened();
+    const res = await press(owner.s, actionId, { secretId: itemId });
+    expect(res.json()).toMatchObject({ kind: 'pending' });
+    const { serverId } = res.json<{ serverId: string }>();
+    expect(opened()).toBe(before);
+    expect(await cardOf(actionId)).toMatchObject({ status: 'open', serverId, statusText: '저장한 비밀 정보를 확인하고 있어요' });
+
+    await runJob(keyJob());
+    expect(await cardOf(actionId)).toMatchObject({ status: 'done', statusText: '연결했어요' });
+    expect(await servers(owner.s)).toMatchObject([{ id: serverId, auth: 'token', status: 'connected' }]);
+    expect((await connectionRow(owner.s))!.sourceItemId).toBe(itemId);
+    expect(jobs).toContainEqual({ kind: 'mcp_announce', userId: owner.s.user.id, serverId });
+    expect([res.body, JSON.stringify(jobs), logged.join(), JSON.stringify(await cardOf(actionId))].join()).not.toContain('dev-mcp-token');
+  });
+
+  it('비밀 정보를 지우면 기록을 버리고 「다시 연결」로 둔다. 연결 행과 공유 설정은 남는다', async () => {
+    const owner = await keyed();
+    const itemId = await secretItem(owner, 'dev-mcp-token');
+    const { serverId } = await connectSaved(owner, itemId);
+    await h.t.db.update(mcpConnections).set({ peerShare: 'by_level' }).where(eq(mcpConnections.userId, owner.s.user.id));
+    const record = (await connectionRow(owner.s))!.keyRecord;
+
+    jobs.length = 0;
+    expect((await call(owner.s, 'DELETE', `/v1/vault/items/${itemId}`)).statusCode).toBe(200);
+    expect(await connectionRow(owner.s)).toMatchObject({ serverId, status: 'reconnect', keyRecord: null, peerShare: 'by_level', sourceItemId: null });
+    expect(await servers(owner.s)).toMatchObject([{ id: serverId, status: 'reconnect' }]);
+    // 우리가 만든 토큰이 아니라 철회하지 않고 버리기만 한다.
+    expect(jobs).toContainEqual({ kind: 'mcp_release', userId: owner.s.user.id, serverId, record, revoke: false });
+    const read = `mcp__${serverId}__search_notes`;
+    expect(Object.keys((await tools(owner.s, '회의록 찾아 줘')).tools)).not.toContain(read);
+  });
+
+  it('직접 친 키로 다시 연결한 뒤에는 옛 비밀 정보를 지워도 그대로다', async () => {
+    const owner = await keyed();
+    const itemId = await secretItem(owner, 'dev-mcp-token');
+    const { serverId } = await connectSaved(owner, itemId);
+    expect((await call(owner.s, 'POST', `/v1/mcp/${serverId}/connect`, { token: 'dev-mcp-token' })).json()).toMatchObject({ kind: 'connected' });
+    expect((await connectionRow(owner.s))!.sourceItemId).toBeNull();
+    expect((await call(owner.s, 'DELETE', `/v1/vault/items/${itemId}`)).statusCode).toBe(200);
+    expect(await servers(owner.s)).toMatchObject([{ id: serverId, status: 'connected' }]);
+  });
+
+  it('새 암호화 키로 비밀 정보가 모두 지워져도 연결 행과 공유 설정은 남는다', async () => {
+    const owner = await keyed();
+    const { serverId } = await connectSaved(owner, await secretItem(owner, 'dev-mcp-token'));
+    await h.t.db.update(mcpConnections).set({ peerShare: 'by_level' }).where(eq(mcpConnections.userId, owner.s.user.id));
+    await newKey(owner.s);
+    expect(await connectionRow(owner.s)).toMatchObject({ serverId, status: 'reconnect', keyRecord: null, peerShare: 'by_level' });
+    expect(await left(owner.s)).toMatchObject({ servers: 1, connections: 1 });
+  });
+
+  it('사이트가 맞지 않는 비밀 정보는 API 로 보내도 거절한다. 맞는 사이트면 받는다', async () => {
+    const owner = await keyed();
+    const actionId = await card(owner.s, `${tokenOnly.url}/mcp`);
+    const wrong = await secretItem(owner, 'dev-mcp-token', ['example.com']);
+    jobs.length = 0;
+    expect((await press(owner.s, actionId, { secretId: wrong })).json()).toMatchObject({ error: { code: 'mcp_secret_site' } });
+    expect(jobs).toEqual([]);
+    expect(await left(owner.s)).toEqual(NONE);
+    // 남의 항목, 키를 함께 보낸 것도 받지 않는다.
+    const other = await keyed();
+    expect((await press(owner.s, actionId, { secretId: await secretItem(other, 'x') })).statusCode).toBe(404);
+    expect((await press(owner.s, actionId, { secretId: wrong, token: 'dev-mcp-token' })).statusCode).toBe(400);
+    expect(secretFits(['example.com'], 'https://mcp.example.com/mcp')).toBe(true);
+    expect(secretFits(['mcp.example.com'], 'https://example.com/mcp')).toBe(false);
+    expect(secretFits(['ample.com'], 'https://example.com/mcp')).toBe(false);
+    expect(secretFits([], 'https://example.com/mcp')).toBe(true);
+  });
+
+  it('확인이 실패하면 카드에 까닭을 적고 열어 둔다. 다시 누르면 연결된다', async () => {
+    const owner = await keyed();
+    const good = await secretItem(owner, 'dev-mcp-token');
+    const actionId = await card(owner.s, `${tokenOnly.url}/mcp`);
+    const attempt = async (itemId: string, before?: () => Promise<unknown>) => {
+      jobs.length = 0;
+      expect((await press(owner.s, actionId, { secretId: itemId })).json()).toMatchObject({ kind: 'pending' });
+      await before?.();
+      await runJob(keyJob());
+      return cardOf(actionId);
+    };
+    const failed = async (itemId: string, reason: string, before?: () => Promise<unknown>) => {
+      expect(await attempt(itemId, before)).toMatchObject({ status: 'open', statusText: reason });
+      expect(await left(owner.s)).toEqual(NONE);
+    };
+    await failed(await secretItem(owner, 'wrong-key'), '연결하지 못했어요. 토큰을 확인해 주세요.');
+    await failed(await secretItem(owner, 'two words'), '저장한 값이 키의 모양이 아니에요. 값을 확인해 주세요.');
+    await failed(good, '접근이 꺼져 있어요.', async () => secrets.off.add(owner.s.user.id));
+    secrets.off.delete(owner.s.user.id);
+    await failed(good, '비밀 정보를 열지 못했어요. 잠시 뒤에 다시 해 주세요.', async () => secrets.failNext('release', 'record_invalid'));
+    // 확인하는 사이에 사이트가 바뀌었다.
+    const moved = await secretItem(owner, 'dev-mcp-token');
+    await failed(moved, '저장한 비밀 정보의 서명이 맞지 않아 쓰지 않았어요. 지우고 다시 저장해 주세요.', () => h.t.db.update(vaultItems).set({ sites: ['example.com'] }).where(eq(vaultItems.id, moved)));
+    const gone = await secretItem(owner, 'dev-mcp-token');
+    await failed(gone, '고른 비밀 정보를 찾지 못했어요. 다시 골라 주세요.', () => call(owner.s, 'DELETE', `/v1/vault/items/${gone}`));
+
+    expect(await attempt(good)).toMatchObject({ status: 'done' });
+    expect(logged.join()).not.toMatch(/dev-mcp-token|wrong-key|two words/);
+  });
+
+  it('확인하기 전에 카드를 닫으면 값을 열지 않는다', async () => {
+    const owner = await keyed();
+    const actionId = await card(owner.s, `${tokenOnly.url}/mcp`);
+    jobs.length = 0;
+    await press(owner.s, actionId, { secretId: await secretItem(owner, 'dev-mcp-token') });
+    expect((await call(owner.s, 'POST', `/v1/actions/${actionId}/dismiss`, { version: (await cardOf(actionId)).version })).statusCode).toBeLessThan(300);
+    const before = secrets.calls.filter((c) => c.method === 'release').length;
+    await runJob(keyJob());
+    expect(secrets.calls.filter((c) => c.method === 'release')).toHaveLength(before);
+    expect(await left(owner.s)).toEqual(NONE);
+  });
+
+  const cardStates = async (s: Session) => Promise.all((await openCards(s)).map((a) => cardOf(a.id)));
+  const releases = () => secrets.calls.filter((c) => c.method === 'release').length;
+  /** `use_saved_key` 를 부른다. */
+  async function useSaved(s: Session, said: string) {
+    const chat = await tools(s, said, { messageId: randomUUID() });
+    const [result] = await chat.run([{ id: 'k', name: USE_SAVED_KEY, input: {} }]);
+    return result!;
+  }
+
+  it('바로 확인한 서버가 키를 요구하면 카드에 넣어 달라고 말하고 키 칸이 열린 카드를 띄운다', async () => {
+    const s = await newUser();
+    const host = new URL(tokenOnly.url).host;
+    expect(await add(s, `${tokenOnly.url}/mcp`)).toMatchObject({ ok: true, endsTurn: true });
+    expect((await spoken(s)).at(-1)!.text).toBe(`${host} 연결에는 키가 필요해요. 카드에 키를 넣어 주세요.`);
+    expect(await cardStates(s)).toMatchObject([{ key: true, status: 'open', serverId: null }]);
+    expect(await left(s)).toEqual(NONE);
+
+    // 같은 주소의 카드가 이미 있으면 그 카드의 키 칸을 연다.
+    const other = await newUser();
+    const actionId = await card(other, `${tokenOnly.url}/mcp`);
+    await add(other, `${tokenOnly.url}/mcp`);
+    expect(await cardStates(other)).toMatchObject([{ actionId, key: true }]);
+  });
+
+  it('저장해 둔 키로 연결해 달라면 그 항목을 고른 카드를 올리고, 누르기 전에는 쓰지 않는다', async () => {
+    const owner = await keyed();
+    await secretItem(owner, 'other', ['example.com']);
+    const itemId = await secretItem(owner, 'dev-mcp-token');
+    await add(owner.s, `${tokenOnly.url}/mcp`);
+    const [first] = await openCards(owner.s);
+    const before = { releases: releases(), requests: tokenOnly.state().requests };
+
+    expect(await useSaved(owner.s, '비밀 값에 넣어 둔 키로 연결해')).toMatchObject({ ok: true, endsTurn: true });
+    const states = await cardStates(owner.s);
+    expect(states).toMatchObject([{ key: true, secretId: itemId, url: `${tokenOnly.url}/mcp` }]);
+    expect(states[0]!.actionId).not.toBe(first!.id);
+    expect((await cardOf(first!.id)).status).toBe('dismissed');
+    expect((await spoken(owner.s)).at(-1)!.text).toBe('「가짜 키」 비밀 정보를 골라 두었어요. 카드에서 「연결」을 누르면 연결해요.');
+    expect({ releases: releases(), requests: tokenOnly.state().requests }).toEqual(before);
+    expect(jobs.filter((j) => j.kind === 'mcp_key_check')).toEqual([]);
+  });
+
+  it('주소와 함께 말하면 접속하지 않고 고른 카드를 올린다. 맞는 것이 없으면 사이트를 더하라고 알린다', async () => {
+    const owner = await keyed();
+    await secretItem(owner, 'dev-mcp-token', ['example.com']);
+    const before = tokenOnly.state().requests;
+    const chat = await tools(owner.s, `${tokenOnly.url}/mcp 를 비밀 값에 넣어 둔 키로 연결해`, { messageId: randomUUID() });
+    expect(Object.keys(chat.tools)).toEqual([ADD_MCP_SERVER]);
+    await chat.run([{ id: 'a', name: ADD_MCP_SERVER, input: { url: `${tokenOnly.url}/mcp`, saved: true } }]);
+    expect(await cardStates(owner.s)).toMatchObject([{ key: true }]);
+    expect((await cardStates(owner.s))[0]!.secretId).toBeUndefined();
+    expect((await spoken(owner.s)).at(-1)!.text).toBe('이 서버에 쓸 수 있는 비밀 정보가 없어요. 「추가 비밀 정보」에서 사이트에 127.0.0.1 을(를) 더하거나, 카드에 키를 넣어 주세요.');
+    expect(tokenOnly.state().requests).toBe(before);
+    expect(await left(owner.s)).toEqual(NONE);
+  });
+
+  it('연결할 카드도 끊긴 서버도 없으면 도구를 주지 않는다', async () => {
+    const owner = await keyed();
+    await secretItem(owner, 'dev-mcp-token');
+    expect(Object.keys((await tools(owner.s, '비밀 값에 넣어 둔 키로 연결해')).tools)).toEqual([]);
+    const { serverId } = await connectSaved(owner, await secretItem(owner, 'dev-mcp-token'));
+    const itemId = (await connectionRow(owner.s))!.sourceItemId!;
+    await call(owner.s, 'DELETE', `/v1/vault/items/${itemId}`);
+    expect((await servers(owner.s))[0]).toMatchObject({ id: serverId, status: 'reconnect' });
+    await useSaved(owner.s, '넣어 둔 키로 다시 연결해');
+    expect(await cardStates(owner.s)).toMatchObject([{ url: `${tokenOnly.url}/mcp`, key: true }]);
+  });
+
+  it('키 칸은 토큰을 받아야 할 때 카드에 연다', async () => {
+    const s = await newUser();
+    const actionId = await card(s, `${tokenOnly.url}/mcp`);
+    expect((await cardOf(actionId)).key).toBeUndefined();
+    expect((await press(s, actionId)).json()).toMatchObject({ kind: 'token' });
+    expect(await cardOf(actionId)).toMatchObject({ key: true, status: 'open' });
   });
 });

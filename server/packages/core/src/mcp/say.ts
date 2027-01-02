@@ -17,6 +17,16 @@ export async function sayMcp(d: Pick<FeatureDeps, 'db' | 'redis'>, o: { userId: 
 
 export const connectingText = (name: string): string => `${name} MCP 서버 바로 확인해서 연결해 볼게요!`;
 
+export const keyText = (name: string): string => `${name} 연결에는 키가 필요해요. 카드에 키를 넣어 주세요.`;
+
+/** 저장한 비밀 정보로 연결해 달라는 말의 답. [label] 은 고른 채로 둔 항목, [fits] 는 이 서버에 쓸 수 있는 것이 있는가. */
+export const savedKeyText = (o: { label?: string; fits: boolean; host: string }): string =>
+  o.label
+    ? `「${o.label}」 비밀 정보를 골라 두었어요. 카드에서 「연결」을 누르면 연결해요.`
+    : o.fits
+      ? '카드에서 쓸 비밀 정보를 고르고 「연결」을 눌러 주세요.'
+      : `이 서버에 쓸 수 있는 비밀 정보가 없어요. 「추가 비밀 정보」에서 사이트에 ${o.host} 을(를) 더하거나, 카드에 키를 넣어 주세요.`;
+
 /** 승인 주소와 확인 코드. 로그인하는 곳이 서버와 다르면 알린다. */
 export const deviceText = (name: string, device: { userCode: string; verificationUri: string; authHost?: string }): string =>
   [
@@ -34,7 +44,10 @@ const REASONS: Partial<Record<McpAttachFailure, string>> = {
   mcp_auth_unsupported: '지원하지 않는 로그인 방식이에요.',
   mcp_token_rejected: '토큰을 확인해 주세요.',
   access_off: '접근이 꺼져 있어요.',
+  secret_gone: '고른 비밀 정보를 찾지 못했어요. 다시 골라 주세요.',
 };
+
+export const failureReason = (code: McpAttachFailure): string | undefined => REASONS[code];
 
 export const failedText = (name: string, code: McpAttachFailure): string => [`${name} MCP 서버에 연결하지 못했어요.`, ...(REASONS[code] ? [REASONS[code]] : [])].join('\n');
 

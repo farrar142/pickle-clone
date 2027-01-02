@@ -1,12 +1,15 @@
 // 채팅 기기 승인: 말한 주소 → 채팅의 승인 주소·코드 → 「했어」 → 도구 나열 → 카드 없이 읽기 → 쓰기는 카드 → 말로 끊기(명세 23, 항목 24).
+// 키: 키 칸이 열린 카드 → 채팅에 적은 키는 안 씀 → 카드 입력 → 도구 호출, 저장한 비밀 정보로 연결 → 삭제 → 「다시 연결」.
 // 가짜 MCP 서버(dev-mcp) 앞에서만 돈다.
-import { DEV_MCP_TOOLS } from '../../server/apps/api/dist/dev/devMcp.js';
+import { DEV_MCP_TOKEN, DEV_MCP_TOOLS } from '../../server/apps/api/dist/dev/devMcp.js';
 
 /** 이 항목이 초대 코드로 가입하는 사용자 이름. 둘째는 남의 목록을 본다. */
 export const users = ['mcp-user', 'mcp-user-other'];
 
 /** 서버가 부르는 가짜 MCP 주소. 가짜 MCP 가 제 출처로 알리는 것(`DEV_MCP_URL`)과 같아야 api 의 출처 검사를 지난다. */
 const ADDRESS = 'https://dev-mcp.test/mcp';
+/** 키만 받는 가짜 서버. */
+const KEY_ADDRESS = new URL('/key/mcp', ADDRESS).href;
 const REPLY = '서버에서 확인했어요';
 /** 카드 제목에 실리는 도구의 제목. */
 const titleOf = (name) => DEV_MCP_TOOLS.find((t) => t.name === name).title;
@@ -34,6 +37,33 @@ async function read(c) {
     '더한 서버의 읽기',
   );
   return { card: got.card, from };
+}
+
+async function keyCheck(c) {
+  const asked = c.say(`${KEY_ADDRESS} 연결해 줘`);
+  await spoken(c, asked, '키가 필요해요', '키를 카드에 넣어 달라는 말');
+  const card = await c.created(asked, 'mcp-add-card', (s) => s.key === true, '키 칸이 열린 카드');
+  await spoken(c, c.say('키는 sk-staging-typed 야'), '채팅에 적은 키는 쓰지 않아요', '채팅에 적은 키');
+  check(!(await mine(c)).some((s) => s.status === 'connected'), '채팅에 적은 키로 연결됐다');
+
+  const typing = c.frames.length;
+  const typed = await c.call('POST', '/v1/mcp/user-servers', { actionId: card.state.actionId, token: DEV_MCP_TOKEN });
+  check(typed.kind === 'connected', `카드에 넣은 키: ${typed.kind}`);
+  await spoken(c, typing, '에 연결했어요', '키로 연결한 뒤의 도구 나열');
+  check((await read(c)).card === null, '읽기에 카드가 떴다');
+  for (const s of await mine(c)) await c.call('DELETE', `/v1/mcp/${s.id}`);
+
+  const itemId = await c.vault.saveSecret('가짜 MCP 키', DEV_MCP_TOKEN, [new URL(KEY_ADDRESS).hostname]);
+  const saved = c.say(`비밀 값에 넣어 둔 키로 ${KEY_ADDRESS} 연결해 줘`);
+  const picked = await c.created(saved, 'mcp-add-card', (s) => s.secretId === itemId, '저장한 것을 고른 카드');
+  const checking = c.frames.length;
+  const pressed = await c.call('POST', '/v1/mcp/user-servers', { actionId: picked.state.actionId, secretId: itemId });
+  check(pressed.kind === 'pending', `저장한 비밀 정보로 연결: ${pressed.kind}`);
+  await spoken(c, checking, '에 연결했어요', '저장한 비밀 정보로 연결');
+  await c.call('DELETE', `/v1/vault/items/${itemId}`);
+  const [server] = await mine(c);
+  check(server?.status === 'reconnect', `비밀 정보를 지웠는데 「다시 연결」이 아니다: ${server?.status}`);
+  await c.call('DELETE', `/v1/mcp/${server.id}`);
 }
 
 /** 받는 것: `{ client, signal }`. */
@@ -82,4 +112,6 @@ export async function mcpUserCheck({ client, signal }) {
 
   await spoken(c, c.say('연결을 끊고 저장한 설정도 지워 줘'), '지웠어요', '말로 끊기');
   check((await mine(c)).length === 0, '끊기지 않았다');
+
+  await keyCheck(c);
 }
