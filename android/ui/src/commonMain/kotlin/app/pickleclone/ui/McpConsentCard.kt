@@ -8,11 +8,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.withStyle
 import app.pickleclone.designsystem.ButtonKind
+import app.pickleclone.designsystem.MonospaceSpan
 import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.QuoteBlock
@@ -20,6 +19,7 @@ import app.pickleclone.designsystem.ResultKind
 import app.pickleclone.designsystem.ResultLine
 import app.pickleclone.designsystem.TaskStage
 import app.pickleclone.designsystem.Text
+import app.pickleclone.designsystem.monospace
 import androidx.compose.material3.Text as MaterialText
 import app.pickleclone.interpreter.BundleAction
 import app.pickleclone.protocol.ChatState
@@ -52,7 +52,7 @@ private fun withCode(text: String, code: String): AnnotatedString = buildAnnotat
         return@buildAnnotatedString
     }
     append(text.substring(0, at))
-    withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(code) }
+    withStyle(MonospaceSpan) { append(code) }
     append(text.substring(at + code.length))
 }
 
@@ -78,7 +78,7 @@ internal fun McpConsentCard(
         consent.string("account")?.let { MaterialText(withCode(stringResource(Res.string.consent_signed_in, it), it), style = MaterialTheme.typography.bodyLarge) }
         consent.string("resource")?.let {
             Field(stringResource(Res.string.consent_resource)) {
-                Text(it, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace))
+                Text(it, style = MaterialTheme.typography.bodyMedium.monospace())
             }
         }
         val scopes = consent.objects("scopes")
