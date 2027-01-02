@@ -7,12 +7,12 @@ import { maskOutside, outsideLine } from '@pickle/core/connect/mask.js';
 import { markColumns } from '@pickle/core/base/marks.js';
 import { billUsage } from '@pickle/core/base/usage.js';
 import { openRunTask } from '@pickle/core/schedule/taskRun.js';
-import { connections, messages, pendingActions, tasks } from '@pickle/db';
+import { connections, messages, pendingActions, tasks, users } from '@pickle/db';
 import { neverTexts, postMessage, readUsage, userLocale, usageStanding } from '@pickle/events';
-import { localize, usageExhaustedText } from '@pickle/protocol';
+import { DEFAULT_TIME_ZONE, localize, usageExhaustedText, wallTime } from '@pickle/protocol';
 import { NO_PERMISSION_CARD } from '../connect/changeMail.js';
 import { draftReply } from '../connect/sendMail.js';
-import { delegateText, errandTitle, moveSuggestion, type SuggestionPayload } from './suggestions.js';
+import { delegateText, errandTitle, moveSuggestion, RECORD, type SuggestionPayload } from './suggestions.js';
 
 /** 대상 이름은 이만큼만 작업에 넘긴다. */
 const TARGET_MAX = 20;
@@ -63,6 +63,18 @@ async function delegate(deps: FeatureDeps, o: Accepted, p: SuggestionPayload): P
   await moveSuggestion(deps, userId, actionId, ['approved'], 'done', DELEGATED_TEXT);
 }
 
+const MOVE_ASKED_TEXT = '옮길 때를 물었어요';
+
+/** 「옮겨 줘」는 어느 것을 언제로 옮길지 묻는다. 옮기는 것은 사용자의 답으로 도는 `change_event` 다. */
+async function askMove(deps: FeatureDeps, o: Accepted, p: SuggestionPayload): Promise<void> {
+  const [u] = await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, o.userId));
+  const clock = (iso: string) => wallTime(new Date(iso), u?.timezone ?? DEFAULT_TIME_ZONE).toISOString().slice(11, 16);
+  const [a, b] = p.events!;
+  const text = `「${a!.title}」(${clock(a!.start)})·「${b!.title}」(${clock(b!.start)}) 가운데 어느 일정을 언제로 옮길까요?`;
+  await say(deps, o.userId, `suggestion-move:${o.actionId}`, { text, external: true, record: RECORD });
+  await moveSuggestion(deps, o.userId, o.actionId, ['approved'], 'done', MOVE_ASKED_TEXT);
+}
+
 async function draft(deps: FeatureDeps, o: Accepted, p: SuggestionPayload): Promise<void> {
   const { userId, actionId } = o;
   const never = await neverTexts(deps.db, userId);
@@ -87,6 +99,8 @@ export async function acceptSuggestion(deps: FeatureDeps, o: Accepted): Promise<
   if (!action) return;
   const payload = action.payload as SuggestionPayload;
   const now = deps.now();
+  // 모델을 부르지 않는다.
+  if (payload.type === 'clash') return askMove(deps, o, payload);
   // 하루 사용량을 쓰는 일이다(명세 22 §9). 다 썼으면 고정 말풍선을 내고 제안을 남긴다.
   if ((await usageStanding(deps.db, o.userId, now)) !== 'ok') {
     await reopen(deps, o);

@@ -263,9 +263,9 @@ async function suggestionLines(deps: FeatureDeps, userId: string): Promise<Array
     .where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'suggestion'), eq(pendingActions.state, 'open'), gt(pendingActions.expiresAt, deps.now()), sql`NOT ${pendingActions.payload} ? 'card'`))
     .orderBy(pendingActions.createdAt);
   return rows.flatMap(({ id, payload }) => {
-    const p = payload as { type?: string; event?: { title: string; start: string }; who?: string; subject?: string; name?: string; held?: true };
+    const p = payload as { type?: string; event?: { title: string; start: string }; who?: string; subject?: string; name?: string; events?: Array<{ title: string }>; held?: true };
     const line =
-      p.type === 'reply' ? `답장 제안: 「${p.who}」의 「${outsideLine(p.subject ?? '', 60)}」` : p.type === 'errand' ? `알아볼 일: ${p.name}` : p.event ? `일정 제안: ${outsideLine(p.event.title, 60)}${whenOf(p.event.start)}` : null;
+      p.type === 'reply' ? `답장 제안: 「${p.who}」의 「${outsideLine(p.subject ?? '', 60)}」` : p.type === 'errand' ? `알아볼 일: ${p.name}` : p.type === 'clash' ? `겹치는 일정: 「${p.events![0]!.title}」 · 「${p.events![1]!.title}」` : p.event ? `일정 제안: ${outsideLine(p.event.title, 60)}${whenOf(p.event.start)}` : null;
     return line ? [{ line, held: p.held ? id : null }] : [];
   });
 }
