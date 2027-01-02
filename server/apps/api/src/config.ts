@@ -28,6 +28,14 @@ export interface Config {
   phoneLoginDormantDays: number;
   /** 사용자당 1분에 보낼 수 있는 `message.send` 수. */
   chatRatePerMinute: number;
+  /** 초대 링크를 함께 둘 수 있는 수(`INVITE_LINK_MAX`). */
+  inviteLinkMax: number;
+  /** 초대 링크의 만료(일). null 이면 만료가 없다. */
+  inviteLinkTtlDays: number | null;
+  /** 제안 새로 고침의 하루 횟수. null 이면 막지 않는다. */
+  exploreRefreshesPerDay: number | null;
+  /** 문제 신고의 하루 건수. null 이면 막지 않는다. */
+  reportsPerDay: number | null;
   /** 사용자당 1분에 보낼 수 있는 `permission.answer` 수. */
   permissionAnswerRatePerMinute: number;
   /** 새 말의 판정이 안 끝났을 때 버튼 답을 잡아 두는 최장 시간(ms). 넘으면 버튼 답을 그대로 확정한다. */
@@ -114,6 +122,10 @@ function int(env: NodeJS.ProcessEnv, key: string, fallback: number): number {
   const n = Number(raw);
   if (!Number.isInteger(n) || n <= 0) throw new Error(`환경 변수 ${key} 는 양의 정수여야 한다: ${raw}`);
   return n;
+}
+
+function optionalInt(env: NodeJS.ProcessEnv, key: string): number | null {
+  return env[key] ? int(env, key, 0) : null;
 }
 
 /** `apksigner` 가 찍는 콜론 없는 지문도 assetlinks 의 `AA:BB:…` 꼴로 바꾼다. */
@@ -238,6 +250,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     unlockCheckDays: int(env, 'UNLOCK_CHECK_DAYS', 30),
     phoneLoginDormantDays: int(env, 'PHONE_LOGIN_DORMANT_DAYS', 90),
     chatRatePerMinute: int(env, 'CHAT_RATE_PER_MINUTE', 20),
+    inviteLinkMax: int(env, 'INVITE_LINK_MAX', 5),
+    inviteLinkTtlDays: optionalInt(env, 'INVITE_LINK_TTL_DAYS'),
+    exploreRefreshesPerDay: optionalInt(env, 'EXPLORE_REFRESHES_PER_DAY'),
+    reportsPerDay: optionalInt(env, 'REPORTS_PER_DAY'),
     permissionAnswerRatePerMinute: int(env, 'PERMISSION_ANSWER_RATE_PER_MINUTE', 30),
     judgeHoldMs: int(env, 'JUDGE_HOLD_MS', 60_000),
     // 티켓은 브라우저에서 「앱에서 열기」를 누를 때까지 살아야 한다. 짧게 적힌 환경 값은 올린다.

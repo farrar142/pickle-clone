@@ -1,5 +1,6 @@
 package app.pickleclone
 
+import app.pickleclone.ui.AppVersion
 import app.pickleclone.ui.LocalAppVersion
 import androidx.compose.runtime.CompositionLocalProvider
 import android.graphics.Bitmap
@@ -47,7 +48,7 @@ class ArchiveMyScreenshotTest {
 
     private fun show(archive: ArchiveState = ArchiveState(items = documents, loaded = true), viewer: ViewerState? = null) {
         rule.setContent {
-            CompositionLocalProvider(LocalAppVersion provides BuildConfig.VERSION_NAME) {
+            CompositionLocalProvider(LocalAppVersion provides AppVersion(BuildConfig.VERSION_NAME, "1")) {
                 PickleTheme {
                     Surface(color = MaterialTheme.colorScheme.background) {
                         ChatHomeScreen(

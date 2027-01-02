@@ -196,7 +196,7 @@ class AppControllerTest {
     fun 다른_빌드의_링크는_동작하지_않고_알리기만_한다() = runBlocking {
         val other = OtherBuild("https://other.example.com", staging = true)
         val controller = AppController(
-            api = h.api, sessions = h.sessions, store = h.store, install = InstallInfo(h.store.deviceId(), "Pixel", "0.1.1"),
+            api = h.api, sessions = h.sessions, store = h.store, install = InstallInfo(h.store.deviceId(), "Pixel", "0.1.1", "1"),
             serverBaseUrl = fake.baseUrl, scope = CoroutineScope(SupervisorJob() + Dispatchers.Default), chat = h.chat, otherBuild = other,
         )
         controller.onLink("https://other.example.com/add/AB12")

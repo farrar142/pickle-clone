@@ -15,7 +15,10 @@ export const LIVE_ENV = {
   liveContainer: 'LAUNCHER_LIVE_CONTAINER',
 } as const;
 
-export const TAKEOVER_DEFAULTS = { holdSeconds: 600, driveSeconds: 600, cpus: 2 } as const;
+/** 넘겨받기 시간을 정하지 않았을 때의 값. 컨테이너의 남은 나이(`capAt`)가 먼저 온다. */
+export const TAKEOVER_UNLIMITED_SECONDS = 86_400;
+
+export const TAKEOVER_DEFAULTS = { holdSeconds: TAKEOVER_UNLIMITED_SECONDS, driveSeconds: TAKEOVER_UNLIMITED_SECONDS, cpus: 2 } as const;
 
 // ── §4 Redis 키·채널 ──
 /** 채널(api → 대기 중인 worker job). 메시지는 `TAKEOVER_PREPARE`. */

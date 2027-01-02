@@ -78,7 +78,6 @@ internal class FakeContacts(var list: List<Contact> = emptyList(), val missing: 
     private fun done(call: String): ApiResult<Unit> = ApiResult.Ok(Unit).also { calls += call }
 
     override suspend fun myId() = read("ABCD234567")
-    override suspend fun rotateId() = read("WXYZ234567")
     override suspend fun createInviteLink() = ApiResult.Ok(CreatedInviteLink("i1", "https://pickle.example.test/join/AAAABBBBCCCC", "2026-12-30T00:00:00Z")).also { calls += "invite" }
     override suspend fun inviteLinks() = read(InviteLinks(listOf(InviteLink("i1", "active", "2026-12-30T00:00:00Z")), 4, inviteBlocked))
     override suspend fun revokeInviteLink(id: String) = done("revoke $id")

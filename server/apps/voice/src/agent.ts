@@ -34,6 +34,8 @@ export interface AgentDeps extends CallTurnDeps {
   phrases: PhraseCache;
   /** 사용량 한도. 없으면 서버의 환경값. */
   usage?: UsageSettings;
+  /** `CALLS_MAX_MINUTES` 를 밀리초로. 없으면 null. */
+  callMaxMs?: number | null;
   /** 실제 전화의 회선. 회선 설정이 없는 서버에는 없다. */
   sipLine?(room: RoomSession): PhoneLine;
   /** 실제 전화의 플랜 한도와 번호 해시 키. */
@@ -202,6 +204,7 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
       };
       const talk = (conversation = new Conversation({
         clock,
+        maxMs: deps.callMaxMs,
         detect: deps.detector(),
         transcribe: transcriber(open, clock),
         synth: (text, signal) => said.synth(fixed(text), spoken, signal),
@@ -247,6 +250,7 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
             userId,
             callId,
             settings,
+            maxMs: deps.callMaxMs,
             warn: () => void talk.say(localize(locale, PHRASES.warn)),
             // 하던 답은 마친다. 말이 이어지면 잠깐만 더 기다린다.
             exhausted: () => {

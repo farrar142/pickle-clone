@@ -23,3 +23,9 @@
 "activity.done" = "完成";
 "activity.failed" = "無法完成";
 "activity.removed" = "已移除";
+"task.running" = "處理中";
+"task.choice" = "需要你選擇";
+"task.input" = "需要輸入";
+"task.approval" = "需要許可";
+"task.done" = "任務結束";
+"task.failed" = "無法完成";

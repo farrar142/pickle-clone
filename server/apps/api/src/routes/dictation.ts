@@ -114,8 +114,8 @@ export function registerDictationRoutes(app: FastifyInstance, ctx: AppContext): 
   const auth = requireAuth(ctx);
   const { dictation } = ctx;
   const limiter = new RateLimiter(DICTATION_LIMITS.perMinute, 60_000, ctx.now);
-  const device: DictationSession = { mode: 'device', maxSeconds: DICTATION_LIMITS.maxSeconds };
   const maxSeconds = dictationMaxSeconds(process.env);
+  const device: DictationSession = { mode: 'device', maxSeconds };
   const maxBytes = maxSeconds * DICTATION_BYTES_PER_SECOND;
 
   app.post('/v1/dictation/session', { preHandler: auth }, async (req): Promise<DictationSession> => {

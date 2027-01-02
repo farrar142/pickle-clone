@@ -266,9 +266,9 @@ describe('아이폰 푸시와 잠금 화면 현황', () => {
     const { userId, deviceId, sent, push } = await sender();
     await e.t.db.insert(liveActivities).values({ deviceId, userId, key: 't', token: 'ab' });
     const data = { type: 'task_progress' as const, userId, taskId: 't', cardId: 'c', seq: '1', state: 'running' as const, title: '제목', body: '하는 중' };
-    await push.progress(data, { priority: 'NORMAL' });
+    await push.progress({ ...data, segments: '50,50', done: '1' }, { priority: 'NORMAL' });
     expect(sent.map((m) => m.token.slice(0, 2)).sort()).toEqual(['a-', 'i-']);
-    expect(sent.find((m) => m.token.startsWith('i-'))!.apns).toMatchObject({ live_activity_token: 'ab', payload: { aps: { event: 'update', 'content-state': { state: 'running', title: '제목', body: '하는 중' } } } });
+    expect(sent.find((m) => m.token.startsWith('i-'))!.apns).toMatchObject({ live_activity_token: 'ab', payload: { aps: { event: 'update', 'content-state': { state: 'running', title: '제목', body: '하는 중', segments: [50, 50], done: 1 } } } });
     await push.progress({ ...data, seq: '2', state: 'done', ended: '1' }, { priority: 'NORMAL' });
     expect(sent.filter((m) => m.apns).at(-1)!.apns!.payload.aps.event).toBe('end');
     expect(await e.t.db.select().from(liveActivities).where(eq(liveActivities.userId, userId))).toEqual([]);
@@ -283,6 +283,20 @@ describe('아이폰 푸시와 잠금 화면 현황', () => {
     expect(published).toHaveLength(0);
     await e.t.db.insert(devices).values({ userId, platform: 'ios' });
     await push.sendTaskDone({ userId, taskId: 't', cardId: 'c', title: '제목', ok: true, summary: '끝' });
+    expect(published).toHaveLength(1);
+  });
+
+  it('「작업 진행」을 끄면 이미 띄운 작업의 갱신은 보내지 않고 끝만 보낸다', async () => {
+    const userId = await newSettingUser(e);
+    await e.t.db.insert(devices).values({ userId, platform: 'ios' });
+    const published: string[] = [];
+    const redis = { publish: async (_: string, raw: string) => published.push(raw) } as never;
+    const push = new IosSocketPush(e.t.db, redis);
+    const data = { type: 'task_progress' as const, userId, taskId: 't', cardId: 'c', seq: '1', state: 'running' as const, title: '제목', body: '' };
+    await e.t.db.update(users).set({ notifyProgress: false }).where(eq(users.id, userId));
+    expect(await push.progress(data, { priority: 'NORMAL' })).toBe(false);
+    expect(published).toHaveLength(0);
+    expect(await push.progress({ ...data, seq: '2', state: 'done', ended: '1' }, { priority: 'NORMAL' })).toBe(true);
     expect(published).toHaveLength(1);
   });
 

@@ -2,6 +2,7 @@ package app.pickleclone.protocol
 
 import io.ktor.http.HttpMethod
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 
 // 타입은 서버의 `packages/protocol/src/tasks.ts` 를 따른다(명세 16 §5).
 
@@ -44,6 +45,13 @@ data class HistoryPage(val items: List<HistoryItem>, val next: String? = null)
 
 @Serializable
 private data class CardTaskId(val taskId: String)
+
+@Serializable
+private data class CardStateOnly(val state: JsonElement)
+
+/** 작업 카드의 지금 상태. */
+suspend fun PickleApi.cardState(accessToken: String, cardId: String): ApiResult<JsonElement> =
+    get("v1/cards/$cardId", accessToken) { WireJson.decodeFromString<CardStateOnly>(it).state }
 
 suspend fun PickleApi.history(accessToken: String, before: String? = null): ApiResult<HistoryPage> =
     call(HttpMethod.Get, endpoint("v1/history", query = before?.let { mapOf("before" to it) }.orEmpty()), accessToken) { WireJson.decodeFromString<HistoryPage>(it) }

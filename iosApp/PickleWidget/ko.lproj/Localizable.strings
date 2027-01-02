@@ -23,3 +23,9 @@
 "activity.done" = "끝남";
 "activity.failed" = "하지 못함";
 "activity.removed" = "지움";
+"task.running" = "작업 중";
+"task.choice" = "선택이 필요해요";
+"task.input" = "입력이 필요해요";
+"task.approval" = "허락이 필요해요";
+"task.done" = "작업을 마쳤어요";
+"task.failed" = "하지 못했어요";

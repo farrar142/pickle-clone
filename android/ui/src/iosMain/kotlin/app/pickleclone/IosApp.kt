@@ -36,6 +36,10 @@ import app.pickleclone.protocol.PickleApi
 import app.pickleclone.protocol.SessionManager
 import app.pickleclone.protocol.StoreChatCache
 import app.pickleclone.protocol.WebSocketChatTransport
+import app.pickleclone.protocol.task
+import app.pickleclone.protocol.cardState
+import app.pickleclone.protocol.TaskLookup
+import app.pickleclone.protocol.TaskLiveBoard
 import app.pickleclone.storage.AppStorage
 import app.pickleclone.storage.GenericPassword
 import app.pickleclone.storage.IosOutboxStore
@@ -125,6 +129,8 @@ import platform.UIKit.UIWindowScene
 /** 아이폰에 아직 없는 것(#992). 채운 것은 여기서 뺀다. */
 private val NOT_YET = emptySet<NotYet>()
 
+private const val TASK_LIVE_MARKS = "taskLiveMarks"
+
 /**
  * 아이폰의 앱 조립(안드로이드의 `PickleApp`). 앱에 하나만 만든다.
  *
@@ -140,6 +146,7 @@ class IosApp(
     appScheme: String,
     allowLocalHttp: Boolean,
     appVersion: String,
+    appBuild: String,
     model: String,
     phoneKey: PhoneKey?,
     newCallEngine: () -> CallEngine,
@@ -155,6 +162,7 @@ class IosApp(
     testBuild: Boolean,
     alarms: AlarmBridge? = null,
     private val push: PushBridge? = null,
+    private val activities: LiveActivityBridge? = null,
     private val checkout: StoreCheckout? = null,
 ) {
     /** 공유 확장(`PickleShare`)이 담아 두는 곳. App Group 이 없는 구성에는 없다. */
@@ -192,7 +200,8 @@ class IosApp(
         IosNotifications.removeAll()
         phoneData.enabled = phoneData.enabled - PHONE_LOCATION_BACKGROUND
         phoneData.watchLocation(false)
-        push?.endActivities()
+        activities?.endAll()
+        taskLive?.clear()
         fcmToken = null
         push?.forget()
     }
@@ -230,11 +239,23 @@ class IosApp(
     /** 마지막으로 받은 FCM 토큰. */
     private var fcmToken: String? = null
 
+    private val taskLive: TaskLiveBoard? = activities?.let {
+        val defaults = NSUserDefaults.standardUserDefaults
+        TaskLiveBoard(
+            IosTaskLiveSurface(it),
+            load = { defaults.stringForKey(TASK_LIVE_MARKS).orEmpty() },
+            save = { marks -> defaults.setObject(marks, TASK_LIVE_MARKS) },
+            userId = { sessions.current()?.userId },
+            hidden = { lock.enabled || lock.hideNotifications },
+            now = { (NSDate().timeIntervalSince1970 * 1000).toLong() },
+        )
+    }
+
     private val controller: AppController = AppController(
         api = api,
         sessions = sessions,
         store = store,
-        install = InstallInfo(store.deviceId(), model, appVersion),
+        install = InstallInfo(store.deviceId(), model, appVersion, appBuild),
         serverBaseUrl = baseUrl,
         otherBuild = otherBuild,
         scope = scope,
@@ -331,12 +352,18 @@ class IosApp(
 
     /** 앱이 앞에 있으면 표시는 화면이 한다(안드로이드와 같다). 걸려 온 전화만 알린다. */
     private suspend fun notifyData(data: Map<String, String>, once: Boolean = false) {
-        if (push != null && (data["type"] == "task_progress" || data["type"] == "phone_live")) showActivity(data)
+        if (data["type"] == "task_progress") {
+            writeHidden()
+            taskLive?.handle(data)
+        }
+        if (push != null && data["type"] == "phone_live") showCall(data)
         val notice = noticeContent(data) ?: return
         if (UIApplication.sharedApplication.applicationState == UIApplicationState.UIApplicationStateActive && !presents(notice.type, notice.id)) return
         val hidden = lock.enabled || lock.hideNotifications
         val hiddenText = getString(Res.string.notice_hidden)
         if (once) IosNotifications.postOnce(notice, hidden, hiddenText) else IosNotifications.post(notice, hidden, hiddenText)
+        // 「작업 끝」 알림이 진행 현황을 대신한다(안드로이드와 같다).
+        if (notice.type == "task_done") IosNotifications.ifShown { taskLive?.replaced(notice.id) }
     }
 
     /** 앱이 앞에 있어도 알릴 것인가: 전화는 받는 화면이 안 보이면 알린다. */
@@ -347,11 +374,34 @@ class IosApp(
         if (widgetGroup.isNotEmpty()) NSUserDefaults(suiteName = widgetGroup).setBool(lock.enabled || lock.hideNotifications, forKey = "hideNotifications")
     }
 
-    private fun showActivity(data: Map<String, String>) {
-        val key = data["taskId"] ?: data["phoneCallId"] ?: return
+    private fun showCall(data: Map<String, String>) {
+        val key = data["phoneCallId"] ?: return
         writeHidden()
-        push?.activity(key, data["state"] ?: "running", data["title"].orEmpty(), data["body"].orEmpty(), data["ended"] != null) { token ->
-            scope.launch { sessions.authorized { api.registerLiveActivity(it, key, token) } }
+        activities?.call(key, data["state"] ?: "running", data["title"].orEmpty(), data["body"].orEmpty(), data["ended"] != null)
+    }
+
+    /** 잠금·내용 숨기기가 바뀐 것을 떠 있는 현황에 옮긴다. */
+    private fun redrawActivities() {
+        writeHidden()
+        taskLive?.redraw()
+        activities?.redrawCalls()
+    }
+
+    /** 앱을 열었다: 끝난 현황은 닫고 남은 것은 서버의 지금 상태에 맞춘다. */
+    private fun reconcileActivities() {
+        val board = taskLive ?: return
+        activities?.clearEnded()
+        scope.launch {
+            board.reconcile { view ->
+                when (val found = sessions.authorized { api.task(it, view.taskId) }) {
+                    is ApiResult.Ok -> TaskLookup.Status(
+                        found.value.status,
+                        (sessions.authorized { api.cardState(it, view.cardId) } as? ApiResult.Ok)?.value,
+                    )
+                    is ApiResult.Failure -> if (found.status == 404) TaskLookup.Missing else TaskLookup.Unknown
+                    is ApiResult.NetworkError -> TaskLookup.Unknown
+                }
+            }
         }
     }
 
@@ -382,8 +432,7 @@ class IosApp(
     private fun notifyOnLeave() {
         var task = UIBackgroundTaskInvalid
         task = UIApplication.sharedApplication.beginBackgroundTaskWithExpirationHandler { UIApplication.sharedApplication.endBackgroundTask(task) }
-        writeHidden()
-        push?.redrawActivities()
+        redrawActivities()
         val chat = controller.chat.state.value
         val phone = calls.phone
         scope.launch {
@@ -396,9 +445,13 @@ class IosApp(
     init {
         IosNotifications.refresh()
         // 잠금·내용 숨기기를 켜면 이미 떠 있는 알림의 내용도 거둔다.
-        lock.onEnabled = IosNotifications::removeAll
-        IosNotifications.liveActivities = push != null
-        IosNotifications.endActivities = { push?.endActivities() }
+        lock.onEnabled = {
+            IosNotifications.removeAll()
+            redrawActivities()
+        }
+        IosNotifications.liveActivities = activities != null
+        IosNotifications.endActivities = { taskLive?.off() }
+        activities?.watchTokens { key, token -> scope.launch { sessions.authorized { api.registerLiveActivity(it, key, token) } } }
         scope.launch { controller.chat.pushes.collect { notifyData(it) } }
         scope.launch { controller.chat.state.map { it.cards }.distinctUntilChanged().collect { IosNotifications.remove(answeredRequests(it.values)) } }
         push?.register { token ->
@@ -408,12 +461,16 @@ class IosApp(
             }
         }
         // 로그아웃한 화면에는 앞 계정의 현황을 남기지 않는다.
-        scope.launch { controller.screen.collect { if (it is Screen.Login || it is Screen.Invite) push?.endActivities() } }
+        scope.launch { controller.screen.collect { if (it is Screen.Login || it is Screen.Invite) activities?.endAll() } }
+        scope.launch { controller.screen.map { it is Screen.Chat }.distinctUntilChanged().collect { if (it) reconcileActivities() } }
         scope.launch { controller.effects.collect { if (it is Effect.OpenUrl) signInWithBrowser(it.url) } }
         NSNotificationCenter.defaultCenter.addObserverForName(UIApplicationWillEnterForegroundNotification, null, NSOperationQueue.mainQueue) {
             controller.chat.resume()
             IosNotifications.refresh()
-            if (controller.screen.value is Screen.Chat) keepVault()
+            if (controller.screen.value is Screen.Chat) {
+                keepVault()
+                reconcileActivities()
+            }
         }
         NSNotificationCenter.defaultCenter.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, NSOperationQueue.mainQueue) {
             lock.leave()
