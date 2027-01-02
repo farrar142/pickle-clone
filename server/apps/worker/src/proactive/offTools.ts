@@ -61,7 +61,7 @@ async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall):
   const text = change.on
     ? `${JSON.stringify({ ok: true, on: what })}\n무엇을 다시 켰는지 짧게 말한다. 다시 켠 뒤의 것부터 알린다.`
     : `${JSON.stringify({ ok: true, off: what })}\n무엇을 껐는지 짧게 말한다. 사용자가 정해 둔 알림과 자동화는 그대로다.`;
-  return { call, ok: true, text, fallback: change.on ? ON_TEXT : OFF_TEXT };
+  return { call, ok: true, text, fallback: change.on ? ON_TEXT : [OFF_TEXT, ...what].join('\n') };
 }
 
 /** 브리핑을 쓰지 않거나 지운 사람. 아직 켜기 전(null·due)은 때가 되면 켜지므로 아니다. */

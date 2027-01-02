@@ -2,6 +2,7 @@
  * 먼저 말하기의 약속 메일(명세 22 §4·§9): 가짜 구글의 새 메일 → 연결 확인 → 말풍선·일정 카드 → 폰 알림, 밤에는 모아 한 번.
  * 자동화는 끄고 만든 것도 없다. 실제 모델 라우터 + dev-llm, 알림 관문은 진짜이고 발송기만 적는다.
  */
+import { localize } from '@pickle/protocol';
 import { createHash, randomUUID } from 'node:crypto';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -257,6 +258,13 @@ describe('먼저 말하기: 약속 메일', { timeout: 30_000 }, () => {
     await applyProactive(deps, owner, { on: false, kinds: [], mute: { type: 'ad', value: '' } });
     expect((await said(owner, '광고 다시 알려 줘', { on: true, kinds: [], mute: { type: 'ad' } })).fallback).toBe('광고 메일은 원래 먼저 말하지 않아서 바뀐 것이 없어요.');
     expect((await said(owner, '마감 알림 다시 해 줘', { on: true, kinds: ['deadline'] })).fallback).toBe('이미 켜져 있어서 바뀐 것이 없어요.');
+  });
+
+  it('끄기 답을 모델이 하지 않아도 무엇을 껐는지 말한다', async () => {
+    const owner = await newSettingUser(e);
+    const off = await said(owner, '메일 얘기는 하지 마', { on: false, kinds: ['mail', 'deadline'] });
+    expect(off.fallback!.split('\n').slice(1)).toEqual(['메일 제안', '마감 알림']);
+    expect(localize('en', off.fallback!)).not.toMatch(/[가-힣]/);
   });
 
   it('꺼 둔 동안 사용자가 직접 다시 시작한 예약은 울린다', async () => {
