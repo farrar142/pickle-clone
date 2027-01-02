@@ -806,6 +806,13 @@
       "when": 1798894742876,
       "tag": "0114_server_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 115,
+      "version": "7",
+      "when": 1798895726293,
+      "tag": "0115_admin_mfa",
+      "breakpoints": true
     }
   ]
 }

@@ -96,7 +96,7 @@
 
 ## 자료
 
-새 표: 관리자 세션, `admin_actions`, 저장한 한도. `reports` 에 확인한 때. `usage_tickets.reason` 에 `admin`. `auth_flows` 에 관리자 흐름 표시를 더하고 `app_challenge` 를 비울 수 있게 한다. 넘겨받기 요청에 조작 시간. 지우거나 옮기는 자료는 없다. 계정을 지우면 그 사용자의 관리자 세션을 지우고, `admin_actions` 의 대상과 한 사람, `staff_access_logs.staff`, `partner_applications.decided_by` 에서 그 id 를 지운다. `staff_access_logs` 의 대상 id 는 지금처럼 1년 둔다. `admin_actions` 도 1년 뒤 지우고 끝난 관리자 세션은 청소한다.
+새 표: 관리자 세션, `admin_actions`, 저장한 한도. `reports` 에 확인한 때. `usage_tickets.reason` 에 `admin`. `auth_flows` 에 관리자 흐름 표시를 더하고 `app_challenge` 를 비울 수 있게 한다. 넘겨받기 요청에 조작 시간. `mfa_challenges` 에 관리자 로그인의 진행 표시. 지우거나 옮기는 자료는 없다. 계정을 지우면 그 사용자의 관리자 세션과 끝나지 않은 2단계 진행을 지우고, `admin_actions` 의 대상과 한 사람, `staff_access_logs.staff`, `partner_applications.decided_by` 에서 그 id 를 지운다. `staff_access_logs` 의 대상 id 는 지금처럼 1년 둔다. `admin_actions` 도 1년 뒤 지우고 끝난 관리자 세션과 지난 2단계 진행은 청소한다.
 
 ## 범위 밖
 

@@ -6,7 +6,7 @@ import { adminActions, calls, devices, events, messages, phoneCalls, pickles, se
 import { chargeUsage, phoneCountedSince, useTicket } from '@pickle/events';
 import { loadUsageSettings } from '@pickle/protocol';
 import type { RoomService } from '@pickle/voice';
-import { openAdminSession } from '../src/admin/session.js';
+import { newAdminSession } from '../src/admin/session.js';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 
 const admins = new Set<string>();
@@ -41,7 +41,7 @@ async function person(o: Partial<typeof users.$inferInsert> & { pickleId?: strin
 
 /** 시계를 옮긴 시험 뒤에도 쓰도록 그때그때 연다. */
 async function signIn(): Promise<void> {
-  cookie = `__Host-pickle_admin=${await h.t.db.transaction((tx) => openAdminSession(tx, { config: { admins }, now: () => h.clock.now } as never, adminId))}`;
+  cookie = `__Host-pickle_admin=${await h.t.db.transaction((tx) => newAdminSession(tx, { now: () => h.clock.now } as never, adminId))}`;
 }
 
 const get = async (url: string) => {

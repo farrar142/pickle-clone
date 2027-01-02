@@ -4,11 +4,11 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { and, eq, isNotNull } from 'drizzle-orm';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { adminActions, partnerApplications, reviewSubmissions, signupWaitlist, usageTickets, users } from '@pickle/db';
 import { checkRealPhone, sealVerifiedNumber, submitReview, type SmsSender } from '@pickle/events';
 import { loadPhoneSettings, REVIEW_TICKETS } from '@pickle/protocol';
-import { openAdminSession } from '../src/admin/session.js';
+import { newAdminSession } from '../src/admin/session.js';
 import { loadConfig } from '../src/config.js';
 import { admitWaitlist } from '../src/waitlist.js';
 import { bearer, createHarness, newSession, TEST_ENV, type Harness } from './helpers.js';
@@ -67,7 +67,7 @@ afterEach(async () => {
 /** 시험 DB 마다 그 안에 만든 관리자로 들어간다. */
 async function cookieOf(app: Harness): Promise<{ id: string; cookie: string }> {
   const id = [...admins][app === h ? 0 : 1]!;
-  const token = await app.t.db.transaction((tx) => openAdminSession(tx, { config: { admins }, now: () => app.clock.now } as never, id));
+  const token = await newAdminSession(app.t.db, { now: () => app.clock.now } as never, id);
   return { id, cookie: `__Host-pickle_admin=${token}` };
 }
 const get = async (url: string, app = h) => app.app.inject({ method: 'GET', url, headers: { cookie: (await cookieOf(app)).cookie } });
@@ -176,6 +176,7 @@ describe('가입 대기', () => {
       stdio: ['ignore', 'pipe', 'inherit'],
     });
     const exited = once(child, 'exit');
+    onTestFinished(() => void child.kill('SIGKILL'));
     await once(child.stdout, 'data');
     expect(await told(await post('/admin/approvals/waitlist', { count: '1' }))).toBe('보내는 중이에요');
     expect(texts).toEqual([]);

@@ -1,11 +1,12 @@
 // 관리자 로그인의 쿠키와 세션(명세 24). 앱 세션(`sessions`)과 아무것도 나누지 않는다.
 import { createHash, randomBytes } from 'node:crypto';
-import { and, eq, gt, isNull } from 'drizzle-orm';
+import { and, eq, gt, isNull, lt } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { adminSessions, authIdentities, users, type DbExecutor } from '@pickle/db';
+import { adminSessions, authIdentities, mfaChallenges, users, type DbExecutor } from '@pickle/db';
 import type { AppContext } from '../app.js';
-import { factorsOf } from '../mfa/gate.js';
+import { CHALLENGE_TTL_MS, factorsOf } from '../mfa/gate.js';
 import { lockUser } from '../password/cut.js';
+import type { SessionMethod } from '../routes/issueSession.js';
 
 const SESSION_SECONDS = 12 * 60 * 60;
 
@@ -62,17 +63,28 @@ export async function mayAdminister(db: DbExecutor, ctx: AppContext, userId: str
   return !!row;
 }
 
-/**
- * 로그인 수단을 통과한 계정의 새 관리자 세션. 들어갈 수 없으면 null. 2단계를 켠 계정은 2단계를 통과하는 길이
- * 생기기 전까지 들어오지 못한다(#1493). 트랜잭션 안에서 부른다.
- */
-export async function openAdminSession(tx: DbExecutor, ctx: AppContext, userId: string): Promise<string | null> {
-  await lockUser(tx, userId);
-  if (!(await mayAdminister(tx, ctx, userId)) || (await factorsOf(tx, userId)).defaultMethod) return null;
+export async function newAdminSession(tx: DbExecutor, ctx: AppContext, userId: string): Promise<string> {
   const token = randomBytes(32).toString('base64url');
   const at = new Date(ctx.now());
   await tx.insert(adminSessions).values({ tokenHash: digest(token), userId, createdAt: at, expiresAt: new Date(at.getTime() + SESSION_SECONDS * 1000) });
   return token;
+}
+
+/** 로그인 수단을 통과한 뒤의 것: 새 세션의 쿠키 값, 또는 2단계를 켠 계정이면 2단계를 기다리는 진행. */
+export type AdminEntry = { session: string } | { mfa: typeof mfaChallenges.$inferSelect };
+
+/** 들어갈 수 없는 계정이면 null. 2단계 진행은 로그인을 시작한 브라우저(`browser`)만 마친다. 트랜잭션 안에서 부른다. */
+export async function openAdminSession(tx: DbExecutor, ctx: AppContext, userId: string, from: { browser: string; method: SessionMethod }): Promise<AdminEntry | null> {
+  await lockUser(tx, userId);
+  if (!(await mayAdminister(tx, ctx, userId))) return null;
+  if (!(await factorsOf(tx, userId)).defaultMethod) return { session: await newAdminSession(tx, ctx, userId) };
+  const at = new Date(ctx.now());
+  await tx.delete(mfaChallenges).where(and(eq(mfaChallenges.userId, userId), lt(mfaChallenges.expiresAt, at)));
+  const [flow] = await tx
+    .insert(mfaChallenges)
+    .values({ userId, deviceId: from.browser, method: from.method, admin: true, createdAt: at, expiresAt: new Date(at.getTime() + CHALLENGE_TTL_MS) })
+    .returning();
+  return { mfa: flow! };
 }
 
 export const keepSession = (reply: FastifyReply, token: string): void => setCookie(reply, SESSION_COOKIE, token, SESSION_SECONDS);

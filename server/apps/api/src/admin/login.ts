@@ -1,4 +1,4 @@
-// 관리자 로그인(명세 24): 외부 로그인, 이메일·비밀번호 + 메일 코드, 로그아웃.
+// 관리자 로그인(명세 24): 외부 로그인, 이메일·비밀번호 + 메일 코드, 로그아웃. 2단계는 `mfa.ts`.
 // 계정·초대·기기를 만들지 않는다. 앱의 로그인과 횟수 제한을 함께 세고, 앱 세션은 만들지 않는다.
 import { randomUUID } from 'node:crypto';
 import { and, eq, lt } from 'drizzle-orm';
@@ -16,14 +16,9 @@ import { verifyPassword } from '../password/passwords.js';
 import { codeInvalid, emailOf, flowIdOf, mailUnavailable, text, UUID_RE } from '../password/request.js';
 import { badLogin, limitPasswordAddress, limitPasswordIp, passwordParts, unchangedPassword } from '../password/routes.js';
 import { startLimiterOf } from '../routes/startLimit.js';
-import { CSP_OPEN_FORMS, failure, sendDocument } from './page.js';
-import { adminOf, browserOf, closeAdminSession, digest, keepBrowser, keepSession, mayAdminister, openAdminSession } from './session.js';
-
-const FAILED = '로그인하지 못했어요. 다시 해 주세요';
-const DENIED = '들어갈 수 없는 계정이에요';
-const ERRORS = { failed: FAILED, denied: DENIED };
-
-const toLogin = (reply: FastifyReply, error: keyof typeof ERRORS) => reply.redirect(`/admin?error=${error}`, 303);
+import { enterAdmin, registerAdminMfa } from './mfa.js';
+import { CSP_OPEN_FORMS, failure, sendDocument, LOGIN_ERRORS, toLogin } from './page.js';
+import { adminOf, browserOf, closeAdminSession, digest, keepBrowser, mayAdminister, openAdminSession } from './session.js';
 
 function loginPage(ctx: AppContext, reply: FastifyReply, status: number, error: string | null, email = ''): FastifyReply {
   const buttons = ctx.config.oidc.flatMap((p) => p.buttons);
@@ -63,10 +58,9 @@ export async function finishAdminOidc(
       .where(and(eq(authIdentities.provider, provider.subjectKey), eq(authIdentities.subject, subject)))
       .limit(1);
     if (row && row.issuer !== null && row.issuer !== provider.issuer) return toLogin(reply, 'failed');
-    const token = row ? await ctx.db.transaction((tx) => openAdminSession(tx, ctx, row.userId)) : null;
-    if (!token) return toLogin(reply, 'denied');
-    keepSession(reply, token);
-    return reply.redirect('/admin/reports', 303);
+    const entry = row ? await ctx.db.transaction((tx) => openAdminSession(tx, ctx, row.userId, { browser, method: 'oidc' })) : null;
+    if (!entry) return toLogin(reply, 'denied');
+    return await enterAdmin(ctx, req, reply, entry);
   } catch (e) {
     req.log.error({ err: e }, '관리자 로그인 처리 실패');
     return toLogin(reply, 'failed');
@@ -82,7 +76,7 @@ export function registerAdminLogin(scope: FastifyInstance, ctx: AppContext): voi
   scope.get('/', async (req, reply) => {
     if (await adminOf(ctx, req)) return reply.redirect('/admin/reports', 303);
     const error = queryOf(req).error;
-    return loginPage(ctx, reply, 200, error === 'failed' || error === 'denied' ? ERRORS[error] : null);
+    return loginPage(ctx, reply, 200, error === 'failed' || error === 'denied' ? LOGIN_ERRORS[error] : null);
   });
 
   scope.post('/logout', async (req, reply) => {
@@ -118,6 +112,7 @@ export function registerAdminLogin(scope: FastifyInstance, ctx: AppContext): voi
     });
   }
 
+  registerAdminMfa(scope, ctx);
   if (config.password) registerAdminPassword(scope, ctx);
 }
 
@@ -198,16 +193,15 @@ function registerAdminPassword(scope: FastifyInstance, ctx: AppContext): void {
       const userId = flow.userId!;
       if (byRecovery) await limits.checkAddressDay('recovery-day', flow.email, clientKey(req.ip), 10);
       else if (!codes.matches(flow, code)) throw codeInvalid();
-      const token = await db.transaction(async (tx) => {
-        const opened = await openAdminSession(tx, ctx, userId);
+      const entry = await db.transaction(async (tx) => {
+        const opened = await openAdminSession(tx, ctx, userId, { browser, method: 'password' });
         // 흐름을 진 쪽의 복구 코드는 쓰이지 않고, 복구 코드가 틀리면 흐름은 남는다.
         if (!(await codes.use(tx, flowId))) throw codeInvalid();
         if (opened && byRecovery && !(await useRecoveryCode(tx, userId, code, new Date(now())))) throw codeInvalid();
         return opened;
       });
-      if (!token) return toLogin(reply, 'denied');
-      keepSession(reply, token);
-      return reply.redirect('/admin/reports', 303);
+      if (!entry) return toLogin(reply, 'denied');
+      return await enterAdmin(ctx, req, reply, entry);
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;
       if (e.status === 429) void reply.headers(e.headers);
