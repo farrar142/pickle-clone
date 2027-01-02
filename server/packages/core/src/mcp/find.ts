@@ -6,10 +6,10 @@ import { createTaskCard, type TaskCardState } from '@pickle/events';
 import type { VaultRecord } from '@pickle/vault';
 import type { FeatureDeps } from '../base/feature.js';
 import { markColumns, NO_MARKS, type Marks } from '../base/marks.js';
-import { offerMcpCard } from './addCard.js';
+import { offerKeyCard, offerMcpCard } from './addCard.js';
 import { registryDirectory, type McpCandidate, type McpWanted } from './directory.js';
 import { listedServers } from './listed.js';
-import { sayMcp } from './say.js';
+import { keyText, sayMcp } from './say.js';
 import type { McpSettings } from './servers.js';
 import { userServerName, userServerRows } from './userServers.js';
 
@@ -17,7 +17,7 @@ import { userServerName, userServerRows } from './userServers.js';
 export interface McpFind extends McpWanted {
   /** 사용자가 MCP 라고 말했다. */
   saidMcp?: boolean;
-  /** 확인한 주소가 401 이었다. 못 찾았고 MCP 라고 말했으면 이 주소의 키 카드를 띄운다. */
+  /** 확인한 주소가 401 이었다. 못 찾았고 MCP 라고 말했으면 이 주소의 키 칸이 열린 카드를 띄운다. */
   keyUrl?: string;
 }
 
@@ -68,14 +68,14 @@ function missedText({ name, domain, saidMcp }: McpFind, computer: boolean): stri
   return [`「${name}」의 주소를 찾지 못했어요. ${ask}`, ...(saidMcp ? ['MCP 주소를 알고 있으면 알려 주셔도 돼요.'] : [])].join('\n');
 }
 
-/** 못 찾았다. 연결 요청으로 남길 이름을 적어 두고, 채팅에 할 말을 낸다. 키 카드를 띄웠으면 null. */
-export async function missed(deps: Pick<FeatureDeps, 'db' | 'redis'>, o: { userId: string; find: McpFind; computer: boolean }): Promise<string | null> {
+/** 못 찾았다. 연결 요청으로 남길 이름을 적어 두고, 채팅에 할 말을 낸다. 확인한 주소가 키를 요구했으면 키 칸이 열린 카드를 띄운다. */
+export async function missed(deps: Pick<FeatureDeps, 'db' | 'redis'>, o: { userId: string; find: McpFind; computer: boolean }): Promise<string> {
   const { find, userId } = o;
   await deps.redis.set(missedKey(userId), find.domain ?? find.name, 'EX', MISSED_SECONDS);
   if (find.keyUrl && find.saidMcp) {
     const { host, href } = new URL(find.keyUrl);
-    await offerMcpCard(deps, { userId, url: href, host, name: find.name });
-    return null;
+    await offerKeyCard(deps, { userId, url: href, host, name: find.name });
+    return keyText(find.name);
   }
   return missedText(find, o.computer);
 }
@@ -124,7 +124,6 @@ export async function searchMcp(
       return 'queued';
     }
   }
-  const text = await missed(deps, { userId, find, computer: o.computer });
-  if (text) await sayMcp(deps, { userId, clientId: `mcp-missed:${messageId}`, text });
+  await sayMcp(deps, { userId, clientId: `mcp-missed:${messageId}`, text: await missed(deps, { userId, find, computer: o.computer }) });
   return 'missed';
 }

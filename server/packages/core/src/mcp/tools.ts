@@ -12,6 +12,7 @@ import { findItem } from './chat/find.js';
 import { checkItem } from './chat/check.js';
 import { removeItem } from './chat/remove.js';
 import { connectedItem, directGuides, mcpCard, stateGuides, toolSet } from './chat/connected.js';
+import { secretItem } from './chat/secret.js';
 import type { McpChatItem, McpChatItemMaker, McpTurn } from './chat/item.js';
 import type { McpTool } from './client.js';
 import { releaseRecord } from './connection.js';
@@ -22,12 +23,14 @@ import { enqueueDevicePoll, runDevicePoll } from './devicePoll.js';
 import { mcpLoginTask } from './loginTask.js';
 import { probeConnected } from './probe.js';
 import { sayConnected } from './say.js';
+import { runKeyCheck } from './secretSource.js';
 import { findUserServer, hasAddress, isUserServerId, userServerConfig, userServerRows, noConnectTask } from './userServers.js';
 
 export { ADD_MCP_SERVER, FIND_MCP } from './chat/add.js';
 export { REQUEST_SERVICE } from './chat/find.js';
 export { CHECK_MCP } from './chat/check.js';
 export { REMOVE_MCP } from './chat/remove.js';
+export { USE_SAVED_KEY } from './chat/secret.js';
 
 /** 연결할 수 있는 서비스와 상태, 연결·끊기 화면 안내. */
 const servicesGuides = (services: McpTurn['services'], adds: boolean): string[] =>
@@ -38,7 +41,7 @@ const servicesGuides = (services: McpTurn['services'], adds: boolean): string[] 
 const servicesItem: McpChatItemMaker = ({ services, adds }) => ({ guides: servicesGuides(services, adds) });
 
 /** 글 채팅의 도구 항목. 안내문은 이 차례로 실린다. */
-const CHAT_ITEMS: readonly McpChatItemMaker[] = [servicesItem, addItem, findItem, checkItem, removeItem, connectedItem];
+const CHAT_ITEMS: readonly McpChatItemMaker[] = [servicesItem, addItem, findItem, secretItem, checkItem, removeItem, connectedItem];
 
 /** 연결한 MCP 서버의 도구(명세 18 §9, 19 §4). 도구가 없으면 모델에 보이지 않는다. */
 export function createMcpFeature(settings: McpSettings): WorkerFeature {
@@ -76,6 +79,9 @@ export function createMcpFeature(settings: McpSettings): WorkerFeature {
       },
       async mcp_device_poll(deps, job: Extract<ConnectJob, { kind: 'mcp_device_poll' }>) {
         await runDevicePoll(deps, settings, userFetch, job);
+      },
+      async mcp_key_check(deps, job: Extract<ConnectJob, { kind: 'mcp_key_check' }>) {
+        await runKeyCheck(deps, settings, userFetch, job);
       },
     },
     async sweep(deps) {

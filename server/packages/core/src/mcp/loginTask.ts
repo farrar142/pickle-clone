@@ -3,7 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import { mcpConnections, vaultKeys } from '@pickle/db';
 import type { FeatureDeps, LoginTask } from '../base/feature.js';
 import { offerPhoneCard } from './addCard.js';
-import { mcpFailure, workerAttachDeps } from './attach.js';
+import { mcpFailure, featureAttachDeps } from './attach.js';
 import type { McpFetch } from './client.js';
 import { finishTaskFlow, McpPhoneOnly, startTaskFlow } from './connectTask.js';
 import { announceMcp } from './devicePoll.js';
@@ -20,7 +20,7 @@ export async function mcpLoginTask(settings: McpSettings, fetch: McpFetch, deps:
   const row = await findUserServer(deps.db, userId, serverId);
   const [key] = await deps.db.select({ keyId: vaultKeys.keyId }).from(vaultKeys).where(eq(vaultKeys.userId, userId)).limit(1);
   if (!row || !key) return null;
-  const d = workerAttachDeps(deps, settings, fetch);
+  const d = featureAttachDeps(deps, settings, fetch);
   const flow = { userId, keyId: key.keyId, taskId, row };
   const where = and(eq(mcpConnections.userId, userId), eq(mcpConnections.serverId, serverId));
   return {

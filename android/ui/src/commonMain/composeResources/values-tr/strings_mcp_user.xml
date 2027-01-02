@@ -21,4 +21,7 @@
     <string name="mcp_user_tool_read">Okuma (sunucu beyanı)</string>
     <string name="mcp_user_tool_list">Araçları göster (%1$d)</string>
     <string name="mcp_user_tool_list_close">Araçları gizle</string>
+    <string name="mcp_saved_connect">Kayıtlı gizli bilgiyle bağlan</string>
+    <string name="mcp_saved_none">Bu sunucuda kullanılabilecek gizli bilgi yok. “Diğer gizli bilgiler” bölümünden siteyi ekleyin</string>
+    <string name="mcp_secret_site">Bu gizli bilgi bu sunucuda kullanılamaz. “Diğer gizli bilgiler” bölümünden siteyi ekleyin</string>
 </resources>

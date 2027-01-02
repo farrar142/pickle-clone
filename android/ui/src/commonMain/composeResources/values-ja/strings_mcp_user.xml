@@ -21,4 +21,7 @@
     <string name="mcp_user_tool_read">読み取り（サーバーの説明）</string>
     <string name="mcp_user_tool_list">ツールを表示（%1$d件）</string>
     <string name="mcp_user_tool_list_close">ツールを閉じる</string>
+    <string name="mcp_saved_connect">保存した秘密情報で接続</string>
+    <string name="mcp_saved_none">このサーバーで使える秘密情報がありません。「追加の秘密情報」でサイトを追加してください</string>
+    <string name="mcp_secret_site">この秘密情報はこのサーバーには使えません。「追加の秘密情報」でサイトを追加してください</string>
 </resources>

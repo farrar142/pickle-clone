@@ -13,6 +13,9 @@ const USER_TOOL = /^mcp__u-[a-z0-9]+__(search_notes|add_note)$/;
 /** 채팅에서 잇고 끊기(명세 23). */
 const APPROVED = /했어|승인/;
 const REMOVE = /연결을? ?끊|저장한 설정/;
+/** 채팅에 적은 키는 쓰지 않고, 저장한 비밀 정보로 연결하자는 말에는 그 항목을 고른 카드를 올린다. */
+const TYPED_KEY = /키는 sk-/;
+const SAVED_KEY = /비밀 (값|정보)에 (넣어 둔|저장한).*연결/;
 /** 서버의 설명을 읽는 모델(도구 없음)의 답. */
 const EXPLAIN = '자료는 어느 서버의 도구 이름과 설명';
 const EXPLAINED: Record<string, string> = { search_notes: '회의록을 찾아요', add_note: '노트를 적어요' };
@@ -48,7 +51,12 @@ export const mcpRules: FeatureRule = (r, said, system, tools): Block[] | null =>
   }
   if (APPROVED.test(said) && tools.has('check_mcp_connection')) return [{ type: 'tool_use', name: 'check_mcp_connection', input: {} }];
   if (REMOVE.test(said) && tools.has('remove_mcp_server')) return [{ type: 'tool_use', name: 'remove_mcp_server', input: { quote: said } }];
+  if (TYPED_KEY.test(said)) return [{ type: 'text', text: '채팅에 적은 키는 쓰지 않아요. 연결 카드의 키 칸에 넣어 주세요.' }];
   const address = SPOKEN.exec(said)?.[1];
+  if (SAVED_KEY.test(said)) {
+    if (address && tools.has('add_mcp_server')) return [{ type: 'tool_use', name: 'add_mcp_server', input: { url: address, saved: true } }];
+    if (tools.has('use_saved_key')) return [{ type: 'tool_use', name: 'use_saved_key', input: {} }];
+  }
   if (address && /연결|붙여/.test(said) && tools.has('add_mcp_server')) return [{ type: 'tool_use', name: 'add_mcp_server', input: { url: address } }];
   const asked = USER_ASKED.exec(said)?.[1];
   if (asked) {

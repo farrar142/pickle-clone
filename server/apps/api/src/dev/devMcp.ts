@@ -7,6 +7,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 
 export const DEV_MCP_TOKEN = 'dev-mcp-token';
+/** 키만 받는 서버의 길. 알리는 인증 서버에 OAuth 정보가 없어 키 칸이 열린다(명세 23 §5). */
+const KEY_PATH = '/key/mcp';
 
 /** `/login/mcp` 의 로그인 화면이 받는 값. 시험 값이고 비밀이 아니다. */
 export const DEV_MCP_LOGIN = { username: 'pickle@example.com', password: 'dev-mcp-password', otp: '246810' };
@@ -170,6 +172,7 @@ export async function startDevMcp(options: DevMcpOptions): Promise<DevMcp> {
     const route = `${req.method} ${at.pathname}`;
     if (at.pathname !== '/__state') requests += 1;
     if ((options.mode === 'token' || options.mode === 'none') && at.pathname.startsWith('/.well-known/')) return json(res, 404, { error: 'not_found' });
+    if (route === `GET /.well-known/oauth-protected-resource${KEY_PATH}`) return json(res, 200, { resource: `${url}${KEY_PATH}`, authorization_servers: [`${url}/key`] });
     if (route === 'GET /v0.1/servers') return json(res, 200, { servers: registry(url, at.searchParams.get('search') ?? '') });
     if (route === 'GET /.well-known/oauth-protected-resource/mcp') return json(res, 200, { resource: `${url}/mcp`, authorization_servers: [url] });
     if (route === 'GET /.well-known/oauth-authorization-server') {
@@ -273,9 +276,10 @@ export async function startDevMcp(options: DevMcpOptions): Promise<DevMcp> {
       return json(res, 200, {});
     }
     if (route === 'GET /__state') return json(res, 200, { access: access.size, refresh: refresh.size, revoked, refreshed, calls, requests });
-    if (at.pathname === '/mcp' || at.pathname === '/login/mcp') {
+    if (at.pathname === '/mcp' || at.pathname === '/login/mcp' || at.pathname === KEY_PATH) {
       const bearer = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1] ?? '';
-      if (options.mode !== 'none' && bearer !== DEV_MCP_TOKEN && !access.has(bearer)) return json(res, 401, { error: 'invalid_token' });
+      const open = at.pathname !== KEY_PATH && (options.mode === 'none' || access.has(bearer));
+      if (!open && bearer !== DEV_MCP_TOKEN) return json(res, 401, { error: 'invalid_token' });
       if (req.method !== 'POST') return res.writeHead(405).end();
       const message = JSON.parse(await read(req)) as { id?: string | number; method: string; params?: Record<string, unknown> };
       if (message.id === undefined) return res.writeHead(202).end();

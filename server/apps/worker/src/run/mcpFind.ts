@@ -87,17 +87,15 @@ export async function runMcpFind(d: Desk, s: State): Promise<void> {
   if (await takeCancel(db, taskId)) throw new StoppedError();
 
   const candidates = verifyFound(urls, pages, find, settings.user.allowHosts);
-  let text: string | null;
+  let text: string;
   if (candidates.length > 0) {
     const made = await offerFound(feature, settings, { userId, name: find.name, candidates, taskId });
     text = made ? `「${find.name}」 주소를 찾았어요. 카드에서 확인하고 「연결」을 눌러 주세요.` : '위 연결 카드에서 「연결」을 눌러 주세요.';
   } else {
     text = await missed(feature, { userId, find, computer: true });
   }
-  if (text) {
-    await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text, taskCardId: d.card.id }, clientId: `task-final:${taskId}` })
-      .catch((e) => logFailure('mcp_find_not_told', { taskId }, e));
-  }
+  await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text, taskCardId: d.card.id }, clientId: `task-final:${taskId}` })
+    .catch((e) => logFailure('mcp_find_not_told', { taskId }, e));
   const finishedAt = d.now();
   const notFound = candidates.length === 0;
   const closed = await d.close('succeeded', { finishedAt, ...(notFound ? { errorCode: 'unable' } : {}) }, [
@@ -105,5 +103,5 @@ export async function runMcpFind(d: Desk, s: State): Promise<void> {
     { op: 'replace', path: '/status', value: 'succeeded' },
     { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() },
   ]);
-  if (closed && text) await d.notify(!notFound, text, notFound);
+  if (closed) await d.notify(!notFound, text, notFound);
 }

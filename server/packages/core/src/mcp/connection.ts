@@ -28,12 +28,12 @@ export async function sealSecret(vault: SecretVault, o: { userId: string; keyId:
   return record;
 }
 
-/** 저장하고, 덮인 옛 기록이 있으면 돌려준다(worker 가 버린다). */
-export async function saveConnection(db: DbExecutor, o: { userId: string; serverId: string; record: VaultRecord; tools: McpTool[] | null }): Promise<VaultRecord | null> {
+/** 저장하고, 덮인 옛 기록이 있으면 돌려준다(worker 가 버린다). `sourceItemId` 는 저장한 비밀 정보로 한 연결에만 둔다. */
+export async function saveConnection(db: DbExecutor, o: { userId: string; serverId: string; record: VaultRecord; tools: McpTool[] | null; sourceItemId?: string }): Promise<VaultRecord | null> {
   return db.transaction(async (tx) => {
     const where = and(eq(mcpConnections.userId, o.userId), eq(mcpConnections.serverId, o.serverId));
     const [before] = await tx.select({ keyRecord: mcpConnections.keyRecord }).from(mcpConnections).where(where).for('update');
-    const values = { keyRecord: o.record, tools: o.tools, status: 'connected' as const };
+    const values = { keyRecord: o.record, tools: o.tools, status: 'connected' as const, sourceItemId: o.sourceItemId ?? null };
     await tx.insert(mcpConnections).values({ userId: o.userId, serverId: o.serverId, ...values }).onConflictDoUpdate({ target: [mcpConnections.userId, mcpConnections.serverId], set: values });
     return (before?.keyRecord as VaultRecord | undefined) ?? null;
   });
@@ -70,8 +70,10 @@ export async function openMcpAccess(deps: McpAccessDeps, o: { userId: string; se
   // 갱신 토큰이 한 번만 쓰이는 서버가 있어 연결 행을 잠그고 갱신한다.
   const result = await deps.db.transaction(async (tx): Promise<{ token: string } | { closed: McpClosedReason }> => {
     const [row] = await tx.select().from(mcpConnections).where(where).for('update');
-    if (!row?.keyRecord) return { closed: 'gone' };
+    if (!row) return { closed: 'gone' };
+    // 비밀 정보를 지워 기록을 버린 연결도 「다시 연결」이다.
     if (row.status === 'reconnect') return { closed: 'reconnect' };
+    if (!row.keyRecord) return { closed: 'gone' };
     const record = row.keyRecord as VaultRecord;
     const reconnect = async () => {
       await tx.update(mcpConnections).set({ status: 'reconnect' }).where(where);

@@ -3,7 +3,7 @@ import { discoverAuthorizationServerMetadata, discoverOAuthProtectedResourceMeta
 import type { AuthorizationServerMetadata } from '@modelcontextprotocol/sdk/shared/auth.js';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { and, eq } from 'drizzle-orm';
-import { mcpUserServers, type DbExecutor } from '@pickle/db';
+import { mcpUserServers, type DbExecutor, vaultItems } from '@pickle/db';
 import type { MCP_USER_ERRORS } from '@pickle/protocol';
 import type { SecretVault, VaultRecord } from '@pickle/vault';
 import { listUserTools, withMcpClient, type McpFetch, type McpTool } from './client.js';
@@ -148,19 +148,24 @@ export async function pollDevice(o: { server: McpServerConfig; metadata: Authori
 }
 
 /**
- * 토큰을 봉하고 연결을 저장한다. 그 사이 서버를 지웠으면 저장하지 않고 null.
+ * 토큰을 봉하고 연결을 저장한다. 그 사이 서버나 고른 비밀 정보를 지웠으면 저장하지 않는다.
  * 저장했으면 `replaced` 에 덮인 옛 기록이 있다. `dropped` 는 저장하지 못해 버릴 새 기록이다.
  */
 export async function saveUserConnection(
   db: DbExecutor,
   vault: SecretVault,
-  o: { userId: string; keyId: string; server: McpServerConfig; secret: McpSecret; tools: McpTool[] },
-): Promise<{ replaced: VaultRecord | null } | { dropped: VaultRecord }> {
+  o: { userId: string; keyId: string; server: McpServerConfig; secret: McpSecret; tools: McpTool[]; sourceItemId?: string },
+): Promise<{ replaced: VaultRecord | null } | { dropped: VaultRecord; sourceGone?: boolean }> {
   const record = await sealSecret(vault, { userId: o.userId, keyId: o.keyId, server: o.server, secret: o.secret, context: `${o.server.name} 연결` });
   return db.transaction(async (tx) => {
+    // 비밀 정보를 지우는 쪽과 같은 순서(항목 → 연결)로 잠근다.
+    if (o.sourceItemId) {
+      const [item] = await tx.select({ id: vaultItems.id }).from(vaultItems).where(and(eq(vaultItems.userId, o.userId), eq(vaultItems.id, o.sourceItemId))).for('key share');
+      if (!item) return { dropped: record, sourceGone: true };
+    }
     const [row] = await tx.select({ id: mcpUserServers.id }).from(mcpUserServers).where(and(eq(mcpUserServers.userId, o.userId), eq(mcpUserServers.id, o.server.id))).for('update');
     if (!row) return { dropped: record };
     await tx.update(mcpUserServers).set({ auth: o.server.auth }).where(eq(mcpUserServers.id, row.id));
-    return { replaced: await saveConnection(tx, { userId: o.userId, serverId: o.server.id, record, tools: o.tools }) };
+    return { replaced: await saveConnection(tx, { userId: o.userId, serverId: o.server.id, record, tools: o.tools, ...(o.sourceItemId ? { sourceItemId: o.sourceItemId } : {}) }) };
   });
 }

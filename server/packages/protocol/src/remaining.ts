@@ -84,6 +84,8 @@ export interface McpUserServerRequest {
   actionId: string;
   appChallenge?: string;
   token?: string;
+  /** 키 대신 쓸 저장한 비밀 정보(명세 23 §5). */
+  secretId?: string;
 }
 /** `POST /v1/mcp/user-servers` 와 내 서버의 `POST /v1/mcp/{serverId}/connect`. */
 export type McpUserConnectResponse =
@@ -92,7 +94,9 @@ export type McpUserConnectResponse =
   | { kind: 'device'; serverId: string; userCode: string; verificationUri: string; expiresAt: string; authHost?: string }
   | { kind: 'token'; serverId: string }
   /** 서버 브라우저에서 로그인하는 연결 작업(명세 23 §6). */
-  | { kind: 'task'; serverId: string; taskId: string };
+  | { kind: 'task'; serverId: string; taskId: string }
+  /** 저장한 키를 worker 가 확인하는 중이다. 결과는 카드에 온다. */
+  | { kind: 'pending'; serverId: string };
 export const MCP_USER_ERRORS = ['mcp_address_blocked', 'mcp_unreachable', 'mcp_not_mcp', 'mcp_auth_unsupported'] as const;
 export interface McpServersResponse {
   servers: McpServerView[];

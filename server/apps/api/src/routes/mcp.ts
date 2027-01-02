@@ -1,11 +1,12 @@
 // MCP 연결 API(명세 18 §9·§11, 19 §4). api 는 토큰을 받아 봉하기만 하고 열지 않는다: 갱신·철회는 worker 가 한다.
 import { and, eq, gt, isNotNull, isNull } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { mcpConnections, mcpFlows, mcpUserServers, pendingActions, vaultKeys } from '@pickle/db';
-import { bumpShareVersion } from '@pickle/events';
+import { mcpConnections, mcpFlows, mcpUserServers, pendingActions, vaultItems, vaultKeys } from '@pickle/db';
+import { bumpShareVersion, publishEnvelope } from '@pickle/events';
 import { patchMcpCardTx, type McpAddPayload } from '@pickle/core/mcp/addCard.js';
 import { hashOf, isRead, toolTitle, usableTools } from '@pickle/core/mcp/calls.js';
 import { emit } from '@pickle/core/connect/events.js';
+import { CHECKING_KEY_TEXT, secretFits } from '@pickle/core/mcp/secretSource.js';
 import { attemptMcp, connectMcpKey, detachMcp, keepMcp, mcpFailure, releaseMcp, startMcp, type McpAttachDeps } from '@pickle/core/mcp/attach.js';
 import { browserUrl, discoverUser, McpUserError, otherHost, probe, type McpUserErrorCode } from '@pickle/core/mcp/userConnect.js';
 import { dropUnconnected, findUserServer, isUserServerId, newUserServerId, userServerConfig, userServerRows, type McpUserServerRow } from '@pickle/core/mcp/userServers.js';
@@ -187,6 +188,11 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
 
   // ── 사용자가 더한 서버(명세 19 §4) ──
 
+  const patchCard = async (userId: string, patch: { actionId: string; key?: boolean; statusText?: string | null }) => {
+    const env = await db.transaction((tx) => patchMcpCardTx(tx, { userId, ...patch }));
+    if (env) await publishEnvelope(ctx.redis, userId, env);
+  };
+
   /** api 와 worker 가 함께 쓰는 연결 절차(`core/mcp/attach.ts`)에 넘기는 값. */
   const attachDeps = (): McpAttachDeps => ({ db, redis: ctx.redis, now: () => new Date(now()), vault: ctx.vault!.secrets, queue: ctx.connectQueue, settings, fetch: userFetch, redirectUri, warn });
 
@@ -203,12 +209,17 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
     const inServer = o.browser === 'server' && serverBrowser;
     const open = inServer ? await activeConnectTask(db, userId, serverId) : null;
     if (open) return { kind: 'task', serverId, taskId: open.id };
+    // 키를 받아야 하면 카드의 키 칸과 비밀 정보 고르기를 연다(명세 23 §5).
+    const askKey = async () => {
+      if (o.actionId) await patchCard(userId, { actionId: o.actionId, key: true });
+      return { kind: 'token' as const, serverId };
+    };
     const started = await startMcp<Extract<McpUserConnectResponse, { kind: 'token' | 'oauth' | 'task' }>>(attachDeps(), target, {
-      key: async () => ({ kind: 'token', serverId }),
+      key: askKey,
       oauth: async (found, register) => {
         if (!o.appChallenge) throw invalid();
         const client = await register();
-        if (!client) return { kind: 'token', serverId };
+        if (!client) return askKey();
         if (inServer) {
           // 인가 주소는 worker 가 화면을 열 때 만든다.
           const taskId = await openConnectTask({ db, redis: ctx.redis, queues: { computerQueue: ctx.computerQueue } }, { userId, serverId });
@@ -233,7 +244,7 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
     if (e instanceof ApiError) return e;
     const code = mcpFailure(e);
     if (code === 'access_off') return new ApiError(409, 'access_off', '접근이 꺼져 있어요.');
-    if (code === 'gone') return notFound();
+    if (code === 'gone' || code === 'secret_gone') return notFound();
     return code ? userError(code) : null;
   };
 
@@ -269,8 +280,10 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
   route('POST', '/v1/mcp/user-servers', async (req, _reply, userId, sessionId): Promise<McpUserConnectResponse> => {
     if (!userOn()) throw notFound();
     const body = req.body;
-    if (!isObject(body) || !onlyKeys(body, ['actionId', 'appChallenge', 'browser', 'token']) || typeof body.actionId !== 'string' || !UUID.test(body.actionId)) throw invalid();
+    if (!isObject(body) || !onlyKeys(body, ['actionId', 'appChallenge', 'browser', 'token', 'secretId']) || typeof body.actionId !== 'string' || !UUID.test(body.actionId)) throw invalid();
     const token = tokenOf(body.token);
+    const secretId = body.secretId;
+    if (secretId !== undefined && (typeof secretId !== 'string' || !UUID.test(secretId) || token !== undefined)) throw invalid();
     const appChallenge = challengeOf(body.appChallenge);
     const browser = browserOf(body.browser);
     const wait = starts.hit(userId);
@@ -278,20 +291,37 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
     const key = await accessibleKey(userId);
     const actionId = body.actionId;
     // 주소는 카드의 것만 쓴다.
-    const row = await db.transaction(async (tx) => {
+    const { server: row, env, phone } = await db.transaction(async (tx) => {
       const [action] = await tx.select().from(pendingActions).where(and(eq(pendingActions.id, actionId), eq(pendingActions.userId, userId), eq(pendingActions.kind, 'mcp_add'), eq(pendingActions.state, 'open'))).for('update');
       if (!action) throw notFound();
       const card = action.payload as McpAddPayload;
+      if (secretId !== undefined) {
+        const [item] = await tx.select({ sites: vaultItems.sites }).from(vaultItems).where(and(eq(vaultItems.id, secretId), eq(vaultItems.userId, userId), eq(vaultItems.kind, 'secret'), eq(vaultItems.keyId, key.keyId))).limit(1);
+        if (!item) throw notFound();
+        if (!secretFits(item.sites, card.url)) throw new ApiError(400, 'mcp_secret_site', '이 서버에는 쓸 수 없는 비밀 정보예요. 「추가 비밀 정보」에서 사이트를 더해 주세요.');
+      }
       const rows = await userServerRows(tx, userId);
       let server = rows.find((r) => r.url === card.url);
       if (!server) {
         [server] = await tx.insert(mcpUserServers).values({ id: newUserServerId(), userId, name: card.name, url: card.url }).returning();
       }
-      await patchMcpCardTx(tx, { userId, actionId, serverId: server!.id, statusText: null });
-      return { server: server!, phone: card.phone === true };
+      const env = await patchMcpCardTx(tx, { userId, actionId, serverId: server!.id, statusText: secretId === undefined ? null : CHECKING_KEY_TEXT });
+      return { server: server!, env, phone: card.phone === true };
     });
+    if (secretId !== undefined) {
+      if (env) await publishEnvelope(ctx.redis, userId, env);
+      // 저장한 값은 worker 만 연다. 결과는 카드에 온다.
+      try {
+        await ctx.connectQueue.add('mcp_key_check', { kind: 'mcp_key_check', userId, actionId, serverId: row.id, itemId: secretId }, { jobId: `mcp-key-${actionId}-${secretId}` });
+      } catch (e) {
+        await dropUnconnected(db, userId, row.id);
+        await patchCard(userId, { actionId, statusText: '연결하지 못했어요. 다시 눌러 주세요.' });
+        throw e;
+      }
+      return { kind: 'pending', serverId: row.id };
+    }
     // 휴대폰으로만 로그인할 수 있는 카드는 서버 브라우저 길로 가지 않는다.
-    return attempt(userId, row.server, () => begin(userId, sessionId, key.keyId, row.server, { token, appChallenge, actionId, ...(row.phone ? {} : { browser }) }));
+    return attempt(userId, row, () => begin(userId, sessionId, key.keyId, row, { token, appChallenge, actionId, ...(phone ? {} : { browser }) }));
   });
 
   route('PUT', '/v1/mcp/user-servers/:serverId/allowed', async (req, reply, userId) => {

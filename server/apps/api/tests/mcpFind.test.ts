@@ -192,6 +192,7 @@ describe('확인한 주소가 MCP 가 아니면 그 도메인으로 찾는다', 
     // 앞 사용자가 찾아본 것은 남에게 옮지 않는다.
     const said = await newUser();
     await add(said, `${site} mcp 붙여 줘`, site);
-    expect(await cardsOf(said)).toEqual([expect.objectContaining({ url: `${site}/` })]);
+    expect(await cardsOf(said)).toEqual([expect.objectContaining({ url: `${site}/`, key: true })]);
+    expect(await lastSaid(said)).toMatch(/연결에는 키가 필요해요\. 카드에 키를 넣어 주세요\.$/);
   });
 });

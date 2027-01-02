@@ -1,5 +1,5 @@
 {
-  "id": "b7ad34b3-1711-4cfd-8084-60e108b0918e",
+  "id": "2491822f-38b1-4147-b0c3-47457e14fc75",
   "prevId": "5655ebe3-a3ef-4bff-94dd-7cfe2d1ffb41",
   "version": "7",
   "dialect": "postgresql",
@@ -4077,6 +4077,12 @@
           "notNull": true,
           "default": "'never'"
         },
+        "source_item_id": {
+          "name": "source_item_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -4098,6 +4104,19 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "mcp_connections_source_item_id_vault_items_id_fk": {
+          "name": "mcp_connections_source_item_id_vault_items_id_fk",
+          "tableFrom": "mcp_connections",
+          "tableTo": "vault_items",
+          "columnsFrom": [
+            "source_item_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -4269,13 +4288,7 @@
           "name": "session_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
-        },
-        "task_id": {
-          "name": "task_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "server_id": {
           "name": "server_id",
@@ -4299,7 +4312,7 @@
           "name": "app_challenge",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "code": {
           "name": "code",
@@ -4363,19 +4376,6 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
-        },
-        "mcp_flows_task_id_tasks_id_fk": {
-          "name": "mcp_flows_task_id_tasks_id_fk",
-          "tableFrom": "mcp_flows",
-          "tableTo": "tasks",
-          "columnsFrom": [
-            "task_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -4389,12 +4389,7 @@
         }
       },
       "policies": {},
-      "checkConstraints": {
-        "mcp_flows_owner_check": {
-          "name": "mcp_flows_owner_check",
-          "value": "\"mcp_flows\".\"task_id\" IS NOT NULL OR (\"mcp_flows\".\"session_id\" IS NOT NULL AND \"mcp_flows\".\"app_challenge\" IS NOT NULL)"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.mcp_user_servers": {
@@ -10671,12 +10666,6 @@
         },
         "engine": {
           "name": "engine",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "mcp_server_id": {
-          "name": "mcp_server_id",
           "type": "text",
           "primaryKey": false,
           "notNull": false
