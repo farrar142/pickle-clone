@@ -39,7 +39,7 @@ describe('판정 답의 꼴', () => {
   it('같은 메일은 하나, 이름의 링크와 긴 숫자는 가린다', () => {
     const got = shape({ items: [item({ name: '점심 https://example.com/x 123456789' }), item({})] }, batch, o)!;
     expect(got).toHaveLength(1);
-    expect(got[0]!.event.title).not.toMatch(/example\.com|123456789/);
+    expect(got[0]).toMatchObject({ kind: 'event', event: { title: expect.not.stringMatching(/example\.com|123456789/) } });
   });
 
   it('items 가 없으면 null', () => expect(shape({ matches: [] }, batch, o)).toBeNull());
