@@ -95,12 +95,14 @@ function zoneAt(hour) {
 const moveTo = (c, zone) => c.call('GET', '/v1/automations', undefined, { 'x-time-zone': zone });
 
 /** 밤이면 말풍선만 내고 모았다가, 낮이 되면 알림 하나로 보낸다. */
-async function night(c, run) {
+export async function night(c, run, signal) {
   const a = await make(c, `4시간마다 ${run} 밤 확인 알려 줘`, 'cycle');
   await moveTo(c, zoneAt(2));
   const from = c.frames.length;
   await due(c, a.id);
   await bubble(c, from, (b) => b.automationId === a.id, '밤의 말풍선');
+  // 알림 관문은 말풍선 뒤에 돈다. 모인 것을 본 뒤에 낮으로 바꾼다.
+  await eventually(signal, '밤의 알림 모으기', async () => (await c.call('POST', '/__dev/proactive/check')).held > 0);
   const morning = c.frames.length;
   await moveTo(c, zoneAt(13));
   await c.next(morning, (f) => f.type === 'push' && HELD_PUSH.test(f.payload.data.title), '아침의 모음 알림');
@@ -374,7 +376,7 @@ export async function automations({ client: signIn, api, shop, signal, prefix, p
     await fresh(c);
     // 시간대와 하루 알림 수를 나눠 쓰므로 차례로 돈다.
     await cycle(c, run);
-    await night(c, run);
+    await night(c, run, signal);
     await bundle(c, run, signal);
   };
   const outside = async () => connected(await client('auto-mail'), { api, signal, account: `${prefix}-auto@example.com`, run });

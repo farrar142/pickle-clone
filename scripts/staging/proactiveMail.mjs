@@ -106,7 +106,8 @@ export async function briefingToday(c, { origin, signal, account }) {
   let from = c.frames.length;
   await sendMail(origin, signal, account, { ...APPOINTMENT('최서윤'), subject: '산책 약속', body: '내일 오후 1시에 산책 약속 어때요?' });
   await pullCheck(c);
-  await c.next(from, (f) => f.type === 'card.created' && f.payload.bundleRef.startsWith('calendar-add-card@') && f.payload, '산책 일정 카드');
+  // 연결 직후의 제안이 앞선 메일의 일정 카드를 늦게 올릴 수 있어 제목으로 가린다.
+  await c.next(from, (f) => f.type === 'card.created' && f.payload.bundleRef.startsWith('calendar-add-card@') && (f.payload.state.rows ?? []).some((r) => r.value.includes('산책')), '산책 일정 카드');
 
   const { deviceId } = await c.call('GET', '/v1/phone-data');
   const kinds = ['location', 'location_background'].map((kind) => `/v1/devices/${deviceId}/phone-data/${kind}`);
