@@ -4,7 +4,7 @@ import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { calls, phoneCalls, phoneUsage, users, type DbExecutor } from '@pickle/db';
-import { closeCall, forgetBlockEvidence, lockCallSlots, openCalls, publishEvent, settleDeadPhoneUsage, staleCall, ensureUsage, periodStopText } from '@pickle/events';
+import { closeCall, forgetBlockEvidence, lockCallSlots, openCalls, publishEvent, settleDeadPhoneUsage, staleCall, ensureUsage, periodStopText, limitNow } from '@pickle/events';
 import type { CallAvailability, CallError, CallJoinResponse } from '@pickle/protocol';
 import { userIdentity, VoiceGatewayStatusError, type VoiceGateway, type VoiceHealth } from '@pickle/voice';
 import type { AppContext } from '../app.js';
@@ -130,7 +130,7 @@ export function registerCallRoutes(app: FastifyInstance, ctx: AppContext): void 
   app.post('/v1/calls', { preHandler: auth }, async (req, reply) => {
     if (!on) return notFound(reply);
     const userId = req.auth!.userId;
-    const { startsPerMinute } = ctx.calls;
+    const startsPerMinute = await limitNow(db, 'callStartsPerMinute', ctx.calls.startsPerMinute);
     if (startsPerMinute !== null) {
       const key = `pickle:rate:call:${userId}:${Math.floor(now() / 60_000)}`;
       const tries = await redis.incr(key);
@@ -147,10 +147,12 @@ export function registerCallRoutes(app: FastifyInstance, ctx: AppContext): void 
     await sweep();
     const voice = await gatewayUp(on.gateway);
     if (!voice) return callError(reply, 'voice_unavailable');
+    // 동시 통화 수는 거는 때의 값이다(명세 24). 트랜잭션 밖에서 읽는다.
+    const maxConcurrent = (await limitNow(db, 'callMaxConcurrent', ctx.calls.maxConcurrent)) ?? Infinity;
     // 걸 수 없는 통화에 티켓이 자동으로 쓰이지 않게 자리를 먼저 본다.
     const full = await db.transaction(async (tx) => {
       await lockCallSlots(tx);
-      return slotBlock(tx, userId, ctx.calls.maxConcurrent, voice);
+      return slotBlock(tx, userId, maxConcurrent, voice);
     });
     if (full) return callError(reply, full);
     if (!(await ensureUsage(db, redis, userId, new Date(now())))) {
@@ -160,7 +162,7 @@ export function registerCallRoutes(app: FastifyInstance, ctx: AppContext): void 
 
     const made = await db.transaction(async (tx) => {
       await lockCallSlots(tx);
-      const block = await slotBlock(tx, userId, ctx.calls.maxConcurrent, voice);
+      const block = await slotBlock(tx, userId, maxConcurrent, voice);
       if (block) return block;
       // 그사이 끊긴 세션으로는 걸지 않는다. 끊는 쪽이 이 통화를 보려면 만드는 것과 한 줄이어야 한다.
       if (!(await holdSession(tx, req.auth!.sessionId))) return 'signed_out' as const;
