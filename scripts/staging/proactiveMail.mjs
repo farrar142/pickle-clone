@@ -265,3 +265,21 @@ export async function proactiveConnected(c, { api, signal }) {
   await bubble('[기록] 제안함', '약속', '연결 직후의 제안');
   await clear();
 }
+
+/**
+ * 먼저 말하기의 확인 전부. check.mjs 와 start_briefing.mjs 가 같은 순서로 돈다.
+ * [origin] 의 연결이 켜지고, 브리핑은 `connect.mjs` 의 `freshBriefing` 으로 생긴 것을 본 뒤에 부른다.
+ * worker 는 브리핑을 다음 정리에서 만들어, 연결만 하고 바로 읽으면 없을 수 있다.
+ */
+export async function speakFirst(c, o) {
+  await briefingToday(c, o);
+  // 브리핑이 뒤의 확인 사이에 끼지 않게 지운다.
+  const { schedules } = await c.call('GET', '/v1/schedules');
+  await c.call('DELETE', `/v1/schedules/${schedules.find((s) => s.kind === 'briefing').id}`);
+  await proactiveMail(c, o);
+  await proactiveAnswers(c, o);
+  await proactiveClash(c, o);
+  await proactiveFollowUp(c);
+  await proactiveNoReply(c, o);
+  await proactiveConnected(c, o);
+}
