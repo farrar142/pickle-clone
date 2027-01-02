@@ -74,6 +74,14 @@ describe('다시 꺼내기', () => {
     expect(await mine(userId)).toHaveLength(1);
   });
 
+  it('사용자의 「내일」「모레」를 옮긴 글은 울리는 날 기준으로 적는다', async () => {
+    clock = new Date('2026-12-22T23:00:00Z');
+    const userId = await newUser();
+    await say(userId, { text: '내일 저녁 파스타는 어땠어요?', rule: RULE, quote: SAID });
+    await say(userId, { text: '모레 등산 간다던 것, 내일 준비물은 챙겼어요?', rule: { ...RULE, date: '2026-12-26' }, quote: '모레는 등산 갈래' }, '모레는 등산 갈래');
+    expect((await mine(userId)).map((s) => s.instruction).sort()).toEqual(['어제 등산 간다던 것, 내일 준비물은 챙겼어요?', '오늘 저녁 파스타는 어땠어요?']);
+  });
+
   it('사용자가 말하지 않은 말·14일 밖·되풀이 규칙은 잡지 않는다', async () => {
     clock = new Date('2026-12-22T23:00:00Z');
     const userId = await newUser();

@@ -2,7 +2,7 @@ import { and, asc, desc, eq, isNull, lte, ne, notLike, or, sql } from 'drizzle-o
 import { CREATE_SCHEDULE, DELETE_SCHEDULE, FOLLOW_UP, FOLLOW_UP_GUIDE, followUpToolSet, PAUSE_SCHEDULE, REMIND_LATER, SCHEDULE_GUIDE, scheduleToolSet, type AgentCall } from '@pickle/agent';
 import { messages, schedules, tasks, notRewound } from '@pickle/db';
 import { createSchedule, INSTRUCTION_MAX, postMessage, removeSchedule, ruleText, ScheduleError, shownOf, whenText, SCHEDULE_LIMITS, updateSchedule, type NewSchedule, type ScheduleErrorCode, type ScheduleRow } from '@pickle/events';
-import { briefingLeadMs, DEFAULT_TIME_ZONE, firstNextAt, parseScheduleRule, quotableText, spokenTitle, withoutWhen, type ScheduleRule } from '@pickle/protocol';
+import { briefingLeadMs, DEFAULT_TIME_ZONE, firstNextAt, parseScheduleRule, quotableText, spokenTitle, wallTime, withoutWhen, type ScheduleRule } from '@pickle/protocol';
 import type { ChatToolContext, ChatToolResult, FeatureDeps, TaskContext, TaskTools, WorkerFeature } from '../base/feature.js';
 import { isOff, proactiveOf } from '../base/proactive.js';
 import { saidQuotes, type Subject } from '../base/retried.js';
@@ -140,6 +140,22 @@ async function copiesOutside(deps: FeatureDeps, userId: string, text: string, sa
   });
 }
 
+/** 말한 날에서 며칠 뒤인지를 뜻하는 말. 긴 말을 먼저 본다. */
+const DAYS_LATER: Array<[word: string, days: number]> = [['내일모레', 2], ['모레', 2], ['내일', 1]];
+const NEAR_DAY: Record<number, string> = { [-1]: '어제', 0: '오늘', 1: '내일' };
+
+/** 다시 꺼낼 글은 울리는 날에 읽는다: 사용자의 말에서 옮긴 「내일」「모레」를 그날 기준으로 적는다. */
+function onRingDay(text: string, said: readonly string[], now: Date, ringDate: string, timeZone: string): string {
+  const today = wallTime(now, timeZone);
+  const start = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+  const copied = DAYS_LATER.filter(([word]) => said.some((s) => s.includes(word)));
+  if (copied.length === 0) return text;
+  return text.replace(new RegExp(copied.map(([word]) => word).join('|'), 'g'), (word) => {
+    const day = new Date(start + copied.find(([w]) => w === word)![1] * 86_400_000);
+    return NEAR_DAY[(day.getTime() - Date.parse(ringDate)) / 86_400_000] ?? `${day.getUTCMonth() + 1}월 ${day.getUTCDate()}일`;
+  });
+}
+
 async function followUp(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, said: readonly string[], timeZone: string): Promise<ChatToolResult> {
   const i = (call.input && typeof call.input === 'object' ? call.input : {}) as Record<string, unknown>;
   const no = (text: string): ChatToolResult => ({ call, ok: false, text });
@@ -148,7 +164,8 @@ async function followUp(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall
   if (!rule || rule.every !== 'once') return no('rule 은 14일 안의 once 만 된다. 때를 알 수 없으면 잡지 않는다.');
   const quote = typeof i.quote === 'string' ? i.quote.trim() : '';
   if ([...quote].length < QUOTE_MIN || !said.some((s) => s.includes(quote))) return no(QUOTE_MISMATCH_TEXT);
-  const text = typeof i.text === 'string' ? i.text.replace(/\s+/g, ' ').trim() : '';
+  const written = typeof i.text === 'string' ? i.text.replace(/\s+/g, ' ').trim() : '';
+  const text = rule.date ? onRingDay(written, said.filter((s) => s.includes(quote)), deps.now(), rule.date, timeZone) : written;
   if (!text || text.length > INSTRUCTION_MAX) return no(`text 는 1~${INSTRUCTION_MAX}자 한 줄이다.`);
   const first = firstNextAt(rule, timeZone, deps.now());
   if (!first || first.getTime() - deps.now().getTime() > FOLLOW_UP_LIMITS.lifeDays * 24 * 60 * 60_000) return no(`지난 때이거나 ${FOLLOW_UP_LIMITS.lifeDays}일보다 뒤라 잡지 않았다.`);

@@ -71,7 +71,7 @@ export function followUpToolSet(): ToolSet {
       description: '때가 있는 일이 정해졌거나 결과를 나중에 확인해야 할 때, 알려 달라는 말이 없어도 그때 한 번 말을 걸어 둔다. 「알려 줘」 같은 말이 있으면 remind_later 를 쓴다.',
       inputSchema: obj(
         {
-          text: { type: 'string', description: '그때 사용자에게 먼저 건넬 한 마디(200자 이내, 사용자의 말과 같은 언어). 울리는 때에 읽으므로 「오늘」은 울리는 날을 뜻한다' },
+          text: { type: 'string', description: '그때 사용자에게 먼저 건넬 한 마디(200자 이내, 사용자의 말과 같은 언어). 울리는 때에 읽으므로 「오늘」은 울리는 날을 뜻한다. 「내일」「다음 주」처럼 지금을 기준으로 한 말은 옮기지 말고 「오늘」이나 「12월 24일」처럼 적는다' },
           rule: { ...rule, description: '14일 안의 once. 일의 때에 맞춘다' },
           quote: { type: 'string', description: '그 일을 말한 사용자의 말에서 그대로 옮긴 부분' },
           weather: { type: 'boolean', description: '바깥에 나가는 일처럼 그때 날씨가 쓸모 있으면 true' },
