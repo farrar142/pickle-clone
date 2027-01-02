@@ -12,6 +12,7 @@
     <string name="report_kind_friends">友だち・他のPickle</string>
     <string name="report_kind_privacy">個人情報・公開範囲</string>
     <string name="report_kind_account">アカウント</string>
+    <string name="report_kind_profile">プロフィール</string>
     <string name="report_kind_other">その他</string>
     <string name="report_attach">この文章も送る</string>
     <string name="report_send">送る</string>
