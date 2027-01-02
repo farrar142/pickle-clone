@@ -218,6 +218,9 @@ export const usersTab: AdminTab = {
 .users ul.list>li:has(>[aria-current]){background:#E9F5EE}
 .users .find{width:100%;margin-bottom:10px}
 .users section{min-width:0}
+.users h2,.users .t>span:first-child{min-width:0;overflow-wrap:anywhere}
+.users .t>.chip,.users .t>.s{flex:none;white-space:nowrap}
+.users .notice{margin-top:12px}
 .users h3.top{margin-top:0}
 .users .top{margin-top:0}
 .users .grow{flex:1 1 180px}
