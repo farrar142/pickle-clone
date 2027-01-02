@@ -58,6 +58,8 @@ interface MailState {
   refused?: number;
   /** 먼저 말하기의 읽는 모델이 답하지 않기 시작한 때. */
   proactiveFailedAt?: string;
+  /** 먼저 말하기가 아직 보지 못한 곳. 자동화의 위치와 따로 둔다. [alerted] 는 그 뒤로 자동화 신호가 된 메일이다. */
+  proactiveFrom?: { position: MailPosition | null; readAt?: string; alerted: string[] };
   /** 찾았지만 아직 예약이 되지 않은 마감. */
   deadlines?: Deadline[];
   /** 연결 직후의 읽기가 되지 않기 시작한 때. */
@@ -186,7 +188,7 @@ const signalOf = (deps: FeatureDeps, connection: ConnectionRow, c: Candidate): S
 
 /**
  * 같은 읽기에서 먼저 말할 약속을 가려낸다(명세 22 §4). 자동화 신호가 된 메일은 빼고 받는다.
- * 모델이 답하지 않으면 `failedSince` 를 돌려준다: 커서를 두고 다음에 다시 하고, 한 시간이 넘으면 그 묶음은 건너뛴다.
+ * 모델이 답하지 않으면 `failedSince` 를 돌려준다: 먼저 말하기의 위치만 두고 다음에 다시 하며, 한 시간이 넘으면 그 묶음은 건너뛴다.
  */
 async function suggest(deps: FeatureDeps, connection: ConnectionRow, mails: WatchedMail[], state: MailState): Promise<{ found: Found[]; deadlines: Deadline[]; timeZone: string; failedSince?: string }> {
   const now = deps.now();
@@ -239,12 +241,15 @@ export const mailWatcher: ConnectionWatcher = {
     // 보고 있던 자동화도 먼저 말하기도 없었으면 남은 위치를 잇지 않고 지금부터 본다.
     const position = connection.proactiveSince || automations.some((a) => a.baselineAt) ? (state.position ?? null) : null;
 
+    const from = state.proactiveFrom;
     let read;
+    let unseen: WatchedMail[] | undefined;
     try {
       const watch = await openWatch(deps, connection);
       try {
         const since = Math.max(Date.parse(state.readAt ?? '') || 0, now.getTime() - JUDGE_WINDOW_MS);
         read = await watch.read(position, { since: new Date(since), max: MAIL_READ_MAX });
+        if (from) unseen = (await watch.read(from.position, { since: new Date(Math.max(Date.parse(from.readAt ?? '') || 0, now.getTime() - JUDGE_WINDOW_MS)), max: MAIL_READ_MAX })).mails;
       } finally {
         await watch.close();
       }
@@ -301,9 +306,9 @@ export const mailWatcher: ConnectionWatcher = {
       }
     }
     const signals = [...plain, ...judged];
-    const alerted = new Set(signals.map((c) => c.mail));
-    const proactive = await suggest(deps, connection, read.mails.filter((m) => !alerted.has(m)), state);
-    if (proactive.failedSince) next = { ...state, proactiveFailedAt: proactive.failedSince };
+    const alerted = new Set([...(from?.alerted ?? []), ...signals.map((c) => c.mail.id)]);
+    const proactive = await suggest(deps, connection, (unseen ?? read.mails).filter((m) => !alerted.has(m.id)), state);
+    if (proactive.failedSince) next = { ...next, proactiveFailedAt: proactive.failedSince, proactiveFrom: { ...(from ?? { position, readAt: state.readAt }), alerted: [...alerted] } };
     const greeted = await greet(deps, connection, state);
     // 마감은 위치를 넘기는 트랜잭션에 함께 적는다. 앞에서 못 만든 것도 같이 다시 한다.
     const deadlines = [...(state.deadlines ?? []), ...proactive.deadlines, ...greeted.deadlines];

@@ -53,6 +53,8 @@ interface CalendarState {
   refused?: number;
   /** 새 일정의 마감 판정이 실패하기 시작한 때. */
   proactiveFailedAt?: string;
+  /** 먼저 말하기가 아직 보지 못한 곳. 자동화의 위치와 따로 둔다. */
+  proactiveFrom?: { token: CalendarState['token'] | null; checkedAt?: string };
   /** 찾았지만 아직 예약이 되지 않은 마감. */
   deadlines?: Deadline[];
 }
@@ -62,7 +64,7 @@ const JUDGE_GIVE_UP_MS = 60 * MINUTE;
 
 /**
  * 앞 확인 뒤에 새로 잡힌 일정에서 마감을 찾는다(명세 22 §5). 피클이 넣은 것은 앞에서 빠졌다.
- * 모델이 답하지 않으면 `failedSince` 를 돌려준다: 커서를 두고 다음에 다시 한다.
+ * 모델이 답하지 않으면 `failedSince` 를 돌려준다: 먼저 말하기의 위치만 두고 다음에 다시 한다.
  */
 async function newDeadlines(
   deps: FeatureDeps,
@@ -276,6 +278,8 @@ export const calendarWatcher: ConnectionWatcher = {
       let events: WatchedEvent[] = [];
       let all: WatchedEvent[] | undefined;
       let updated: WatchedEvent[] = [];
+      // 먼저 말하기가 앞에서 보지 못했으면 그 자리부터 다시 본다.
+      let unseen: WatchedEvent[] | undefined;
       // 먼저 말하기는 자동화가 없어도 새 일정을 본다.
       const watching = !!connection.proactiveSince;
       if (changed.length > 0 || watching) {
@@ -287,12 +291,18 @@ export const calendarWatcher: ConnectionWatcher = {
         updated = got.events;
         const mine = await addedByPickle(deps, connection.userId, got.events.flatMap((e) => [e.id, ...(e.origin ? [e.origin] : [])]));
         events = got.events.filter((e) => !mine.has(e.id) && !mine.has(e.origin ?? ''));
+        if (state.proactiveFrom) {
+          const again = (await watch.changes(state.proactiveFrom.token ?? null)).events;
+          const own = await addedByPickle(deps, connection.userId, again.flatMap((e) => [e.id, ...(e.origin ? [e.origin] : [])]));
+          unseen = again.filter((e) => !own.has(e.id) && !own.has(e.origin ?? ''));
+        }
       }
       const furthest = Math.max(0, ...before.map((a) => (triggerOfCalendar(a) as { minutes: number }).minutes));
       const coming = before.length > 0 ? await watch.list(now, new Date(now.getTime() + furthest * MINUTE + DAY)) : [];
 
-      const proactive = await newDeadlines(deps, connection, events, { timeZone, state });
-      if (proactive.failedSince) Object.assign(next, { token: state.token, checkedAt: state.checkedAt, proactiveFailedAt: proactive.failedSince });
+      const from = state.proactiveFrom ?? { token: state.token ?? null, checkedAt: state.checkedAt };
+      const proactive = await newDeadlines(deps, connection, unseen ?? events, { timeZone, state: { ...state, checkedAt: from.checkedAt } });
+      if (proactive.failedSince) Object.assign(next, { proactiveFailedAt: proactive.failedSince, proactiveFrom: from });
 
       // 새 연결은 오늘 남은 일정을 말하고 앞으로의 마감을 잡는다. 메일의 첫 읽기를 기다리지 않는다.
       const greet = watching && greets(connection, 'calendar') ? await greetCalendar(deps, connection, watch, { timeZone, state }) : null;

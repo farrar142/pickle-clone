@@ -7,6 +7,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createModelRouter, loadLlmConfig } from '@pickle/agent';
 import { linkFeature } from '@pickle/core/automation/link.js';
+import { watchCursor } from '../../src/automation/cursor.js';
 import { automationNoticeFeature } from '@pickle/core/automation/notices.js';
 import { runAutomationJob, runConnectJob, type FeatureDeps, type Features } from '@pickle/core/base/feature.js';
 import { gatedPush } from '@pickle/core/notify/gate.js';
@@ -469,6 +470,35 @@ describe('먼저 말하기: 마감 알림', { timeout: 30_000 }, () => {
     expect(await triggers()).toEqual(['mail']);
     await e.t.db.update(connections).set({ nextWatchAt: clock }).where(eq(connections.userId, userId));
     expect(await triggers()).toEqual(['calendar']);
+  });
+
+  it('제안 쪽이 답하지 않아도 확인 위치는 넘기고, 그 묶음은 돌아온 뒤에 본다', async () => {
+    clock = new Date();
+    // 앞 시험의 알림은 하루 한도를 채운다.
+    await e.t.db.delete(schedules).where(eq(schedules.userId, userId));
+    await check();
+    const cursor = async () => {
+      const [c] = await e.t.db.select({ cursors: connections.cursors }).from(connections).where(eq(connections.userId, userId));
+      return { mail: watchCursor<{ readAt?: string }>(c!.cursors, 'mail')?.readAt, calendar: watchCursor<{ checkedAt?: string }>(c!.cursors, 'calendar')?.checkedAt };
+    };
+    const start = new Date(Date.now() + 12 * 86_400_000).toISOString();
+    const due = new Date(Date.now() + 20 * 86_400_000);
+    await mail('한지우 <jiwoo@example.com>', '보증 서류', `${due.getUTCMonth() + 1}월 ${due.getUTCDate()}일까지 서류를 제출해 주세요. 제출 기한을 지켜 주세요.`);
+    await fetch(`${google.url}/__dev/calendar`, { method: 'POST', body: JSON.stringify({ account, id: 'rent', summary: '월세 납부 마감', start: { dateTime: start }, end: { dateTime: start } }) });
+    const deadlineOf = async () => (await e.t.db.select().from(schedules).where(eq(schedules.userId, userId))).map((s) => (s.target as { subject?: string } | null)?.subject);
+    const providers = deps.connect.personalDataProviders;
+    deps.connect.personalDataProviders = [];
+    clock = new Date(clock.getTime() + 60_000);
+    try {
+      await check();
+    } finally {
+      deps.connect.personalDataProviders = providers;
+    }
+    expect(await cursor()).toEqual({ mail: clock.toISOString(), calendar: clock.toISOString() });
+    expect(await deadlineOf()).not.toContain('월세 납부 마감');
+    clock = new Date(clock.getTime() + 60_000);
+    await check();
+    expect(await deadlineOf()).toEqual(expect.arrayContaining(['월세 납부 마감', '보증 서류']));
   });
 
   it('끈 사람과 끈 낱말에는 만들지 않는다', async () => {
