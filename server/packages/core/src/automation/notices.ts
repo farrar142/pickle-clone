@@ -3,7 +3,7 @@
 import { and, asc, eq, gt, inArray, isNull, like, lt, ne, sql } from 'drizzle-orm';
 import { automationEvents, automations, automationUsage, heldNotices, messages, scheduleRuns, schedules, type DbExecutor } from '@pickle/db';
 import { lockScheduleOwner, postMessageTx, publishEnvelope, UNFINISHED_RUNS, type NewMessage } from '@pickle/events';
-import { wallTime, type AutomationTrigger } from '@pickle/protocol';
+import { wallTime, type AutomationTrigger, nominalAt } from '@pickle/protocol';
 import type { FeatureDeps, WorkerFeature } from '../base/feature.js';
 import { markColumns, NO_MARKS, readNow } from '../base/marks.js';
 import { takeHeld } from '../notify/heldNotices.js';
@@ -99,11 +99,12 @@ async function flushBundles(deps: FeatureDeps): Promise<void> {
 async function briefingComing(db: DbExecutor, userId: string, now: Date, user: QuietHours & { timezone: string }): Promise<boolean> {
   const timeZone = user.timezone;
   const rows = await db
-    .select({ deliverAt: scheduleRuns.deliverAt })
+    .select({ slot: scheduleRuns.slot, deliverAt: scheduleRuns.deliverAt })
     .from(scheduleRuns)
     .innerJoin(schedules, eq(schedules.id, scheduleRuns.scheduleId))
     .where(and(eq(schedules.userId, userId), eq(schedules.kind, 'briefing'), ne(schedules.state, 'paused'), isNull(schedules.deletedAt), inArray(scheduleRuns.status, UNFINISHED_RUNS), gt(scheduleRuns.deliverAt, new Date(now.getTime() - HOUR))));
-  return rows.some((r) => inBriefingWindow(r.deliverAt!, timeZone, user) && localDay(r.deliverAt!, timeZone) === localDay(now, timeZone));
+  // 흩은 때가 아니라 사용자가 정한 때로 본다.
+  return rows.map((r) => nominalAt(r, timeZone)).some((at) => inBriefingWindow(at, timeZone, user) && localDay(at, timeZone) === localDay(now, timeZone));
 }
 
 /** 조용한 시간이 끝난 사람의 모은 것을 알림 하나로 보낸다. */

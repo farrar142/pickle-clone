@@ -640,6 +640,7 @@
     <string name="schedules_include_mail">郵件</string>
     <string name="schedules_include_calendar">行程</string>
     <string name="schedules_include_decisions">要決定的事</string>
+    <string name="schedules_include_weather">天氣</string>
     <string name="schedules_run_queued">排隊中</string>
     <string name="schedules_run_running">執行中</string>
     <string name="schedules_run_delivering">傳送時等待</string>

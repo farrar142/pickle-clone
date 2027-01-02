@@ -326,7 +326,9 @@ describe('say.mjs', () => {
     api.close();
     // 언어를 정하기 전에는 node 의 기본값(*)이 나간다.
     expect(api.spoken).toEqual({ 안녕: '*', hello: 'en', こんにちは: 'ja', 'hi again': 'en' });
-    expect(api.signups).toEqual(['*', 'en']);
+    // 새 계정 묶음만 끝에 다시 로그인해 계정을 지운다.
+    expect(api.signups).toEqual(['*', 'en', 'en']);
+    expect(api.calls.filter((c) => c.startsWith('DELETE /v1/me '))).toHaveLength(1);
     expect([same.code, fresh.code]).toEqual([0, 0]);
   });
 

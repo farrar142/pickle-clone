@@ -6,7 +6,7 @@ import { LIMIT_NOTICES } from '../../server/packages/core/dist/peer/turn.js';
 import { attachCheck } from './attach.mjs';
 import { automations } from './automations.mjs';
 import { disposeRtc, voiceCall } from './call.mjs';
-import { createClient, needsInvite } from './client.mjs';
+import { createClient, needsInvite, removeAccount } from './client.mjs';
 import { connections } from './connect.mjs';
 import { deletionCheck } from './deletion.mjs';
 import { documentsCheck } from './documents.mjs';
@@ -54,6 +54,8 @@ const run = Date.now().toString(36);
 
 const ITEM_NAMES = { mug: '머그컵', cookie: '쿠키 세트', tea: '차' };
 const clients = [];
+/** 끝난 뒤 지울 시험 계정. */
+const disposable = [];
 const secrets = new Map([
   ['카드 번호', DEV_SHOP_CARD.number],
   ['카드 번호(띄어 씀)', DEV_SHOP_CARD.number.replace(/(\d{4})(?=\d)/g, '$1 ')],
@@ -379,6 +381,7 @@ const talk = async (c, alias) => {
   return errandId;
 };
 async function deletion() {
+  disposable.push(`${PREFIX}-del-${run}`, `${PREFIX}-del-peer-${run}`);
   await deletionCheck({ api: API, sub: `${PREFIX}-del-${run}`, peer: await client(`del-peer-${run}`, true), signal, befriend, talk });
 }
 
@@ -525,6 +528,7 @@ for (const c of clients) c.extend(signal);
 await item('6. 비밀 값이 채팅·작업 기록·접근 기록에 없다', leaks);
 await Promise.allSettled(clients.map((c) => c.vault.off()));
 for (const c of clients) c.close();
+for (const sub of disposable) await removeAccount({ api: API, sub, signal: AbortSignal.timeout(30_000) });
 const end = lastLine({ only: ONLY, value: env.STAGING_ONLY, ran, failed, seconds: ((Date.now() - started) / 1000).toFixed(1) });
 console.log(end.line);
 process.exit(end.failed ? 1 : 0);

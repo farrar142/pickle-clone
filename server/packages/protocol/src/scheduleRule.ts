@@ -11,6 +11,7 @@ export interface BriefingInclude {
   mail?: boolean;
   calendar?: boolean;
   decisions?: boolean;
+  weather?: boolean;
 }
 
 export const DEFAULT_TIME_ZONE = 'Asia/Seoul';
@@ -30,7 +31,7 @@ function includeFrom(input: unknown): BriefingInclude | null {
   if (typeof input !== 'object' || input === null) return null;
   const include = input as Record<string, unknown>;
   const out: BriefingInclude = {};
-  for (const k of ['mail', 'calendar', 'decisions'] as const) if (typeof include[k] === 'boolean') out[k] = include[k] as boolean;
+  for (const k of ['mail', 'calendar', 'decisions', 'weather'] as const) if (typeof include[k] === 'boolean') out[k] = include[k] as boolean;
   return out;
 }
 
@@ -154,6 +155,25 @@ export function briefingLeadMs(userId: string): number {
   let h = 0;
   for (const c of userId) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return (30 + (h % 31)) * MINUTE;
+}
+
+/** 브리핑을 흩어 보내는 폭: 사용자가 정한 때의 앞뒤. */
+export const BRIEFING_JITTER_MS = 7 * MINUTE;
+
+/** 보내는 때를 옮기는 양. 사용자와 그곳의 날짜(`slot` 은 벽시계)로 정해진다. */
+export function briefingJitterMs(userId: string, slot: Date): number {
+  let h = 0x811c9dc5;
+  for (const c of `${userId}:${slot.toISOString().slice(0, 10)}`) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+  h = (h ^ (h >>> 16)) >>> 0;
+  return (h % ((2 * BRIEFING_JITTER_MS) / 1000 + 1)) * 1000 - BRIEFING_JITTER_MS;
+}
+
+/** 브리핑 실행의 「사용자가 정한 때」. 흩은 `deliverAt` 대신 화면과 날짜 셈에 쓴다. */
+export function nominalAt(run: { slot: Date; deliverAt: Date | null }, timeZone: string): Date {
+  const set = instantOf(run.slot, timeZone);
+  return !run.deliverAt || Math.abs(run.deliverAt.getTime() - set.getTime()) <= BRIEFING_JITTER_MS ? set : run.deliverAt;
 }
 
 /**

@@ -2,7 +2,7 @@
 import { and, asc, count, desc, eq, exists, inArray, isNotNull, isNull, lt, lte, ne, notExists, notInArray, sql } from 'drizzle-orm';
 import { cards, connections, scheduleRuns, schedules, users } from '@pickle/db';
 import { cancelRunsTx, leadOf, lockScheduleOwner, ownOrigin, claimSkipNotice, publishEvent, runsOfDay, sweepUsage, usageStanding, SCHEDULE_LIMITS, UNFINISHED_RUNS, type ScheduleRow, type ScheduleRunRow, type ScheduleRunStatus } from '@pickle/events';
-import { firstNextAt, isMissed, planDue, usageSkippedText, wallTime, type ScheduleKind } from '@pickle/protocol';
+import { briefingJitterMs, firstNextAt, isMissed, planDue, usageSkippedText, wallTime, type ScheduleKind } from '@pickle/protocol';
 import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { callsLater } from '@pickle/core/base/contactGate.js';
 import { storedCallOf, unusableCallText } from '@pickle/core/schedule/storedCall.js';
@@ -121,7 +121,8 @@ async function claim(deps: FeatureDeps, id: string, userId: string): Promise<Cla
         slot: plan.slot,
         status,
         limited,
-        deliverAt: s.kind === 'briefing' ? plan.at : null,
+        // 브리핑은 정각에 한꺼번에 보내지 않고 흩는다. 당긴 것은 바로 보낸다.
+        deliverAt: s.kind !== 'briefing' ? null : dueNow ? plan.at : new Date(plan.at.getTime() + briefingJitterMs(s.userId, plan.slot)),
         heartbeatAt: now,
         finishedAt: status === 'queued' ? null : now,
       })

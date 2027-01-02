@@ -51,7 +51,7 @@ export function scheduleToolSet(o: { existing: boolean }): ToolSet {
                 quotes,
                 rule,
                 resume: { type: 'boolean', description: '멈춘 예약을 다시 시작' },
-                include: { type: 'object', description: '아침 브리핑에 담을 것', properties: { mail: { type: 'boolean' }, calendar: { type: 'boolean' }, decisions: { type: 'boolean' } } },
+                include: { type: 'object', description: '아침 브리핑에 담을 것', properties: { mail: { type: 'boolean' }, calendar: { type: 'boolean' }, decisions: { type: 'boolean' }, weather: { type: 'boolean' } } },
               },
               ['id', 'quote'],
             ),

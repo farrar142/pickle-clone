@@ -642,6 +642,7 @@
     <string name="schedules_include_mail">メール</string>
     <string name="schedules_include_calendar">予定</string>
     <string name="schedules_include_decisions">決めること</string>
+    <string name="schedules_include_weather">天気</string>
     <string name="schedules_run_queued">順番待ち</string>
     <string name="schedules_run_running">実行中</string>
     <string name="schedules_run_delivering">送信待ち</string>

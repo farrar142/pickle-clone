@@ -2,7 +2,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { automationEvents, automations, cards, connections, messages, scheduleRuns, schedules, users } from '@pickle/db';
 import { createAutomation, createSchedule, removeSchedule, setTimeZone, updateSchedule, type NewSchedule, pullSchedule } from '@pickle/events';
-import { briefingLeadMs, loadConnectSettings, type AutomationTrigger, type NoticePushData } from '@pickle/protocol';
+import { briefingJitterMs, briefingLeadMs, loadConnectSettings, type AutomationTrigger, type NoticePushData } from '@pickle/protocol';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { fairOrder, scheduleEngineFeature, sweepSchedules } from '../../src/schedule/engine.js';
 import { historyOf } from '@pickle/core/chat/turn.js';
@@ -188,6 +188,9 @@ describe('예약 엔진', () => {
     expect(await texts(userId)).toEqual(['잇따라 실패해 멈췄어요: 「약 먹기」']);
   });
 
+  /** 서울에서 사용자가 정한 때가 [iso] 인 브리핑을 흩어 보내는 때. */
+  const spread = (userId: string, iso: string) => new Date(at(iso).getTime() + briefingJitterMs(userId, new Date(at(iso).getTime() + 9 * 3_600_000)));
+
   it('브리핑은 준비 job 과 보내는 때의 지연 job 을 넣고, 지연 job 을 잃으면 다시 넣는다. 4시간 뒤는 놓침이다', async () => {
     const userId = await newSettingUser(e);
     await e.t.db.insert(connections).values({ userId, provider: 'google', accountEmail: 'a@example.com', accountKey: `google:${userId}`, mailOn: true, calendarOn: true, granted: [], keyRecord: 'CONN_x' });
@@ -197,7 +200,7 @@ describe('예약 엔진', () => {
     clock = s.nextAt!;
     await sweepSchedules(deps);
     const [run] = await runs(s.id);
-    expect(run).toMatchObject({ status: 'queued', deliverAt: at('2026-12-23T00:00:00Z') });
+    expect(run).toMatchObject({ status: 'queued', deliverAt: spread(userId, '2026-12-23T00:00:00Z') });
     expect(await jobIds()).toEqual([`deliver-${run!.id}`, `run-${run!.id}`]);
 
     // 준비가 멎으면 요약 없이 보낼 때를 기다린다.
@@ -208,7 +211,7 @@ describe('예약 엔진', () => {
     expect((await runs(s.id))[0]).toMatchObject({ status: 'delivering' });
     expect(await jobIds()).toEqual([`deliver-${run!.id}`]);
 
-    clock = at('2026-12-23T04:00:01Z');
+    clock = new Date(run!.deliverAt!.getTime() + 4 * 3_600_000 + 1_000);
     expect(await deliverableRun(deps, run!.id)).toBeNull();
     expect((await runs(s.id))[0]).toMatchObject({ status: 'missed' });
   });
@@ -236,14 +239,14 @@ describe('예약 엔진', () => {
     const s = await briefing(userId, '08:00');
     expect(await sends(s.id)).toEqual(at('2026-12-22T23:00:00Z'));
     await sweepSchedules(deps);
-    expect(await live(s.id)).toMatchObject([{ status: 'queued', deliverAt: at('2026-12-22T23:00:00Z') }]);
+    expect(await live(s.id)).toMatchObject([{ status: 'queued', deliverAt: spread(userId, '2026-12-22T23:00:00Z') }]);
 
     // 아직 보내지 않았으면 새 시각으로 다시 만든다.
     await retime(userId, s.id, '07:43');
     await sweepSchedules(deps);
     const [run, ...more] = await live(s.id);
     expect(more).toEqual([]);
-    expect(run).toMatchObject({ status: 'queued', deliverAt: at('2026-12-22T22:43:00Z') });
+    expect(run).toMatchObject({ status: 'queued', deliverAt: spread(userId, '2026-12-22T22:43:00Z') });
 
     await finishRun(deps, run!.id, 'succeeded');
     await retime(userId, s.id, '21:00');
@@ -263,7 +266,7 @@ describe('예약 엔진', () => {
     await updateSchedule(e.t.db, e.redis, { userId, id: s.id, state: 'paused' }, clock);
     await updateSchedule(e.t.db, e.redis, { userId, id: s.id, state: 'on' }, clock);
     await sweepSchedules(deps);
-    expect(await live(s.id)).toMatchObject([{ status: 'queued', deliverAt: at('2026-12-22T23:00:00Z') }]);
+    expect(await live(s.id)).toMatchObject([{ status: 'queued', deliverAt: spread(userId, '2026-12-22T23:00:00Z') }]);
 
     // 방콕 05:40: 오늘 08:00 은 2시간 20분 뒤다. 준비하던 서울 08:00 것은 버린다.
     await setTimeZone(e.t.db, e.redis, userId, 'Asia/Bangkok', clock);

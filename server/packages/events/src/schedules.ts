@@ -5,7 +5,9 @@ import { nextOutsideSql, automationEvents, automations, cards, scheduleRuns, sch
 import {
   briefingLeadMs,
   firstNextAt,
+  BRIEFING_JITTER_MS,
   instantOf,
+  nominalAt,
   nextCycleAt,
   parseScheduleRule,
   wallTime,
@@ -53,7 +55,7 @@ export function toWireRun(r: ScheduleRunRow, timeZone: string): WireScheduleRun 
   return {
     id: r.id,
     status: r.status,
-    scheduledAt: (r.deliverAt ?? instantOf(r.slot, timeZone)).toISOString(),
+    scheduledAt: nominalAt(r, timeZone).toISOString(),
     startedAt: r.startedAt?.toISOString() ?? null,
     finishedAt: r.finishedAt?.toISOString() ?? null,
   };
@@ -101,7 +103,7 @@ async function nextAtFor(tx: DbExecutor, o: { kind: ScheduleKind; userId: string
       ),
     );
   const day = (at: Date) => wallTime(at, o.timeZone).toISOString().slice(0, 10);
-  const days = new Set(sent.map((r) => day(r.deliverAt ?? instantOf(r.slot, o.timeZone))));
+  const days = new Set(sent.map((r) => day(nominalAt(r, o.timeZone))));
   // 회차(그곳의 날짜·시각)가 같으면 시간대를 옮겼어도 다시 돌지 않는다.
   const slots = new Set(sent.map((r) => r.slot.getTime()));
   while (nextAt) {
@@ -120,7 +122,7 @@ export async function briefingSentToday(db: DbExecutor, o: { userId: string; tim
     .innerJoin(schedules, eq(schedules.id, scheduleRuns.scheduleId))
     .where(and(eq(schedules.userId, o.userId), eq(schedules.kind, 'briefing'), gt(scheduleRuns.slot, new Date(o.now.getTime() - 3 * DAY)), or(eq(scheduleRuns.status, 'succeeded'), carded(db))));
   const day = (at: Date) => wallTime(at, o.timeZone).toISOString().slice(0, 10);
-  return sent.some((r) => day(r.deliverAt ?? instantOf(r.slot, o.timeZone)) === day(o.now));
+  return sent.some((r) => day(nominalAt(r, o.timeZone)) === day(o.now));
 }
 
 /** 브리핑의 때가 바뀌면 아직 보내지 않은 회차를 버린다(새 때에 다시 만든다). */
@@ -398,7 +400,7 @@ export async function setTimeZone(db: Db, redis: Redis, userId: string, timeZone
       const rule = parseScheduleRule(row.rule);
       if (!rule || row.nextAt!.getTime() + leadOf(row.kind, userId) <= now.getTime()) continue;
       if (row.kind === 'briefing') {
-        const moved = (await unsentRuns(tx, row.id, now)).filter((r) => instantOf(r.slot, timeZone).getTime() !== r.deliverAt!.getTime());
+        const moved = (await unsentRuns(tx, row.id, now)).filter((r) => Math.abs(instantOf(r.slot, timeZone).getTime() - r.deliverAt!.getTime()) > BRIEFING_JITTER_MS);
         await dropUnsentTx(tx, moved.map((r) => r.id), now);
       }
       // 지난 한 번짜리(동쪽으로 옮긴 경우)는 지금 때가 된 것으로 둔다.

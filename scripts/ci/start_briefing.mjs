@@ -3,7 +3,7 @@
 //   node scripts/ci/start_briefing.mjs <api 주소> <로그인 응답 JSON>
 import { createClient } from '../staging/client.mjs';
 import { freshBriefing, disconnect } from '../staging/connect.mjs';
-import { proactiveAnswers, proactiveClash, proactiveMail } from '../staging/proactiveMail.mjs';
+import { briefingToday, proactiveAnswers, proactiveClash, proactiveMail } from '../staging/proactiveMail.mjs';
 
 const [api, session] = process.argv.slice(2);
 // 전체 한도. 그 안에서는 사건을 기다린다.
@@ -26,6 +26,8 @@ const { state } = await c.next(from, (f) => f.type === 'card.created' && f.paylo
 const summary = state.sections.find((s) => s.title === '메일 요약');
 check(summary?.lines.some((l) => l.includes('회의')) && state.note === null, `브리핑: ${state.note} / ${state.sections.map((s) => s.title)}`);
 console.log('아침 브리핑: 메일 요약');
+await briefingToday(c, { origin, signal, account: 'ci@example.com' });
+console.log('아침 브리핑: 07:30, 날씨 줄, 제안');
 
 await c.call('DELETE', `/v1/schedules/${id}`);
 await proactiveMail(c, { origin, signal, account: 'ci@example.com' });

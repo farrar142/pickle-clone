@@ -642,6 +642,7 @@
     <string name="schedules_include_mail">메일</string>
     <string name="schedules_include_calendar">일정</string>
     <string name="schedules_include_decisions">결정할 일</string>
+    <string name="schedules_include_weather">날씨</string>
     <string name="schedules_run_queued">줄섬</string>
     <string name="schedules_run_running">도는 중</string>
     <string name="schedules_run_delivering">보낼 때 대기</string>

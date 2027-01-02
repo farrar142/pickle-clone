@@ -6,7 +6,7 @@ import { basename } from 'node:path';
 import { parseArgs } from 'node:util';
 import { TURN_UNAVAILABLE_TEXT } from '../../server/packages/agent/dist/config.js';
 import { PHONE_AGREE_ANSWER } from '../../server/packages/protocol/dist/calls.js';
-import { createClient } from './client.mjs';
+import { createClient, removeAccount } from './client.mjs';
 import { disconnect, google } from './connect.mjs';
 import { pullCheck, sendMail, watching } from './proactiveMail.mjs';
 import { setRealModel } from './real-model.mjs';
@@ -653,6 +653,8 @@ async function account(block, index) {
     if (c) {
       await cleanup();
       c.close();
+      // `#새 계정` 묶음의 계정은 이번 실행에만 쓴다.
+      if (block.fresh) await removeAccount({ api, sub, signal: AbortSignal.timeout(30_000), language: block.lines[0].language });
     }
   }
 }

@@ -92,6 +92,35 @@ export async function proactiveMail(c, { origin, signal, account }) {
 }
 
 /**
+ * 새 브리핑의 시각은 07:30 이고, 위치를 알린 사람의 당긴 브리핑에는 날씨 줄과 답하지 않은 제안이 실린다(명세 22 §8).
+ * [origin] 의 연결이 켜지고 브리핑 예약이 있는 채로 부른다.
+ */
+export async function briefingToday(c, { origin, signal, account }) {
+  const briefing = (await c.call('GET', '/v1/schedules')).schedules.find((s) => s.kind === 'briefing');
+  check(briefing?.rule.time === '07:30', `새 브리핑의 시각: ${briefing?.rule.time}`);
+  await c.call('GET', '/v1/me', undefined, { 'x-time-zone': zoneAt(12) });
+  await watching(c, signal);
+  await c.call('POST', '/__dev/proactive/forget');
+  let from = c.frames.length;
+  await sendMail(origin, signal, account, { ...APPOINTMENT('최서윤'), subject: '산책 약속', body: '내일 오후 1시에 산책 약속 어때요?' });
+  await pullCheck(c);
+  await c.next(from, (f) => f.type === 'card.created' && f.payload.bundleRef.startsWith('calendar-add-card@') && f.payload, '산책 일정 카드');
+
+  const { deviceId } = await c.call('GET', '/v1/phone-data');
+  const kinds = ['location', 'location_background'].map((kind) => `/v1/devices/${deviceId}/phone-data/${kind}`);
+  for (const path of kinds) await c.call('PUT', path);
+  await c.call('POST', '/v1/location', { lat: 37.5665, lng: 126.978, event: 'move' });
+  from = c.frames.length;
+  await c.call('POST', `/__dev/schedules/${briefing.id}/due`);
+  const { state } = await c.next(from, (f) => f.type === 'card.created' && f.payload.bundleRef.startsWith('briefing-card@') && f.payload, '날씨와 제안의 브리핑');
+  const lines = (title) => state.sections.find((s) => s.title === title)?.lines ?? [];
+  check(/최저 -?\d+°C 최고 -?\d+°C/.test(lines('날씨')[0] ?? ''), `날씨 구획: ${JSON.stringify(state.sections)}`);
+  check(lines('제안').some((l) => l.includes('산책')), `제안 구획: ${JSON.stringify(state.sections)}`);
+  for (const path of kinds) await c.call('DELETE', path);
+  await c.call('POST', '/__dev/proactive/forget');
+}
+
+/**
  * 답장 제안의 「초안 써 줘」는 보내기 카드가 되고, 맡길 일의 「맡길게」는 고정 문장의 내 메시지와 허락 카드가 된다.
  * `autonomy` 가 「필요할 때만」이어도 카드가 뜬다. [origin] 의 연결이 켜지고 첫 확인이 끝난 뒤에 부른다.
  */
