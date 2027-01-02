@@ -6,6 +6,9 @@ import { isOff, muted, proactiveOf, type Mute, type Proactive } from '@pickle/co
 import { cards, heldNotices, pendingActions, schedules, users, type DbExecutor } from '@pickle/db';
 import { cancelRunsTx, lockScheduleOwner, patchCardTx, publishEnvelope, publishEvent, ScheduleError, updateSchedule, type Envelope, type ScheduleRow } from '@pickle/events';
 import { suggestionKind, type SuggestionPayload } from './suggestions.js';
+import { writeValues } from '../connect/calendarCard.js';
+import { sameEvent } from '../connect/deviceCalendar.js';
+import { instantOf } from '@pickle/protocol';
 
 const MUTES_MAX = 20;
 
@@ -36,18 +39,36 @@ function changed(p: Proactive, c: Change, now: Date): Proactive {
   return { off, mutes };
 }
 
-/** 열린 제안과 그 일정 카드를 닫고, 모아 둔 알림에서 뺀다. */
-async function retract(tx: DbExecutor, userId: string, ids: string[]): Promise<Envelope[]> {
-  if (ids.length === 0) return [];
+/** 그 제안들의 답을 기다리는 일정 카드를 닫는다. */
+async function closeAdds(tx: DbExecutor, userId: string, ids: string[]): Promise<Envelope[]> {
   const mine = eq(pendingActions.userId, userId);
-  await tx.update(pendingActions).set({ state: 'dismissed' }).where(and(mine, inArray(pendingActions.id, ids)));
-  await tx.delete(heldNotices).where(and(eq(heldNotices.userId, userId), eq(heldNotices.kind, 'suggestion'), inArray(heldNotices.refId, ids)));
   const open = await tx
     .select({ id: pendingActions.id, version: pendingActions.version })
     .from(pendingActions)
     .where(and(mine, eq(pendingActions.kind, 'calendar_add'), inArray(pendingActions.state, ['open', 'failed']), sql`${pendingActions.payload}->>'suggestionId' IN ${ids}`))
     .for('update');
   const envs: Envelope[] = [];
+  for (const a of open) {
+    await tx.update(pendingActions).set({ state: 'dismissed', version: a.version + 1 }).where(eq(pendingActions.id, a.id));
+    const [card] = await tx.select({ id: cards.id }).from(cards).where(eq(cards.actionId, a.id)).limit(1);
+    if (!card) continue;
+    const { env } = await patchCardTx(tx, {
+      userId,
+      cardId: card.id,
+      ops: [{ op: 'replace', path: '/status', value: 'dismissed' }, { op: 'replace', path: '/statusText', value: '닫았어요' }, { op: 'replace', path: '/version', value: a.version + 1 }],
+    });
+    if (env) envs.push(env);
+  }
+  return envs;
+}
+
+/** 열린 제안과 그 일정 카드를 닫고, 모아 둔 알림에서 뺀다. */
+async function retract(tx: DbExecutor, userId: string, ids: string[]): Promise<Envelope[]> {
+  if (ids.length === 0) return [];
+  const mine = eq(pendingActions.userId, userId);
+  await tx.update(pendingActions).set({ state: 'dismissed' }).where(and(mine, inArray(pendingActions.id, ids)));
+  await tx.delete(heldNotices).where(and(eq(heldNotices.userId, userId), eq(heldNotices.kind, 'suggestion'), inArray(heldNotices.refId, ids)));
+  const envs = await closeAdds(tx, userId, ids);
   // 제안의 단추 카드.
   const buttons = await tx
     .select({ id: cards.id, version: pendingActions.version })
@@ -62,18 +83,42 @@ async function retract(tx: DbExecutor, userId: string, ids: string[]): Promise<E
     });
     if (env) envs.push(env);
   }
-  for (const a of open) {
-    await tx.update(pendingActions).set({ state: 'dismissed', version: a.version + 1 }).where(eq(pendingActions.id, a.id));
-    const [card] = await tx.select({ id: cards.id }).from(cards).where(eq(cards.actionId, a.id)).limit(1);
-    if (!card) continue;
-    const { env } = await patchCardTx(tx, {
-      userId,
-      cardId: card.id,
-      ops: [{ op: 'replace', path: '/status', value: 'dismissed' }, { op: 'replace', path: '/statusText', value: '닫았어요' }, { op: 'replace', path: '/version', value: a.version + 1 }],
-    });
-    if (env) envs.push(env);
-  }
   return envs;
+}
+
+/** 아직 답을 기다리는 제안. 24시간으로 닫혔어도 승인을 기다리는 일정 카드가 남은 것을 든다. */
+const waitingOf = (db: DbExecutor, userId: string) =>
+  db
+    .select({ id: pendingActions.id, payload: pendingActions.payload })
+    .from(pendingActions)
+    .where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'suggestion'), sql`(${pendingActions.state} = 'open' OR ${pendingActions.id}::text IN (SELECT a.payload->>'suggestionId' FROM pending_actions a WHERE a.user_id = ${userId} AND a.kind = 'calendar_add' AND a.state IN ('open', 'failed')))`));
+
+/** 제안한 일정이 캘린더에 들어갔으면 닫는다(명세 22 §4). 답장이 남은 것은 일정 카드만 닫고 답장 제안으로 남긴다. */
+export async function closeAdded(
+  deps: Pick<FeatureDeps, 'db' | 'redis'>,
+  userId: string,
+  changed: ReadonlyArray<{ title: string; start: Date | null; end: Date | null; allDay: boolean; cancelled: boolean }>,
+  timeZone: string,
+): Promise<void> {
+  const added = changed.flatMap((e) => (e.cancelled || !e.start || !e.end ? [] : [{ id: '', title: e.title, start: e.start, end: e.end, allDay: e.allDay, place: null }]));
+  if (added.length === 0) return;
+  const envs = await deps.db.transaction(async (tx) => {
+    if (!(await lockScheduleOwner(tx, userId))) return [];
+    const done = (await waitingOf(tx, userId)).filter(({ payload }) => {
+      const { event } = payload as SuggestionPayload;
+      if (!event) return false;
+      const values = writeValues(event, timeZone);
+      const at = (v: string) => (values.allDay ? instantOf(new Date(`${v}T00:00:00Z`), timeZone) : new Date(v));
+      const wanted = { id: '', title: values.title, start: at(values.start), end: at(values.end), allDay: values.allDay, place: null };
+      return added.some((e) => sameEvent(e, wanted));
+    });
+    const replies = done.filter((r) => (r.payload as SuggestionPayload).reply).map((r) => r.id);
+    const out = await retract(tx, userId, done.filter((r) => !replies.includes(r.id)).map((r) => r.id));
+    if (replies.length === 0) return out;
+    await tx.update(pendingActions).set({ payload: sql`${pendingActions.payload} || '{"type": "reply"}'::jsonb` }).where(and(eq(pendingActions.userId, userId), inArray(pendingActions.id, replies)));
+    return [...out, ...(await closeAdds(tx, userId, replies))];
+  });
+  for (const env of envs) await publishEnvelope(deps.redis, userId, env);
 }
 
 /** 말로 거절한 일정 제안: 그 일정 카드까지 닫는다. */
@@ -106,11 +151,7 @@ export async function applyProactive(deps: FeatureDeps, userId: string, c: Chang
     await tx.update(users).set({ proactiveOff: next.off, proactiveMutes: next.mutes }).where(eq(users.id, userId));
     if (c.on) return { envs: [], moved: [] };
     const mute = c.mute ? [c.mute] : [];
-    // 제안이 24시간으로 닫혔어도 승인을 기다리는 일정 카드가 남아 있으면 함께 거둔다.
-    const open = await tx
-      .select({ id: pendingActions.id, payload: pendingActions.payload })
-      .from(pendingActions)
-      .where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'suggestion'), sql`(${pendingActions.state} = 'open' OR ${pendingActions.id}::text IN (SELECT a.payload->>'suggestionId' FROM pending_actions a WHERE a.user_id = ${userId} AND a.kind = 'calendar_add' AND a.state IN ('open', 'failed')))`));
+    const open = await waitingOf(tx, userId);
     const ids = open
       .filter(({ payload }) => {
         const s = payload as SuggestionPayload;

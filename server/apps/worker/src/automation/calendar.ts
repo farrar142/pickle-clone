@@ -21,6 +21,7 @@ import { closeResolved, postSuggestions, saveClashes } from '../proactive/sugges
 import { droppedSince, saveWatchCursor, watchCursor } from './cursor.js';
 import { readFailed } from './failure.js';
 import { watchSecret } from './secrets.js';
+import { closeAdded } from '../proactive/off.js';
 
 const MINUTE = 60_000;
 const DAY_MINUTES = 24 * 60;
@@ -344,6 +345,7 @@ export const calendarWatcher: ConnectionWatcher = {
       const after = async () => {
         for (const env of envs) await publishEnvelope(deps.redis, connection.userId, env);
         await closeResolved(deps, { userId: connection.userId, connectionId: connection.id, changed: updated });
+        await closeAdded(deps, connection.userId, updated, timeZone);
         await postSuggestions(deps, connection.userId, { deadlines: await makeDeadlines(deps, connection.userId, connection.id, 'calendar', deadlines) });
       };
       return { automations: results, commit, after };

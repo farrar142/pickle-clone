@@ -497,6 +497,26 @@ describe('먼저 말하기: 일정 살피기', { timeout: 30_000 }, () => {
     fetch(`${google.url}/__dev/calendar`, { method: 'POST', body: JSON.stringify({ account, id, summary, start: { dateTime: at(from) }, end: { dateTime: at(to) } }) });
   const clashes = async () => (await suggestions()).filter((a) => (a.payload as SuggestionPayload).type === 'clash');
 
+  it('제안한 일정이 캘린더에 들어가면 닫고, 답이 남은 것은 답장 제안으로 남긴다', async () => {
+    const day = at('09:00').slice(0, 10);
+    const add = async (title: string, time: string, reply: boolean) => {
+      const payload: SuggestionPayload = { type: 'event', posted: true, event: { title, start: `${day}T${time}`, end: `${day}T${time.replace(':00', ':30')}`, place: null }, ...(reply ? { reply: true as const, who: '김하늘', subject: title } : {}) };
+      const [s] = await e.t.db.insert(pendingActions).values({ userId, kind: 'suggestion', payload, expiresAt: new Date(clock.getTime() + 3_600_000) }).returning({ id: pendingActions.id });
+      const [card] = await e.t.db.insert(pendingActions).values({ userId, kind: 'calendar_add', payload: { suggestionId: s!.id } }).returning({ id: pendingActions.id });
+      return { suggestion: s!.id, card: card!.id };
+    };
+    const only = await add('저녁 약속', '19:00', false);
+    const both = await add('아침 회의', '08:00', true);
+    await put('supper', '저녁 약속', '19:00', '19:30');
+    await put('standup', '아침 회의', '08:00', '08:30');
+    await check();
+    const row = async (id: string) => (await e.t.db.select().from(pendingActions).where(eq(pendingActions.id, id)))[0]!;
+    expect((await row(only.suggestion)).state).toBe('dismissed');
+    expect((await row(only.card)).state).toBe('dismissed');
+    expect(await row(both.suggestion)).toMatchObject({ state: 'open', payload: { type: 'reply' } });
+    expect((await row(both.card)).state).toBe('dismissed');
+  });
+
   it('겹치는 새 일정 → 제안, 「옮겨 줘」 → 어느 것을 언제로 옮길지 묻는다', async () => {
     await put('dentist', '치과', '15:00', '16:00');
     await check();
