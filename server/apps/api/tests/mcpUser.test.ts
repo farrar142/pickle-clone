@@ -8,7 +8,7 @@ import { historyOf } from '@pickle/core/chat/turn.js';
 import { spokenAddress, userServerName } from '@pickle/core/mcp/userServers.js';
 import { explanationsOf } from '@pickle/core/mcp/say.js';
 import { loadMcpSettings } from '@pickle/core/mcp/servers.js';
-import { ADD_MCP_SERVER, createMcpFeature } from '@pickle/core/mcp/tools.js';
+import { ADD_MCP_SERVER, CHECK_MCP, createMcpFeature } from '@pickle/core/mcp/tools.js';
 import { loadConnectSettings, type McpServerView, type McpUserConnectResponse } from '@pickle/protocol';
 import type { ConnectJob } from '@pickle/queues';
 import { FakeLoginStateStore, FakeSecretVault, FakeUseLogReader } from '@pickle/vault/testing';
@@ -442,6 +442,41 @@ describe('말한 주소를 바로 확인한다', () => {
     h.clock.now -= 16 * 60_000;
     expect((await spoken(s)).at(-1)!.text).toBe(`${new URL(device.url).host} 로그인 승인이 만료됐거나 거절됐어요.\n다시 연결해 달라고 말해 주시면 새 코드를 드릴게요.`);
     expect(await left(s)).toEqual(NONE);
+  });
+
+  it('「했어」는 다음 자동 폴링의 결과를 기다려 답한다', async () => {
+    const s = await newUser();
+    await add(s, `${device.url}/mcp`);
+    const [flow] = await h.t.db.select().from(mcpDeviceFlows).where(eq(mcpDeviceFlows.userId, s.user.id));
+    /** 「했어」에 확인을 부르고, 그 사이에 서 있던 폴링 job 이 돈다. */
+    const done = async () => {
+      const chat = await tools(s, '했어');
+      expect(chat.guides.join('\n')).toContain(new URL(device.url).host);
+      const job = jobs.filter((j) => j.kind === 'mcp_device_poll').at(-1)!;
+      const before = device.state().requests;
+      const answer = chat.run([{ id: 'c', name: CHECK_MCP, input: {} }]);
+      await runJob(job);
+      const [result] = await answer;
+      return { result: result!, asked: device.state().requests - before };
+    };
+    // 승인 전: 아직. 확인이 승인 서버에 따로 묻지 않아 요청은 폴링 한 번이다.
+    const early = await done();
+    expect(early.result.text).toContain('아직');
+    expect(early.asked).toBe(1);
+    await fetch(flow!.verificationUri);
+    const late = await done();
+    expect(late.result.text).toContain('연결됨');
+    expect(Object.keys((await tools(s, '했어')).tools)).not.toContain(CHECK_MCP);
+
+    // 거절: 고정 문구가 채팅에 가고 차례를 끝낸다.
+    const other = await newUser();
+    await add(other, `${device.url}/mcp`);
+    const [denied] = await h.t.db.select().from(mcpDeviceFlows).where(eq(mcpDeviceFlows.userId, other.user.id));
+    device.decide(denied!.userCode, false);
+    const chat = await tools(other, '승인했는데?');
+    const answer = chat.run([{ id: 'c', name: CHECK_MCP, input: {} }]);
+    await runJob(jobs.filter((j) => j.kind === 'mcp_device_poll').at(-1)!);
+    expect((await answer)[0]).toMatchObject({ endsTurn: true, text: expect.not.stringContaining('연결됨') });
   });
 
   it('토큰이 필요하면 지금의 연결 카드를 띄운다', async () => {

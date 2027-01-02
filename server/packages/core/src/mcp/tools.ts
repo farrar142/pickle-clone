@@ -8,6 +8,7 @@ import { markTask, readNow, taskMarks } from '../base/marks.js';
 import { asksAlways, callMcp, hashOf, mcpEntries, needsCard, toolTitle, type McpEntry } from './calls.js';
 import { expireCard, expireDisconnected } from './cards.js';
 import { addGuide, addItem } from './chat/add.js';
+import { checkItem } from './chat/check.js';
 import { connectedItem, directGuides, mcpCard, stateGuides, toolSet } from './chat/connected.js';
 import type { McpChatItem, McpChatItemMaker, McpTurn } from './chat/item.js';
 import type { McpTool } from './client.js';
@@ -21,6 +22,7 @@ import { sayConnected } from './say.js';
 import { findUserServer, hasAddress, isUserServerId, userServerConfig, userServerRows } from './userServers.js';
 
 export { ADD_MCP_SERVER } from './chat/add.js';
+export { CHECK_MCP } from './chat/check.js';
 
 /** 연결할 수 있는 서비스와 상태, 연결·끊기 화면 안내. */
 const servicesGuides = (services: McpTurn['services'], adds: boolean): string[] =>
@@ -31,7 +33,7 @@ const servicesGuides = (services: McpTurn['services'], adds: boolean): string[] 
 const servicesItem: McpChatItemMaker = ({ services, adds }) => ({ guides: servicesGuides(services, adds) });
 
 /** 글 채팅의 도구 항목. 안내문은 이 차례로 실린다. */
-const CHAT_ITEMS: readonly McpChatItemMaker[] = [servicesItem, addItem, connectedItem];
+const CHAT_ITEMS: readonly McpChatItemMaker[] = [servicesItem, addItem, checkItem, connectedItem];
 
 /** 연결한 MCP 서버의 도구(명세 18 §9, 19 §4). 도구가 없으면 모델에 보이지 않는다. */
 export function createMcpFeature(settings: McpSettings): WorkerFeature {
