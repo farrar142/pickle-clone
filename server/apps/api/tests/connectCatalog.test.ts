@@ -192,7 +192,7 @@ describe('API', () => {
   const [loginSite, groupSite, directSite] = SAME_SERVICE_GROUPS[1]!;
   const rows = [
     row('broad', { domain: 'example.net' }),
-    row('narrow', { domain: 'rail.example.net', name: '좁은 서비스' }),
+    row('narrow', { domain: 'rail.example.net' }),
     row('twin-a', { domain: 'twin.example.org' }),
     row('twin-b', { domain: 'twin.example.org' }),
     row('extra', { domain: 'air.example.com', hosts: ['air.example.org'], icon: 'ok.png' }),
@@ -205,7 +205,8 @@ describe('API', () => {
   const operator = [
     { id: 'op-a', name: '서버 가', url: 'https://mcp.rail.example.net/mcp', auth: 'oauth' },
     { id: 'op-b', name: '서버 나', url: 'https://rail.example.net/mcp', auth: 'oauth' },
-    { id: 'op-name', name: '좁은 서비스', url: 'https://elsewhere.example/mcp', auth: 'oauth' },
+    // `alpha` 줄과 이름만 같고 호스트가 다르다.
+    { id: 'op-name', name: '이름 alpha', url: 'https://elsewhere.example/mcp', auth: 'oauth' },
     { id: 'op-air', name: '서버 다', url: 'https://mcp.air.example.org/mcp', auth: 'token' },
   ];
   const saved = process.env.MCP_SERVERS_FILE;
