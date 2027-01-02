@@ -2098,6 +2098,8 @@ export const mfaChallenges = pgTable(
     model: text('model'),
     appVersion: text('app_version'),
     method: text('method').notNull(),
+    /** 관리자 로그인의 진행(명세 24). `device_id` 는 시작한 브라우저의 값이다. 앱의 2단계 길에는 보이지 않는다. */
+    admin: boolean('admin').notNull().default(false),
     smsHmac: text('sms_hmac'),
     smsSentAt: ts('sms_sent_at'),
     attempts: integer('attempts').notNull().default(0),

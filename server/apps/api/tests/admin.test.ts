@@ -1,5 +1,5 @@
 // 관리자 화면의 열림과 로그인·세션(명세 24).
-import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import Fastify from 'fastify';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -19,6 +19,7 @@ import { runAccount } from '../src/password/account.js';
 import { newRecoveryCodes } from '../src/password/codes.js';
 import { cutSignIns, setPasswordHash } from '../src/password/cut.js';
 import { hashPassword } from '../src/password/passwords.js';
+import { Browser as AdminBrowser, newIp } from './adminBrowser.js';
 import { appPair, bearer, createHarness, login, newSession, TEST_ENV, type Harness } from './helpers.js';
 import type { CodeSpec } from './fakeIdp.js';
 
@@ -47,34 +48,11 @@ afterAll(async () => {
   vi.restoreAllMocks();
 });
 
-/** Redis 는 시험 파일과 실행 사이에 남는다: 주소·IP 를 새로 만든다. */
+/** Redis 는 시험 파일과 실행 사이에 남는다: 주소를 새로 만든다. */
 const newEmail = () => `u${randomBytes(6).toString('hex')}@example.com`;
-const newIp = () => `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}`;
-
-/** 쿠키를 들고 다니는 브라우저 하나. 폼은 같은 출처로 보낸 것으로 한다. */
-class Browser {
-  readonly jar = new Map<string, string>();
-  readonly ip = newIp();
-  constructor(private readonly app: () => Harness['app'] = () => h.app) {}
-
-  private async send(method: 'GET' | 'POST', url: string, headers: Record<string, string>, payload?: string) {
-    const cookie = [...this.jar].map(([k, v]) => `${k}=${v}`).join('; ');
-    const res = await this.app().inject({ method, url, remoteAddress: this.ip, headers: { ...(cookie ? { cookie } : {}), ...headers }, ...(payload === undefined ? {} : { payload }) });
-    for (const line of [res.headers['set-cookie'] ?? []].flat()) {
-      const [pair, ...attrs] = line.split('; ');
-      const at = pair!.indexOf('=');
-      if (attrs.includes('Max-Age=0')) this.jar.delete(pair!.slice(0, at));
-      else this.jar.set(pair!.slice(0, at), pair!.slice(at + 1));
-    }
-    return res;
-  }
-
-  get(url: string) {
-    return this.send('GET', url, {});
-  }
-
-  post(url: string, form: Record<string, string> = {}, headers: Record<string, string> = { 'sec-fetch-site': 'same-origin' }) {
-    return this.send('POST', url, { 'content-type': 'application/x-www-form-urlencoded', ...headers }, new URLSearchParams(form).toString());
+class Browser extends AdminBrowser {
+  constructor(app: () => Harness['app'] = () => h.app) {
+    super(app);
   }
 }
 
@@ -256,11 +234,11 @@ describe('비밀번호 로그인', () => {
     }
   });
 
-  it('2단계 인증을 켠 계정에는 세션이 생기지 않는다', async () => {
+  it('2단계 인증을 켠 계정에는 코드를 넣기 전에 세션이 생기지 않는다', async () => {
     const me = await account();
     await h.t.db.insert(mfaSettings).values({ userId: me.id, totpSecret: 'secret' });
     const browser = new Browser();
-    expect((await signInByPassword(browser, me.email)).headers.location).toBe('/admin?error=denied');
+    expect((await signInByPassword(browser, me.email)).headers.location).toMatch(/^\/admin\/mfa\?flow=/);
     expect(await h.t.db.select().from(adminSessions).where(eq(adminSessions.userId, me.id))).toEqual([]);
   });
 

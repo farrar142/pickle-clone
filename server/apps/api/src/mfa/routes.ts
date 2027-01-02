@@ -38,10 +38,10 @@ export async function newBackupCodes(db: DbExecutor, userId: string): Promise<st
   return codes;
 }
 
-export function registerMfaRoutes(app: FastifyInstance, ctx: AppContext, sender?: SmsSender): void {
-  const { db, redis, now, config } = ctx;
-  const limits = new AuthLimits(redis, now);
-  const auth = requireAuth(ctx);
+/** 2단계의 코드를 맞춰 보고 문자를 보내는 부분. 앱의 로그인과 관리자 로그인(`admin/mfa.ts`)이 같은 셈을 나눠 쓴다. */
+export function mfaParts(ctx: AppContext, sender?: SmsSender) {
+  const { db, now, config } = ctx;
+  const limits = new AuthLimits(ctx.redis, now);
   const secret = config.sessionJwtSecret;
   const sms = config.sms && config.phonebookKey ? { config: config.sms, secret: config.phonebookKey, send: sender ?? SMS_SENDERS[config.sms.provider] } : null;
   const smsHmac = (token: string, code: string) => createHmac('sha256', secret).update(`pickle:mfa-sms\n${token}\n${code}`).digest('base64url');
@@ -53,68 +53,60 @@ export function registerMfaRoutes(app: FastifyInstance, ctx: AppContext, sender?
     await limits.check('mfa-day', userId, 50, DAY);
   };
 
-  const requestOf = (body: Body) => {
-    const token = text(body, 'token', 64);
-    if (!UUID_RE.test(token)) throw expired();
-    return { token, deviceId: deviceIn(body).id };
-  };
-  const alive = (token: string, deviceId: string) => and(eq(mfaChallenges.id, token), eq(mfaChallenges.deviceId, deviceId), gt(mfaChallenges.expiresAt, new Date(now())));
-  const find = async (token: string, deviceId: string): Promise<Challenge> => {
-    const [row] = await db.select().from(mfaChallenges).where(alive(token, deviceId)).limit(1);
+  /** 앱의 진행과 관리자의 진행은 서로의 길에서 보이지 않는다. */
+  const alive = (token: string, deviceId: string, admin: boolean) =>
+    and(eq(mfaChallenges.id, token), eq(mfaChallenges.deviceId, deviceId), eq(mfaChallenges.admin, admin), gt(mfaChallenges.expiresAt, new Date(now())));
+
+  const find = async (token: string, deviceId: string, admin: boolean): Promise<Challenge> => {
+    const [row] = await db.select().from(mfaChallenges).where(alive(token, deviceId, admin)).limit(1);
     if (!row) throw expired();
     return row;
   };
 
-  /** 2단계를 통과한 로그인 하나를 한 번만 세션으로 바꾼다. `proof` 가 던지면 아무것도 쓰지 않는다. */
-  const finish = (flow: Challenge, proof: (tx: DbExecutor) => Promise<void>) =>
-    db.transaction(async (tx) => {
-      await lockUser(tx, flow.userId);
-      const [used] = await tx.delete(mfaChallenges).where(and(eq(mfaChallenges.id, flow.id), gt(mfaChallenges.expiresAt, new Date(now())))).returning();
-      if (!used) throw expired();
-      await proof(tx);
-      const device = { id: used.deviceId, model: used.model, appVersion: used.appVersion };
-      return issueSession({ ...ctx, db: tx as unknown as Db }, used.userId, device, used.method as SessionMethod);
-    });
-
-  app.post('/v1/auth/mfa/verify', async (req) => {
-    const b = bodyOf(req);
-    const { token, deviceId } = requestOf(b);
-    const backup = b.backupCode !== undefined;
-    const code = text(b, backup ? 'backupCode' : 'code', 40);
+  /** 코드 하나를 넣어 보기 전에 센다. */
+  const attempt = async (req: FastifyRequest, token: string, deviceId: string, admin: boolean): Promise<Challenge> => {
     // 코드 하나의 시도는 다섯 번이다. 조건부 UPDATE 라 동시에 와도 넘지 않는다.
     const [flow] = await db
       .update(mfaChallenges)
       .set({ attempts: sql`${mfaChallenges.attempts} + 1` })
-      .where(and(alive(token, deviceId), lt(mfaChallenges.attempts, CODE_ATTEMPTS)))
+      .where(and(alive(token, deviceId, admin), lt(mfaChallenges.attempts, CODE_ATTEMPTS)))
       .returning();
     if (!flow) throw expired();
     await countTry(req, flow.userId);
-    const at = new Date(now());
-    return finish(flow, async (tx) => {
-      if (backup) {
-        const used = await tx
-          .update(mfaBackupCodes)
-          .set({ usedAt: at })
-          .where(and(eq(mfaBackupCodes.userId, flow.userId), eq(mfaBackupCodes.codeHash, hashInviteCode(code)), isNull(mfaBackupCodes.usedAt)))
-          .returning({ userId: mfaBackupCodes.userId });
-        if (used.length !== 1) throw codeWrong();
-        return;
-      }
-      if (flow.smsHmac && flow.smsSentAt && at.getTime() - flow.smsSentAt.getTime() < SMS_TTL_MS && equalText(flow.smsHmac, smsHmac(flow.id, code.replace(/\s/g, '')))) {
-        if (sms) await tx.update(smsSends).set({ outcome: 'verified' }).where(and(eq(smsSends.userId, flow.userId), eq(smsSends.outcome, 'sent')));
-        return;
-      }
-      const [settings] = await tx.select().from(mfaSettings).where(eq(mfaSettings.userId, flow.userId)).limit(1);
-      const step = settings?.totpSecret ? matchTotp(unseal(secret, flow.userId, settings.totpSecret), code, now(), settings.totpLastStep) : null;
-      if (step === null) throw codeWrong();
-      await tx.update(mfaSettings).set({ totpLastStep: step }).where(eq(mfaSettings.userId, flow.userId));
-    });
-  });
+    return flow;
+  };
 
-  app.post('/v1/auth/mfa/sms', async (req) => {
-    const b = bodyOf(req);
-    const { token, deviceId } = requestOf(b);
-    const flow = await find(token, deviceId);
+  /** 계정을 잠그고 진행을 한 번만 가져간다. 트랜잭션 안에서 부르고, 뒤에서 던지면 진행은 남는다. */
+  const claim = async (tx: DbExecutor, flow: Challenge): Promise<Challenge> => {
+    await lockUser(tx, flow.userId);
+    const [used] = await tx.delete(mfaChallenges).where(and(eq(mfaChallenges.id, flow.id), gt(mfaChallenges.expiresAt, new Date(now())))).returning();
+    if (!used) throw expired();
+    return used;
+  };
+
+  /** 문자 코드·인증 앱 코드(`code`) 또는 복구 코드(`backup`)를 한 번만 쓴다. [claim] 뒤에 부른다. */
+  const prove = async (tx: DbExecutor, flow: Challenge, code: string, backup: boolean): Promise<void> => {
+    const at = new Date(now());
+    if (backup) {
+      const used = await tx
+        .update(mfaBackupCodes)
+        .set({ usedAt: at })
+        .where(and(eq(mfaBackupCodes.userId, flow.userId), eq(mfaBackupCodes.codeHash, hashInviteCode(code)), isNull(mfaBackupCodes.usedAt)))
+        .returning({ userId: mfaBackupCodes.userId });
+      if (used.length !== 1) throw codeWrong();
+      return;
+    }
+    if (flow.smsHmac && flow.smsSentAt && at.getTime() - flow.smsSentAt.getTime() < SMS_TTL_MS && equalText(flow.smsHmac, smsHmac(flow.id, code.replace(/\s/g, '')))) {
+      if (sms) await tx.update(smsSends).set({ outcome: 'verified' }).where(and(eq(smsSends.userId, flow.userId), eq(smsSends.outcome, 'sent')));
+      return;
+    }
+    const [settings] = await tx.select().from(mfaSettings).where(eq(mfaSettings.userId, flow.userId)).limit(1);
+    const step = settings?.totpSecret ? matchTotp(unseal(secret, flow.userId, settings.totpSecret), code, now(), settings.totpLastStep) : null;
+    if (step === null) throw codeWrong();
+    await tx.update(mfaSettings).set({ totpLastStep: step }).where(eq(mfaSettings.userId, flow.userId));
+  };
+
+  const sendCode = async (flow: Challenge, ip: string): Promise<{ resendIn: number }> => {
     if (!sms || flow.method === 'phone' || !(await factorsOf(db, flow.userId)).sms) throw smsUnavailable();
     const at = new Date(now());
     const wait = flow.smsSentAt ? flow.smsSentAt.getTime() + SMS_GAP_MS - at.getTime() : 0;
@@ -124,7 +116,7 @@ export function registerMfaRoutes(app: FastifyInstance, ctx: AppContext, sender?
     const code = String(randomInt(1_000_000)).padStart(6, '0');
     const sendId = randomUUID();
     const numberHash = phoneMatchHash(sms.secret, number);
-    const ipHash = phoneIpHash(sms.secret, req.ip);
+    const ipHash = phoneIpHash(sms.secret, ip);
     await db.transaction(async (tx) => {
       // 번호 인증과 같은 상한을 센다.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('pickle:sms'))`);
@@ -140,11 +132,51 @@ export function registerMfaRoutes(app: FastifyInstance, ctx: AppContext, sender?
       throw smsUnavailable();
     }
     return { resendIn: SMS_GAP_MS / 1000 };
+  };
+
+  return { smsOn: !!sms, find, attempt, claim, prove, sendCode };
+}
+
+export function registerMfaRoutes(app: FastifyInstance, ctx: AppContext, sender?: SmsSender): void {
+  const { db, redis, now, config } = ctx;
+  const limits = new AuthLimits(redis, now);
+  const auth = requireAuth(ctx);
+  const secret = config.sessionJwtSecret;
+  const parts = mfaParts(ctx, sender);
+
+  const requestOf = (body: Body) => {
+    const token = text(body, 'token', 64);
+    if (!UUID_RE.test(token)) throw expired();
+    return { token, deviceId: deviceIn(body).id };
+  };
+  const alive = (token: string, deviceId: string) => and(eq(mfaChallenges.id, token), eq(mfaChallenges.deviceId, deviceId), eq(mfaChallenges.admin, false), gt(mfaChallenges.expiresAt, new Date(now())));
+
+  /** 2단계를 통과한 로그인 하나를 한 번만 세션으로 바꾼다. `proof` 가 던지면 아무것도 쓰지 않는다. */
+  const finish = (flow: Challenge, proof: (tx: DbExecutor) => Promise<void>) =>
+    db.transaction(async (tx) => {
+      const used = await parts.claim(tx, flow);
+      await proof(tx);
+      const device = { id: used.deviceId, model: used.model, appVersion: used.appVersion };
+      return issueSession({ ...ctx, db: tx as unknown as Db }, used.userId, device, used.method as SessionMethod);
+    });
+
+  app.post('/v1/auth/mfa/verify', async (req) => {
+    const b = bodyOf(req);
+    const { token, deviceId } = requestOf(b);
+    const backup = b.backupCode !== undefined;
+    const code = text(b, backup ? 'backupCode' : 'code', 40);
+    const flow = await parts.attempt(req, token, deviceId, false);
+    return finish(flow, (tx) => parts.prove(tx, flow, code, backup));
+  });
+
+  app.post('/v1/auth/mfa/sms', async (req) => {
+    const { token, deviceId } = requestOf(bodyOf(req));
+    return parts.sendCode(await parts.find(token, deviceId, false), req.ip);
   });
 
   app.post('/v1/auth/mfa/approval', async (req, reply) => {
     const { token, deviceId } = requestOf(bodyOf(req));
-    const flow = await find(token, deviceId);
+    const flow = await parts.find(token, deviceId, false);
     await limits.check('mfa-approval', flow.userId, 10, 15 * MINUTE);
     const at = new Date(now());
     await db.transaction(async (tx) => {
@@ -160,7 +192,7 @@ export function registerMfaRoutes(app: FastifyInstance, ctx: AppContext, sender?
 
   app.post('/v1/auth/mfa/approval/result', async (req) => {
     const { token, deviceId } = requestOf(bodyOf(req));
-    const flow = await find(token, deviceId);
+    const flow = await parts.find(token, deviceId, false);
     if (flow.approval === 'approved') return finish(flow, async () => {});
     if (flow.approval === 'denied') {
       await db.delete(mfaChallenges).where(eq(mfaChallenges.id, flow.id));
@@ -203,7 +235,7 @@ export function registerMfaRoutes(app: FastifyInstance, ctx: AppContext, sender?
     if (!(await ctx.reauth.isFresh(info))) throw new ApiError(403, 'reauth_required', '다시 로그인해 주세요.');
   };
   const smsAvailable = async (userId: string) => {
-    if (!sms) return false;
+    if (!parts.smsOn) return false;
     const [phone] = await db.select({ userId: verifiedPhones.userId }).from(verifiedPhones).where(eq(verifiedPhones.userId, userId)).limit(1);
     return !!phone;
   };
