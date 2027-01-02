@@ -34,7 +34,7 @@ const listed = async () => {
   const me = await newSession(h);
   return (await h.app.inject({ method: 'GET', url: '/v1/partners', headers: bearer(me) })).json().partners as Array<{ id: string; name: string | null; method: string }>;
 };
-const decide = (id: string, approve: boolean) => decidePartner(h.t.db, { id, approve, by: ADMIN, at: new Date(h.clock.now) });
+const decide = (id: string, approve: boolean, from: 'pending' | 'approved' = 'pending') => decidePartner(h.t.db, { id, from, approve, by: ADMIN, at: new Date(h.clock.now) });
 const form = { name: '<b>가게</b>', kind: 'gift', method: 'browser', url: 'https://shop.example.com', description: '선물을 고른다', contact: '담당자' };
 
 describe('파트너 서비스', () => {
@@ -47,7 +47,7 @@ describe('파트너 서비스', () => {
     expect(server).toMatchObject({ name: '연결 서비스', auth: 'oauth', url: 'https://mcp.example.com/mcp' });
     expect(server!.id).toMatch(/^p-[0-9a-f]{12}$/);
     // 거두면 목록에서 빠지되, 연결해 둔 사람은 끊을 수 있게 남는다.
-    await decide(row!.id, false);
+    await decide(row!.id, false, 'approved');
     expect(await listedServers(h.t.db, settings)).toEqual([]);
     expect(await listedServers(h.t.db, settings, [server!.id])).toEqual([server]);
     await h.t.db.delete(partnerApplications);
@@ -75,7 +75,7 @@ describe('파트너 서비스', () => {
     const [row] = await h.t.db.select({ id: partnerApplications.id }).from(partnerApplications);
     expect(await decide(row!.id, true)).toBe(true);
     expect((await listed()).map((p) => p.name)).toEqual([null, form.name]);
-    expect(await decide(row!.id, false)).toBe(true);
+    expect(await decide(row!.id, false, 'approved')).toBe(true);
     expect((await listed()).map((p) => p.id)).toEqual(['consult']);
     expect(await h.t.db.select({ by: partnerApplications.decidedBy }).from(partnerApplications)).toEqual([{ by: ADMIN }]);
     expect(await decide('00000000-0000-0000-0000-000000000000', true)).toBe(false);

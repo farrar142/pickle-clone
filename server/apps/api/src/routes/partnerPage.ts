@@ -20,7 +20,7 @@ interface Words {
   full: string;
 }
 
-const WORDS: Record<Lang, Words> = {
+export const WORDS: Record<Lang, Words> = {
   ko: {
     title: '파트너 등록 신청',
     name: '서비스 이름',
