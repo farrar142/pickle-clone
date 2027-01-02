@@ -1,9 +1,23 @@
-/** 개발·스테이징용 가짜 MCP 서버와 그 OAuth 서버(명세 18 §9). 동의 화면 없이 바로 돌려보낸다. 운영에 올리지 않는다. */
+/**
+ * 개발·스테이징용 가짜 MCP 서버와 그 OAuth 서버(명세 18 §9). 동의 화면 없이 바로 돌려보낸다.
+ * `/login/mcp` 는 인가 코드만 받고, 아이디·비밀번호와 인증번호 화면을 지나야 돌려보낸다(명세 23 §6). 운영에 올리지 않는다.
+ */
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 export const DEV_MCP_TOKEN = 'dev-mcp-token';
+
+/** `/login/mcp` 의 로그인 화면이 받는 값. 시험 값이고 비밀이 아니다. */
+export const DEV_MCP_LOGIN = { username: 'pickle@example.com', password: 'dev-mcp-password', otp: '246810' };
+
+const html = (title: string, body: string) =>
+  `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title></head><body><h1>${title}</h1>${body}</body></html>`;
+const attribute = (value: string) => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+const passwordForm = (ticket: string, wrong: boolean) =>
+  html('Dev MCP 로그인', `${wrong ? '<p role="alert">아이디 또는 비밀번호가 맞지 않아요</p>' : ''}<form method="post" action="/login/password"><input type="hidden" name="ticket" value="${ticket}"><label>아이디 <input name="username" type="email" autocomplete="username" required></label><label>비밀번호 <input name="password" type="password" autocomplete="current-password" required></label><button type="submit">로그인</button></form>`);
+const otpForm = (ticket: string, wrong: boolean) =>
+  html('인증번호', `${wrong ? '<p role="alert">인증번호가 맞지 않아요</p>' : ''}<form method="post" action="/login/otp"><input type="hidden" name="ticket" value="${ticket}"><label>인증번호 6자리 <input name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label><button type="submit">확인</button></form>`);
 
 export interface DevMcpOptions {
   port: number;
@@ -12,6 +26,8 @@ export interface DevMcpOptions {
   url?: string;
   /** 브라우저(폰)가 여는 주소. 없으면 [url]. */
   publicUrl?: string;
+  /** 작업 컴퓨터의 브라우저가 여는 `/login/mcp` 의 로그인 화면 주소(https). 없으면 [url]. */
+  loginUrl?: string;
   expiresIn?: number;
   /** 인증 방식. 없으면 device grant 와 인가 코드를 모두 알린다. `oauth` 는 인가 코드만, `token` 은 알리는 것 없이 토큰만, `none` 은 토큰 없이 받는다. */
   mode?: 'oauth' | 'token' | 'none';
@@ -86,6 +102,7 @@ const json = (res: ServerResponse, status: number, body: unknown) => res.writeHe
 export async function startDevMcp(options: DevMcpOptions): Promise<DevMcp> {
   const clients = new Map<string, string[]>();
   const codes = new Map<string, { clientId: string; redirectUri: string; challenge: string }>();
+  const logins = new Map<string, { clientId: string; redirectUri: string; challenge: string; state: string; passed: boolean }>();
   const access = new Set<string>();
   const refresh = new Set<string>();
   const notes = [{ title: '회의록', text: '10시 회의: 출시 날짜를 정했다.' }];
@@ -124,6 +141,30 @@ export async function startDevMcp(options: DevMcpOptions): Promise<DevMcp> {
     return { error: { code: -32601, message: 'method not found' } };
   };
 
+  /** 인가 요청의 값. 틀리면 null. */
+  const requested = (q: URLSearchParams) => {
+    const clientId = q.get('client_id') ?? '';
+    const redirectUri = q.get('redirect_uri') ?? '';
+    const challenge = q.get('code_challenge') ?? '';
+    // 다시 떠도 저장해 둔 등록 값이 통하게, 모르는 client 는 돌아갈 곳의 모양만 본다.
+    const known = clients.get(clientId);
+    if (!clientId || !challenge || !URL.canParse(redirectUri) || (known && !known.includes(redirectUri))) return null;
+    return { clientId, redirectUri, challenge, state: q.get('state') ?? '' };
+  };
+
+  /** code 를 만들어 돌아갈 주소를 낸다. */
+  const granted = (g: { clientId: string; redirectUri: string; challenge: string; state: string }, issuer: string) => {
+    const code = token();
+    codes.set(code, { clientId: g.clientId, redirectUri: g.redirectUri, challenge: g.challenge });
+    const back = new URL(g.redirectUri);
+    back.searchParams.set('code', code);
+    back.searchParams.set('state', g.state);
+    back.searchParams.set('iss', issuer);
+    return back.toString();
+  };
+
+  const show = (res: ServerResponse, body: string) => res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(body);
+
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
     const at = new URL(req.url ?? '/', 'http://dev-mcp');
     const route = `${req.method} ${at.pathname}`;
@@ -144,6 +185,19 @@ export async function startDevMcp(options: DevMcpOptions): Promise<DevMcp> {
         token_endpoint_auth_methods_supported: ['none'],
       });
     }
+    if (route === 'GET /.well-known/oauth-protected-resource/login/mcp') return json(res, 200, { resource: `${url}/login/mcp`, authorization_servers: [`${url}/login`] });
+    if (route === 'GET /.well-known/oauth-authorization-server/login') {
+      return json(res, 200, {
+        issuer: `${url}/login`,
+        authorization_endpoint: `${options.loginUrl || url}/login/authorize`,
+        token_endpoint: `${url}/token`,
+        registration_endpoint: `${url}/register`,
+        revocation_endpoint: `${url}/revoke`,
+        response_types_supported: ['code'],
+        code_challenge_methods_supported: ['S256'],
+        token_endpoint_auth_methods_supported: ['none'],
+      });
+    }
     if (route === 'POST /register') {
       const body = JSON.parse(await read(req)) as { redirect_uris?: string[] };
       const clientId = `dev-${token()}`;
@@ -151,20 +205,30 @@ export async function startDevMcp(options: DevMcpOptions): Promise<DevMcp> {
       return json(res, 201, { ...body, client_id: clientId });
     }
     if (route === 'GET /authorize') {
-      const q = at.searchParams;
-      const clientId = q.get('client_id') ?? '';
-      const redirectUri = q.get('redirect_uri') ?? '';
-      const challenge = q.get('code_challenge') ?? '';
-      // 다시 떠도 저장해 둔 등록 값이 통하게, 모르는 client 는 돌아갈 곳의 모양만 본다.
-      const known = clients.get(clientId);
-      if (!clientId || !challenge || !URL.canParse(redirectUri) || (known && !known.includes(redirectUri))) return json(res, 400, { error: 'invalid_request' });
-      const code = token();
-      codes.set(code, { clientId, redirectUri, challenge });
-      const back = new URL(redirectUri);
-      back.searchParams.set('code', code);
-      back.searchParams.set('state', q.get('state') ?? '');
-      back.searchParams.set('iss', url);
-      return res.writeHead(302, { location: back.toString() }).end();
+      const grant = requested(at.searchParams);
+      if (!grant) return json(res, 400, { error: 'invalid_request' });
+      return res.writeHead(302, { location: granted(grant, url) }).end();
+    }
+    if (route === 'GET /login/authorize') {
+      const grant = requested(at.searchParams);
+      if (!grant) return json(res, 400, { error: 'invalid_request' });
+      const ticket = token();
+      logins.set(ticket, { ...grant, passed: false });
+      return show(res, passwordForm(ticket, false));
+    }
+    if (route === 'POST /login/password' || route === 'POST /login/otp') {
+      const form = new URLSearchParams(await read(req));
+      const ticket = form.get('ticket') ?? '';
+      const login = logins.get(ticket);
+      if (!login) return json(res, 400, { error: 'invalid_request' });
+      if (route === 'POST /login/password') {
+        login.passed = form.get('username') === DEV_MCP_LOGIN.username && form.get('password') === DEV_MCP_LOGIN.password;
+        return show(res, login.passed ? otpForm(ticket, false) : passwordForm(ticket, true));
+      }
+      if (!login.passed || form.get('otp') !== DEV_MCP_LOGIN.otp) return show(res, otpForm(ticket, true));
+      logins.delete(ticket);
+      // 폼을 보낸 답의 이동은 브라우저가 따로 막거나 경고할 수 있어, 화면을 한 번 보이고 옮긴다.
+      return show(res, html('로그인됨', `<meta http-equiv="refresh" content="0;url=${attribute(granted(login, `${url}/login`))}">`));
     }
     if (route === 'POST /device_authorization') {
       const form = new URLSearchParams(await read(req));
@@ -209,7 +273,7 @@ export async function startDevMcp(options: DevMcpOptions): Promise<DevMcp> {
       return json(res, 200, {});
     }
     if (route === 'GET /__state') return json(res, 200, { access: access.size, refresh: refresh.size, revoked, refreshed, calls, requests });
-    if (at.pathname === '/mcp') {
+    if (at.pathname === '/mcp' || at.pathname === '/login/mcp') {
       const bearer = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1] ?? '';
       if (options.mode !== 'none' && bearer !== DEV_MCP_TOKEN && !access.has(bearer)) return json(res, 401, { error: 'invalid_token' });
       if (req.method !== 'POST') return res.writeHead(405).end();

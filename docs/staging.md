@@ -89,6 +89,7 @@ node /app/server/apps/api/dist/devImapMain.js    # mock IMAP(DEV_IMAP_ALLOW=1). 
 - `dev-tls` 가 가짜 Google·MCP 를 `https://dev-google.test`·`https://dev-mcp.test` 로 연다. 인증서는 `dev-tls-certs` 가 볼륨 `dev-tls` 에 한 번 만든다.
 - `vault-node` 는 그 CA 를 더 믿는 시험 이미지(`deploy/vault-node/test-ca.patch`)다. 운영·기본 compose 는 쓰지 않는다.
 - 폰이 여는 동의 화면은 `http` 그대로다(`DEV_AUTHORIZE_OPEN`).
+- 작업 컴퓨터도 같은 CA 를 믿고 `dev-mcp.test` 에 닿는다(런처의 `DEV_COMPUTER_CA_FILE`·`DEV_COMPUTER_PEER_SERVICE`·`DEV_COMPUTER_PEER_HOSTS`). 스텁 compose 의 `stub-mcp` 프로필도 같고, 운영에는 없다.
 - 네이버 메일은 노드를 거치지 않는다(노드의 메일 서버 주소가 고정이다).
 
 ## 직접 조작

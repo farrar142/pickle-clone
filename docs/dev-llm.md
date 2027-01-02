@@ -180,6 +180,8 @@ DEV_LLM_ALLOW=1
 | `더한 서버에서 회의록 찾아 줘` · `더한 서버에서 회의록 적어 줘` | 더한 서버의 `search_notes` · `add_note` |
 | 도구 풀이를 만드는 호출(도구 없음) | 도구 이름마다 한 줄 풀이 |
 
+로그인 화면이 있는 OAuth 서버는 스텁 compose 의 `http://dev-mcp:8095/login/mcp` 다(아이디 `pickle@example.com`, 비밀번호 `dev-mcp-password`, 인증번호 `246810`). 화면은 `https://dev-mcp.test` 라 작업 컴퓨터만 연다. 연결 작업에서 스텁은 `request_login`·`request_code` 카드를 띄우고 `vault_fill` 로 넣는다.
+
 ## 예약
 
 서버에 연결 기능이 켜져 있을 때.

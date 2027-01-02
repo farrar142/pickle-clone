@@ -829,6 +829,41 @@ function task(r: LlmRequest, c: RuleContext): Block[] {
   }
 }
 
+/** MCP 서버를 잇는 연결 작업(명세 23 §6): 열려 있는 로그인·인증번호 화면을 카드로 지난다. */
+const MCP_LOGIN = 'MCP 서버를 연결하려고 로그인 화면을 지나는 일';
+
+function mcpLogin(r: LlmRequest, c: RuleContext): Block[] {
+  const t = taskOf(r, c);
+  const stop = [text('로그인 화면을 지나지 못했어요.')];
+  const asks = (x: Call) => x.name === 'request_login' || x.name === 'request_code';
+  if (t.live.some((x) => asks(x) && /^(dismissed|forgot)/.test(x.result))) return stop;
+  const { page, since } = screen(t);
+  // 카드를 기다리는 동안 화면이 새로 열렸을 수 있어, 답을 받으면 다시 읽는다.
+  if (!page || since.some((x) => x.name === 'browser_click' || asks(x))) return read;
+  // 마지막으로 누른 뒤의 호출: 지금 화면에서 한 일이다.
+  const here = t.live.slice(t.live.findLastIndex((x) => x.name === 'browser_click') + 1);
+  const wrong = /맞지 않/.test(page.snapshot);
+  const fill = since.findLast((x) => x.name === 'vault_fill');
+  const password = refOf(page.snapshot, 'textbox', '비밀번호');
+  if (password) {
+    const id = refOf(page.snapshot, 'textbox', '아이디');
+    const fromCard = /^saved: (\S+?), 아이디 「([^」]*)」/.exec(resultOf(t, 'request_login')?.result ?? '');
+    const saved = new RegExp(`^- \\[([^\\]]+)\\] 로그인 「${escape(page.url.hostname)}」 — 아이디 「([^」]*)」`, 'm').exec(t.system);
+    const item = fromCard?.[1] ?? saved?.[1];
+    if (!id) return stop;
+    if (!item || (wrong && !here.some((x) => x.name === 'request_login'))) return [use('request_login')];
+    if (!since.some((x) => x.name === 'browser_type')) return [use('browser_type', { ref: id, text: fromCard?.[2] ?? saved![2]! })];
+    if (!fill) return [use('vault_fill', { refs: [password], item, field: 'password' })];
+    return (fill.result === '넣었다' && click(page, '로그인')) || stop;
+  }
+  const code = refOf(page.snapshot, 'textbox', '인증번호 6자리');
+  if (!code) return stop;
+  if (fill) return (fill.result === '넣었다' && click(page, '확인')) || stop;
+  const ready = /^ready: (\S+)/.exec(here.findLast((x) => x.name === 'request_code')?.result ?? '')?.[1];
+  if (ready) return [use('vault_fill', { refs: [code], item: ready, field: 'value' })];
+  return [use('request_code', { channel: 'app', ...(wrong ? { wrong: true } : {}) })];
+}
+
 /** 인사와 그 밖의 말. 언어는 안내의 언어 지시를 따른다. */
 function smallTalk(said: string, system: string): string {
   const lang = system.includes('Reply in English') ? 'en' : system.includes('日本語') ? 'ja' : system.includes('繁體中文') ? 'zh' : system.includes('Türkçe') ? 'tr' : 'ko';
@@ -865,6 +900,7 @@ export function reply(r: LlmRequest, c: RuleContext): Block[] {
   }
   // 허락의 답에 섞인 규칙 말.
   if (system.startsWith('사용자의 말은 허락 요청에 대한 답')) return settingCalls(unmark(lastLine(withoutNow(content))), system);
+  if (system.includes(MCP_LOGIN)) return mcpLogin(r, c);
   const blocks = featureReply(r, latestSaid(r), system, tools) ?? (tools.has('end_declined') ? task(r, c) : chat(r, c));
   // 도구 없는 호출은 서버가 값으로 읽는다.
   if (!c.label || tools.size === 0) return blocks;

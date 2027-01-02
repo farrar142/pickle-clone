@@ -3,7 +3,8 @@
 import { randomBytes } from 'node:crypto';
 import { and, eq, gt, inArray } from 'drizzle-orm';
 import { mcpFlows, mcpUserServers, tasks, type DbExecutor } from '@pickle/db';
-import { ACTIVE_STATUSES } from '@pickle/events';
+import { ACTIVE_STATUSES, userLocale } from '@pickle/events';
+import { localize } from '@pickle/protocol';
 import { VaultError, type VaultRecord } from '@pickle/vault';
 import { launcherUrlOf } from '../base/config.js';
 import { NODE_FLOW } from '../connect/node.js';
@@ -51,7 +52,8 @@ export async function openConnectTask(deps: RunTaskDeps, o: { userId: string; se
     // 서버 행을 잠가 같은 서버의 작업이 둘 생기지 않게 한다.
     const [row] = await tx.select().from(mcpUserServers).where(and(eq(mcpUserServers.userId, o.userId), eq(mcpUserServers.id, o.serverId))).for('update');
     if (!row) return null;
-    const title = connectTitle(row.name);
+    // 제목은 사용자에게 보이는 서버 글이라 사용자의 말로 저장한다.
+    const title = localize(await userLocale(tx, o.userId), connectTitle(row.name));
     const open = await activeConnectTask(tx, o.userId, o.serverId);
     if (open) return { taskId: open.id, title, queued: open.status === 'queued' };
     const [task] = await tx

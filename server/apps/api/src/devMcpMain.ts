@@ -11,6 +11,7 @@ const mcp = await startDevMcp({
   port: Number(process.env.DEV_MCP_PORT || 8095),
   url: process.env.DEV_MCP_URL,
   publicUrl: process.env.DEV_MCP_PUBLIC_URL,
+  loginUrl: process.env.DEV_MCP_LOGIN_URL,
 });
 console.log(`[dev-mcp] ${mcp.url} 에서 뜸(개발·스테이징용)`);
 process.on('SIGTERM', () => process.exit(0));
