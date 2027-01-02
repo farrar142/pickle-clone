@@ -8,7 +8,7 @@ import { historyOf } from '@pickle/core/chat/turn.js';
 import { newUserServerId, spokenAddress, userServerName } from '@pickle/core/mcp/userServers.js';
 import { explanationsOf } from '@pickle/core/mcp/say.js';
 import { loadMcpSettings } from '@pickle/core/mcp/servers.js';
-import { ADD_MCP_SERVER, CHECK_MCP, REMOVE_MCP, createMcpFeature } from '@pickle/core/mcp/tools.js';
+import { ADD_MCP_SERVER, CHECK_MCP, FIND_MCP, REMOVE_MCP, createMcpFeature } from '@pickle/core/mcp/tools.js';
 import { loadConnectSettings, type McpServerView, type McpUserConnectResponse } from '@pickle/protocol';
 import { postMessage } from '@pickle/events';
 import type { ConnectJob } from '@pickle/queues';
@@ -151,11 +151,11 @@ describe('가장 짧은 흐름', () => {
 
     const other = await newUser();
     expect(await servers(other)).toEqual([]);
-    // 추가 도구는 말에 주소가 있을 때만 주고, 없으면 안내에도 이름이 없다.
+    // 추가 도구는 말에 주소가 있을 때만 주고, 없으면 안내에도 이름이 없다. 찾기는 이름만 말해도 되어 늘 준다.
     const plain = await tools(other, '회의록 찾아 줘');
-    expect(Object.keys(plain.tools)).toEqual([]);
+    expect(Object.keys(plain.tools)).toEqual([FIND_MCP]);
     expect(plain.guides!.join('\n')).not.toContain(ADD_MCP_SERVER);
-    expect(Object.keys((await tools(other, 'mcp.example.com/mcp 연결해 줘')).tools)).toEqual([ADD_MCP_SERVER]);
+    expect(Object.keys((await tools(other, 'mcp.example.com/mcp 연결해 줘')).tools)).toEqual([ADD_MCP_SERVER, FIND_MCP]);
     const reading = await tools(s, '방금 추가한 서버에서 회의록 찾아 줘');
     expect(Object.keys(reading.tools)).not.toContain(ADD_MCP_SERVER);
     const allow = { tools: [{ name: 'search_notes', hash: view!.readTools![0]!.hash }] };

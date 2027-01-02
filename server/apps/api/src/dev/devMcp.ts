@@ -54,6 +54,22 @@ export const DEV_MCP_TOOLS = [
 
 const token = () => randomBytes(24).toString('base64url');
 
+const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+/**
+ * 가짜 MCP 레지스트리(공식 `GET /v0.1/servers?search=` 의 꼴). 이름 하나(dev-mcp)는 이 서버를 가리키고,
+ * 같은 제목의 다른 항목은 원격 주소의 도메인이 이름공간과 달라 받지 않아야 한다.
+ */
+function registry(url: string, search: string) {
+  const entry = (name: string, remote: string) => ({
+    server: { name, title: 'Dev MCP', description: '시험용', version: '1.0.0', remotes: [{ type: 'streamable-http', url: remote }] },
+    _meta: { 'io.modelcontextprotocol.registry/official': { status: 'active', isLatest: true } },
+  });
+  const namespace = new URL(url).hostname.split('.').reverse().join('.');
+  return [entry(`${namespace}/mcp`, `${url}/mcp`), entry('com.example/dev-mcp', 'https://dev-mcp.example.net/mcp')]
+    .filter((e) => plain(`${e.server.name} ${e.server.title}`).includes(plain(search)));
+}
+
 async function read(req: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
   let size = 0;
@@ -113,6 +129,7 @@ export async function startDevMcp(options: DevMcpOptions): Promise<DevMcp> {
     const route = `${req.method} ${at.pathname}`;
     if (at.pathname !== '/__state') requests += 1;
     if ((options.mode === 'token' || options.mode === 'none') && at.pathname.startsWith('/.well-known/')) return json(res, 404, { error: 'not_found' });
+    if (route === 'GET /v0.1/servers') return json(res, 200, { servers: registry(url, at.searchParams.get('search') ?? '') });
     if (route === 'GET /.well-known/oauth-protected-resource/mcp') return json(res, 200, { resource: `${url}/mcp`, authorization_servers: [url] });
     if (route === 'GET /.well-known/oauth-authorization-server') {
       return json(res, 200, {

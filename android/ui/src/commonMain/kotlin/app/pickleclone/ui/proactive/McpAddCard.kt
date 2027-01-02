@@ -32,7 +32,10 @@ import app.pickleclone.ui.resources.cancel
 import app.pickleclone.ui.resources.connect_dismiss_failed
 import app.pickleclone.ui.resources.mcp_connect
 import app.pickleclone.ui.resources.mcp_reconnect
+import app.pickleclone.ui.resources.mcp_user_found
 import app.pickleclone.ui.resources.mcp_user_skipped
+import app.pickleclone.ui.resources.mcp_user_source
+import app.pickleclone.ui.resources.mcp_user_source_registry
 import app.pickleclone.vault.Vault
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -87,9 +90,14 @@ internal fun McpAddCard(card: ProactiveCard, vault: Vault) {
 
     BundleCardFrame(status) {
         Column(Modifier.fillMaxWidth().padding(PickleTheme.spacing.cardPadding), Arrangement.spacedBy(PickleTheme.spacing.cardGap)) {
+            if (fields.source != null) Text(stringResource(Res.string.mcp_user_found), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(name, style = MaterialTheme.typography.titleMedium)
             fields.host?.takeIf { it != name }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             Text(fields.url, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            fields.source?.let { source ->
+                val from = if (source == "registry") stringResource(Res.string.mcp_user_source_registry) else source
+                Text(stringResource(Res.string.mcp_user_source, from), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             fields.statusText?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             if (status == "open") {
                 // 실패해 카드가 다시 열리면 처음 단추부터다.

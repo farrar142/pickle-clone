@@ -11,10 +11,12 @@
     <string name="mcp_user_reads">讀取時不詢問</string>
     <string name="mcp_user_ask">每次詢問</string>
     <string name="mcp_user_skipped">無法使用而排除的工具 %1$d 個</string>
-    <string name="mcp_user_search">服務名稱或 MCP 伺服器網址</string>
     <string name="mcp_user_add">新增 %1$s 連結</string>
     <string name="mcp_user_say">我想連結 %1$s</string>
-    <string name="mcp_user_add_address">連結這個網址的 MCP 伺服器</string>
+    <string name="mcp_user_connect_say">我想連結我在用的服務。</string>
+    <string name="mcp_user_found">這是找到的網址</string>
+    <string name="mcp_user_source">來源：%1$s</string>
+    <string name="mcp_user_source_registry">登錄庫</string>
     <string name="mcp_user_tool_read">讀取（依伺服器說明）</string>
     <string name="mcp_user_tool_list">查看 %1$d 個工具</string>
     <string name="mcp_user_tool_list_close">收合工具</string>

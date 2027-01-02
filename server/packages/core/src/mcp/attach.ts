@@ -10,7 +10,7 @@ import { announceMcp, enqueueDevicePoll, mcpChanged, type DeviceFlowOAuth } from
 import { clientFor, type McpClientInfo, type McpSecret } from './oauth.js';
 import { deviceText, sayMcp } from './say.js';
 import type { McpServerConfig, McpSettings } from './servers.js';
-import { authorizeDevice, discoverUser, McpUserError, otherHost, probe, saveUserConnection, type McpUserErrorCode, type UserDiscovery } from './userConnect.js';
+import { authorizeDevice, discoverUser, McpUserError, otherHost, probe, saveUserConnection, type McpKeyReason, type McpUserErrorCode, type UserDiscovery } from './userConnect.js';
 import { dropUnconnected, removeConnection, userServerConfig, type McpUserServerRow } from './userServers.js';
 
 export interface McpAttachDeps {
@@ -137,7 +137,7 @@ export type McpStarted =
 /** 토큰이나 로그인 화면이 필요한 갈래. 부르는 쪽마다 다르다. */
 export interface McpStartBranches<R> {
   /** 토큰을 받아야 한다. */
-  key(): Promise<R>;
+  key(why: McpKeyReason): Promise<R>;
   /** PKCE 로 로그인한다. `register` 가 null 이면 등록하지 못한 것이다. */
   oauth(found: UserDiscovery, register: () => Promise<McpClientInfo | null>): Promise<R>;
 }
@@ -157,7 +157,7 @@ export async function startMcp<R>(d: McpAttachDeps, t: McpAttachTarget, branches
     }
   }
   const found = await discoverUser(server, d.fetch);
-  if (!found) return branches.key();
+  if (typeof found === 'string') return branches.key(found);
   // 등록은 연결할 때마다 새로 한다(고른 방식마다 grant 가 다르다).
   await d.db.delete(mcpClients).where(eq(mcpClients.serverId, serverId));
   const register = (grantTypes: string[]) =>
@@ -167,7 +167,7 @@ export async function startMcp<R>(d: McpAttachDeps, t: McpAttachTarget, branches
     });
   if (!found.device) return branches.oauth(found, () => register(['authorization_code', 'refresh_token']));
   const client = await register(['urn:ietf:params:oauth:grant-type:device_code', 'refresh_token']);
-  if (!client) return branches.key();
+  if (!client) return branches.key('no_register');
   const device = await authorizeDevice({ server, endpoint: found.device, client, allowHosts: d.settings.user.allowHosts, fetch: d.fetch });
   const chat = t.chat || !!actionId;
   const oauth: DeviceFlowOAuth = { metadata: found.metadata, client, ...(chat ? { chat } : {}) };

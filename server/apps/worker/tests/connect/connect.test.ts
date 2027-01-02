@@ -261,6 +261,13 @@ describe('request_connection', () => {
     const [naver] = await e.t.db.select({ state: cards.state }).from(cards).innerJoin(pendingActions, eq(cards.actionId, pendingActions.id)).where(and(eq(pendingActions.userId, c.userId), eq(pendingActions.state, 'open')));
     expect(naver!.state).toMatchObject({ provider: 'naver', buttonLabel: '네이버 메일 연결' });
   });
+
+  it('서비스 이름으로 부른 카드는 그 제공자의 계정이 이미 있어도 띄운다(명세 23 §3)', async () => {
+    const c = await connected('second@example.com');
+    expect(await linkFeature.accountCard!(deps, { userId: c.userId, messageId: crypto.randomUUID(), provider: 'google' })).toBe(true);
+    const [card] = await e.t.db.select({ state: cards.state }).from(cards).innerJoin(pendingActions, eq(cards.actionId, pendingActions.id)).where(and(eq(pendingActions.userId, c.userId), eq(pendingActions.state, 'open')));
+    expect(card!.state).toMatchObject({ provider: 'google', status: 'open' });
+  });
 });
 
 describe('자동화와 연결', () => {

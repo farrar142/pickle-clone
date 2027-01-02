@@ -82,4 +82,15 @@ export async function mcpUserCheck({ client, signal }) {
 
   await spoken(c, c.say('연결을 끊고 저장한 설정도 지워 줘'), '지웠어요', '말로 끊기');
   check((await mine(c)).length === 0, '끊기지 않았다');
+  await byName(c);
+}
+
+/** 이름(명세 23 §3): 「연결 추가」의 말 → 되묻기, 레지스트리에 있는 이름 → 호스트가 보이는 카드, 없는 이름 → 사이트 주소를 묻는다. */
+async function byName(c) {
+  await spoken(c, c.say('내가 쓰는 서비스를 연결하고 싶어.'), '어떤 앱이나 서비스', '무엇을 연결할지 되묻기');
+  const card = await c.created(c.say('devmcp 연결해 줘'), 'mcp-add-card', (s) => s.host === 'dev-mcp.test', '이름으로 찾은 연결 카드');
+  check(card.state.source === 'registry', `카드의 출처: ${card.state.source}`);
+  check((await mine(c)).length === 0, '누르기 전에 접속했다');
+  const answer = await spoken(c, c.say('nowhere 연결해 줘'), '사이트 주소를 알려 주세요', '모르는 이름');
+  check(!answer.includes('MCP'), `MCP 주소를 물었다: ${answer}`);
 }

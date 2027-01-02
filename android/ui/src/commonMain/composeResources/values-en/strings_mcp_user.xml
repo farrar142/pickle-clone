@@ -11,10 +11,12 @@
     <string name="mcp_user_reads">Don’t ask before reading</string>
     <string name="mcp_user_ask">Ask every time</string>
     <string name="mcp_user_skipped">Unusable tools left out: %1$d</string>
-    <string name="mcp_user_search">Service name or MCP server address</string>
     <string name="mcp_user_add">Add %1$s</string>
     <string name="mcp_user_say">I want to connect %1$s</string>
-    <string name="mcp_user_add_address">Connect the MCP server at this address</string>
+    <string name="mcp_user_connect_say">I want to connect a service I use.</string>
+    <string name="mcp_user_found">Found address</string>
+    <string name="mcp_user_source">Source: %1$s</string>
+    <string name="mcp_user_source_registry">Registry</string>
     <string name="mcp_user_tool_read">Read (per the server)</string>
     <string name="mcp_user_tool_list">Show tools (%1$d)</string>
     <string name="mcp_user_tool_list_close">Hide tools</string>

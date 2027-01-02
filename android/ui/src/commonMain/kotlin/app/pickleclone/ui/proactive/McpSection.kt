@@ -61,9 +61,9 @@ import app.pickleclone.vault.Vault
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
-/** 「연결된 앱」의 MCP 서버 줄(명세 18 §9, 명세 19 §4). 서버 목록이 비었으면 아무것도 그리지 않는다. */
+/** 「연결된 앱」의 MCP 서버 줄(명세 18 §9, 명세 19 §4). [query] 에 맞는 서버가 없으면 아무것도 그리지 않는다. [onServers] 는 거르지 않은 목록이다. */
 @Composable
-fun McpSection(vault: Vault, onConnected: (Boolean) -> Unit = {}) {
+fun McpSection(vault: Vault, query: String = "", onServers: (List<McpServer>) -> Unit = {}) {
     val server = LocalProactive.current.server ?: return
     val revision by server.connect.mcpRevision.collectAsState()
     val returnFailed by server.connect.mcpFailed.collectAsState()
@@ -76,12 +76,13 @@ fun McpSection(vault: Vault, onConnected: (Boolean) -> Unit = {}) {
     // 기기 코드 로그인은 서버가 끝내고 알린다.
     LaunchedEffect(server) { server.events.collect { if (it.type == "mcp.changed") attempt++ } }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { attempt++ }
-    LaunchedEffect(servers) { onConnected(servers.any { it.status != "none" }) }
-    if (servers.isEmpty()) return
+    LaunchedEffect(servers) { onServers(servers) }
+    val shown = servers.filter { it.name.contains(query.trim(), ignoreCase = true) }
+    if (shown.isEmpty()) return
 
     Column(Modifier.fillMaxWidth()) {
         SectionTitle(stringResource(Res.string.mcp_title))
-        for (target in servers) key(target.id) { McpServerRow(vault, target) { attempt++ } }
+        for (target in shown) key(target.id) { McpServerRow(vault, target) { attempt++ } }
         if (returnFailed) Column(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)) { ErrorBox(stringResource(Res.string.mcp_failed)) }
     }
 }
