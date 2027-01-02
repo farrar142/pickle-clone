@@ -39,8 +39,9 @@ const BLOCK_EVIDENCE_MS = 90 * 24 * 60 * 60_000;
 /** `phone_calls.number_hash`·`phone_blocks.number_hash`. [number] 는 `normalizePhoneNumber` 의 결과. */
 export const phoneNumberHash = (number: string, key: string): string => createHmac('sha256', key).update(number).digest('hex');
 
-export async function blockPhoneNumber(db: DbExecutor, numberHash: string, evidence: string | null, now: Date): Promise<void> {
-  await db.insert(phoneBlocks).values({ numberHash, evidence, createdAt: now }).onConflictDoNothing();
+/** 이미 차단한 번호면 처음 것을 두고 false. */
+export async function blockPhoneNumber(db: DbExecutor, numberHash: string, evidence: string | null, now: Date): Promise<boolean> {
+  return (await db.insert(phoneBlocks).values({ numberHash, evidence, createdAt: now }).onConflictDoNothing().returning({ h: phoneBlocks.numberHash })).length > 0;
 }
 
 export async function unblockPhoneNumber(db: DbExecutor, numberHash: string): Promise<boolean> {

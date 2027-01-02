@@ -20,6 +20,7 @@ import {
   postMessage,
   publishEnvelope,
   publishEvent,
+  limitNow,
 } from '@pickle/events';
 import { CALL_LIMITS, isPracticePhone, isSecretFact, passedDates, PRACTICE_CALL_CARD_TEXT as CALL_CARD_TEXT, PRACTICE_CARD_TEXT as CARD_TEXT, REAL_PHONE_LIMITS, voiceFull, type PhoneSecret, type PhoneTerms } from '@pickle/protocol';
 import type { PhoneJob } from '@pickle/queues';
@@ -263,6 +264,7 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
     const now = deps.now();
     // 답하지 않는 게이트웨이는 아래에서 다시 물어 실패로 끝낸다.
     const voice = await gateway!.health().catch(() => null);
+    const maxConcurrent = (await limitNow(deps.db, 'callMaxConcurrent', settings.maxConcurrent)) ?? Infinity;
     const step = await deps.db.transaction(async (tx) => {
       await lockCallSlots(tx);
       const [phone] = await tx
@@ -274,7 +276,7 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
       if (now.getTime() - (phone.queuedAt ?? phone.createdAt).getTime() >= CALL_LIMITS.phoneQueueMs) return 'fail' as const;
       const open = await openCalls(tx);
       // 받는 사람이 사용자 자신이라, 내 통화가 살아 있거나 다른 연습 전화가 오는 중이면 자리가 남아도 기다린다.
-      if (open.filter((c) => !c.line).length >= settings.maxConcurrent || voiceFull(voice, open.length) || open.some((c) => c.userId === job.userId && c.kind === 'user')) return null;
+      if (open.filter((c) => !c.line).length >= maxConcurrent || voiceFull(voice, open.length) || open.some((c) => c.userId === job.userId && c.kind === 'user')) return null;
       const [busy] = await tx
         .select({ id: phoneCalls.id })
         .from(phoneCalls)

@@ -183,6 +183,10 @@ class ChatCardsTest {
         val state =
             """{"requestId":"r1","status":"$status","title":"가짜 서버 MCP 권한 허락","options":[{"id":"allow","label":"허락"},{"id":"deny","label":"취소"}],"consent":$consent}"""
         show(listOf(item), mapOf("p1" to CardSnapshot(Json.parseToJsonElement(state), 1)))
+        // 새로 나타난 카드의 단추는 0.7초 동안 누름을 받지 않는다(`CardHold`). 그 뒤를 본다.
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(800)
+        rule.waitForIdle()
     }
 
     @Test

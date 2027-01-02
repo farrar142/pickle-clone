@@ -1,9 +1,9 @@
-import { chargeUsage, usageSettings } from '@pickle/events';
+import { chargeUsage } from '@pickle/events';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { automationEvents, automations, automationUsage, connections, heldNotices, messages, scheduleRuns, tasks, users } from '@pickle/db';
 import { createAutomation, postMessage, CYCLE_LIMIT_TEXT, ON_LIMIT_TEXT, removeAutomation, updateAutomation, type NewAutomation } from '@pickle/events';
-import { automationCondition, loadConnectSettings, type AutomationTrigger, type NoticePushData } from '@pickle/protocol';
+import { automationCondition, loadConnectSettings, type AutomationTrigger, type NoticePushData, loadUsageSettings } from '@pickle/protocol';
 import type { Watcher } from '@pickle/core/base/automationContract.js';
 import { dispatchEvent } from '@pickle/core/automation/dispatch.js';
 import { runAutomationJob, sweepAutomations } from '@pickle/core/automation/engine.js';
@@ -200,7 +200,7 @@ describe('자동화', () => {
   it('사용량이 소진이면 작업·일정 카드를 만들지 않고 건너뜀으로 적는다', async () => {
     const userId = await newSettingUser(e);
     clock = at('2026-12-24T01:00:00Z');
-    await chargeUsage(e.t.db, e.redis, userId, usageSettings().dailyUnits, clock);
+    await chargeUsage(e.t.db, e.redis, userId, loadUsageSettings(process.env).dailyUnits, clock);
     for (const action of ['task', 'event_card'] as const) {
       const a = await make(userId, { type: 'mail', from: [] }, { action });
       const [event] = await e.t.db.insert(automationEvents).values({ automationId: a.id, dedupeKey: action, summary: '회의 초대', status: 'new', createdAt: clock }).returning();

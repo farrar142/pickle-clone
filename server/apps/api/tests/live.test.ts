@@ -40,7 +40,7 @@ async function takeover(o: { capSeconds?: number; conn?: LiveConnValue | null } 
   const [task] = await h.t.db.insert(tasks).values({ userId, title: '예약', status: 'awaiting_permission' }).returning({ id: tasks.id });
   await createTaskCard(h.t.db, h.redis, { userId, taskId: task!.id, state: { title: '예약', status: 'awaiting_permission', currentLabel: null, startedAt: null, finishedAt: null, steps: [] } });
   const made = await h.t.db.transaction((tx) =>
-    createTakeoverTx(tx, { userId, taskId: task!.id, callId: 'call-1', host: 'shop.example', reason: '캡차가 나왔어요', capAt: new Date(Date.now() + (o.capSeconds ?? 3600) * 1000), holdSeconds: 600 }),
+    createTakeoverTx(tx, { userId, taskId: task!.id, callId: 'call-1', host: 'shop.example', reason: '캡차가 나왔어요', capAt: new Date(Date.now() + (o.capSeconds ?? 3600) * 1000), holdSeconds: 600, driveSeconds: 900 }),
   );
   if (o.conn !== null) await h.redis.set(liveConnKey(made.requestId), JSON.stringify(o.conn ?? FAKE_LIVE_CONNECTION), 'EX', 60);
   return { s, taskId: task!.id, requestId: made.requestId, cardId: made.card.cardId };
@@ -241,6 +241,14 @@ describe('내부 API', () => {
     const second = await open(t);
     expect(second.session).toBe(2);
     expect(second.remainingMs).toBeLessThanOrEqual(first.remainingMs);
+  });
+
+  it('조작 시간은 요청에 적힌 값을 쓴다(설정이 바뀌어도)', async () => {
+    const t = await takeover();
+    await h.t.db.update(permissionRequests).set({ takeoverDriveSeconds: 100 }).where(eq(permissionRequests.id, t.requestId));
+    const first = await open(t);
+    expect(first).toMatchObject({ reportEveryMs: 10_000 });
+    expect(first.extension!.driveMs).toBe(100_000);
   });
 
   it('LIVE_INTERNAL_TOKEN 이 없으면, 공개 도메인·프록시로 오면 거절하고 토큰을 태우지 않는다', async () => {

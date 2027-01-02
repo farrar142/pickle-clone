@@ -203,6 +203,8 @@ docker compose -p pickle-clone logs api | grep sms_stub
 ./start.sh compose run --rm api waitlist --count 10
 ```
 
+`ADMIN_USERS` 를 적은 서버는 관리자 화면의 「승인」 칸에서도 보낸다. 화면과 명령 가운데 한 곳이 보내는 중이면 다른 쪽은 「보내는 중이에요」라고 하고 보내지 않는다.
+
 `SIGNUP_COUNTRIES` 에 지역(ISO 3166-1 두 글자)을 적으면 앱은 그 밖의 지역 기기에 지원하지 않는다고 알린다. 비우면 가리지 않는다.
 
 ### 문자 업체
@@ -460,6 +462,44 @@ docker compose … run --rm -T vault-setup < deploy/vault-node/setup.sh
 ### 백업
 
 DB, 기록 버킷(`pickle-log-0000`, `<8자리>-pickle-log-0000`), KMS 키를 함께 백업해야 의미가 있다. `appkeys` 볼륨(자동으로 만든 연락처 해시 키)도 DB 와 함께 백업한다.
+
+## 관리자 화면
+
+`/admin` 에서 문제 신고, 사용자, 승인, 번호 차단, 한도를 다룬다([명세](spec/24-admin.md)).
+
+### 켜기
+
+1. 외부 로그인(`OIDC_PROVIDERS`)이나 이메일·비밀번호 로그인이 켜져 있어야 한다. 둘 다 꺼진 서버에 `ADMIN_USERS` 가 있으면 api 가 뜨지 않는다. 전화번호로만 가입한 계정은 관리자가 될 수 없다.
+2. 관리자가 될 계정으로 앱에 먼저 가입하고 계정 id 를 찾는다.
+
+   ```sh
+   docker compose -f docker-compose.prod.yml run --rm api account list
+   ```
+
+3. `.env` 의 `ADMIN_USERS` 에 id 를 쉼표로 적고 api 를 다시 띄운다(`start.sh` 서버는 `./start.sh`).
+
+비면 `/admin` 아래의 모든 길과 `/partners/apply` 가 404 다. 관리자 쿠키는 Secure 라 https(또는 같은 기계의 `localhost`·`127.0.0.1`)로 연다.
+
+### 관리자 빼기
+
+`ADMIN_USERS` 에서 id 를 지우고 api 를 다시 띄운다. 요청마다 다시 보므로 들어와 있던 세션도 로그인 화면으로 간다. 하나도 남지 않으면 화면이 닫힌다.
+
+### `STAFF_ACCESS_KEYS` 에서 옮기기
+
+직원용 길과 `STAFF_ACCESS_KEYS` 는 없다. `.env` 에서 그 값을 지우고 직원의 계정 id 를 `ADMIN_USERS` 에 적는다. 값이 남아 있으면 api 가 뜰 때 바뀌었다고 로그로 알린다. 대화 열람 기록에는 관리자의 계정 id 가 남는다.
+
+### 서버 명령
+
+화면 없이 쓰는 명령은 그대로다.
+
+| 명령 | 하는 일 |
+|---|---|
+| `worker suspend <계정 id> "<까닭>"` · `worker unsuspend <계정 id>` | 정지·풀기(아래 「계정 정지」) |
+| `api waitlist --count <수>` | 가입 대기자에게 초대 보내기 |
+| `api node /app/server/apps/api/dist/reviewMain.js list` · `… grant <id>` · `… reject <id>` | 후기 링크 검토 |
+| `worker phone-block block <번호>` · `… unblock <번호>` | 전화 차단 목록 |
+
+모두 `docker compose -f docker-compose.prod.yml run --rm` 뒤에 붙인다.
 
 ## 계정 정지
 

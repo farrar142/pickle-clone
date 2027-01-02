@@ -17,13 +17,15 @@ afterAll(async () => {
   await t.drop();
 });
 
-async function takeover(o: { capSeconds?: number } = {}) {
+/** `drive` 가 없으면 조작 시간을 적지 않은 요청(열이 생기기 전)이고, 부를 때 주는 값을 쓴다. */
+async function takeover(o: { capSeconds?: number; drive?: number } = {}) {
   const userId = (await t.db.insert(users).values({ onboardingStep: 'done' }).returning({ id: users.id }))[0]!.id;
   const taskId = (await t.db.insert(tasks).values({ userId, title: '예약' }).returning({ id: tasks.id }))[0]!.id;
   const taskCard = await createTaskCard(t.db, redis, { userId, taskId, state: { title: '예약', status: 'running', currentLabel: null, startedAt: null, finishedAt: null, steps: [] } });
   const made = await t.db.transaction((tx) =>
-    createTakeoverTx(tx, { userId, taskId, callId: 'call-1', host: 'shop.example', reason: '캡차가 나왔어요', capAt: new Date(Date.now() + (o.capSeconds ?? 3600) * 1000), holdSeconds: 600 }),
+    createTakeoverTx(tx, { userId, taskId, callId: 'call-1', host: 'shop.example', reason: '캡차가 나왔어요', capAt: new Date(Date.now() + (o.capSeconds ?? 3600) * 1000), holdSeconds: 600, driveSeconds: o.drive ?? 900 }),
   );
+  if (o.drive === undefined) await t.db.update(permissionRequests).set({ takeoverDriveSeconds: null }).where(eq(permissionRequests.id, made.requestId));
   return { userId, taskId, requestId: made.requestId, cardId: made.card.cardId, taskCardId: taskCard.cardId };
 }
 
@@ -80,6 +82,15 @@ describe('늘리기', () => {
     expect(await extend(o.requestId, 1, 0, 5000)).toMatchObject({ capped: true });
     await holdIn(o.requestId, -1);
     expect(await extend(o.requestId, 1, 0)).toBeNull();
+  });
+
+  it('만들 때 적은 조작 시간을 넘겨받기와 늘리기가 끝까지 쓴다', async () => {
+    const o = await takeover({ drive: 1200 });
+    const first = (await claim(o, 30))!;
+    expect(first.driveSeconds).toBe(1200);
+    expect(first.remainingMs).toBeGreaterThan(1_190_000);
+    await holdIn(o.requestId, 60_000);
+    expect((await extend(o.requestId, 1, 0, 30))!.remainingMs).toBeGreaterThan(1_190_000);
   });
 
   it('옛 세션과 닫힌 요청은 거절한다', async () => {

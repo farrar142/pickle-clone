@@ -3,8 +3,8 @@ import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { withoutUsage } from '@pickle/agent';
 import { messages, scheduleRuns, schedules, tasks, usageTickets, users } from '@pickle/db';
-import { chargeUsage, createSchedule, usageSettings } from '@pickle/events';
-import { loadConnectSettings } from '@pickle/protocol';
+import { chargeUsage, createSchedule } from '@pickle/events';
+import { loadConnectSettings, loadUsageSettings } from '@pickle/protocol';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { sweepSchedules } from '../../src/schedule/engine.js';
 import { runTask } from '../../src/run/task.js';
@@ -26,7 +26,7 @@ afterAll(async () => {
   await e.close();
 });
 
-const spend = (userId: string, ratio: number) => chargeUsage(e.t.db, e.redis, userId, usageSettings().dailyUnits * ratio, DUE);
+const spend = (userId: string, ratio: number) => chargeUsage(e.t.db, e.redis, userId, loadUsageSettings(process.env).dailyUnits * ratio, DUE);
 const texts = async (userId: string) => (await e.t.db.select({ body: messages.body }).from(messages).where(eq(messages.userId, userId)).orderBy(asc(messages.seq))).map((m) => (m.body as { text?: string }).text);
 
 describe('사용량 소진', () => {

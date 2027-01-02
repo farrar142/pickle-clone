@@ -1,6 +1,6 @@
 {
-  "id": "2491822f-38b1-4147-b0c3-47457e14fc75",
-  "prevId": "5655ebe3-a3ef-4bff-94dd-7cfe2d1ffb41",
+  "id": "e970f221-962b-4344-bf92-6fea717051a0",
+  "prevId": "61ad24e8-6c28-4012-93b7-394c1f9ed5d3",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -118,6 +118,150 @@
           ]
         }
       },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.admin_actions": {
+      "name": "admin_actions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "admin_id": {
+          "name": "admin_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "action": {
+          "name": "action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "target": {
+          "name": "target",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "admin_actions_created_idx": {
+          "name": "admin_actions_created_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.admin_sessions": {
+      "name": "admin_sessions",
+      "schema": "",
+      "columns": {
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "admin_sessions_user_idx": {
+          "name": "admin_sessions_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "admin_sessions_expires_idx": {
+          "name": "admin_sessions_expires_idx",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "admin_sessions_user_id_users_id_fk": {
+          "name": "admin_sessions_user_id_users_id_fk",
+          "tableFrom": "admin_sessions",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -543,7 +687,13 @@
           "name": "app_challenge",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
+        },
+        "admin_browser": {
+          "name": "admin_browser",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "invite_id": {
           "name": "invite_id",
@@ -583,7 +733,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "auth_flows_kind_check": {
+          "name": "auth_flows_kind_check",
+          "value": "(\"auth_flows\".\"app_challenge\" IS NULL) <> (\"auth_flows\".\"admin_browser\" IS NULL)"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.auth_identities": {
@@ -4077,12 +4232,6 @@
           "notNull": true,
           "default": "'never'"
         },
-        "source_item_id": {
-          "name": "source_item_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -4104,19 +4253,6 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "mcp_connections_source_item_id_vault_items_id_fk": {
-          "name": "mcp_connections_source_item_id_vault_items_id_fk",
-          "tableFrom": "mcp_connections",
-          "tableTo": "vault_items",
-          "columnsFrom": [
-            "source_item_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -4432,13 +4568,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'{}'::jsonb"
-        },
-        "ask_reads": {
-          "name": "ask_reads",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         },
         "created_at": {
           "name": "created_at",
@@ -7033,6 +7162,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "takeover_drive_seconds": {
+          "name": "takeover_drive_seconds",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "pc": {
           "name": "pc",
           "type": "jsonb",
@@ -9330,6 +9465,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "seen_at": {
+          "name": "seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -9888,6 +10029,44 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.server_limits": {
+      "name": "server_limits",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "saved": {
+          "name": "saved",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "server_limits_single_check": {
+          "name": "server_limits_single_check",
+          "value": "\"server_limits\".\"id\" = 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.sessions": {
       "name": "sessions",
       "schema": "",
@@ -10254,7 +10433,7 @@
           "name": "staff",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "target_user_id": {
           "name": "target_user_id",
@@ -11392,7 +11571,7 @@
       "checkConstraints": {
         "usage_tickets_reason_check": {
           "name": "usage_tickets_reason_check",
-          "value": "\"usage_tickets\".\"reason\" IN ('onboarding', 'friends', 'invite', 'review', 'event', 'purchase')"
+          "value": "\"usage_tickets\".\"reason\" IN ('onboarding', 'friends', 'invite', 'review', 'event', 'purchase', 'admin')"
         },
         "usage_tickets_kind_check": {
           "name": "usage_tickets_kind_check",

@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { exploreCards, messages, tasks, taskSteps, users } from '@pickle/db';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { exploreCards, messages, tasks, taskSteps, users, serverLimits } from '@pickle/db';
 import { explorePendingKey, loadConnectSettings, type ExploreResponse } from '@pickle/protocol';
+import { storeLimits } from '@pickle/events/testing';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 
 const connect = loadConnectSettings({ CONNECTIONS_ENABLED: '1', VAULT_GATE_URL: 'http://gate.test' });
@@ -110,6 +111,22 @@ describe('둘러보기', () => {
     for (const left of [2, 1, 0]) expect(await refresh()).toMatchObject({ refreshesLeft: left, pending: true });
     await h.redis.del(explorePendingKey(me));
     expect(await refresh()).toMatchObject({ refreshesLeft: 0, pending: false });
+  });
+
+  it('저장한 하루 새로 고침 수를 1분 안에 따른다', async () => {
+    h.config.exploreRefreshesPerDay = null;
+    const { me, call } = await setup();
+    const refresh = async () => (await call('POST', '/v1/explore/refresh')).json() as ExploreResponse;
+    expect(await refresh()).toMatchObject({ pending: true });
+    try {
+      await storeLimits(h.t.db, { exploreRefreshesPerDay: 1 });
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 61_000 });
+      await h.redis.del(explorePendingKey(me));
+      expect(await refresh()).toMatchObject({ refreshesLeft: 0, pending: false });
+    } finally {
+      vi.useRealTimers();
+      await h.t.db.delete(serverLimits);
+    }
   });
 
   it('분류 셋이 문턱을 넘으면 「많이 맡긴 일」이 정해 둔 카드를 대신한다. 부탁 작업은 세지 않고 수도 없다', async () => {

@@ -2,8 +2,8 @@
 import { errorKind } from '@pickle/agent';
 import { and, eq } from 'drizzle-orm';
 import { calls, cards, phoneCalls, pickles, tasks, users } from '@pickle/db';
-import { activateCall, agentCallTimeout, closeCall, heartbeatCall, keepSample, postMessage, usageSettings, type Subscriber, periodStopText } from '@pickle/events';
-import { EDGE_LANGUAGE_VOICES, CALL_LIMITS, localize, maskCardNumbers, sttLanguage, type CallEndReason, type UsageSettings } from '@pickle/protocol';
+import { activateCall, agentCallTimeout, closeCall, heartbeatCall, keepSample, postMessage, limitNow, usageSettings, type Subscriber, periodStopText } from '@pickle/events';
+import { EDGE_LANGUAGE_VOICES, CALL_LIMITS, localize, maskCardNumbers, sttLanguage, type CallEndReason, type UsageSettings, type CallSettings } from '@pickle/protocol';
 import { AGENT_IDENTITY, userIdentity, type PhoneLine, type RealtimeTransport, type RoomSession, type SpeechToText, type SttSession, type TextToSpeech } from '@pickle/voice';
 import type { VoiceJob } from '@pickle/queues';
 import { Conversation, PHRASES, type Clock } from './conversation.js';
@@ -43,6 +43,14 @@ export interface AgentDeps extends CallTurnDeps {
 }
 
 export const HEARTBEAT_MS = 10_000;
+/** 한 에이전트가 함께 받는 앱 통화. */
+const VOICE_JOBS_MAX = 1000;
+
+/**
+ * 에이전트가 함께 받는 job 수: 앱 통화와 실제 전화의 회선. 동시 통화 한도는 다시 띄우지 않고 바뀌므로(명세 24) 여기에 두지 않는다.
+ * 한도는 거는 쪽(api·worker)이 막고, 기계의 자리는 게이트웨이와 LiveKit 이 막는다.
+ */
+export const voiceConcurrency = (settings: CallSettings): number => VOICE_JOBS_MAX + settings.phonePlan.lines;
 /** 사용량이 다했을 때 하던 답을 기다리는 가장 긴 시간. */
 const USAGE_CUT_GRACE_MS = 30_000;
 
@@ -169,7 +177,8 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
   loop();
 
   const { stt, tts } = deps.speech(callId);
-  let session: SttSession | null = null;
+  // 열리는 중에 통화가 끝나도 닫는다. 닫지 않으면 게이트웨이의 자리가 남는다.
+  let hearing: Promise<SttSession> | null = null;
   const over = new AbortController();
   // 대행 전화는 자기 말·결과를 스스로 맡는다. 여기서는 멈추라고만 알린다.
   const phoneStop = new AbortController();
@@ -195,7 +204,11 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
       // 표에 없는 서버의 말은 옮겨서 읽는다.
       const said = ttsIn(tts, () => deps.router, locale, async (words) => words);
       void deps.phrases.prepare(tts, spoken, Object.values(PHRASES).map(fixed), over.signal);
-      const open = stt.open(sttLanguage(locale)).then((s) => (session = s));
+      const open = (hearing = stt.open(sttLanguage(locale)));
+      // 통화 한 번의 상한과 그 통화가 따르는 사용량 한도는 걸 때의 값이다(명세 24).
+      const maxMinutes = await limitNow(db, 'callMaxMinutes', deps.callMaxMs == null ? null : deps.callMaxMs / 60_000);
+      const callMaxMs = maxMinutes === null ? null : maxMinutes * 60_000;
+      const settings = deps.usage ?? (await usageSettings(db));
       const bubble = async (n: number, role: 'user' | 'pickle', body: { text: string } & Record<string, unknown>, marks?: Marks, clean = false) => {
         const sampleOk = role === 'pickle' && clean && !marks?.tainted;
         const { message, created } = await postMessage(db, redis, { userId, role, kind: 'text', body, clientId: `call:${callId}:${n}${role === 'pickle' ? ':reply' : ''}`, sampleOk, ...marks });
@@ -204,13 +217,13 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
       };
       const talk = (conversation = new Conversation({
         clock,
-        maxMs: deps.callMaxMs,
+        maxMs: callMaxMs,
         detect: deps.detector(),
         transcribe: transcriber(open, clock),
         synth: (text, signal) => said.synth(fixed(text), spoken, signal),
         play: (frames, signal) => room.play(frames, signal),
         phrase: (text) => deps.phrases.get(tts, spoken, fixed(text)),
-        turn: (input) => deps.turn({ userId, callId, ...input }),
+        turn: (input) => deps.turn({ userId, callId, usage: settings, ...input }),
         // 긴 숫자는 저장하기 전에 가린다(명세 07 §9).
         saveUser: (n, text) => bubble(n, 'user', { text: maskCardNumbers(text), voice: { callId } }),
         saveReply: async (n, text, cut, clean) => void (await bubble(n, 'pickle', { text: maskCardNumbers(text), voice: { callId, ...(cut ? { cut: true } : {}) } }, joinMarks(await recentMarks(db, userId, HISTORY_LIMIT), await promptMarks(db, userId)), clean)),
@@ -235,7 +248,6 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
         if (!(await activateCall({ db, redis }, callId, deps.now().getTime()))) return finish(null);
         // 여기까지 오는 사이에 끝난 통화는 셈을 시작하지 않는다.
         if (finishing) return;
-        const settings = deps.usage ?? usageSettings();
         if (settings.dailyUnits === 0) talk.start();
         else {
           const bye = async () => {
@@ -250,7 +262,7 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
             userId,
             callId,
             settings,
-            maxMs: deps.callMaxMs,
+            maxMs: callMaxMs,
             warn: () => void talk.say(localize(locale, PHRASES.warn)),
             // 하던 답은 마친다. 말이 이어지면 잠깐만 더 기다린다.
             exhausted: () => {
@@ -303,7 +315,7 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
     over.abort();
     shutdown.removeEventListener('abort', onShutdown);
     stopBeat();
-    (session as SttSession | null)?.close();
+    void (hearing as Promise<SttSession> | null)?.then((s) => s.close(), () => {});
     await unsubscribe();
     await deps.transport.deleteRoom(callId).catch(() => {});
     await room.leave().catch(() => {});

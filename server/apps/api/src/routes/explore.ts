@@ -8,6 +8,7 @@ import { requireAuth } from '../auth.js';
 import { CATEGORY_CARDS, POPULAR_CARDS, POPULAR_MIN_CATEGORIES, popularCategories, startersFor, type FixedCard } from '../exploreCatalog.js';
 import { ApiError, sendError } from '../http.js';
 import { sendUserMessage } from '../userMessage.js';
+import { limitNow } from '@pickle/events';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** 새로 고침을 막지 않을 때 알리는 남은 수. 앱은 0 인지만 본다. */
@@ -68,6 +69,8 @@ export function registerExploreRoutes(app: FastifyInstance, ctx: AppContext): vo
     ...(r.likedAt ? { liked: true } : {}),
   });
 
+  const refreshesPerDay = () => limitNow(ctx.db, 'exploreRefreshesPerDay', ctx.config.exploreRefreshesPerDay);
+
   const list = async (userId: string, day: string): Promise<ExploreResponse> => {
     const popular = popularCategories(await firstOpens());
     const [group, fixed]: [ExploreGroup, FixedCard[]] =
@@ -87,11 +90,12 @@ export function registerExploreRoutes(app: FastifyInstance, ctx: AppContext): vo
       return { rows: [...first, ...suggested], sorted };
     });
     const used = Number((await redis.get(refreshKey(userId, day))) ?? 0);
+    const perDay = await refreshesPerDay();
     return {
       cards: rows.map(wire),
       categoryCards: sorted.map(wire),
       pending: (await redis.exists(explorePendingKey(userId))) === 1,
-      refreshesLeft: ctx.config.exploreRefreshesPerDay === null ? REFRESHES_UNLIMITED : Math.max(ctx.config.exploreRefreshesPerDay - used, 0),
+      refreshesLeft: perDay === null ? REFRESHES_UNLIMITED : Math.max(perDay - used, 0),
     };
   };
 
@@ -116,7 +120,7 @@ export function registerExploreRoutes(app: FastifyInstance, ctx: AppContext): vo
     const count = await redis.incr(key);
     if (count === 1) await redis.expire(key, 2 * 86_400);
     // 넘으면 새로 만들지 않고 지금 것을 준다.
-    const perDay = ctx.config.exploreRefreshesPerDay;
+    const perDay = await refreshesPerDay();
     if (perDay === null || count <= perDay) {
       await redis.set(exploreDailyKey(userId, day), '1', 'EX', 2 * 86_400);
       await requestSuggestions(userId);

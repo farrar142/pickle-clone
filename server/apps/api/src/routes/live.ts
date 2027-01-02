@@ -2,7 +2,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { permissionRequests, sessions, tasks, type TakeoverData } from '@pickle/db';
-import { claimTakeover, closeTakeover, extendTakeover, isSuspended } from '@pickle/events';
+import { claimTakeover, closeTakeover, extendTakeover, isSuspended, limitNow } from '@pickle/events';
 import {
   LIVE_ACTIVITY_PATH,
   LIVE_ASK_TTL_SECONDS,
@@ -32,6 +32,7 @@ import {
   type LiveViewStatus,
   type TakeoverAnswerResponse,
   type TaskTakeoverResponse,
+  TAKEOVER_UNLIMITED_SECONDS,
 } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -264,8 +265,9 @@ export function registerLiveRoutes(app: FastifyInstance, ctx: AppContext): void 
     if (!alive || (await isSuspended(db, userId))) return null;
     const conn = await connOf(requestId);
     if (conn?.state !== 'ready') return null;
-    const driveSeconds = config.live!.driveSeconds;
+    const envDrive = config.live!.driveSeconds;
     if (viewOnly) {
+      const driveSeconds = (await limitNow(db, 'takeoverDriveSeconds', envDrive === TAKEOVER_UNLIMITED_SECONDS ? null : envDrive)) ?? TAKEOVER_UNLIMITED_SECONDS;
       await redis.publish(takeoverChannel(requestId), TAKEOVER_VIEWING);
       const seq = await redis.multi().incr(liveViewSeqKey(requestId)).expire(liveViewSeqKey(requestId), VIEW_RELAY_SECONDS).exec();
       return {
@@ -282,7 +284,7 @@ export function registerLiveRoutes(app: FastifyInstance, ctx: AppContext): void 
     const [row] = await db.select({ takeover: permissionRequests.takeover }).from(permissionRequests).where(eq(permissionRequests.id, requestId));
     if (!row) return null;
     const ice = await ctx.relay!.issue({ userId, requestId, expiresAt: new Date((row.takeover as TakeoverData).capAt) });
-    const claim = await claimTakeover(db, redis, { userId, requestId, driveSeconds });
+    const claim = await claimTakeover(db, redis, { userId, requestId, driveSeconds: envDrive });
     if (!claim) return null;
     return {
       requestId,
@@ -291,8 +293,8 @@ export function registerLiveRoutes(app: FastifyInstance, ctx: AppContext): void 
       ice,
       remainingMs: claim.remainingMs,
       capped: claim.capped,
-      reportEveryMs: reportEveryMs(driveSeconds),
-      extension: { driveMs: driveSeconds * 1000, capInMs: claim.capInMs },
+      reportEveryMs: reportEveryMs(claim.driveSeconds),
+      extension: { driveMs: claim.driveSeconds * 1000, capInMs: claim.capInMs },
     };
   });
 

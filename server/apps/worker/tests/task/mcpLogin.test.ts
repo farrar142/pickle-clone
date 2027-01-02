@@ -416,7 +416,7 @@ describe('연결 작업', () => {
   });
 
   it.each([
-    ['로그인 서버의 거절', () => void computer.screen!.capture(`${REDIRECT}?error=access_denied&state=${new URL(computer.navigated.at(-1)!).searchParams.get('state')}`, true)],
+    ['로그인 서버의 거절', (): void => void computer.screen!.capture(`${REDIRECT}?error=access_denied&state=${new URL(computer.navigated.at(-1)!).searchParams.get('state')}`, true)],
     ['풀 수 없는 확인(캡차)', () => {}],
   ] as const)('%s 이면 까닭과 「휴대폰에서 로그인」을 보이고 서버 줄을 지운다', async (_, happen) => {
     const { userId, taskId } = await opened();

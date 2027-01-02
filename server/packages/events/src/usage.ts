@@ -3,16 +3,35 @@ import { and, count, desc, eq, gt, isNull, lte, sql } from 'drizzle-orm';
 import { contacts, reviewSubmissions, usagePeriods, usageTickets, usageCharges, usageWindows, users, type Db, type DbExecutor } from '@pickle/db';
 import { DEFAULT_TIME_ZONE, usageLimitText, loadUsageSettings, nextPeriodReset, nextUsageReset, USAGE_OVER_RATIO, USAGE_PERIODS, type UsagePeriod, type UsageResponse, type UsageSettings } from '@pickle/protocol';
 import type { Redis } from 'ioredis';
+import { savedLimits } from './limits.js';
 import { isSuspended } from './suspended.js';
 import { publishEvent } from './bus.js';
 
 /** `exhausted` 는 새 일을 시작하지 않고, `over`(150%) 는 도는 작업도 멈춘다. */
 export type UsageStanding = 'ok' | 'exhausted' | 'over';
 
-/** 서버의 환경값. */
-export const usageSettings = (): UsageSettings => loadUsageSettings(process.env);
+/**
+ * 지금의 사용량 설정: 환경값 위에 저장한 한도(명세 24)를 덮는다.
+ * 아래 함수들은 `settings` 를 주지 않으면 이것을 읽으므로 트랜잭션 밖의 `Db` 를 받는다.
+ */
+export async function usageSettings(db: DbExecutor, env: Record<string, string | undefined> = process.env): Promise<UsageSettings> {
+  const settings = loadUsageSettings(env);
+  const saved = await savedLimits(db);
+  // 저장한 「제한 없음」(null)은 0, 저장한 적 없으면 환경값.
+  const period = (stored: number | null | undefined, fromEnv = 0): number => (stored === undefined ? fromEnv : (stored ?? 0));
+  return {
+    ...settings,
+    dailyUnits: saved.usageDailyUnits ?? settings.dailyUnits,
+    periodUnits: {
+      week: period(saved.usageWeeklyUnits, settings.periodUnits?.week),
+      month: period(saved.usageMonthlyUnits, settings.periodUnits?.month),
+      year: period(saved.usageYearlyUnits, settings.periodUnits?.year),
+    },
+  };
+}
 
-const percentOf = (used: number, settings: UsageSettings): number => Math.min(100, Math.floor((used / settings.dailyUnits) * 100));
+/** 하루 사용량의 비율(0–100). 한도를 켠 설정에만 쓴다. */
+export const percentOf = (used: number, settings: UsageSettings): number => Math.min(100, Math.floor((used / settings.dailyUnits) * 100));
 
 export function standingOf(used: number, settings: UsageSettings): UsageStanding {
   if (settings.dailyUnits === 0 || used < settings.dailyUnits) return 'ok';
@@ -54,7 +73,8 @@ export interface UsageNow {
 const WORSE: Record<UsageStanding, number> = { ok: 0, exhausted: 1, over: 2 };
 
 /** 하루와 주·월·년 한도를 함께 본 지금의 상태. */
-export async function usageNow(db: Db, userId: string, now: Date = new Date(), settings: UsageSettings = usageSettings()): Promise<UsageNow> {
+export async function usageNow(db: Db, userId: string, now: Date = new Date(), given?: UsageSettings): Promise<UsageNow> {
+  const settings = given ?? (await usageSettings(db));
   const daily = await readWindow(db, userId, now);
   if (settings.dailyUnits === 0) return { ...daily, standing: 'ok', remaining: Infinity };
   const out: UsageNow = { ...daily, standing: standingOf(daily.used, settings), remaining: Math.max(0, settings.dailyUnits - daily.used) };
@@ -82,15 +102,27 @@ export async function usageNow(db: Db, userId: string, now: Date = new Date(), s
   return out;
 }
 
+/** 닿은 주·월·년 한도와 각각의 초기화 때. */
+export async function reachedPeriods(db: Db, userId: string, now: Date = new Date(), given?: UsageSettings): Promise<{ period: UsagePeriod; resetAt: Date }[]> {
+  const settings = given ?? (await usageSettings(db));
+  if (settings.dailyUnits === 0) return [];
+  const rows = await db.select().from(usagePeriods).where(and(eq(usagePeriods.userId, userId), gt(usagePeriods.resetAt, now)));
+  return periodLimits(settings).flatMap(([period, limit]) => {
+    const row = rows.find((r) => r.period === period);
+    return row && standingOf(row.used, { ...settings, dailyUnits: limit }) !== 'ok' ? [{ period, resetAt: row.resetAt }] : [];
+  });
+}
+
 /** 주·월·년 한도가 닿아 멈출 때 할 말. 하루 한도면 null(자리마다 정한 말을 한다). */
-export async function periodStopText(db: Db, userId: string, now: Date = new Date(), settings: UsageSettings = usageSettings()): Promise<string | null> {
+export async function periodStopText(db: Db, userId: string, now: Date = new Date(), settings?: UsageSettings): Promise<string | null> {
   const { period, resetAt } = await usageNow(db, userId, now, settings);
   return period ? usageLimitText(resetAt, now, period) : null;
 }
 
-export async function usageStanding(db: Db, userId: string, now: Date = new Date(), settings: UsageSettings = usageSettings()): Promise<UsageStanding> {
+export async function usageStanding(db: Db, userId: string, now: Date = new Date(), given?: UsageSettings): Promise<UsageStanding> {
   // 정지한 계정은 한도를 넘은 것처럼 아무 일도 새로 시작하지 않는다.
   if (await isSuspended(db, userId)) return 'over';
+  const settings = given ?? (await usageSettings(db));
   if (settings.dailyUnits === 0) return 'ok';
   return (await usageNow(db, userId, now, settings)).standing;
 }
@@ -107,7 +139,8 @@ export async function mutualFriendCount(db: DbExecutor, userId: string): Promise
 /** 티켓이 자동으로 이어 줄 수 있다. 기간 한도는 티켓으로 풀리지 않는다. */
 export const resumesByTicket = (u: Pick<UsageResponse, 'period' | 'auto' | 'tickets' | 'halfTickets'>): boolean => !u.period && u.auto && (u.tickets > 0 || (u.halfTickets ?? 0) > 0);
 
-export async function readUsage(db: Db, userId: string, now: Date = new Date(), settings: UsageSettings = usageSettings()): Promise<UsageResponse> {
+export async function readUsage(db: Db, userId: string, now: Date = new Date(), given?: UsageSettings): Promise<UsageResponse> {
+  const settings = given ?? (await usageSettings(db));
   const enabled = settings.dailyUnits > 0;
   const { used, resetAt, period, standing } = await usageNow(db, userId, now, settings);
   const unused = await db.select({ kind: usageTickets.kind, n: count() }).from(usageTickets).where(and(eq(usageTickets.userId, userId), isNull(usageTickets.usedAt))).groupBy(usageTickets.kind);
@@ -132,7 +165,8 @@ export async function readUsage(db: Db, userId: string, now: Date = new Date(), 
 }
 
 /** 모델에게 싣는 한 줄(명세 21 §3). 한도를 끈 서버는 싣지 않는다. */
-export async function usagePromptLine(db: Db, userId: string, now: Date = new Date(), settings: UsageSettings = usageSettings()): Promise<string | undefined> {
+export async function usagePromptLine(db: Db, userId: string, now: Date = new Date(), given?: UsageSettings): Promise<string | undefined> {
+  const settings = given ?? (await usageSettings(db));
   if (settings.dailyUnits === 0) return undefined;
   const { percent, resetAt, tickets, halfTickets, period } = await readUsage(db, userId, now, settings);
   const [user] = await db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId));
@@ -142,7 +176,7 @@ export async function usagePromptLine(db: Db, userId: string, now: Date = new Da
   return `- 하루 사용량: 남은 비율 ${100 - percent}%, 초기화 ${at}, ${held}.${blocked} 티켓 사용과 자동 사용은 「나의 피클」의 카드에서 한다(open_screen 이 있으면 usage). 썼다고 말하지 않는다.`;
 }
 
-export async function publishUsage(db: Db, redis: Redis, userId: string, now: Date = new Date(), settings: UsageSettings = usageSettings()): Promise<void> {
+export async function publishUsage(db: Db, redis: Redis, userId: string, now: Date = new Date(), settings?: UsageSettings): Promise<void> {
   await publishEvent(db, redis, userId, 'usage.changed', await readUsage(db, userId, now, settings));
 }
 
@@ -195,7 +229,8 @@ async function chargePeriods(db: DbExecutor, userId: string, units: number, now:
  * 에너지를 지금 창과 기간에 한 트랜잭션으로 더한다. 비율(1%)이나 상태가 바뀌면 `usage.changed` 를 낸다.
  * `key` 가 있으면 그 값의 셈은 한 번만이다(다시 불러도 안전하다).
  */
-export async function chargeUsage(db: Db, redis: Redis, userId: string, units: number, now: Date = new Date(), settings: UsageSettings = usageSettings(), key?: string): Promise<void> {
+export async function chargeUsage(db: Db, redis: Redis, userId: string, units: number, now: Date = new Date(), given?: UsageSettings, key?: string): Promise<void> {
+  const settings = given ?? (await usageSettings(db));
   if (settings.dailyUnits === 0 || units <= 0) return;
   const changed = await db.transaction(async (tx) => {
     if (key && (await tx.insert(usageCharges).values({ userId, key }).onConflictDoNothing().returning({ key: usageCharges.key })).length === 0) return false;
@@ -215,7 +250,8 @@ export async function chargeUsage(db: Db, redis: Redis, userId: string, units: n
 }
 
 /** 새벽이 지난 창의 셈을 비우고 알린다. `resetAt` 은 두어 다음 셈이 앞 창에서 이어 잡는다. */
-export async function sweepUsage(db: Db, redis: Redis, now: Date = new Date(), settings: UsageSettings = usageSettings()): Promise<void> {
+export async function sweepUsage(db: Db, redis: Redis, now: Date = new Date(), given?: UsageSettings): Promise<void> {
+  const settings = given ?? (await usageSettings(db));
   if (settings.dailyUnits === 0) return;
   const cleared = await db
     .update(usageWindows)

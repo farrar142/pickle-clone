@@ -272,7 +272,8 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
 
   let ticks = 0;
   const tick = () => ++ticks;
-  let session: SttSession | null = null;
+  // 열리는 중에 통화가 끝나도 닫는다. 닫지 않으면 게이트웨이의 자리가 남는다.
+  let hearing: Promise<SttSession> | null = null;
   let transcribe: ((pcm: Int16Array) => Promise<string | null>) | null = null;
   let playing: string | null = null;
   let playback: AbortController | null = null;
@@ -281,7 +282,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
     now: () => clock.now(),
     // 되읽은 값은 모델·기록·질문 카드에 가기 전에 가린다.
     transcribe: async (pcm) => {
-      const heard = await (transcribe ??= transcriber(deps.stt.open(sttLanguage(locale)).then((s) => (session = s)), clock))(pcm);
+      const heard = await (transcribe ??= transcriber((hearing = deps.stt.open(sttLanguage(locale))), clock))(pcm);
       return heard === null ? null : maskPressed(heard, pressedValues);
     },
     tick,
@@ -1804,7 +1805,7 @@ export async function runRealCall(deps: PhoneSessionDeps, call: { userId: string
         }
         await closeCall({ db, redis }, callId, failed ? 'voice_unavailable' : 'user', now.getTime());
       } finally {
-        (session as SttSession | null)?.close();
+        void (hearing as Promise<SttSession> | null)?.then((s) => s.close(), () => {});
         settle();
       }
     })());

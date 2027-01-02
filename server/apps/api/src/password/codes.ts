@@ -142,6 +142,12 @@ export const codeMail = (to: string, code: string): Mail => ({
   text: `확인 코드: ${spaced(code)}\n\n10분 안에 앱에 넣어 주세요. 요청한 적이 없다면 이 메일은 무시해 주세요.`,
 });
 
+/** 관리자 로그인의 코드(명세 24). 넣는 곳만 다르다. */
+export const adminCodeMail = (to: string, code: string): Mail => ({
+  ...codeMail(to, code),
+  text: `확인 코드: ${spaced(code)}\n\n10분 안에 관리자 화면에 넣어 주세요. 요청한 적이 없다면 이 메일은 무시해 주세요.`,
+});
+
 export const existsMail = (to: string): Mail => ({
   to,
   subject: '이미 계정이 있어요',

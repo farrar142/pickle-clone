@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq, sql, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { accountDeletions, calls, connections, contacts, financeConnections, friendRequests, invites, mcpConnections, messages, pcs, peerErrands, peerProposals, permissionRequests, tasks, ticketPurchases, users, vaultKeys } from '@pickle/db';
+import { accountDeletions, adminActions, partnerApplications, staffAccessLogs, calls, connections, contacts, financeConnections, friendRequests, invites, mcpConnections, messages, pcs, peerErrands, peerProposals, permissionRequests, tasks, ticketPurchases, users, vaultKeys } from '@pickle/db';
 import { NO_PEER_TASKS, openErrand, contactNames, PC_REQUEST_CHANNEL, peerNameOf, sessionCutChannel, settlePurchase, transferKey } from '@pickle/events';
 import { DELETED_USER_NAME, LIVE_KILL_CHANNEL } from '@pickle/protocol';
 import { QUEUE_COMPUTER } from '@pickle/queues';
@@ -97,6 +97,8 @@ async function seedEveryTable(userId: string, otherId: string): Promise<void> {
         await parent('phone_data_devices');
         values.set(c.name, made.get('devices'));
       }
+      // 흐름은 앱 세션이나 작업 가운데 하나에 묶여야 한다(검사 제약). 작업에 묶는다.
+      else if (table === 'mcp_flows' && c.name === 'task_id') values.set(c.name, made.get('tasks') ?? (await parent('tasks')));
       else if (fixed !== undefined) values.set(c.name, typeof fixed === 'object' ? JSON.stringify(fixed) : fixed);
       else if (c.required && c.ref) values.set(c.name, made.get(c.ref) ?? (await parent(c.ref)));
       else if (c.required) values.set(c.name, value(c));
@@ -172,6 +174,7 @@ const ALLOWED = {
   column: ['account_deletions.user_id', 'mcp_device_flows.user_code', 'staff_access_logs.target_user_id', 'vault_items.username'],
   table: [
     'account_deletions', // 장부
+    'admin_actions', // 한 사람·대상의 id 는 삭제 job 이 비운다. 1년 뒤 worker 가 지운다
     'auth_flows', // 짧게 산다
     'checkpoint_blobs', 'checkpoint_migrations', 'checkpoint_writes', 'checkpoints', // tasks 트리거와 삭제 job
     'invites',
@@ -179,6 +182,7 @@ const ALLOWED = {
     'pc_pairings', // approval->>'userId' 로 지운다
     'phone_blocks', 'phone_usage', // 명세상 남긴다
     'partner_applications', // 업체의 등록 신청. 사용자의 것이 아니다
+    'server_limits', // 서버 전체의 한도. 사용자의 것이 아니다
     'sms_sends', // 30일 뒤 worker 가 지운다
     'ticket_purchases', // 결제 기록. 계정만 비우고 남긴다
     'ticket_refund_notices', // 계정을 알기 전에 온 환불의 결제 값. 사용자 열이 없다
@@ -220,6 +224,14 @@ describe('계정 삭제 job', () => {
     await seedEveryTable(userId, otherId);
     await store.put(`users/${userId}/uploads/a`, new Uint8Array(1), 'image/png');
     await store.put(`users/${otherId}/uploads/b`, new Uint8Array(1), 'image/png');
+    // 관리자 화면의 기록은 `users` 를 가리키지 않는 열에 id 를 담는다(명세 24).
+    const at = deps.now();
+    await e.t.db.insert(adminActions).values([
+      { adminId: userId, action: 'user.suspend', target: otherId, createdAt: at },
+      { adminId: otherId, action: 'user.suspend', target: userId, createdAt: at },
+    ]);
+    await e.t.db.insert(staffAccessLogs).values({ staff: userId, targetUserId: otherId, reason: '문의', createdAt: at });
+    await e.t.db.insert(partnerApplications).values({ name: '가게', kind: 'gift', method: 'browser', url: 'https://shop.example.com', description: '소개', contact: '담당', status: 'approved', decidedBy: userId, decidedAt: at, createdAt: at });
     await request(deps, userId);
     clock.now += DRAIN_MS;
 
