@@ -156,6 +156,20 @@ describe('열리는 조건', () => {
     for (const url of ['/staff', '/staff/partners']) expect((await h.app.inject({ method: 'GET', url })).statusCode, url).toBe(404);
   });
 
+  it('로그인 화면에는 서버에 켠 방법만 보이고, 끈 방법의 길은 없다', async () => {
+    const onlyOn = async (o: Pick<AppContext['config'], 'oidc' | 'password'>) => {
+      const app = Fastify();
+      registerAdminRoutes(app, { db: h.t.db, config: { ...h.config, ...o, admins }, now: () => h.clock.now } as unknown as AppContext);
+      const browser = new Browser(() => app as unknown as Harness['app']);
+      const page = (await browser.get('/admin')).body;
+      const closed = (await browser.post(o.password ? '/admin/login/oidc' : '/admin/login/password')).statusCode;
+      await app.close();
+      return [page.includes('Google로 계속하기'), page.includes('name="password"'), closed];
+    };
+    expect(await onlyOn({ oidc: h.config.oidc, password: null })).toEqual([true, false, 404]);
+    expect(await onlyOn({ oidc: [], password: config.password })).toEqual([false, true, 404]);
+  });
+
   it('ADMIN_USERS 를 읽고, 꼴이 틀리거나 들어올 로그인이 없으면 뜨지 않는다', () => {
     const id = '11111111-2222-3333-4444-555555555555';
     expect(loadConfig(TEST_ENV).admins).toBeUndefined();
@@ -343,9 +357,12 @@ describe('외부 로그인', () => {
     const before = await appTables();
     const browser = new Browser();
     expect((await browser.get('/admin')).body).toContain('Google로 계속하기');
-    const cb = await signInByOidc(browser, me.sub);
+    let answer = '';
+    const cb = await signInByOidc(browser, me.sub, { query: (code, state) => (answer = `code=${code}&state=${state}`) });
     expect(cb.headers.location).toBe('/admin/reports');
     expect(await entered(browser)).toBe(true);
+    // 흐름은 한 번만 쓴다: 같은 callback 을 다시 열면 기록이 없다.
+    expect((await browser.get(`/auth/callback?${answer}`)).headers.location).toBe('https://pickle.test/app/ticket?error=state_expired');
     expect(await appTables()).toEqual(before);
   });
 
