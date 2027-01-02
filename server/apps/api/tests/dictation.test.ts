@@ -1,4 +1,4 @@
-import { chargeUsage, usageSettings } from '@pickle/events';
+import { chargeUsage } from '@pickle/events';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer } from 'ws';
@@ -11,6 +11,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bearer, createHarness, newSession, type Harness, type Session } from './helpers.js';
 import { TestWs } from './wsClient.js';
+import { loadUsageSettings } from '@pickle/protocol';
 
 /** 받은 소리를 그대로 세어 두는 인식기. `fail` 이면 게이트웨이가 거절한 것처럼 연다. */
 const stt = {
@@ -108,7 +109,7 @@ describe('받아쓰기 방식', () => {
     down = false;
     gateway.sessions = undefined;
     const userId = (await h.app.inject({ method: 'GET', url: '/v1/me', headers: bearer(s) })).json().user.id as string;
-    await chargeUsage(h.t.db, h.redis, userId, usageSettings().dailyUnits, new Date(h.clock.now));
+    await chargeUsage(h.t.db, h.redis, userId, loadUsageSettings(process.env).dailyUnits, new Date(h.clock.now));
     expect(await session(s)).toEqual({ mode: 'device', maxSeconds: 600 });
   });
 
@@ -168,7 +169,7 @@ describe('이어 올리는 받아쓰기', () => {
     expect((await refused.waitClosed()).code).toBe(1011);
     stt.fail = false;
     const userId = (await h.app.inject({ method: 'GET', url: '/v1/me', headers: bearer(s) })).json().user.id as string;
-    await chargeUsage(h.t.db, h.redis, userId, usageSettings().dailyUnits, new Date(h.clock.now));
+    await chargeUsage(h.t.db, h.redis, userId, loadUsageSettings(process.env).dailyUnits, new Date(h.clock.now));
     const spent = await connect(s);
     await spent.waitForFrame('error');
     expect(stt.opened).toEqual([]);

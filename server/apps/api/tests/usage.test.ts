@@ -3,8 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, inArray } from 'drizzle-orm';
 import { invites, messages, phoneCalls, pickles, usageTickets, users } from '@pickle/db';
 import { StubTicketStore, ticketStoreFromEnv, type AppTicketStore } from '@pickle/core/purchase/ticketStore.js';
-import { changeAutonomyTx, chargeUsage, decideReview, ensureUsage, pendingReviews, phoneLimitReached, usageSettings } from '@pickle/events';
-import { CALL_LIMITS } from '@pickle/protocol';
+import { changeAutonomyTx, chargeUsage, decideReview, ensureUsage, pendingReviews, phoneLimitReached } from '@pickle/events';
+import { CALL_LIMITS, loadUsageSettings } from '@pickle/protocol';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 
 describe('사용량 API', () => {
@@ -23,13 +23,13 @@ describe('사용량 API', () => {
     const read = async () => (await h.app.inject({ method: 'GET', url: '/v1/usage', headers: bearer(s) })).json();
     expect(await read()).toEqual({ enabled: true, percent: 0, resetAt: expect.any(String), exhausted: false, tickets: 0, auto: false, friends: 0, halfTickets: 0 });
 
-    await chargeUsage(h.t.db, h.redis, userId, usageSettings().dailyUnits * 2, new Date(h.clock.now));
+    await chargeUsage(h.t.db, h.redis, userId, loadUsageSettings(process.env).dailyUnits * 2, new Date(h.clock.now));
     expect(await read()).toMatchObject({ percent: 100, exhausted: true, resetAt: expect.any(String) });
   });
 
   it('같은 키로 다시 센 사용량은 한 번만 더한다', async () => {
     const s = await newSession(h);
-    const charge = () => chargeUsage(h.t.db, h.redis, s.user.id, usageSettings().dailyUnits / 4, new Date(h.clock.now), usageSettings(), 'call:a:1');
+    const charge = () => chargeUsage(h.t.db, h.redis, s.user.id, loadUsageSettings(process.env).dailyUnits / 4, new Date(h.clock.now), loadUsageSettings(process.env), 'call:a:1');
     await charge();
     await charge();
     expect((await h.app.inject({ method: 'GET', url: '/v1/usage', headers: bearer(s) })).json()).toMatchObject({ percent: 25 });
@@ -60,7 +60,7 @@ describe('사용량 API', () => {
     await h.t.db.insert(usageTickets).values({ userId: a.id, reason: 'friends', seq: 0 });
     expect(await a.use('first')).toMatchObject({ result: 'unused', tickets: 2 });
 
-    await a.spend(usageSettings().dailyUnits);
+    await a.spend(loadUsageSettings(process.env).dailyUnits);
     const [one, two] = await Promise.all([a.use('phone'), a.use('tablet')]);
     expect([one.result, two.result].sort()).toEqual(['unused', 'used']);
     expect(await a.usage()).toMatchObject({ percent: 0, exhausted: false, tickets: 1 });
@@ -98,7 +98,7 @@ describe('사용량 API', () => {
     const a = await person();
     await a.onboard();
     await h.t.db.insert(usageTickets).values({ userId: a.id, reason: 'friends', seq: 0 });
-    await a.spend(usageSettings().dailyUnits);
+    await a.spend(loadUsageSettings(process.env).dailyUnits);
     const start = () => ensureUsage(h.t.db, h.redis, a.id, new Date(h.clock.now));
     expect(await start()).toBe(false);
     expect((await a.call('PUT', '/v1/usage/auto', { auto: true })).json()).toMatchObject({ auto: true, tickets: 2 });
@@ -145,7 +145,7 @@ describe('사용량 API', () => {
 
   it('절반 티켓은 하루 양의 절반과 전화 통수의 절반을 되돌리고, 0 아래로 가지 않는다', async () => {
     const a = await person();
-    const daily = usageSettings().dailyUnits;
+    const daily = loadUsageSettings(process.env).dailyUnits;
     await h.t.db.insert(usageTickets).values([0, 1].map((seq) => ({ userId: a.id, reason: 'purchase' as const, source: 'half', kind: 'half' as const, seq })));
     await h.t.db.insert(phoneCalls).values([3, 2, 1].map((ago) => ({ userId: a.id, label: '치과', purpose: '확인', practice: true, status: 'completed' as const, calledAt: new Date(h.clock.now - ago * 60_000) })));
     await a.spend(daily * 0.8);
@@ -160,7 +160,7 @@ describe('사용량 API', () => {
 
   it('자동 사용은 전체가 없으면 풀리는 경우에만 절반 티켓을 쓴다', async () => {
     const a = await person();
-    const daily = usageSettings().dailyUnits;
+    const daily = loadUsageSettings(process.env).dailyUnits;
     await h.t.db.insert(usageTickets).values({ userId: a.id, reason: 'purchase', source: 'auto', kind: 'half' });
     await a.call('PUT', '/v1/usage/auto', { auto: true });
     await a.spend(daily * 1.6);
@@ -179,7 +179,7 @@ describe('사용량 API', () => {
   });
 
   it('주간 한도에 닿으면 다음 월요일 새벽 4시까지 소진이고 티켓으로 풀리지 않는다', async () => {
-    const daily = usageSettings().dailyUnits;
+    const daily = loadUsageSettings(process.env).dailyUnits;
     await withEnv({ USAGE_WEEKLY_UNITS: String(daily / 2) }, async () => {
       const a = await person();
       await a.onboard();
@@ -190,7 +190,7 @@ describe('사용량 API', () => {
       expect(await a.use('weekly')).toMatchObject({ result: 'unused', exhausted: true, tickets: 1 });
       // 일요일처럼 하루와 주가 같은 때에 풀려도 주간 한도다.
       const sunday = new Date('2026-12-27T12:00:00+09:00');
-      await chargeUsage(h.t.db, h.redis, a.id, usageSettings().dailyUnits, sunday);
+      await chargeUsage(h.t.db, h.redis, a.id, loadUsageSettings(process.env).dailyUnits, sunday);
       expect(await ensureUsage(h.t.db, h.redis, a.id, sunday)).toBe(false);
       await a.call('PUT', '/v1/usage/auto', { auto: true });
       expect(await ensureUsage(h.t.db, h.redis, a.id, new Date(h.clock.now))).toBe(false);

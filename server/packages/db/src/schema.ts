@@ -411,6 +411,8 @@ export const permissionRequests = pgTable(
     vault: jsonb('vault'),
     // 'takeover' 는 직접 조작 대기(넷째 조각 명세 §6).
     takeover: jsonb('takeover').$type<TakeoverData>(),
+    // 넘겨받기를 만들 때의 직접 조작 시간(명세 24). 이 열이 생기기 전의 행은 비어 있다.
+    takeoverDriveSeconds: integer('takeover_drive_seconds'),
     // 'pc' 는 PC 고르기·꺼짐·명령 승인 대기(명세 08 §12).
     pc: jsonb('pc').$type<PcWaitData>(),
     // 물을 때의 자율 수준. 이 열이 생기기 전의 행은 비어 있다.
@@ -1807,6 +1809,18 @@ export const adminActions = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index('admin_actions_created_idx').on(t.createdAt)],
+);
+
+/** 관리자가 저장한 한도(명세 24). 행은 하나(`id` 1)이고 `saved` 에 없는 칸은 환경값을 따른다. null 은 「제한 없음」. */
+export const serverLimits = pgTable(
+  'server_limits',
+  {
+    id: integer('id').primaryKey(),
+    /** 저장할 때마다 오른다. 두 사람이 함께 고치는 것을 알아챈다. */
+    revision: integer('revision').notNull().default(0),
+    saved: jsonb('saved').$type<Record<string, number | null>>().notNull().default({}),
+  },
+  (t) => [check('server_limits_single_check', sql`${t.id} = 1`)],
 );
 
 /** 업체의 파트너 등록 신청(명세 21 §16.11). 직원이 승인한 것만 목록에 오른다. */

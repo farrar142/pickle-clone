@@ -72,7 +72,7 @@ async function listColumn(ctx: AppContext, call: AdminCall, selected?: string): 
   const q = searched(call.query);
   const show = shownOf(call.query);
   const now = new Date(ctx.now());
-  const settings = usageSettings();
+  const settings = await usageSettings(ctx.db);
   const rows = await people(ctx, matching(q)).limit(show + 1);
   const base = selected ? `/admin/users/${selected}` : '/admin/users';
   // 찾은 수는 화면 낭독기가 읽는다.
@@ -139,7 +139,7 @@ function suspensionCard(ctx: AppContext, p: Person, query: string, error: string
 
 async function personPage(ctx: AppContext, call: AdminCall, p: Person, shown: Shown = {}): Promise<AdminReply> {
   const now = new Date(ctx.now());
-  const settings = usageSettings();
+  const settings = await usageSettings(ctx.db);
   const query = keep(searched(call.query), shownOf(call.query));
   const detail = html`<section id="user" tabindex="-1" aria-labelledby="user-name"><div class="card"><h2 id="user-name">${nameOf(p)}${chips(p)}</h2><dl><dt>피클 ID</dt><dd>${p.pickleId ?? '—'}</dd><dt>가입</dt><dd>${fullDate(p.createdAt)}</dd><dt>마지막 사용</dt><dd>${lastUsedText(p, now)}</dd></dl></div>${
     settings.dailyUnits > 0 ? await usageCard(ctx, p, settings, query, shown.errors?.count) : ''
@@ -156,8 +156,8 @@ async function personOf(ctx: AppContext, call: AdminCall): Promise<Person> {
 }
 
 /** 사용량 한도를 끈 서버는 초기화와 티켓이 없다. */
-function usageOn(): UsageSettings {
-  const settings = usageSettings();
+async function usageOn(ctx: AppContext): Promise<UsageSettings> {
+  const settings = await usageSettings(ctx.db);
   if (settings.dailyUnits === 0) throw new ApiError(404, 'usage_disabled', '사용량 한도를 끈 서버예요');
   return settings;
 }
@@ -174,14 +174,14 @@ export const usersTab: AdminTab = {
     routes.get(':id', async (call) => personPage(ctx, call, await personOf(ctx, call)));
 
     routes.post(':id/reset', async (call) => {
-      const settings = usageOn();
+      const settings = await usageOn(ctx);
       const p = await personOf(ctx, call);
       await resetUsage(ctx.db, ctx.redis, p.id, { now: new Date(ctx.now()), record: record(call, p, 'usage.reset') }, settings);
       return back(call, p, '사용량을 0으로 되돌렸어요');
     });
 
     routes.post(':id/tickets', async (call) => {
-      const settings = usageOn();
+      const settings = await usageOn(ctx);
       const p = await personOf(ctx, call);
       const { kind = '', count = '', key = '' } = call.form;
       if (!Object.hasOwn(KINDS, kind) || !UUID.test(key)) throw new ApiError(400, 'bad_request', '요청이 올바르지 않아요');

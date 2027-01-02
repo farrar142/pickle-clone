@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { adminActions, calls, devices, events, messages, phoneCalls, pickles, sessions, staffAccessLogs, usageTickets, usageWindows, users } from '@pickle/db';
-import { chargeUsage, phoneCountedSince, usageSettings, useTicket } from '@pickle/events';
+import { chargeUsage, phoneCountedSince, useTicket } from '@pickle/events';
+import { loadUsageSettings } from '@pickle/protocol';
 import type { RoomService } from '@pickle/voice';
 import { openAdminSession } from '../src/admin/session.js';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
@@ -11,7 +12,7 @@ import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 const admins = new Set<string>();
 const closed: string[] = [];
 const rooms: RoomService = { createRoom: async () => {}, token: async () => 'token', deleteRoom: async (room) => void closed.push(room) };
-const DAILY = usageSettings().dailyUnits;
+const DAILY = loadUsageSettings(process.env).dailyUnits;
 let h: Harness;
 let adminId: string;
 let cookie: string;
@@ -130,7 +131,7 @@ describe('한 사람', () => {
       { userId: id, reason: 'admin', source: 'b', seq: 0, kind: 'half' },
       { userId: id, reason: 'admin', source: 'c', seq: 0, usedAt: now() },
     ]);
-    await chargeUsage(h.t.db, h.redis, id, DAILY / 2, now(), usageSettings());
+    await chargeUsage(h.t.db, h.redis, id, DAILY / 2, now());
     const { body } = await get(`/admin/users/${id}`);
     for (const text of ['DETAILAAA2', '2026년 12월 21일', '50% <span class="s">· 새벽 4시에 초기화', '이번 주 한도에 닿음 · 1월 4일 초기화', '전체 1장 · 절반 1장']) expect(body).toContain(text);
     h.clock.now = was;
@@ -176,7 +177,7 @@ describe('바로 초기화', () => {
   it('주 한도에 닿아 있어도 되고 입력칸은 막힌 채이며 주 한도가 남아 보인다', async () => {
     process.env.USAGE_WEEKLY_UNITS = String(DAILY);
     const s = await newSession(h);
-    await chargeUsage(h.t.db, h.redis, s.user.id, DAILY, now(), usageSettings());
+    await chargeUsage(h.t.db, h.redis, s.user.id, DAILY, now());
     expect((await post(`/admin/users/${s.user.id}/reset`)).statusCode).toBe(303);
     expect((await h.app.inject({ method: 'GET', url: '/v1/usage', headers: bearer(s) })).json()).toMatchObject({ exhausted: true, percent: 0, period: 'week' });
     expect((await get(`/admin/users/${s.user.id}`)).body).toContain('이번 주 한도에 닿음');

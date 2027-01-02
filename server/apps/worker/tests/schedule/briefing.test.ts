@@ -3,8 +3,8 @@ import { createHash } from 'node:crypto';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cards, connectFlows, connections, messages, pendingActions, permissionRequests, scheduleRuns, schedules, tasks, users, vaultKeys, heldNotices, devices, phoneDataDevices, sessions, userLocations } from '@pickle/db';
-import { answerOffer, changeAutonomyTx, chargeUsage, createSchedule, insertCard, pullSchedule, removeSchedule, toWireRun, updateSchedule, usageSettings, type OfferChoice } from '@pickle/events';
-import { BRIEFING_JITTER_MS, briefingJitterMs, briefingLeadMs, instantOf, loadConnectSettings, wallTime, type BriefingCardState, type NoticePushData, type OfferCardState } from '@pickle/protocol';
+import { answerOffer, changeAutonomyTx, chargeUsage, createSchedule, insertCard, pullSchedule, removeSchedule, toWireRun, updateSchedule, type OfferChoice } from '@pickle/events';
+import { BRIEFING_JITTER_MS, briefingJitterMs, briefingLeadMs, instantOf, loadConnectSettings, wallTime, type BriefingCardState, type NoticePushData, type OfferCardState, loadUsageSettings } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
 // @ts-expect-error 타입 없는 스크립트
 import { briefingHold } from '../../../../../scripts/staging/briefingHold.mjs';
@@ -99,7 +99,7 @@ describe('사용량 소진', () => {
     const userId = await connected();
     await sweep();
     const { run } = await queuedRun(userId);
-    await chargeUsage(e.t.db, e.redis, userId, usageSettings().dailyUnits, clock);
+    await chargeUsage(e.t.db, e.redis, userId, loadUsageSettings(process.env).dailyUnits, clock);
     await prepare(run.id, userId);
     await briefingFeature.scheduleJobs!.briefing_deliver!(deps, { kind: 'briefing_deliver', runId: run.id, userId });
     expect(await cardsOf(userId)).toHaveLength(1);
@@ -272,7 +272,7 @@ describe('처음부터 켜기', () => {
     try {
       await sweep();
       await createSchedule(e.t.db, e.redis, { userId: full, kind: 'task', madeBy: 'user', title: '장보기', instruction: '장보기', rule: { every: 'daily', time: '09:00' } }, clock);
-      await chargeUsage(e.t.db, e.redis, full, usageSettings().dailyUnits, clock);
+      await chargeUsage(e.t.db, e.redis, full, loadUsageSettings(process.env).dailyUnits, clock);
       clock = new Date('2026-12-30T08:24:00+09:00');
       await sweepSchedules(deps);
       scripted.seen.length = 0;

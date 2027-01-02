@@ -54,14 +54,15 @@ export interface InviteNoticeQueue {
  * 여기서 실패해도 가입은 끝난 것이라 던지지 않는다.
  */
 export async function tellInviter(db: Db, redis: Redis, queue: InviteNoticeQueue | undefined, inviterId: string, joinedId: string): Promise<void> {
-  if (usageSettings().dailyUnits === 0) return;
+  if ((await usageSettings(db)).dailyUnits === 0) return;
   await Promise.all([publishUsage(db, redis, inviterId), queue?.add('friend', { kind: 'friend', what: 'invite', userId: inviterId, peerId: joinedId })]).catch((e: unknown) =>
     console.error(JSON.stringify({ event: 'invite_notice_failed', error: (e as Error).name })),
   );
 }
 
 /** 기간 행사 중이면 한 번 준다. */
-export async function grantEventTickets(db: Db, userId: string, now: Date, settings: UsageSettings = usageSettings()): Promise<void> {
+export async function grantEventTickets(db: Db, userId: string, now: Date, given?: UsageSettings): Promise<void> {
+  const settings = given ?? (await usageSettings(db));
   const event = settings.event;
   if (settings.dailyUnits === 0 || !event || now < event.from || now >= event.until) return;
   await grant(db, userId, 'event', event.tickets, event.id);
@@ -77,7 +78,7 @@ export const pendingReviews = (db: Db) =>
   db.select({ id: reviewSubmissions.id, userId: reviewSubmissions.userId, url: reviewSubmissions.url, createdAt: reviewSubmissions.createdAt }).from(reviewSubmissions).where(eq(reviewSubmissions.status, 'pending')).orderBy(asc(reviewSubmissions.createdAt));
 
 /** 운영자의 검토. 검토 중인 것이 아니면 false. */
-export async function decideReview(db: Db, redis: Redis, id: string, grantIt: boolean, now: Date = new Date(), settings: UsageSettings = usageSettings()): Promise<boolean> {
+export async function decideReview(db: Db, redis: Redis, id: string, grantIt: boolean, now: Date = new Date(), settings?: UsageSettings): Promise<boolean> {
   const userId = await db.transaction(async (tx) => {
     const [row] = await tx
       .update(reviewSubmissions)
@@ -138,7 +139,7 @@ export async function settleStorePurchase(db: Db, redis: Redis, bought: Confirme
  * 스토어가 알린 결제(`paid`)·환불(`refunded`)을 반영한다. 같은 알림이 다시 와도 한 장이다.
  * 환불하면 그 구매의 안 쓴 티켓을 지운다. 환불이 먼저 온 주문은 결제가 뒤에 와도 주지 않는다.
  */
-export async function settlePurchase(db: Db, redis: Redis, orderId: string, type: 'paid' | 'refunded', now: Date = new Date(), settings: UsageSettings = usageSettings()): Promise<TicketPurchaseResponse['status'] | null> {
+export async function settlePurchase(db: Db, redis: Redis, orderId: string, type: 'paid' | 'refunded', now: Date = new Date(), settings?: UsageSettings): Promise<TicketPurchaseResponse['status'] | null> {
   if (!/^[0-9a-f-]{36}$/i.test(orderId)) return null;
   const done = await db.transaction(async (tx) => {
     const [row] = await tx
@@ -206,7 +207,8 @@ type AlsoInTx = (tx: DbExecutor) => Promise<void>;
  * 관리자의 바로 초기화(명세 24). 전체 티켓을 쓴 것처럼 오늘 사용량과 전화 통수를 0 으로 하되 티켓은 줄지 않고 알리는 말도 없다.
  * 주·월·년 한도에 닿아 있어도 한다. 한도를 끈 서버이거나 없는 사용자면 false.
  */
-export async function resetUsage(db: Db, redis: Redis, userId: string, o: { now: Date; record?: AlsoInTx }, settings: UsageSettings = usageSettings()): Promise<boolean> {
+export async function resetUsage(db: Db, redis: Redis, userId: string, o: { now: Date; record?: AlsoInTx }, given?: UsageSettings): Promise<boolean> {
+  const settings = given ?? (await usageSettings(db));
   if (settings.dailyUnits === 0) return false;
   const done = await db.transaction(async (tx) => {
     const [user] = await tx.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId));
@@ -224,7 +226,8 @@ export async function resetUsage(db: Db, redis: Redis, userId: string, o: { now:
  * 관리자가 티켓을 준다(명세 24). 같은 `key`·종류·장수의 요청은 함께 와도 한 번만 준다(표의 유일 색인).
  * 이번에 새로 줬으면 true. 한도를 끈 서버면 주지 않는다.
  */
-export async function grantAdminTickets(db: Db, redis: Redis, userId: string, o: { key: string; kind: TicketKind; n: number; now: Date; record?: AlsoInTx }, settings: UsageSettings = usageSettings()): Promise<boolean> {
+export async function grantAdminTickets(db: Db, redis: Redis, userId: string, o: { key: string; kind: TicketKind; n: number; now: Date; record?: AlsoInTx }, given?: UsageSettings): Promise<boolean> {
+  const settings = given ?? (await usageSettings(db));
   if (settings.dailyUnits === 0) return false;
   const made = await db.transaction(async (tx) => {
     if (!(await grant(tx, userId, 'admin', o.n, `${o.key}:${o.kind}:${o.n}`, o.kind))) return false;
@@ -246,8 +249,9 @@ export async function useTicket(
   redis: Redis,
   userId: string,
   o: { key: string; kind?: TicketKind; auto?: boolean; have?: number; now?: Date },
-  settings: UsageSettings = usageSettings(),
+  given?: UsageSettings,
 ): Promise<TicketUseResult> {
+  const settings = given ?? (await usageSettings(db));
   if (settings.dailyUnits === 0) return 'disabled';
   const now = o.now ?? new Date();
   const half = Math.floor(settings.dailyUnits / 2);
@@ -301,7 +305,7 @@ export async function useTicket(
  * 사용자가 시작한 일의 앞에서 부른다. 새 일을 할 수 있으면 true.
  * 소진이고 「티켓 자동 사용」을 켰으면 한 장을 쓴다. 예약·자동화는 부르지 않는다.
  */
-export async function ensureUsage(db: Db, redis: Redis, userId: string, now: Date = new Date(), settings: UsageSettings = usageSettings()): Promise<boolean> {
+export async function ensureUsage(db: Db, redis: Redis, userId: string, now: Date = new Date(), settings?: UsageSettings): Promise<boolean> {
   // 정지한 계정의 티켓은 쓰지 않는다.
   if (await isSuspended(db, userId)) return false;
   if ((await usageStanding(db, userId, now, settings)) === 'ok') return true;
