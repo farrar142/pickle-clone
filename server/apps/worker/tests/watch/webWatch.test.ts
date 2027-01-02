@@ -2,8 +2,8 @@
 import { and, asc, eq, ne } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { automationEvents, automations, automationUsage, events, messages, scheduleRuns, tasks } from '@pickle/db';
-import { chargeUsage, createAutomation, toWireAutomation, updateAutomation, usageSettings, type NewAutomation } from '@pickle/events';
-import { loadConnectSettings, type WebTrigger } from '@pickle/protocol';
+import { chargeUsage, createAutomation, toWireAutomation, updateAutomation, type NewAutomation } from '@pickle/events';
+import { loadConnectSettings, type WebTrigger, loadUsageSettings } from '@pickle/protocol';
 import { runAutomationJob, sweepAutomations } from '@pickle/core/automation/engine.js';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { FakePageFetcher } from '../../src/watch/pageFetcher.js';
@@ -113,7 +113,7 @@ describe('지켜보기 — 엔진', () => {
     const a = await make(userId, { action: 'notify' });
     await only(a.id);
     await check(60_000);
-    await chargeUsage(e.t.db, e.redis, userId, usageSettings().dailyUnits, deps.now());
+    await chargeUsage(e.t.db, e.redis, userId, loadUsageSettings(process.env).dailyUnits, deps.now());
     show(49_000);
     const calls = scripted.seen.length;
     await check(3_600_000);

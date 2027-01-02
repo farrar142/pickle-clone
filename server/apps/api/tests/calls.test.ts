@@ -1,9 +1,9 @@
-import { chargeUsage, usageSettings } from '@pickle/events';
+import { chargeUsage } from '@pickle/events';
 import { and, eq, ne } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { users, calls, events, phoneCalls } from '@pickle/db';
 import { activateCall, heartbeatCall } from '@pickle/events';
-import { loadCallSettings } from '@pickle/protocol';
+import { loadCallSettings, loadUsageSettings } from '@pickle/protocol';
 import { VoiceGatewayStatusError } from '@pickle/voice';
 import { LoopbackTransport, StubVoiceGateway } from '@pickle/voice/testing';
 import { sweepCalls } from '../src/routes/calls.js';
@@ -73,7 +73,7 @@ describe('통화 API', () => {
 
   it('하루 사용량이 소진이면 걸지 않는다', async () => {
     const me = await user(h);
-    await chargeUsage(h.t.db, h.redis, me.id, usageSettings().dailyUnits, new Date(h.clock.now));
+    await chargeUsage(h.t.db, h.redis, me.id, loadUsageSettings(process.env).dailyUnits, new Date(h.clock.now));
     const refused = await me.call('POST', '/v1/calls');
     expect([refused.statusCode, refused.json().error.code]).toEqual([429, 'usage_exhausted']);
   });

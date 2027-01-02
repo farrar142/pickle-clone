@@ -37,7 +37,7 @@ import {
 } from '@pickle/agent';
 import { hasOpenPhoneCard, usagePromptLine, ensureUsage, periodStopText } from '@pickle/events';
 import { messages, users, type Db, notRewound } from '@pickle/db';
-import { languageOf, localize, loadCallSettings, loadConnectSettings, maskCardNumbers } from '@pickle/protocol';
+import { languageOf, localize, loadCallSettings, loadConnectSettings, maskCardNumbers, type UsageSettings } from '@pickle/protocol';
 import { DEFAULT_PREFIX, type Queues } from '@pickle/queues';
 import { confirmedAppointments } from '@pickle/core/base/appointments.js';
 import { launcherUrlOf } from '@pickle/core/base/config.js';
@@ -91,6 +91,8 @@ export interface CallTurnInput {
   hangUp?: () => void;
   /** 이 답의 말풍선에 남길 글. 연습 전화를 건 차례는 고정 문구만 남긴다(명세 07 §8). */
   keepOnly?: (text: string) => void;
+  /** 통화를 걸 때의 사용량 한도. 걸린 통화는 끝까지 이것을 따른다(명세 24). 없으면 지금 값. */
+  usage?: UsageSettings;
 }
 
 /** 답을 흘려 낸다. 문장으로 자르는 것은 받는 쪽이다. */
@@ -225,7 +227,7 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
       pickleName: state.pickleName,
       speechStyle: state.speechStyle,
       computer,
-      usage: await usagePromptLine(db, userId),
+      usage: await usagePromptLine(db, userId, new Date(), input.usage),
       autonomy: state.autonomy,
       rules: state.rules,
       records: state.records,
@@ -335,9 +337,9 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
   }
 
   async function endIfExhausted(input: CallTurnInput, say: (chunk: string) => void, spoke: boolean): Promise<boolean> {
-    if (await ensureUsage(deps.db, deps.redis, input.userId, deps.now())) return false;
+    if (await ensureUsage(deps.db, deps.redis, input.userId, deps.now(), input.usage)) return false;
     const [u] = await deps.db.select({ locale: users.locale }).from(users).where(eq(users.id, input.userId));
-    const stop = await periodStopText(deps.db, input.userId, deps.now());
+    const stop = await periodStopText(deps.db, input.userId, deps.now(), input.usage);
     say(`${spoke ? '\n' : ''}${localize(u?.locale ?? 'ko', stop ? `${stop}\n${USAGE_PERIOD_BYE_TEXT}` : USAGE_BYE_TEXT)}`);
     input.hangUp?.();
     return true;

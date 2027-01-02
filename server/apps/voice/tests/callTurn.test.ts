@@ -1,4 +1,4 @@
-import { chargeUsage, usageSettings } from '@pickle/events';
+import { chargeUsage } from '@pickle/events';
 /** 통화 차례: 잠금·허용 도구·확정 뒤 실행(명세 07 §6). */
 import { eq } from 'drizzle-orm';
 import { simulateReadableStream } from 'ai';
@@ -9,7 +9,7 @@ import { calls, permissionRequests, phoneCalls, pickles, tasks, users } from '@p
 import { postMessage } from '@pickle/events';
 import { runTask } from '../../worker/src/run/task.js';
 import { UserLock } from '@pickle/core/base/userLock.js';
-import { loadCallSettings } from '@pickle/protocol';
+import { loadCallSettings, loadUsageSettings } from '@pickle/protocol';
 import { CALL_CARD_TEXT, phoneFeature } from '@pickle/core/phone/phoneFeature.js';
 import { createTravelFeature } from '@pickle/core/travel/feature.js';
 import { stubWeather } from '@pickle/core/travel/services.js';
@@ -264,7 +264,7 @@ describe('통화에서 시작한 작업', () => {
 });
 
 describe('사용량 소진', () => {
-  const limit = async (userId: string) => chargeUsage(e.t.db, e.redis, userId, usageSettings().dailyUnits);
+  const limit = async (userId: string) => chargeUsage(e.t.db, e.redis, userId, loadUsageSettings(process.env).dailyUnits);
 
   it('지금 답은 마치고 말한 뒤 끊는다. 이미 다 썼으면 모델을 부르지 않는다', async () => {
     const u = await caller();
