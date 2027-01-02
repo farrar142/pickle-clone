@@ -224,6 +224,7 @@ export const usersTab: AdminTab = {
 .users h3.top{margin-top:0}
 .users .top{margin-top:0}
 .users .grow{flex:1 1 180px}
+.users .acts.top{align-items:flex-end}
 .users .count{width:88px}
 .users progress{display:block;width:100%;height:8px;margin:6px 0 12px;border:0;border-radius:4px;overflow:hidden;background:var(--alt);appearance:none}
 .users progress::-webkit-progress-bar{background:var(--alt)}
