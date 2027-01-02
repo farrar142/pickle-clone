@@ -76,6 +76,12 @@ async function retract(tx: DbExecutor, userId: string, ids: string[]): Promise<E
   return envs;
 }
 
+/** 말로 거절한 일정 제안: 그 일정 카드까지 닫는다. */
+export async function dismissSuggestion(deps: Pick<FeatureDeps, 'db' | 'redis'>, userId: string, id: string): Promise<void> {
+  const envs = await deps.db.transaction((tx) => retract(tx, userId, [id]));
+  for (const env of envs) await publishEnvelope(deps.redis, userId, env);
+}
+
 /** 다시 켠 갈래의 예약 가운데 때가 남은 것을 다시 켠다. 브리핑이 지워졌으면 새로 만든다. */
 async function resume(deps: FeatureDeps, userId: string, kinds: readonly ProactiveKind[]): Promise<void> {
   const now = deps.now();

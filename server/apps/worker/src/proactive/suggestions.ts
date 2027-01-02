@@ -191,7 +191,7 @@ async function buttons(deps: FeatureDeps, userId: string, id: string, approveLab
 }
 
 /** 말풍선과 카드를 올린다. 이미 캘린더에 있는 약속이면 닫고 false. */
-async function post(deps: FeatureDeps, userId: string, id: string, payload: SuggestionPayload): Promise<boolean> {
+export async function postSuggestion(deps: FeatureDeps, userId: string, id: string, payload: SuggestionPayload): Promise<boolean> {
   if (payload.type === 'reply') {
     await bubble(deps, userId, id, replyAskText(payload.who!, outsideLine(payload.subject!, 60)));
     await buttons(deps, userId, id, DRAFT_LABEL, true);
@@ -221,7 +221,7 @@ async function post(deps: FeatureDeps, userId: string, id: string, payload: Sugg
     // 일정은 이미 있고 답만 남았다.
     const rest: SuggestionPayload = { ...payload, type: 'reply' };
     await deps.db.update(pendingActions).set({ payload: rest }).where(eq(pendingActions.id, id));
-    return post(deps, userId, id, rest);
+    return postSuggestion(deps, userId, id, rest);
   }
   const { message } = await bubble(deps, userId, id, calendar ? EVENT_TEXT : CONNECT_EVENT_TEXT);
   if (!calendar) await offerConnectCard(deps, { userId, messageId: message.id, provider: 'google', card: CARD.google });
@@ -265,7 +265,7 @@ export async function postSuggestions(deps: FeatureDeps, userId: string, o: { cr
     try {
       // 줄에 든 사이에 껐으면 올리지 않는다.
       if (isOff(await proactiveOf(deps.db, userId), suggestionKind(payload as SuggestionPayload))) await deps.db.update(pendingActions).set({ state: 'dismissed' }).where(eq(pendingActions.id, id));
-      else if (await post(deps, userId, id, payload as SuggestionPayload)) posted.push(id);
+      else if (await postSuggestion(deps, userId, id, payload as SuggestionPayload)) posted.push(id);
     } catch (e) {
       logFailure('suggestion_post_failed', { suggestionId: id }, e);
       await deps.db.update(pendingActions).set({ payload: sql`${pendingActions.payload} - 'posted'` }).where(eq(pendingActions.id, id));

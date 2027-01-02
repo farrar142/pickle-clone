@@ -297,7 +297,7 @@ describe('먼저 말하기: 답장 초안·맡길 일', { timeout: 30_000 }, () 
     const suggestion = await open('reply');
     const answer = async (userText: string, quote: string) => {
       const tools = await suggestionTools(deps, { userId, messageId: randomUUID(), userText });
-      const [out] = await tools!.run([{ id: 'c1', name: 'answer_suggestion', input: { id: suggestion.id, accept: false, quote } }]);
+      const [out] = await tools!.run([{ id: 'c1', name: 'answer_suggestion', input: { id: suggestion.id, answer: 'no', quote } }]);
       return out!;
     };
     expect(await answer('오늘 날씨 어때', '괜찮아')).toMatchObject({ ok: false });
@@ -482,5 +482,52 @@ describe('먼저 말하기: 일정 살피기', { timeout: 30_000 }, () => {
     await put('call', '전화', '12:30', '13:30');
     await check();
     expect((await clashes()).filter((a) => a.state === 'open')).toEqual([]);
+  });
+});
+
+describe('먼저 말하기: 말로 답하기', () => {
+  const setup = async () => {
+    const owner = await newSettingUser(e);
+    clock = new Date();
+    const add = async (payload: SuggestionPayload, minute: number) =>
+      (await e.t.db.insert(pendingActions).values({ userId: owner, kind: 'suggestion', payload, createdAt: new Date(clock.getTime() - (10 - minute) * 60_000), expiresAt: new Date(clock.getTime() + 3_600_000) }).returning({ id: pendingActions.id }))[0]!.id;
+    const held = await add({ type: 'reply', held: true, who: '보류', subject: '모아 둔 메일' }, 0);
+    const reply = await add({ type: 'reply', posted: true, who: '김하늘', subject: '견적 「확인」' }, 1);
+    const event = await add({ type: 'event', posted: true, sender: '강태오 <taeo@example.com>', event: { title: '저녁 약속', start: '2027-02-03T19:00', end: '2027-02-03T20:00', place: null } }, 2);
+    const [card] = await e.t.db.insert(pendingActions).values({ userId: owner, kind: 'calendar_add', payload: { suggestionId: event } }).returning({ id: pendingActions.id });
+    const clash = await add({ type: 'clash', posted: true, events: [{ id: 'a', title: '미팅', start: '2027-02-04T15:30:00+09:00', end: '2027-02-04T16:30:00+09:00' }, { id: 'b', title: '치과', start: '2027-02-04T15:00:00+09:00', end: '2027-02-04T16:00:00+09:00' }] }, 3);
+    const tools = (userText: string) => suggestionTools(deps, { userId: owner, messageId: randomUUID(), userText });
+    const answer = async (id: string, said: string, value: 'yes' | 'no' | 'later') => {
+      const [out] = await (await tools(said))!.run([{ id: 'c1', name: 'answer_suggestion', input: { id, answer: value, quote: said } }]);
+      return out!;
+    };
+    const state = async (id: string) => (await e.t.db.select({ state: pendingActions.state }).from(pendingActions).where(eq(pendingActions.id, id)))[0]!.state;
+    return { held, reply, event, clash, card: card!.id, tools, answer, state };
+  };
+
+  it('올린 제안의 내용을 바깥 글 표시 안에 싣고, 아직 보여 주지 않은 제안은 수락되지 않는다', async () => {
+    const t = await setup();
+    const got = (await t.tools('두 번째 거'))!;
+    const guide = got.guides!.join('\n');
+    expect(guide).not.toContain(t.held);
+    expect(guide).toContain('「보낸이: 김하늘\n제목: 견적 『확인』」');
+    expect(guide).toMatch(/「일정: 저녁 약속\n때: 2027-02-03 19:00\n/);
+    expect(guide).toMatch(/「일정 1: 미팅 \(2027-02-04 15:30~16:30\)\n/);
+    expect(got.plain).toBe(false);
+    expect(got.marks).toMatchObject({ tainted: true });
+    expect(await t.answer(t.held, '응 써 줘', 'yes')).toMatchObject({ ok: false });
+    expect(await t.state(t.held)).toBe('open');
+  });
+
+  it('미루는 말은 제안을 닫지 않고, 일정만 있는 제안은 카드를 대신 누르지 않으며 거절하면 카드와 함께 닫는다', async () => {
+    const t = await setup();
+    expect(await t.answer(t.reply, '나중에', 'later')).toMatchObject({ ok: true });
+    expect(await t.state(t.reply)).toBe('open');
+    expect(await t.answer(t.event, '응 넣어 줘', 'yes')).toMatchObject({ ok: true, text: expect.stringContaining('카드') });
+    expect(await t.state(t.event)).toBe('open');
+    expect(await t.state(t.card)).toBe('open');
+    expect(await t.answer(t.event, '그건 됐어', 'no')).toMatchObject({ ok: true });
+    expect(await t.state(t.event)).toBe('dismissed');
+    expect(await t.state(t.card)).toBe('dismissed');
   });
 });

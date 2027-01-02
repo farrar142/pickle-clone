@@ -150,7 +150,8 @@ export const automationRules: FeatureRule = (r, said, system, tools) => {
   const open = tools.has('answer_suggestion') ? /- id ([0-9a-f-]{36}):/.exec(system)?.[1] : undefined;
   if (said && open) {
     const accept = /(초안|답장).*써 ?줘|^응,? ?(써|맡|옮겨)/.test(said);
-    if (accept || /^(괜찮아|됐어|필요 ?없)/.test(said)) return use('answer_suggestion', { id: open, accept, quote: said });
+    const answer = accept ? 'yes' : /^(나중에|지금 말고)/.test(said) ? 'later' : /^(괜찮아|됐어|필요 ?없)/.test(said) ? 'no' : null;
+    if (answer) return use('answer_suggestion', { id: open, answer, quote: said });
   }
   const reads = system.startsWith('너는 새 메일이 사용자가 말한 조건에') ? judge : system.startsWith('너는 새 메일에서 사용자에게 먼저 알릴') ? suggest : system.startsWith('너는 새 일정에서 마감을') ? dueEvents : system.startsWith('너는 웹 페이지 글에서 정해진 값만 뽑는다') ? extract : null;
   if (reads) {

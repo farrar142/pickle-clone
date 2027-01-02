@@ -79,14 +79,14 @@ export const ANSWER_SUGGESTION = 'answer_suggestion';
 export function answerSuggestionToolSet(): ToolSet {
   return {
     [ANSWER_SUGGESTION]: tool({
-      description: '열린 제안에 사용자가 말로 답했을 때 부른다. accept 면 답장 초안을 쓰거나 일을 맡고, 아니면 그 제안을 닫는다. 메일을 보내거나 확인 카드를 대신 누르지 않는다.',
+      description: '열린 제안에 사용자가 말로 답했을 때 부른다. yes 면 답장 초안을 쓰거나 일을 맡고, no 면 그 제안을 닫고, later 면 그대로 둔다. 메일을 보내거나 확인 카드를 대신 누르지 않는다.',
       inputSchema: obj(
         {
           id: { type: 'string', description: '열린 제안의 id' },
-          accept: { type: 'boolean', description: '해 달라는 말이면 true, 하지 말라는 말이면 false' },
+          answer: { type: 'string', enum: ['yes', 'no', 'later'], description: '해 달라는 말이면 yes, 하지 말라는 말이면 no, 나중에 하겠다는 말이면 later' },
           quote: { type: 'string', description: '그렇게 답한 사용자의 말 그대로' },
         },
-        ['id', 'accept', 'quote'],
+        ['id', 'answer', 'quote'],
       ),
     }),
   };
