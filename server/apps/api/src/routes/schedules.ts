@@ -123,7 +123,9 @@ export function registerScheduleRoutes(app: FastifyInstance, ctx: AppContext): v
     // 먼저 말하기(명세 22): 내 연결을 worker 의 다음 정리에서 바로 확인한다.
     // `ready` 는 메일을 읽는 연결 모두가 첫 확인을 마쳤는가. 그 뒤에 온 메일부터 본다. `held` 는 조용한 시간에 모은 알림의 수다.
     route('POST', '/__dev/proactive/check', async (_req, _reply, userId) => {
-      const mine = await db.update(connections).set({ nextWatchAt: null, nextCalendarWatchAt: null }).where(eq(connections.userId, userId)).returning({ mailOn: connections.mailOn, cursors: connections.cursors });
+      // 때가 남은 것만 지금으로 당긴다. 밀려 있는 것은 순서를 지킨다.
+      const pulled = (at: typeof connections.nextWatchAt) => sql`CASE WHEN ${at} > ${now().toISOString()}::timestamptz THEN ${now().toISOString()}::timestamptz ELSE ${at} END`;
+      const mine = await db.update(connections).set({ nextWatchAt: pulled(connections.nextWatchAt), nextCalendarWatchAt: pulled(connections.nextCalendarWatchAt) }).where(eq(connections.userId, userId)).returning({ mailOn: connections.mailOn, cursors: connections.cursors });
       const seen = (cursors: unknown) => !!(cursors as { watch?: { mail?: { position?: unknown } } } | null)?.watch?.mail?.position;
       const held = (await db.select({ refId: heldNotices.refId }).from(heldNotices).where(eq(heldNotices.userId, userId))).length;
       return { ready: mine.filter((c) => c.mailOn).every((c) => seen(c.cursors)), held };

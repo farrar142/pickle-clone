@@ -372,6 +372,22 @@ describe('먼저 말하기: 마감 알림', { timeout: 30_000 }, () => {
     expect(made).toMatchObject([{ madeBy: 'pickle', target: { subject: '관리비 납부 마감' } }]);
   });
 
+  it('메일 확인을 계속 당겨도 일정 확인이 밀리지 않는다', async () => {
+    const triggers = async () => {
+      await proactiveFeature.sweep!(deps);
+      const jobs = await e.queues.automations.getJobs(['waiting', 'prioritized']);
+      const mine = jobs.filter((j) => (j.data as { userId?: string }).userId === userId);
+      for (const job of jobs) await job.remove();
+      await e.t.db.update(connections).set({ watchLeaseUntil: null }).where(eq(connections.userId, userId));
+      return mine.map((j) => (j.data as { trigger: string }).trigger);
+    };
+    clock = new Date();
+    await e.t.db.update(connections).set({ nextWatchAt: null, nextCalendarWatchAt: null }).where(eq(connections.userId, userId));
+    expect(await triggers()).toEqual(['mail']);
+    await e.t.db.update(connections).set({ nextWatchAt: clock }).where(eq(connections.userId, userId));
+    expect(await triggers()).toEqual(['calendar']);
+  });
+
   it('끈 사람과 끈 낱말에는 만들지 않는다', async () => {
     const owner = await newSettingUser(e);
     const date = new Date(Date.now() + 20 * 86_400_000).toISOString().slice(0, 10);

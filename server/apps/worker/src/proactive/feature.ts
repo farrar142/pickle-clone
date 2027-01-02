@@ -16,10 +16,9 @@ const REPOST_AFTER_MS = 60_000;
 
 const free = (now: Date) => or(isNull(connections.watchLeaseUntil), lte(connections.watchLeaseUntil, now));
 
-async function claimMail(deps: FeatureDeps): Promise<void> {
-  const now = deps.now();
-  const due = await deps.db
-    .select({ id: connections.id, userId: connections.userId })
+const dueMail = (deps: FeatureDeps, now: Date) =>
+  deps.db
+    .select({ id: connections.id, userId: connections.userId, at: connections.nextWatchAt })
     .from(connections)
     .innerJoin(users, eq(users.id, connections.userId))
     .where(
@@ -35,8 +34,6 @@ async function claimMail(deps: FeatureDeps): Promise<void> {
     )
     .orderBy(sql`${connections.nextWatchAt} ASC NULLS FIRST`)
     .limit(CLAIM_BATCH);
-  for (const c of due) await claim(deps, c, 'mail', now);
-}
 
 async function claim(deps: FeatureDeps, c: { id: string; userId: string }, trigger: 'mail' | 'calendar', now: Date): Promise<void> {
   try {
@@ -56,11 +53,9 @@ async function claim(deps: FeatureDeps, c: { id: string; userId: string }, trigg
   }
 }
 
-/** 일정의 확인 때는 메일과 따로 잡는다. 임대는 나눠 써 한쪽이 도는 동안 다른 쪽은 다음 훑기에 잡힌다. */
-async function claimCalendar(deps: FeatureDeps): Promise<void> {
-  const now = deps.now();
-  const due = await deps.db
-    .select({ id: connections.id, userId: connections.userId })
+const dueCalendar = (deps: FeatureDeps, now: Date) =>
+  deps.db
+    .select({ id: connections.id, userId: connections.userId, at: connections.nextCalendarWatchAt })
     .from(connections)
     .innerJoin(users, eq(users.id, connections.userId))
     .where(
@@ -77,7 +72,19 @@ async function claimCalendar(deps: FeatureDeps): Promise<void> {
     )
     .orderBy(sql`${connections.nextCalendarWatchAt} ASC NULLS FIRST`)
     .limit(CLAIM_BATCH);
-  for (const c of due) await claim(deps, c, 'calendar', now);
+
+
+/**
+ * 메일과 일정의 확인 때는 따로 두고 임대는 나눠 쓴다. 둘 다 때가 됐으면 더 오래 밀린 것부터 잡는다:
+ * 앞의 것이 늘 임대를 먼저 가져가면 뒤의 것이 밀린다.
+ */
+async function claimWatches(deps: FeatureDeps): Promise<void> {
+  const now = deps.now();
+  const due = [
+    ...(await dueMail(deps, now)).map((c) => ({ ...c, trigger: 'mail' as const })),
+    ...(await dueCalendar(deps, now)).map((c) => ({ ...c, trigger: 'calendar' as const })),
+  ].sort((a, b) => (a.at?.getTime() ?? 0) - (b.at?.getTime() ?? 0));
+  for (const c of due) await claim(deps, c, c.trigger, now);
 }
 
 export const proactiveFeature: WorkerFeature = {
@@ -88,8 +95,7 @@ export const proactiveFeature: WorkerFeature = {
     await retireSuggestions(deps);
     await releaseHeld(deps);
     await requeueAccepted(deps);
-    await claimMail(deps);
-    await claimCalendar(deps);
+    await claimWatches(deps);
     const createdBefore = new Date(deps.now().getTime() - REPOST_AFTER_MS);
     const left = await deps.db
       .selectDistinct({ userId: pendingActions.userId })
