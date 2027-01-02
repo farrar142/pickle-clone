@@ -33,6 +33,7 @@ struct iOSApp: App {
             testBuild: isDebug || isDeviceTest,
             alarms: PickleAlarms(),
             push: push,
+            activities: PickleLiveActivities(push: push != nil),
             checkout: StoreKitCheckout()
         )
         self.pickle = pickle

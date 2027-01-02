@@ -17,24 +17,7 @@ import androidx.compose.ui.semantics.contentDescription
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.task_steps_done
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.intOrNull
 import org.jetbrains.compose.resources.stringResource
-
-/** 작업 카드의 `plan`(명세 20 §4): 구간 길이와 채운 구간 수. */
-internal data class TaskPlan(val segments: List<Int>, val done: Int)
-
-/** `plan` 이 없거나(옛 서버) 읽을 수 없으면 null. */
-internal fun taskPlan(state: JsonElement): TaskPlan? {
-    val plan = (state as? JsonObject)?.get("plan") as? JsonObject ?: return null
-    val segments = (plan["segments"] as? JsonArray)?.map { (it as? JsonPrimitive)?.intOrNull ?: 0 } ?: return null
-    if (segments.isEmpty() || segments.size > 5 || segments.any { it <= 0 }) return null
-    val done = (plan["done"] as? JsonPrimitive)?.intOrNull ?: return null
-    return TaskPlan(segments, done.coerceIn(0, segments.size))
-}
 
 /** 단계마다 구간 하나와 끝의 점 하나. 끝난 구간까지만 채운다. */
 @Composable

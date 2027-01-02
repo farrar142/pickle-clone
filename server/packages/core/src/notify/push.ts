@@ -231,7 +231,13 @@ export function liveApnsOf(data: Record<string, string>, now: number) {
       aps: {
         timestamp: Math.floor(now / 1000),
         event: data.ended ? 'end' : 'update',
-        'content-state': { state: data.state ?? 'running', title: data.title ?? '', body: data.body ?? '' },
+        'content-state': {
+          state: data.state ?? 'running',
+          title: data.title ?? '',
+          body: data.body ?? '',
+          // 단계(몇 중 몇)는 현황이 수로 읽는다.
+          ...(data.segments ? { segments: data.segments.split(',').map(Number), done: Number(data.done ?? 0) } : {}),
+        },
         // 취소·거절한 것은 바로 지운다.
         ...(data.ended && (dismissAt || data.state === 'removed') ? { 'dismissal-date': Math.floor((dismissAt || now) / 1000) } : {}),
       },

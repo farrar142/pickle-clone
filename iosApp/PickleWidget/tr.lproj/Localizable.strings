@@ -23,3 +23,9 @@
 "activity.done" = "Tamamlandı";
 "activity.failed" = "Yapılamadı";
 "activity.removed" = "Kaldırıldı";
+"task.running" = "Çalışıyor";
+"task.choice" = "Seçim yapman gerekiyor";
+"task.input" = "Giriş gerekiyor";
+"task.approval" = "İzin gerekiyor";
+"task.done" = "Görev bitti";
+"task.failed" = "Yapılamadı";
