@@ -35,3 +35,6 @@ export function muted(mutes: readonly Mute[], target: { from?: string; titles: r
     return m.type === 'word' && target.titles.some((t) => fold(t).includes(fold(m.value)));
   });
 }
+
+/** 보여 준 제안이 말로 답을 받는 동안. */
+export const SUGGESTION_TTL_MS = 24 * 3_600_000;

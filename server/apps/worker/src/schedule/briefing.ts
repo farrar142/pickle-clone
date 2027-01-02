@@ -6,7 +6,7 @@ import { briefingToolSet, inLocale, material, nowLine, runReader, TURN_ON_BRIEFI
 import { cards, connections, memories, pendingActions, peerErrands, peerProposals, peerQuestions, permissionRequests, pickles, scheduleRuns, schedules, users } from '@pickle/db';
 import { BRIEFING_DEFAULT_TIME, BRIEFING_TITLE, closeOpenOffers, createSchedule, insertCard, offerDeclined, ScheduleError, lockScheduleOwner, peerNameOf, publishEnvelope, UNFINISHED_RUNS, hasCalendarDevice, userLocale } from '@pickle/events';
 import { BRIEFING_CARD_REF, DEFAULT_TIME_ZONE, instantOf, isOAuthProvider, nextOccurrence, nominalAt, parseScheduleRule, wallTime, type BriefingCardState, type BriefingInclude } from '@pickle/protocol';
-import { isOff, proactiveOf } from '@pickle/core/base/proactive.js';
+import { isOff, proactiveOf, SUGGESTION_TTL_MS } from '@pickle/core/base/proactive.js';
 import { heldBriefingLine, takeHeld } from '@pickle/core/notify/heldNotices.js';
 import { inBriefingWindow } from '@pickle/core/notify/quiet.js';
 import { todayWeather } from '@pickle/core/travel/today.js';
@@ -20,7 +20,6 @@ import { openCalendarSource, openMailSource } from '../connect/sources.js';
 import type { ChatToolContext, ChatToolResult, FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { NOTICE_SENT_TEXT, QUOTE_MISMATCH_TEXT } from '@pickle/core/base/settings.js';
 import { deliverableRun, finishRun, heartbeatRun, readyRun, startRun } from '@pickle/core/schedule/runs.js';
-import { SUGGESTION_TTL_MS } from '../proactive/policy.js';
 
 export const READY_PUSH_TITLE = '아침 브리핑이 준비됐어요';
 export const LOCKED_NOTE = '앱을 열면 메일과 일정을 다시 읽어요';

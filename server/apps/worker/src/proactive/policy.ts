@@ -1,9 +1,10 @@
 // 먼저 말하기의 값과 읽는 모델에 넣지 않는 메일(명세 22 §4·§9). 아직 정해지지 않은 값은 여기서만 바꾼다.
 import { isSecretMail } from '@pickle/core/connect/mask.js';
+import { SUGGESTION_TTL_MS } from '@pickle/core/base/proactive.js';
 
 export const DAILY_SUGGESTIONS = 3;
 export const CHECK_EVERY_MS = 5 * 60_000;
-export const SUGGESTION_TTL_MS = 24 * 3_600_000;
+export { SUGGESTION_TTL_MS };
 /** 상한을 넘긴 제안이 아침 브리핑이나 다음 날을 기다리는 동안. */
 export const HELD_TTL_MS = 48 * 3_600_000;
 /** 확인이 끊긴 동안 온 메일은 이만큼 안의 것만 본다. */
