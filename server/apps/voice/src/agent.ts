@@ -177,7 +177,8 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
   loop();
 
   const { stt, tts } = deps.speech(callId);
-  let session: SttSession | null = null;
+  // 열리는 중에 통화가 끝나도 닫는다. 닫지 않으면 게이트웨이의 자리가 남는다.
+  let hearing: Promise<SttSession> | null = null;
   const over = new AbortController();
   // 대행 전화는 자기 말·결과를 스스로 맡는다. 여기서는 멈추라고만 알린다.
   const phoneStop = new AbortController();
@@ -203,7 +204,7 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
       // 표에 없는 서버의 말은 옮겨서 읽는다.
       const said = ttsIn(tts, () => deps.router, locale, async (words) => words);
       void deps.phrases.prepare(tts, spoken, Object.values(PHRASES).map(fixed), over.signal);
-      const open = stt.open(sttLanguage(locale)).then((s) => (session = s));
+      const open = (hearing = stt.open(sttLanguage(locale)));
       // 통화 한 번의 상한과 그 통화가 따르는 사용량 한도는 걸 때의 값이다(명세 24).
       const maxMinutes = await limitNow(db, 'callMaxMinutes', deps.callMaxMs == null ? null : deps.callMaxMs / 60_000);
       const callMaxMs = maxMinutes === null ? null : maxMinutes * 60_000;
@@ -314,7 +315,7 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
     over.abort();
     shutdown.removeEventListener('abort', onShutdown);
     stopBeat();
-    (session as SttSession | null)?.close();
+    void (hearing as Promise<SttSession> | null)?.then((s) => s.close(), () => {});
     await unsubscribe();
     await deps.transport.deleteRoom(callId).catch(() => {});
     await room.leave().catch(() => {});

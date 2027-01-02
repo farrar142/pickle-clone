@@ -237,6 +237,21 @@ describe('음성 에이전트', () => {
     expect(await c.status()).toEqual({ status: 'ended', endReason: 'lost' });
   });
 
+  it('인식 연결이 열리기 전에 끝난 통화도 그 연결을 닫는다', async () => {
+    let opened!: () => void;
+    const gate = new Promise<void>((resolve) => (opened = resolve));
+    const close = vi.fn();
+    const stt: SpeechToText = { open: async (lang) => (await gate, { ...(await new StubSpeechToText().open(lang)), close }) };
+    const c = await setup({ speech: () => ({ stt, tts: new StubTextToSpeech() }) });
+    await c.joinUser();
+    const done = c.run();
+    await c.changed('active');
+    await c.close('user');
+    await done;
+    opened();
+    await vi.waitFor(() => expect(close).toHaveBeenCalled());
+  });
+
   it('api 가 끝낸 통화는 따라 나온다', async () => {
     const c = await setup();
     await c.joinUser();
