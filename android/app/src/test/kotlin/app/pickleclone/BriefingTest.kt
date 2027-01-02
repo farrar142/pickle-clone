@@ -70,4 +70,16 @@ class BriefingTest {
         assertEquals("briefing", shown.channelId)
         assertEquals(PushNotifier.ACTION_OPEN_CHAT, shadowOf(shown.contentIntent).savedIntent.action)
     }
+
+    @Test
+    fun 제안_알림은_서버의_제목을_쓰고_누르면_채팅이_열린다() {
+        val context: Application = ApplicationProvider.getApplicationContext()
+        shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        AppForeground.reset()
+        assertTrue(PushNotifier(context).handle(mapOf("type" to "suggestion", "title" to "확인해 볼 것이 있어요")))
+        val shown = shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications.single()
+        assertEquals("확인해 볼 것이 있어요", shown.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals(PushNotifier.PEER_CHANNEL_ID, shown.channelId)
+        assertEquals(PushNotifier.ACTION_OPEN_CHAT, shadowOf(shown.contentIntent).savedIntent.action)
+    }
 }

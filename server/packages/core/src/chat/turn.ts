@@ -1098,6 +1098,18 @@ async function saidSinceOtherWork(db: Db, o: HandOffInput): Promise<string[] | n
   return rows.map((r) => r.body as { answered?: unknown; unanswered?: unknown }).filter((b) => !b.answered && !b.unanswered).map(saidText).filter(Boolean);
 }
 
+/** 이만큼의 말 안에서 넘긴 일은 바로 앞 일을 잇는 것으로 본다. */
+const CONTINUES_WITHIN = 2;
+
+/** 제안에서 시작한 일을 잇는가(명세 22 §7). 어느 일을 잇는지는 알 수 없어, 가장 새 일이 그런 일이고 끝난 뒤 말이 적으면 잇는 것으로 친다(더 묻는 쪽). */
+async function continuesSuggestion(db: Db, userId: string): Promise<boolean> {
+  const [last] = await db.select({ fromSuggestion: tasks.fromSuggestion, finishedAt: tasks.finishedAt }).from(tasks).where(eq(tasks.userId, userId)).orderBy(desc(tasks.queuedAt)).limit(1);
+  if (!last?.fromSuggestion) return false;
+  if (!last.finishedAt) return true;
+  const after = await db.select({ id: messages.id }).from(messages).where(and(notRewound, eq(messages.userId, userId), eq(messages.role, 'user'), gt(messages.createdAt, last.finishedAt))).limit(CONTINUES_WITHIN + 1);
+  return after.length <= CONTINUES_WITHIN;
+}
+
 /** 작업 행·카드를 만들고 `computer` 큐에 넣는다. 큐에 못 넣으면 그 자리에서 실패로 닫는다. */
 export async function handOff(deps: ChatDeps, queue: NonNullable<TurnOptions['computerQueue']>, router: ModelRouter, o: HandOffInput): Promise<void> {
   const { db, redis } = deps;
@@ -1106,7 +1118,7 @@ export async function handOff(deps: ChatDeps, queue: NonNullable<TurnOptions['co
   const title = suggested || keywordTitle(o.userText || userTexts.at(-1) || '', o.handoff.calls);
   // 도구를 부르며 「묻지 않았어요」처럼 하지 않았다는 말을 앞세우면 한 일과 어긋난다(#299).
   if (o.leadIn && !/않았|안 했|못 했/.test(o.leadIn)) await postMessage(db, redis, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: o.leadIn }, clientId: `lead:${o.messageId}`, ...o.marks });
-  const [task] = await db.insert(tasks).values({ userId: o.userId, messageId: o.messageId, title, status: 'queued', handoff: o.handoff, fromCallId: o.fromCallId, pcTask: o.handoff.calls.some((c) => c.name === USE_PC), sampleOk: o.sampleOk ?? false, ...(o.marks ? markColumns(o.marks) : {}) }).returning({ id: tasks.id });
+  const [task] = await db.insert(tasks).values({ userId: o.userId, messageId: o.messageId, title, status: 'queued', handoff: o.handoff, fromCallId: o.fromCallId, pcTask: o.handoff.calls.some((c) => c.name === USE_PC), sampleOk: o.sampleOk ?? false, fromSuggestion: await continuesSuggestion(db, o.userId), ...(o.marks ? markColumns(o.marks) : {}) }).returning({ id: tasks.id });
   const state: TaskCardState = { title, status: 'queued', currentLabel: null, startedAt: null, finishedAt: null, steps: [] };
   await createTaskCard(db, redis, { userId: o.userId, taskId: task!.id, state });
   try {

@@ -16,6 +16,7 @@ import { EXPIRED_TEXT, type Outcome } from './calendarRun.js';
 import { NO_PERMISSION_CARD, NOT_FOUND_TEXT } from './changeMail.js';
 import { MailNotSent, type MailHeaders, type OutgoingMail } from './mail.js';
 import { NAVER_ONLY_TEXT } from './naver.js';
+import { planSentReply } from './replyCheck.js';
 import { mailConnections, openMailSink, openMailSource , type MailConnection } from './sources.js';
 
 export const SEND_LIMIT_PER_DAY = 30;
@@ -43,6 +44,7 @@ export const DRAFT_SAVED_TEXT = '초안을 메일함의 임시보관에 저장�
 export const DRAFT_FAILED_TEXT = '초안을 저장하지 못했어요.';
 export const REPLACED_TEXT = '새 초안으로 바꿨어요';
 export const REPLY_TO_TEXT = '회신 주소가 보낸 사람 주소와 달라요';
+export const DRAFT_WRITE_FAILED_TEXT = '답장 초안을 쓰지 못했어요';
 
 type Kind = 'new' | 'reply' | 'reply_all' | 'forward';
 const KINDS: readonly Kind[] = ['new', 'reply', 'reply_all', 'forward'];
@@ -70,6 +72,8 @@ export interface MailSendPayload {
   notice?: string;
   /** 이름에 맞는 주소가 여럿인 칸. */
   choice?: { field: Field; options: string[] };
+  /** 있으면 보낸 뒤 답장을 확인한다(명세 22 §6). 확인할 날짜 `YYYY-MM-DD`, 빈 문자열은 보낸 다음 날. */
+  expectReplyBy?: string;
   /** 사용자가 고른 주소. api 가 승인하며 적는다. */
   pick?: string;
   /** 본문을 원래 메일을 보고 읽는 모델이 썼다. */
@@ -427,6 +431,7 @@ async function proposeOne(deps: FeatureDeps, o: Request): Promise<Made> {
           }
         : {}),
     ...(choice ? { choice } : {}),
+    ...(typeof input.expectReplyBy === 'string' ? { expectReplyBy: input.expectReplyBy.trim() } : previous?.expectReplyBy !== undefined ? { expectReplyBy: previous.expectReplyBy } : {}),
   };
 
   if (input.draft === true) {
@@ -447,6 +452,55 @@ async function proposeOne(deps: FeatureDeps, o: Request): Promise<Made> {
   if ((await sentToday(deps.db, o.userId, await dayStart(deps, o.userId))) >= SEND_LIMIT_PER_DAY) return say(SEND_LIMIT_TEXT);
   const id = await insertSendCard(deps, { userId: o.userId, taskId: o.taskId, payload, ...(previous ? { replaces: revises } : {}) });
   return { ok: true, done: false, why: `카드 id ${id}${choice ? ', 받는 주소를 골라야 한다' : ''}` };
+}
+
+const REPLY_DRAFT_TASK = '이 메일에 대한 답장을 쓴다. 메일이 묻는 것에 답하되, 사용자가 정하지 않은 것(되는지, 금액, 약속)은 지어 정하지 않고 확인해서 알리겠다고 쓴다.';
+
+/**
+ * 먼저 말하기의 「초안 써 줘」(명세 22 §4): 원래 메일을 읽는 모델이 읽고 쓴 답장의 보내기 카드. 보내기는 카드의 단추뿐이다.
+ * [never] 는 사용자의 「말하지 않는 것」이다.
+ */
+export async function draftReply(
+  deps: FeatureDeps,
+  o: { userId: string; connectionId: string; mailId: string; never: string[]; seed: string },
+): Promise<'card' | 'no_permission' | { failed: string }> {
+  const accounts = await mailConnections(deps, o.userId);
+  const connection = accounts.find((c) => c.id === o.connectionId);
+  if (!connection) return { failed: '그 계정의 메일이 연결돼 있지 않아요.' };
+  if (!connection.canWrite) return 'no_permission';
+  if ((await sentToday(deps.db, o.userId, await dayStart(deps, o.userId))) >= SEND_LIMIT_PER_DAY) return { failed: SEND_LIMIT_TEXT };
+  const source = await openMailSource(deps, { userId: o.userId, connectionId: connection.id, context: '답장할 메일 읽기' });
+  let headers: MailHeaders | null | undefined;
+  try {
+    headers = await source.headers?.(o.mailId);
+  } finally {
+    await source.close();
+  }
+  if (!headers) return { failed: NOT_FOUND_TEXT };
+  const reply = replyFields('reply', headers, accounts.map((c) => c.accountEmail));
+  if (reply.to.length === 0) return { failed: NO_ADDRESS_TEXT };
+  const instruction = [REPLY_DRAFT_TASK, ...(o.never.length ? [`아래는 말하지 않는 것이다. 본문에 넣지 않는다.\n${o.never.map((n) => `- ${n}`).join('\n')}`] : [])].join('\n');
+  const content = await write(deps, { userId: o.userId, said: [], input: {}, seed: o.seed }, instruction, { connectionId: connection.id, mailId: o.mailId }, null);
+  if (!content) return { failed: DRAFT_WRITE_FAILED_TEXT };
+  await insertSendCard(deps, {
+    userId: o.userId,
+    payload: {
+      connectionId: connection.id,
+      kind: 'reply',
+      from: connection.accountEmail,
+      to: reply.to,
+      cc: reply.cc,
+      bcc: [],
+      subject: oneLine(reply.subject, SUBJECT_MAX),
+      content: maskKeepingValues(content),
+      attachments: [],
+      original: o.mailId,
+      ...(reply.otherReplyTo ? { notice: REPLY_TO_TEXT } : {}),
+      threadKey: headers.threadKey,
+      ...(headers.messageId ? { inReplyTo: headers.messageId, references: `${headers.references} ${headers.messageId}`.trim() } : {}),
+    },
+  });
+  return 'card';
 }
 
 /** 보낼 글과 첨부를 모은다. 여기서 실패하면 보내지 않은 것이다. */
@@ -481,6 +535,7 @@ async function outgoing(deps: FeatureDeps, userId: string, p: MailSendPayload): 
     ...(p.inReplyTo ? { inReplyTo: p.inReplyTo } : {}),
     ...(p.references ? { references: p.references } : {}),
     ...(p.threadKey ? { threadKey: p.threadKey } : {}),
+    ...(p.expectReplyBy === undefined ? {} : { trackThread: true }),
   };
 }
 
@@ -549,9 +604,10 @@ async function sendApproved(deps: FeatureDeps, job: { userId: string; actionId: 
   if (!conn || conn.status === 'disconnecting') return finish({ state: 'expired', text: DISCONNECTED_TEXT });
   if (!conn.mailOn) return finish({ state: 'failed', text: '메일을 꺼 두어 하지 않았어요' });
 
-  let send: () => Promise<void>;
+  let send: () => Promise<string | null>;
+  let mail: OutgoingMail;
   try {
-    const mail = await outgoing(deps, job.userId, payload);
+    mail = await outgoing(deps, job.userId, payload);
     const sink = await openMailSink(deps, { userId: job.userId, connectionId: payload.connectionId, context: '메일 보내기' });
     send = () => sink.send(mail);
   } catch (e) {
@@ -561,8 +617,10 @@ async function sendApproved(deps: FeatureDeps, job: { userId: string; actionId: 
   const claimed = await claim(deps, job.userId, action.id);
   if (claimed === 'limit') return finish({ state: 'failed', text: SEND_LIMIT_TEXT });
   if (claimed === 'gone') return;
+  const sentAt = deps.now();
+  let thread: string | null;
   try {
-    await send();
+    thread = await send();
   } catch (e) {
     console.warn('[worker] 메일 보내기 실패', { sent: e instanceof MailNotSent ? 'no' : 'unknown', error: (e as Error).name });
     // 잠김·다시 연결만 받기 전이 확실하다. 그 밖의 실패는 보냈는지 모른다.
@@ -571,6 +629,9 @@ async function sendApproved(deps: FeatureDeps, job: { userId: string; actionId: 
     return finish(UNKNOWN);
   }
   await finish({ state: 'done', text: SENT_TEXT });
+  if (payload.expectReplyBy === undefined || !thread) return;
+  // 메일은 이미 나갔다: 확인을 못 잡아도 보낸 결과를 바꾸지 않는다.
+  await planSentReply(deps, { userId: job.userId, connectionId: payload.connectionId, thread, to: mail.to[0] ?? '', subject: mail.subject, date: payload.expectReplyBy, since: sentAt }).catch((e) => console.warn('[worker] 답장 확인 예약 실패', { error: (e as Error).name }));
 }
 
 /** 24시간 지난 카드를 닫고, job 을 잃은 승인 카드를 다시 넣고, 오래전에 닫힌 카드의 값을 비운다. */

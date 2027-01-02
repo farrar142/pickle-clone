@@ -1,6 +1,6 @@
 // 예약과 자동화가 함께 쓰는 한도·오류·잠금. `schedules` → `automations` → 여기 한 방향이다.
-import { eq } from 'drizzle-orm';
-import { users, type DbExecutor, type scheduleRuns } from '@pickle/db';
+import { eq, sql } from 'drizzle-orm';
+import { schedules, users, type DbExecutor, type scheduleRuns } from '@pickle/db';
 
 export type ScheduleRunStatus = (typeof scheduleRuns.$inferSelect)['status'];
 
@@ -9,6 +9,11 @@ export const UNFINISHED_RUNS: ScheduleRunStatus[] = ['queued', 'running', 'deliv
 
 /** 켜진 예약(브리핑 제외)과 피클이 스스로 만드는 것의 상한. */
 export const SCHEDULE_LIMITS = { on: 10, pickleOn: 3, pickleNewPerDay: 2, pickleLifeDays: 14, pickleDailyRuns: 7, reviveDays: 90 };
+
+/** 먼저 말하기가 갈래마다 따로 세는 예약(명세 22 §9). 아래 상한들에 세지 않는다. */
+export const OWN_ORIGINS = ['deadline', 'follow_up', 'reply_check'];
+export const notOwnOrigin = sql`COALESCE(${schedules.target}->>'origin', '') NOT IN ('deadline', 'follow_up', 'reply_check')`;
+export const ownOrigin = (s: { target: unknown }): boolean => OWN_ORIGINS.includes((s.target as { origin?: string } | null)?.origin ?? '');
 
 export const INSTRUCTION_MAX = 200;
 /** 주기 자동화와 예약의 하루 합의 상한(명세 11 §4). */

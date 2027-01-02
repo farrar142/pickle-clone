@@ -1,6 +1,8 @@
 // 일정으로 시작하는 자동화의 확인(명세 11 §8). `changed` 는 증분 동기, `before` 는 앞으로의 일정을 읽고 때가 된 것만 다시 읽어 알린다.
 // 신호에는 가린 제목과 시각만 싣고, 저장하는 것은 일정 id 와 시각뿐이다.
 import { and, eq, inArray, sql } from 'drizzle-orm';
+import { logFailure, ReaderError } from '@pickle/agent';
+import { isOff, muted, proactiveOf, sinceOn } from '@pickle/core/base/proactive.js';
 import { automations as automationRows, pendingActions, users } from '@pickle/db';
 import { CHECK_EVERY, DEFAULT_TIME_ZONE, instantOf, wallTime, type CalendarTrigger } from '@pickle/protocol';
 import { googleCalendarWatch, type CalendarWatch, type WatchedEvent } from '../connect/calendarWatch.js';
@@ -9,10 +11,17 @@ import { ConnectionClosed } from '@pickle/core/connect/google.js';
 import { outsideLine } from '@pickle/core/connect/mask.js';
 import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { notifySchedule } from '@pickle/core/schedule/runs.js';
-import type { AutomationRow, ConnectionWatcher, Signal } from '@pickle/core/base/automationContract.js';
+import { postMessageTx, publishEnvelope, type Envelope } from '@pickle/events';
+import type { AutomationRow, ConnectionRow, ConnectionWatcher, Signal } from '@pickle/core/base/automationContract.js';
+import { makeDeadlines, type Deadline } from '../proactive/deadline.js';
+import { findClashes } from '../proactive/clash.js';
+import { clearGreet, comingEvents, eventDeadlines, greets, TODAY_RECORD, todayText } from '../proactive/greet.js';
+import { judgeEvents } from '../proactive/judge.js';
+import { closeResolved, postSuggestions, saveClashes } from '../proactive/suggestions.js';
 import { droppedSince, saveWatchCursor, watchCursor } from './cursor.js';
 import { readFailed } from './failure.js';
 import { watchSecret } from './secrets.js';
+import { closeAdded } from '../proactive/off.js';
 
 const MINUTE = 60_000;
 const DAY_MINUTES = 24 * 60;
@@ -32,6 +41,8 @@ interface Told {
 type Seen = Pick<Told, 'start' | 'allDay'>;
 
 interface CalendarState {
+  /** 연결 직후의 마감을 가려내지 못하기 시작한 때. */
+  greetFailedAt?: string;
   token?: string;
   /** `token` 을 받은 확인의 때. 이 뒤에 생긴 일정은 새로 잡힌 것이다. */
   checkedAt?: string;
@@ -40,6 +51,64 @@ interface CalendarState {
   /** `changed` 가 옮김의 앞 시각을 알도록 둔, 본 적 있는 앞으로의 일정(id 마다 시각만). */
   seen?: Record<string, Seen>;
   refused?: number;
+  /** 새 일정의 마감 판정이 실패하기 시작한 때. */
+  proactiveFailedAt?: string;
+  /** 먼저 말하기가 아직 보지 못한 곳. 자동화의 위치와 따로 둔다. */
+  proactiveFrom?: { token: CalendarState['token'] | null; checkedAt?: string };
+  /** 찾았지만 아직 예약이 되지 않은 마감. */
+  deadlines?: Deadline[];
+}
+
+/** 판정이 이만큼 이어서 실패하면 그 묶음은 건너뛴다(명세 22 §9). */
+const JUDGE_GIVE_UP_MS = 60 * MINUTE;
+
+/**
+ * 앞 확인 뒤에 새로 잡힌 일정에서 마감을 찾는다(명세 22 §5). 피클이 넣은 것은 앞에서 빠졌다.
+ * 모델이 답하지 않으면 `failedSince` 를 돌려준다: 먼저 말하기의 위치만 두고 다음에 다시 한다.
+ */
+async function newDeadlines(
+  deps: FeatureDeps,
+  connection: ConnectionRow,
+  events: WatchedEvent[],
+  o: { timeZone: string; state: CalendarState },
+): Promise<{ deadlines: Deadline[]; failedSince?: string }> {
+  const proactive = await proactiveOf(deps.db, connection.userId);
+  if (!connection.proactiveSince || isOff(proactive, 'deadline')) return { deadlines: [] };
+  const now = deps.now();
+  const since = Math.max(sinceOn(proactive, 'deadline', connection.proactiveSince).getTime(), Date.parse(o.state.checkedAt ?? '') || 0);
+  const day = (at: Date) => wallTime(at, o.timeZone).toISOString().slice(0, 10);
+  const fresh = events
+    .filter((e) => !e.cancelled && !e.declined && !e.recurring && e.start && e.created.getTime() > since && day(e.start) >= day(now) && !muted(proactive.mutes, { titles: [e.title] }))
+    .map((e) => ({ key: `event:${e.seriesId ?? e.id}`, date: day(e.start!), title: e.title }));
+  if (fresh.length === 0) return { deadlines: [] };
+  try {
+    return { deadlines: (await judgeEvents(deps, { userId: connection.userId, events: fresh })).map((e) => ({ key: e.key, date: e.date, subject: e.title })) };
+  } catch (e) {
+    if (!(e instanceof ReaderError)) throw e;
+    logFailure('proactive_event_judge_failed', { connectionId: connection.id }, e);
+    const failed = o.state.proactiveFailedAt ?? now.toISOString();
+    return { deadlines: [], ...(now.getTime() - Date.parse(failed) < JUDGE_GIVE_UP_MS ? { failedSince: failed } : {}) };
+  }
+}
+
+/** 말은 바로 하고, 마감을 가려내지 못하면 한 시간까지 다음 확인에서 다시 한다. */
+async function greetCalendar(
+  deps: FeatureDeps,
+  connection: ConnectionRow,
+  watch: CalendarWatch,
+  o: { timeZone: string; state: CalendarState },
+): Promise<{ text: string | null; deadlines: Deadline[]; failedSince?: string }> {
+  const now = deps.now();
+  const events = await comingEvents(deps, connection.userId, watch);
+  const text = isOff(await proactiveOf(deps.db, connection.userId), 'calendar') ? null : todayText(events, { now, timeZone: o.timeZone });
+  try {
+    return { text, deadlines: await eventDeadlines(deps, connection, events, o.timeZone) };
+  } catch (e) {
+    if (!(e instanceof ReaderError)) throw e;
+    logFailure('proactive_greet_calendar_failed', { connectionId: connection.id }, e);
+    const failed = o.state.greetFailedAt ?? now.toISOString();
+    return { text, deadlines: [], ...(now.getTime() - Date.parse(failed) < JUDGE_GIVE_UP_MS ? { failedSince: failed } : {}) };
+  }
 }
 
 const triggerOfCalendar = (a: AutomationRow) => a.trigger as CalendarTrigger;
@@ -209,18 +278,39 @@ export const calendarWatcher: ConnectionWatcher = {
       let events: WatchedEvent[] = [];
       let all: WatchedEvent[] | undefined;
       let updated: WatchedEvent[] = [];
-      if (changed.length > 0) {
+      // 먼저 말하기가 앞에서 보지 못했으면 그 자리부터 다시 본다.
+      let unseen: WatchedEvent[] | undefined;
+      // 먼저 말하기는 자동화가 없어도 새 일정을 본다.
+      const watching = !!connection.proactiveSince;
+      if (changed.length > 0 || watching) {
         // 보고 있던 자동화가 하나도 없으면 남은 위치를 잇지 않고 지금부터 본다.
-        const got = await watch.changes(changed.some((a) => a.baselineAt) ? (state.token ?? null) : null);
+        const got = await watch.changes(watching || changed.some((a) => a.baselineAt) ? (state.token ?? null) : null);
         next.token = got.token;
         next.checkedAt = now.toISOString();
         all = got.all;
         updated = got.events;
         const mine = await addedByPickle(deps, connection.userId, got.events.flatMap((e) => [e.id, ...(e.origin ? [e.origin] : [])]));
         events = got.events.filter((e) => !mine.has(e.id) && !mine.has(e.origin ?? ''));
+        if (state.proactiveFrom) {
+          const again = (await watch.changes(state.proactiveFrom.token ?? null)).events;
+          const own = await addedByPickle(deps, connection.userId, again.flatMap((e) => [e.id, ...(e.origin ? [e.origin] : [])]));
+          unseen = again.filter((e) => !own.has(e.id) && !own.has(e.origin ?? ''));
+        }
       }
       const furthest = Math.max(0, ...before.map((a) => (triggerOfCalendar(a) as { minutes: number }).minutes));
       const coming = before.length > 0 ? await watch.list(now, new Date(now.getTime() + furthest * MINUTE + DAY)) : [];
+
+      const from = state.proactiveFrom ?? { token: state.token ?? null, checkedAt: state.checkedAt };
+      const proactive = await newDeadlines(deps, connection, unseen ?? events, { timeZone, state: { ...state, checkedAt: from.checkedAt } });
+      if (proactive.failedSince) Object.assign(next, { proactiveFailedAt: proactive.failedSince, proactiveFrom: from });
+
+      // 새 연결은 오늘 남은 일정을 말하고 앞으로의 마감을 잡는다. 메일의 첫 읽기를 기다리지 않는다.
+      const greet = watching && greets(connection, 'calendar') ? await greetCalendar(deps, connection, watch, { timeZone, state }) : null;
+      if (greet?.failedSince) next.greetFailedAt = greet.failedSince;
+
+      // 마감은 위치를 넘기는 트랜잭션에 함께 적는다. 앞에서 못 만든 것도 같이 다시 한다.
+      const deadlines = [...(state.deadlines ?? []), ...proactive.deadlines, ...(greet?.deadlines ?? [])];
+      if (deadlines.length > 0) next.deadlines = deadlines;
 
       // 전체를 다시 읽었으면 앞의 기억은 버린다.
       if (changed.length > 0) next.seen = remember(all ? {} : (state.seen ?? {}), [...(all ?? []), ...coming], updated, now.getTime());
@@ -237,6 +327,11 @@ export const calendarWatcher: ConnectionWatcher = {
         if (got.told.length > 0) (next.told ??= {})[a.id] = got.told;
         results.push({ automationId: a.id, signals: got.signals, waiting: null, ...(got.nextCheckAt ? { nextCheckAt: got.nextCheckAt } : {}) });
       }
+      // 자동화의 신호가 된 일정은 자동화의 알림만 낸다(명세 22 §4).
+      const alerted = results.flatMap((r) => r.signals.map((s) => s.dedupeKey));
+      const unsaid = events.filter((e) => !alerted.some((k) => k.startsWith(`calendar:${connection.id}:${e.seriesId ?? e.id}:`)));
+      const clashes = watching ? await findClashes(deps, { userId: connection.userId, since: connection.proactiveSince!, watch, events: unsaid }) : [];
+      const envs: Envelope[] = [];
       const commit = async (tx: Parameters<typeof saveWatchCursor>[0]) => {
         const dropped = await droppedSince(tx, automations);
         const value: CalendarState = { ...next, told: { ...next.told } };
@@ -247,11 +342,23 @@ export const calendarWatcher: ConnectionWatcher = {
         }
         if (dropped.some(({ before: a, on }) => on && a.baselineAt && triggerOfCalendar(a).when === 'changed')) Object.assign(value, { token: state.token, checkedAt: state.checkedAt, seen: state.seen });
         await save(value)(tx);
+        if (greet && !greet.failedSince) await clearGreet(tx, connection.id, 'calendar');
+        if (greet?.text) {
+          const said = await postMessageTx(tx, { userId: connection.userId, role: 'pickle', kind: 'text', body: { text: greet.text, external: true, record: TODAY_RECORD }, clientId: `greet-calendar:${connection.id}` });
+          if (said.env) envs.push(said.env);
+        }
+        await saveClashes(tx, { userId: connection.userId, connectionId: connection.id, clashes, timeZone, now });
         // 미리 알림은 시작이 지나면 못 보내므로 다음 간격을 기다리지 않는다.
         const again = dropped.filter((d) => d.on).map((d) => d.before.id);
         if (again.length > 0) await tx.update(automationRows).set({ nextCheckAt: now }).where(inArray(automationRows.id, again));
       };
-      return { automations: results, commit };
+      const after = async () => {
+        for (const env of envs) await publishEnvelope(deps.redis, connection.userId, env);
+        await closeResolved(deps, { userId: connection.userId, connectionId: connection.id, changed: updated });
+        await closeAdded(deps, connection.userId, updated, timeZone);
+        await postSuggestions(deps, connection.userId, { deadlines: await makeDeadlines(deps, connection.userId, connection.id, 'calendar', deadlines) });
+      };
+      return { automations: results, commit, after };
     } catch (e) {
       return readFailed(e, { connectionId: connection.id, automations, now, refused: state.refused ?? 0, saveRefused: (refused) => save({ ...state, refused }) });
     }

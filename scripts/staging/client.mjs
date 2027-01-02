@@ -26,6 +26,22 @@ export async function needsInvite(o) {
   return (await signIn(o)).error === 'invite_required';
 }
 
+/** 확인이 만든 시험 계정을 지운다. 다시 로그인해 재확인을 채운다. 안 돼도 확인 결과는 바꾸지 않고 경고만 낸다. */
+export async function removeAccount({ api, sub, signal, language = null }) {
+  try {
+    // 초대 코드를 주지 않는다: 없는 계정을 지우려고 새로 만들지 않는다.
+    const c = await createClient({ api, sub, invites: [], signal, language });
+    try {
+      const { pickle } = await c.call('GET', '/v1/me');
+      await c.call('DELETE', '/v1/me', { pickleName: pickle?.name });
+    } finally {
+      c.close();
+    }
+  } catch (e) {
+    console.log(`경고: 시험 계정 ${sub} 을 지우지 못했다: ${e.message}`);
+  }
+}
+
 /**
  * @param {{ api: string, sub: string, invites: string[], signal: AbortSignal, onDrop?: () => void, session?: object, keep?: boolean, fresh?: boolean }} o
  * `fresh` 는 처음 실행(`openSession`).

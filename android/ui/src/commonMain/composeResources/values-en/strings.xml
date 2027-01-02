@@ -643,6 +643,7 @@
     <string name="schedules_include_mail">Mail</string>
     <string name="schedules_include_calendar">Events</string>
     <string name="schedules_include_decisions">Things to decide</string>
+    <string name="schedules_include_weather">Weather</string>
     <string name="schedules_run_queued">Queued</string>
     <string name="schedules_run_running">Running</string>
     <string name="schedules_run_delivering">Waiting to send</string>

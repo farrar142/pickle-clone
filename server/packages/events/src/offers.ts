@@ -8,7 +8,7 @@ import { patchCardTx } from './cards.js';
 import { postMessage } from './messages.js';
 import { BRIEFING_TITLE, createSchedule, leadOf } from './schedules.js';
 
-export const BRIEFING_DEFAULT_TIME = '08:00';
+export const BRIEFING_DEFAULT_TIME = '07:30';
 export const OFFER_ASK_TIME_TEXT = '몇 시에 받을까요? 「7시 30분」처럼 말해 주세요.';
 const ASKED_TEXT = '받을 시각을 말해 주세요';
 const DECLINED_TEXT = '괜찮아요. 받고 싶으면 채팅에서 말해 주세요.';

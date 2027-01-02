@@ -12,6 +12,8 @@ export const FREE_USAGE = [
   'explore',
   /** 연결의 첫 읽기·따라잡기. */
   'connect_read',
+  /** 먼저 말하기의 새것 판정(명세 22 §8). */
+  'proactive',
   /** 남이 시작한 용건의 말하기·판정·요약. */
   'peer_incoming',
   /** 전화 대행의 통화 중 모델(통수로 센다). */

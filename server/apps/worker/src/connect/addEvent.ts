@@ -65,7 +65,7 @@ const GUIDE = [
 const CALENDAR_MAX = 254;
 
 /** 두 곳의 그날 일정에 같은 제목·시각이 있는가. 읽지 못한 곳은 빼고 본다. */
-async function alreadyThere(deps: FeatureDeps, userId: string, chosen: string | null, event: ProposedEvent, timeZone: string, phone: PhoneEvent[] | null): Promise<boolean> {
+export async function alreadyThere(deps: FeatureDeps, userId: string, chosen: string | null, event: ProposedEvent, timeZone: string, phone: PhoneEvent[] | null): Promise<boolean> {
   const values = writeValues(event, timeZone);
   const at = (v: string) => (values.allDay ? instantOf(new Date(`${v}T00:00:00Z`), timeZone) : new Date(v));
   const wanted = { id: '', title: values.title, start: at(values.start), end: at(values.end), allDay: values.allDay, place: null };
@@ -96,13 +96,15 @@ interface Proposal {
   invites?: string[][];
   /** 카드 없이 해도 되는 말과 같은 일을 가르는 값. 없으면 늘 카드다. */
   direct?: { quote: string; seed: string };
+  /** 이 카드를 띄운 먼저 말하기의 제안. 제안을 거두면 카드도 닫는다. */
+  suggestionId?: string;
 }
 
 /**
  * 일정을 넣는다(카드 또는 바로). 구글에 넣지만 「휴대폰에」라고 했거나 구글이 없으면 휴대폰이다.
  * [phone] 이 false 면(자동화) 휴대폰에 시키지 않는다.
  */
-async function propose(deps: FeatureDeps, o: Proposal): Promise<{ result: Proposed; why?: string; text?: string }> {
+export async function propose(deps: FeatureDeps, o: Proposal): Promise<{ result: Proposed; why?: string; text?: string }> {
   const enabled = o.phone !== false && (await hasCalendarDevice(deps.db, o.userId));
   const wantsPhone = !!o.calendar && PHONE_TARGET.test(o.calendar);
   const connectionId = wantsPhone ? null : await calendarConnection(deps, o.userId, o.calendar);
@@ -156,6 +158,7 @@ async function propose(deps: FeatureDeps, o: Proposal): Promise<{ result: Propos
       event,
       timeZone: o.timeZone,
       sender: o.sender,
+      ...(o.suggestionId ? { suggestionId: o.suggestionId } : {}),
     };
     const plan: Plan = {
       kind: 'calendar_add',

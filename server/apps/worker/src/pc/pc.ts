@@ -484,8 +484,9 @@ const TAB_TOOLS: ReadonlySet<PcToolName> = new Set(['browser_tabs', 'browser_use
 /** 사용자가 이 일을 시키며 그 명령을 글자 그대로 적었는가(빈칸의 수는 보지 않는다). */
 async function userWrote(ctx: PcContext, command: string): Promise<boolean> {
   const squeeze = (text: string): string => text.replace(/\s+/g, ' ').trim();
-  const [task] = await ctx.db.select({ handoff: tasks.handoff, messageId: tasks.messageId, queuedAt: tasks.queuedAt }).from(tasks).where(eq(tasks.id, ctx.taskId));
-  const asked = (task!.handoff as Handoff | null)?.messages.findLast((m) => m.role === 'user')?.content;
+  const [task] = await ctx.db.select({ handoff: tasks.handoff, messageId: tasks.messageId, queuedAt: tasks.queuedAt, fromSuggestion: tasks.fromSuggestion }).from(tasks).where(eq(tasks.id, ctx.taskId));
+  // 제안에서 시작한 일의 넘겨받은 글에는 메일에서 온 대상 이름이 있다. 사용자가 적은 것으로 치지 않는다.
+  const asked = task!.fromSuggestion ? undefined : (task!.handoff as Handoff | null)?.messages.findLast((m) => m.role === 'user')?.content;
   const rows = await ctx.db
     .select({ body: messages.body })
     .from(messages)

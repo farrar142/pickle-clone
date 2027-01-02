@@ -130,7 +130,7 @@ export function gmailSource(baseUrl: string, call: AuthedFetch): MailSource {
   const list = async (q: MailQuery): Promise<string[]> => {
     if (q.thread) {
       const t = await get<{ messages?: GmailMessage[] }>(withQuery(`${api}/threads/${encodeURIComponent(q.thread)}`, [['format', 'minimal']]), call);
-      return (t.messages ?? []).map((m) => m.id).reverse().slice(0, q.limit);
+      return (t.messages ?? []).filter((m) => q.box !== 'sent' || m.labelIds?.includes('SENT')).map((m) => m.id).reverse().slice(0, q.limit);
     }
     const ids: string[] = [];
     let page: string | undefined;
@@ -275,7 +275,7 @@ export function gmailSink(baseUrl: string, call: AuthedFetch): MailSink {
   };
 
   /** 첨부가 20MB 까지라 JSON 본문이 아니라 올리기 주소(multipart/related)로 보낸다. */
-  const upload = async (path: string, metadata: object, raw: Buffer): Promise<void> => {
+  const upload = async (path: string, metadata: object, raw: Buffer): Promise<Response> => {
     const boundary = `up_${randomUUID()}`;
     const body = Buffer.concat([
       Buffer.from(`--${boundary}\r\ncontent-type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n--${boundary}\r\ncontent-type: message/rfc822\r\n\r\n`),
@@ -304,12 +304,18 @@ export function gmailSink(baseUrl: string, call: AuthedFetch): MailSink {
       if (res.status < 500 && res.status !== 408) throw new MailNotSent(`gmail ${res.status}`);
       throw new GoogleApiError(res.status);
     }
+    return res;
   };
   const thread = (mail: OutgoingMail) => (mail.threadKey ? { threadId: mail.threadKey } : {});
 
   return {
-    send: (mail) => upload('messages/send', thread(mail), rfc822(mail)),
-    saveDraft: (mail) => upload('drafts', { message: thread(mail) }, rfc822(mail)),
+    async send(mail) {
+      const res = await upload('messages/send', thread(mail), rfc822(mail));
+      // 이미 나갔다: 답을 읽지 못해도 실패가 아니다.
+      const sent = (await res.json().catch(() => null)) as { threadId?: string } | null;
+      return sent?.threadId ?? mail.threadKey ?? null;
+    },
+    saveDraft: async (mail) => void (await upload('drafts', { message: thread(mail) }, rfc822(mail))),
     async change(ids, action, label) {
       if (action === 'label_create' || action === 'label_delete') {
         const found = await labelId(label!);

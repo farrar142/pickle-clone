@@ -40,7 +40,20 @@ export function scheduleAnswer(name: string | undefined, result: string): string
   return typeof title === 'string' ? `「${title}」 예약을 ${done!.verb}.` : null;
 }
 
+/** 알려 달라는 말 없이 내일 할 일을 말한 것(명세 22 §6). 「내일 저녁은 파스타 해 먹을래」. */
+const PLAN = /^내일 (?:(아침|점심|저녁)(?:은|에|에는)? )?.{2,80}(?:할래|먹을래|갈래|해야지|할 거야)[.!]?$/;
+const PLAN_TIME: Record<string, string> = { 아침: '08:00', 점심: '12:00', 저녁: '18:30' };
+/** 「a@example.com 에게 견적 문의 메일 보내 줘」. */
+const ASK_MAIL = /^(\S+@\S+?) ?(?:에게|한테) (.{1,40}?) 메일 보내/;
+
 export const scheduleRules: FeatureRule = (r, said, system, tools) => {
+  const plan = tools.has('follow_up') ? PLAN.exec(said) : null;
+  if (plan) {
+    const date = tomorrow(r.messages);
+    if (date) return use('follow_up', { text: `${said.replace(/[.!]$/, '')}라고 하셨죠. 어떻게 됐어요?`, quote: said, weather: /산책|나들이|등산/.test(said), rule: { every: 'once', date, time: PLAN_TIME[plan[1] ?? ''] ?? '09:00' } });
+  }
+  const mail = tools.has('propose_mail') ? ASK_MAIL.exec(said) : null;
+  if (mail) return use('propose_mail', { kind: 'new', to: [mail[1]], subject: mail[2], body: `${mail[2]} 드립니다. 답장 부탁드려요.`, expectReplyBy: '', quote: said });
   if (!tools.has('create_schedule')) return null;
   const daily = /^매일 (?:(아침|오전|낮|오후|저녁|밤) ?)?(\d{1,2})시에? (.{4,})$/.exec(said);
   if (daily && Number(daily[2]) < 24) return use('create_schedule', { quotes: [daily[3]], rule: { every: 'daily', time: `${two(hourOf(daily[1], Number(daily[2])))}:00` } });

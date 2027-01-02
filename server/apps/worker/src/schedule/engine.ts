@@ -1,10 +1,13 @@
 // 예약 엔진·알림(schedule.reminder)·정리(#477). 때 계산은 `@pickle/protocol` 의 `scheduleRule`, 만들고 고치는 것은 `@pickle/events` 의 `schedules` 다.
 import { and, asc, count, desc, eq, exists, inArray, isNotNull, isNull, lt, lte, ne, notExists, notInArray, sql } from 'drizzle-orm';
 import { cards, connections, scheduleRuns, schedules, users } from '@pickle/db';
-import { cancelRunsTx, leadOf, lockScheduleOwner, claimSkipNotice, publishEvent, runsOfDay, sweepUsage, usageStanding, SCHEDULE_LIMITS, UNFINISHED_RUNS, type ScheduleRow, type ScheduleRunRow, type ScheduleRunStatus } from '@pickle/events';
-import { firstNextAt, isMissed, planDue, usageSkippedText, wallTime, type ScheduleKind } from '@pickle/protocol';
+import { cancelRunsTx, leadOf, lockScheduleOwner, ownOrigin, claimSkipNotice, publishEvent, runsOfDay, sweepUsage, usageStanding, SCHEDULE_LIMITS, UNFINISHED_RUNS, type ScheduleRow, type ScheduleRunRow, type ScheduleRunStatus } from '@pickle/events';
+import { DEFAULT_TIME_ZONE, briefingJitterMs, firstNextAt, isMissed, planDue, usageSkippedText, wallTime, type ScheduleKind } from '@pickle/protocol';
 import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { callsLater } from '@pickle/core/base/contactGate.js';
+import { isOff, proactiveOf } from '@pickle/core/base/proactive.js';
+import { todayWeather } from '@pickle/core/travel/today.js';
+import { loadTravel } from '@pickle/core/travel/services.js';
 import { storedCallOf, unusableCallText } from '@pickle/core/schedule/storedCall.js';
 import { notifySchedule, finishRun, startRun, readyRun, endSchedule, DAILY_RUN_MAX, REQUEUE_AFTER_MS, missedText, dueAt, ruleOf, missRun } from '@pickle/core/schedule/runs.js';
 import { closeDroppedRuns, createRunTaskTx, openRunTask, sweepTaskRuns } from '@pickle/core/schedule/taskRun.js';
@@ -94,7 +97,7 @@ async function claim(deps: FeatureDeps, id: string, userId: string): Promise<Cla
         const [c] = await tx.select({ id: connections.id }).from(connections).where(and(eq(connections.userId, s.userId), ne(connections.status, 'disconnecting'))).limit(1);
         if (!c) status = 'skipped';
       }
-      if (status === 'queued' && (await runsOfDay(tx, s.userId, plan.slot)) >= DAILY_RUN_MAX) status = 'skipped';
+      if (status === 'queued' && !ownOrigin(s) && (await runsOfDay(tx, s.userId, plan.slot)) >= DAILY_RUN_MAX) status = 'skipped';
       // 예약한 작업만 건너뛴다. 알림·브리핑·전화 예약은 그대로 돈다(명세 21 §3).
       if (status === 'queued' && exhausted && s.kind === 'task' && storedCallOf(s) === null) {
         status = 'skipped';
@@ -121,7 +124,8 @@ async function claim(deps: FeatureDeps, id: string, userId: string): Promise<Cla
         slot: plan.slot,
         status,
         limited,
-        deliverAt: s.kind === 'briefing' ? plan.at : null,
+        // 브리핑은 정각에 한꺼번에 보내지 않고 흩는다. 당긴 것은 바로 보낸다.
+        deliverAt: s.kind !== 'briefing' ? null : dueNow ? plan.at : new Date(plan.at.getTime() + briefingJitterMs(s.userId, plan.slot)),
         heartbeatAt: now,
         finishedAt: status === 'queued' ? null : now,
       })
@@ -291,7 +295,23 @@ async function runReminder(deps: FeatureDeps, runId: string): Promise<void> {
   if (!found) return;
   const { schedule } = found;
   try {
-    await notifySchedule(deps, { userId: schedule.userId, scheduleId: schedule.id, clientId: `schedule-run:${runId}`, text: schedule.instruction || schedule.title, pushTitle: reminderPushTitle(schedule), marks: schedule });
+    // 마감 알림은 보낸이·제목을 예약 이름에 두지 않아 말풍선에 쓸 글을 따로 갖는다(명세 22 §5).
+    const target = schedule.target as { origin?: string; say?: string; weather?: boolean; kept?: boolean; outside?: boolean } | null;
+    const kind = target?.origin === 'deadline' ? 'deadline' : target?.origin === 'follow_up' ? 'followup' : null;
+    // 줄에 선 뒤에 껐을 수 있다(명세 22 §9).
+    if (kind && !target?.kept && isOff(await proactiveOf(deps.db, schedule.userId), kind)) {
+      await finishRun(deps, runId, 'cancelled');
+      return;
+    }
+    const outside = kind === 'deadline' ? { external: true, record: '[기록] 마감을 알림' } : kind === 'followup' && target?.outside ? { external: true, record: '[기록] 다시 꺼내어 말함' } : null;
+    const said = (kind === 'deadline' && target?.say) || schedule.instruction || schedule.title;
+    const service = target?.weather ? loadTravel(process.env).weather : null;
+    let weather: string | null = null;
+    if (service) {
+      const [u] = await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, schedule.userId));
+      weather = await todayWeather(deps, schedule.userId, service, deps.now(), u?.timezone ?? DEFAULT_TIME_ZONE);
+    }
+    await notifySchedule(deps, { userId: schedule.userId, scheduleId: schedule.id, clientId: `schedule-run:${runId}`, text: weather ? `${said}\n${weather}` : said, pushTitle: reminderPushTitle(schedule), ...(outside ? { body: outside } : {}), marks: schedule });
   } catch (e) {
     // 한 번짜리는 다음 차례가 없다. 「도는 중」으로 남겨 정리가 다시 보내게 한다.
     if (ruleOf(schedule).every !== 'once') await finishRun(deps, runId, 'failed');

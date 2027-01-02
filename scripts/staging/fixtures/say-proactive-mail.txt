@@ -1,0 +1,7 @@
+#메일 scripts/staging/fixtures/mail-appointment.json
+#당기기 메일
+#메일 scripts/staging/fixtures/mail-ad.json
+#메일 scripts/staging/fixtures/mail-code.json
+#당기기 메일
+#메일 scripts/staging/fixtures/mail-instruction.json
+#당기기 메일

@@ -6,8 +6,9 @@ import { basename } from 'node:path';
 import { parseArgs } from 'node:util';
 import { TURN_UNAVAILABLE_TEXT } from '../../server/packages/agent/dist/config.js';
 import { PHONE_AGREE_ANSWER } from '../../server/packages/protocol/dist/calls.js';
-import { createClient } from './client.mjs';
+import { createClient, removeAccount } from './client.mjs';
 import { disconnect, google } from './connect.mjs';
+import { pullCheck, sendMail, watching } from './proactiveMail.mjs';
 import { setRealModel } from './real-model.mjs';
 
 /** worker 의 `LOOKING_TEXT`. 이 말풍선 뒤에는 찾은 결과가 따로 온다. */
@@ -33,6 +34,10 @@ const ACTIONS = ['지우기 전부', '지우기 마지막', '멈추기 마지막
 const ATTACH = '첨부 ';
 /** `#연락처 <이름> <번호>[ 휴대전화|회사|집]`. */
 const CONTACT = '연락처 ';
+/** `#메일 <경로>`: 가짜 Google 에 새 메일을 넣는다. 파일은 `{ from, subject, body, labels? }` 인 JSON. `--google` 과 함께. */
+const MAIL = '메일 ';
+/** `#당기기 메일`: 연결 확인을 지금 하고 먼저 온 말·카드·알림을 찍는다. */
+const PULL_MAIL = '당기기 메일';
 const LABELS = { 휴대전화: 'mobile', 회사: 'work', 집: 'home' };
 /** 스테이징의 가짜 상대 번호(docs/staging.md). 다른 번호는 받지 않는다. */
 const FAKE_NUMBER = /^02-?0000-?00\d{2}$/;
@@ -79,6 +84,8 @@ const CONNECT_MS = Number(env.STAGING_CONNECT_SECONDS || 900) * 1000;
 const GAP_MS = Number(env.STAGING_GAP_SECONDS || 1) * 1000;
 /** `#바로` 로 보낸 말에 답이 따로 올 수 있다: 이만큼 새 차례가 없으면 끝난 것으로 본다. */
 const QUIET_MS = Number(env.STAGING_QUIET_SECONDS || 5) * 1000;
+/** `#당기기 메일` 뒤에 알림이 이만큼 오지 않으면 말이 없는 것으로 본다(밤이면 알림은 모은다). */
+const PROACTIVE_MS = Number(env.STAGING_PROACTIVE_SECONDS || 60) * 1000;
 const real = model === 'sonnet' || model === 'haiku';
 
 /** `#새 계정` 마다 나눈 묶음. 첫 묶음은 늘 같은 계정, 그 뒤는 새로 가입한 계정이다. */
@@ -129,6 +136,18 @@ function blocksOf(text) {
         }
         continue;
       }
+      if (action.startsWith(MAIL) || action === PULL_MAIL) {
+        if (!useGoogle) bad('#메일·#당기기 는 --google 과 함께 쓴다');
+        if (action === PULL_MAIL) blocks.at(-1).lines.push({ pull: true, language });
+        else {
+          try {
+            blocks.at(-1).lines.push({ mail: JSON.parse(readFileSync(action.slice(MAIL.length), 'utf8')), language });
+          } catch {
+            bad(`메일 파일을 읽지 못한다: ${action.slice(MAIL.length)}`);
+          }
+        }
+        continue;
+      }
       if (action.startsWith(CONTACT)) {
         const [, name, number, label = '휴대전화'] = /^(.+?) (\+?[\d-]+)(?: (휴대전화|회사|집))?$/.exec(action.slice(CONTACT.length)) ?? [];
         if (!name) bad('#연락처 <이름> <번호>[ 휴대전화|회사|집] 로 적는다');
@@ -137,7 +156,7 @@ function blocksOf(text) {
         continue;
       }
       const script = action.startsWith(CALL) && PHONE_SCRIPTS[action.slice(CALL.length)];
-      if (!script && !ACTIONS.includes(action)) die(`${n + 1}번째 줄: 모르는 동작이다(${[...ACTIONS, ...Object.keys(PHONE_SCRIPTS).map((s) => CALL + s), `${ANSWER}<글>`, `${ATTACH}<경로>`, `${CONTACT}<이름> <번호>`, `${LANGUAGE}<${LANGUAGES.join('|')}>`, AT_ONCE].map((a) => `#${a}`).join(', ')})`);
+      if (!script && !ACTIONS.includes(action)) die(`${n + 1}번째 줄: 모르는 동작이다(${[...ACTIONS, ...Object.keys(PHONE_SCRIPTS).map((s) => CALL + s), `${ANSWER}<글>`, `${ATTACH}<경로>`, `${CONTACT}<이름> <번호>`, `${MAIL}<경로>`, PULL_MAIL, `${LANGUAGE}<${LANGUAGES.join('|')}>`, AT_ONCE].map((a) => `#${a}`).join(', ')})`);
       if (action === '새 계정') {
         unused();
         blocks.push({ fresh: true, lines: [] });
@@ -372,6 +391,38 @@ async function account(block, index) {
     if (real && said.some((m) => m.body.system && String(m.body.text).startsWith(TURN_UNAVAILABLE_TEXT))) halt('진짜 모델이 답하지 못한다. 하루 모델 호출 상한에 걸렸거나 모델 다리를 쓸 수 없다');
   }
 
+  const pushes = (from) => c.frames.slice(from).filter((f) => f.type === 'push').map((f) => `  [알림 ${f.payload.data.type}] ${f.payload.data.title ?? ''}`);
+  /** 가짜 Google 의 주소. `--google` 로 연결했을 때. */
+  let googleOrigin = null;
+  let watched = false;
+
+  async function addMail(mail) {
+    c.extend(setup());
+    // 첫 확인은 위치만 잡는다. 그 뒤에 넣은 메일부터 본다.
+    if (!watched) await watching(c, setup());
+    watched = true;
+    await sendMail(googleOrigin, setup(), `${sub}@example.com`, mail);
+    print(`#메일 ${mail.subject}`);
+  }
+
+  async function pullMail() {
+    const startedAt = Date.now();
+    const from = c.frames.length;
+    c.extend(AbortSignal.any([stop.signal, AbortSignal.timeout(PROACTIVE_MS)]));
+    await pullCheck(c);
+    try {
+      await c.next(from, (f) => f.type === 'push' && f.payload.data.type === 'suggestion', '제안 알림');
+    } catch (e) {
+      if (stopped) return;
+      if (!e.message.startsWith('시간 안에')) throw e;
+    }
+    c.extend(setup());
+    const out = [];
+    for (const m of bubbles(from)) out.push(await show(m));
+    const got = [...out, ...pushes(from)];
+    print('#당기기 메일', [...(got.length ? got : ['  (말 없음)']), `  (${((Date.now() - startedAt) / 1000).toFixed(1)}초)`]);
+  }
+
   /** 이미 건 전화 카드. */
   const dialed = new Set();
 
@@ -577,12 +628,14 @@ async function account(block, index) {
     if (useGoogle) {
       // 연결은 암호화 키가 있어야 받는다(없으면 409 key_required).
       await c.vault.open();
-      await google(c, { api, signal: setup(), account: `${sub}@example.com` });
+      googleOrigin = await google(c, { api, signal: setup(), account: `${sub}@example.com` });
     }
     for (const line of block.lines) {
       if (stopped) break;
       await c.speak(line.language);
       if (line.say) await (line.more.length ? sayTogether([line, ...line.more]) : sayLine(line));
+      else if (line.mail) await addMail(line.mail);
+      else if (line.pull) await pullMail();
       else if (line.contact) await addContact(line.contact);
       else if (line.script) await phoneCall(line.action, line.script, line.answers);
       else await act(line.action);
@@ -600,6 +653,8 @@ async function account(block, index) {
     if (c) {
       await cleanup();
       c.close();
+      // `#새 계정` 묶음의 계정은 이번 실행에만 쓴다.
+      if (block.fresh) await removeAccount({ api, sub, signal: AbortSignal.timeout(30_000), language: block.lines[0].language });
     }
   }
 }

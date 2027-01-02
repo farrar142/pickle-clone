@@ -1,7 +1,7 @@
 // 예약 `/v1/schedules` 와 `X-Time-Zone`, 시험용 `/__dev/schedules/{id}/due`(명세 06 §11·§15, #477).
-import { and, asc, desc, eq, exists, gt, inArray, isNull, ne, or } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, gt, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { scheduleRuns, schedules, users } from '@pickle/db';
+import { automationUsage, connections, heldNotices, pendingActions, scheduleRuns, schedules, suggestionSeen, users } from '@pickle/db';
 import { briefingSentToday, pullSchedule, removeSchedule, ScheduleError, setTimeZone, toWireRun, toWireSchedule, UNFINISHED_RUNS, updateSchedule } from '@pickle/events';
 import { isTimeZone, type ScheduleRunsResponse, type SchedulesResponse } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
@@ -118,6 +118,32 @@ export function registerScheduleRoutes(app: FastifyInstance, ctx: AppContext): v
   if (process.env.DEV_CLOCK_ALLOW === '1') {
     route('POST', '/__dev/schedules/:id/due', async (req, reply, userId) => {
       await pullSchedule(db, userId, scheduleId(req), now());
+      return reply.status(204).send();
+    });
+    // 먼저 말하기(명세 22): 내 연결을 worker 의 다음 정리에서 바로 확인한다.
+    // `ready` 는 메일을 읽는 연결 모두가 첫 확인을 마쳤는가. 그 뒤에 온 메일부터 본다. `held` 는 조용한 시간에 모은 알림의 수다.
+    route('POST', '/__dev/proactive/check', async (_req, _reply, userId) => {
+      // 때가 남은 것만 지금으로 당긴다. 밀려 있는 것은 순서를 지킨다.
+      const pulled = (at: typeof connections.nextWatchAt) => sql`CASE WHEN ${at} > ${now().toISOString()}::timestamptz THEN ${now().toISOString()}::timestamptz ELSE ${at} END`;
+      const mine = await db.update(connections).set({ nextWatchAt: pulled(connections.nextWatchAt), nextCalendarWatchAt: pulled(connections.nextCalendarWatchAt) }).where(eq(connections.userId, userId)).returning({ mailOn: connections.mailOn, cursors: connections.cursors });
+      const seen = (cursors: unknown) => !!(cursors as { watch?: { mail?: { position?: unknown } } } | null)?.watch?.mail?.position;
+      const held = (await db.select({ refId: heldNotices.refId }).from(heldNotices).where(eq(heldNotices.userId, userId))).length;
+      return { ready: mine.filter((c) => c.mailOn).every((c) => seen(c.cursors)), held };
+    });
+    // 내 제안이 닫히는 때를 지금으로.
+    route('POST', '/__dev/suggestions/:id/due', async (req, reply, userId) => {
+      await db.update(pendingActions).set({ expiresAt: now() }).where(and(eq(pendingActions.id, scheduleId(req)), eq(pendingActions.userId, userId), eq(pendingActions.kind, 'suggestion'), eq(pendingActions.state, 'open')));
+      return reply.status(204).send();
+    });
+    // 하루 셈, 말한 대상, 모아 둔 알림, 지운 대상의 90일 금지를 비운다.
+    route('POST', '/__dev/proactive/forget', async (_req, reply, userId) => {
+      await db.delete(pendingActions).where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'suggestion')));
+      await db.delete(automationUsage).where(and(eq(automationUsage.userId, userId), inArray(automationUsage.kind, ['suggest_mail', 'suggest_judge'])));
+      await db.delete(suggestionSeen).where(eq(suggestionSeen.userId, userId));
+      await db.delete(heldNotices).where(eq(heldNotices.userId, userId));
+      // 피클이 만든 예약은 어제 만든 것으로 둔다: 끝난 것도 하루에 만드는 수에서 빠진다.
+      await db.update(schedules).set({ createdAt: sql`${schedules.createdAt} - interval '1 day'` }).where(and(eq(schedules.userId, userId), eq(schedules.madeBy, 'pickle')));
+      await db.update(schedules).set({ target: sql`${schedules.target} - 'key'` }).where(and(eq(schedules.userId, userId), eq(schedules.madeBy, 'pickle'), isNotNull(schedules.deletedAt)));
       return reply.status(204).send();
     });
     // 아침 브리핑이 생기기 전의 사용자로 되돌린다. 확인 스크립트가 worker 의 이관을 다시 받아 본다.

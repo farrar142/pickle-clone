@@ -326,6 +326,18 @@ export interface MailSendCardState {
   statusText: string | null;
 }
 
+/** `suggestion-card@1` 의 상태. */
+export interface SuggestionCardState {
+  actionId: string;
+  version: number;
+  approveLabel: string;
+  canDismiss: boolean;
+  status: PendingActionState;
+  statusText: string | null;
+}
+
+export const SUGGESTION_CARD_REF = 'suggestion-card@1';
+
 /** `offer-card@1` 의 상태. 끝난 카드에는 `requestId`(= `actionId`)가 더해진다. */
 export interface OfferCardState {
   actionId: string;

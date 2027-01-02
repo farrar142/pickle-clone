@@ -534,3 +534,53 @@ export const CALENDAR_ADD_CARD_REF = 'calendar-add-card@3';
 export const MAIL_SEND_CARD_REF = 'mail-send-card@1';
 export const MAIL_CHANGE_CARD_REF = 'mail-change-card@1';
 export const BRIEFING_CARD_REF = 'briefing-card@2';
+
+/** 먼저 말하기의 제안 단추(명세 22 §4). 말은 위의 말풍선에 있다. */
+export const SUGGESTION_CARD_BUNDLE: Bundle = {
+  "schema": 1,
+  "name": "suggestion-card",
+  "version": 1,
+  "root": {
+    "type": "Card",
+    "children": [
+      {
+        "type": "Text",
+        "text": "{{ state.statusText }}",
+        "style": "caption",
+        "visible": "state.statusText != null"
+      },
+      {
+        "type": "PendingActions",
+        "visible": "state.status == 'open'",
+        "children": [
+          {
+            "type": "Button",
+            "text": "{{ state.approveLabel }}",
+            "onTap": {
+              "action": "approveAction",
+              "actionId": "{{ state.actionId }}",
+              "version": "{{ state.version }}"
+            },
+            "style": "primary"
+          },
+          {
+            "type": "Button",
+            "text": "괜찮아요",
+            "onTap": {
+              "action": "dismissAction",
+              "actionId": "{{ state.actionId }}",
+              "version": "{{ state.version }}"
+            },
+            "style": "secondary",
+            "visible": "state.canDismiss == true"
+          }
+        ],
+        "fallback": {
+          "type": "Text",
+          "text": "앱을 업데이트하면 누를 수 있어요",
+          "style": "caption"
+        }
+      }
+    ]
+  }
+} as Bundle;

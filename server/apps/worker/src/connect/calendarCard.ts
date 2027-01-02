@@ -53,6 +53,8 @@ export interface CalendarAddPayload {
   timeZone: string;
   /** 메일에서 온 것이면 보낸이. */
   sender: string | null;
+  /** 이 카드를 띄운 먼저 말하기의 제안. */
+  suggestionId?: string;
   /** api 가 승인하며 적는다. */
   approvedAt?: string;
 }

@@ -10,7 +10,7 @@ import kotlinx.datetime.LocalDate
 
 /** 브리핑에 담을 것. */
 @Serializable
-data class BriefingInclude(val mail: Boolean = true, val calendar: Boolean = true, val decisions: Boolean = true)
+data class BriefingInclude(val mail: Boolean = true, val calendar: Boolean = true, val decisions: Boolean = true, val weather: Boolean = true)
 
 /** [every] 는 `once`·`daily`·`weekly`·`monthly`. [weekday] 는 일요일이 0. */
 @Serializable

@@ -16,7 +16,7 @@ const USERS = {
   7: ['takeover'],
   8: ['peer-a', 'peer-b', 'peer-c', 'peer-d', 'peer-e'],
   9: ['connect'],
-  10: ['pro-a', 'pro-b', 'pro-c'],
+  10: ['pro-a', 'pro-b', 'pro-c', 'pro-d'],
   11: ['call'],
   12: ['call'],
   13: ['pc'],

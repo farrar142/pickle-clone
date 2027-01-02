@@ -641,6 +641,7 @@
     <string name="schedules_include_mail">Posta</string>
     <string name="schedules_include_calendar">Etkinlikler</string>
     <string name="schedules_include_decisions">Karar verilecekler</string>
+    <string name="schedules_include_weather">Hava durumu</string>
     <string name="schedules_run_queued">Sırada</string>
     <string name="schedules_run_running">Çalışıyor</string>
     <string name="schedules_run_delivering">Göndermeyi bekliyor</string>

@@ -68,6 +68,9 @@ export const users = pgTable('users', {
   /** 「피클 개선에 함께하기」(명세 21 §16.23). 기본 꺼짐. */
   improveOptIn: boolean('improve_opt_in').notNull().default(false),
   /** 조용한 시간(명세 21 §16.21). 사용자 시간대의 시(0~23). 끄면 밤에도 바로 알린다. */
+  /** 먼저 말하기의 갈래별 끄기와 다시 켠 때, 특정 대상 끄기(명세 22 §9). */
+  proactiveOff: jsonb('proactive_off').$type<Record<string, { off?: true; since?: string }>>().notNull().default({}),
+  proactiveMutes: jsonb('proactive_mutes').$type<Array<{ type: 'sender' | 'word' | 'ad'; value: string }>>().notNull().default([]),
   quietOn: boolean('quiet_on').notNull().default(true),
   quietFrom: integer('quiet_from').notNull().default(23),
   quietTo: integer('quiet_to').notNull().default(8),
@@ -275,6 +278,8 @@ export const tasks = pgTable(
     scheduleRunId: uuid('schedule_run_id').references((): AnyPgColumn => scheduleRuns.id, { onDelete: 'set null' }),
     /** 통화 중에 맡긴 작업이면 그 통화(명세 07 §7). */
     fromCallId: uuid('from_call_id').references((): AnyPgColumn => calls.id, { onDelete: 'set null' }),
+    /** 먼저 말하기의 제안에서 시작했거나 그것을 이은 작업(명세 22 §4). 허락은 통화에서 시작한 작업과 같다. */
+    fromSuggestion: boolean('from_suggestion').notNull().default(false),
     /** 화면에서 취소를 요청한 때와 취소로 닫은 때(명세 16 §5). */
     cancelRequestedAt: ts('cancel_requested_at'),
     cancelledAt: ts('cancelled_at'),
@@ -912,6 +917,10 @@ export const connections = pgTable(
     nextSyncAt: ts('next_sync_at'),
     /** 자동화의 메일·일정 확인 임대(명세 11 §5). 커서는 연결의 것이라 연결마다 하나다. */
     watchLeaseUntil: ts('watch_lease_until'),
+    /** 먼저 말하기의 다음 확인 때와 보기 시작한 때(명세 22 §4). */
+    nextWatchAt: ts('next_watch_at'),
+    nextCalendarWatchAt: ts('next_calendar_watch_at'),
+    proactiveSince: ts('proactive_since'),
     /** 이 앱에서 안 것을 상대에게 말하는가(명세 18 §8). */
     peerShare: text('peer_share').$type<'never' | 'by_level'>().notNull().default('never'),
     /** 이 연결의 동작별 「허용/먼저 묻기」(명세 21 §7). 없는 열쇠는 기본값이다. */
@@ -924,6 +933,17 @@ export const connections = pgTable(
     check('connections_status_check', sql`${t.status} IN ('connected', 'reconnect', 'disconnecting')`),
     check('connections_peer_share_check', sql`${t.peerShare} IN ('never', 'by_level')`),
   ],
+);
+
+/** 먼저 말한 대상(명세 22 §10). 같은 대상을 다시 말하지 않는다. */
+export const suggestionSeen = pgTable(
+  'suggestion_seen',
+  {
+    userId: userRef('user_id'),
+    targetHash: text('target_hash').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique('suggestion_seen_key').on(t.userId, t.targetHash)],
 );
 
 export const syncJobs = pgTable(
@@ -1088,7 +1108,7 @@ export const pendingActions = pgTable(
   {
     id: id(),
     userId: userRef('user_id'),
-    kind: text('kind').$type<'connect' | 'calendar_add' | 'calendar_change' | 'calendar_delete' | 'mail_change' | 'mail_send' | 'phone_call' | 'automation_offer' | 'mcp_add' | 'profile_intro'>().notNull(),
+    kind: text('kind').$type<'connect' | 'calendar_add' | 'calendar_change' | 'calendar_delete' | 'mail_change' | 'mail_send' | 'phone_call' | 'automation_offer' | 'mcp_add' | 'profile_intro' | 'suggestion'>().notNull(),
     payload: jsonb('payload').notNull(),
     state: text('state').$type<'open' | 'approved' | 'done' | 'failed' | 'dismissed' | 'expired'>().notNull().default('open'),
     version: integer('version').notNull().default(0),
@@ -1098,7 +1118,7 @@ export const pendingActions = pgTable(
   },
   (t) => [
     index('pending_actions_user_idx').on(t.userId, t.state),
-    check('pending_actions_kind_check', sql`${t.kind} IN ('connect', 'calendar_add', 'calendar_change', 'calendar_delete', 'mail_change', 'mail_send', 'phone_call', 'automation_offer', 'mcp_add', 'profile_intro')`),
+    check('pending_actions_kind_check', sql`${t.kind} IN ('connect', 'calendar_add', 'calendar_change', 'calendar_delete', 'mail_change', 'mail_send', 'phone_call', 'automation_offer', 'mcp_add', 'profile_intro', 'suggestion')`),
     check('pending_actions_state_check', sql`${t.state} IN ('open', 'approved', 'done', 'failed', 'dismissed', 'expired')`),
   ],
 );
@@ -1117,7 +1137,7 @@ export const schedules = pgTable(
     nextAt: ts('next_at'),
     state: text('state').$type<'on' | 'paused' | 'ended'>().notNull().default('on'),
     /** 사용자가 멈춘 것이 아닐 때의 까닭(명세 09 §5). `state='paused'` 일 때만 뜻이 있다. */
-    pausedReason: text('paused_reason').$type<'reset'>(),
+    pausedReason: text('paused_reason').$type<'reset' | 'proactive'>(),
     version: integer('version').notNull().default(0),
     target: jsonb('target'),
     expiresAt: ts('expires_at'),
@@ -1238,11 +1258,11 @@ export const heldNotices = pgTable(
   {
     id: id(),
     userId: userRef('user_id'),
-    kind: text('kind').$type<'event' | 'run' | 'request'>().notNull(),
+    kind: text('kind').$type<'event' | 'run' | 'request' | 'suggestion' | 'proactive'>().notNull(),
     refId: uuid('ref_id').notNull(),
     createdAt: createdAt(),
   },
-  (t) => [unique('held_notices_ref_key').on(t.kind, t.refId), index('held_notices_user_idx').on(t.userId), check('held_notices_kind_check', sql`${t.kind} IN ('event', 'run', 'request')`)],
+  (t) => [unique('held_notices_ref_key').on(t.kind, t.refId), index('held_notices_user_idx').on(t.userId), check('held_notices_kind_check', sql`${t.kind} IN ('event', 'run', 'request', 'suggestion', 'proactive')`)],
 );
 
 /** 하루 한도 셈(명세 11 §6). `automationId` 가 비면 사람 전체의 셈이다. */
@@ -1253,10 +1273,10 @@ export const automationUsage = pgTable(
     automationId: uuid('automation_id').references(() => automations.id, { onDelete: 'cascade' }),
     /** 사용자 시간대의 날짜. */
     day: date('day').notNull(),
-    kind: text('kind').$type<'judge' | 'mail' | 'extract' | 'card' | 'notice' | 'computer'>().notNull(),
+    kind: text('kind').$type<'judge' | 'mail' | 'extract' | 'card' | 'notice' | 'computer' | 'suggest_mail' | 'suggest_judge'>().notNull(),
     count: integer('count').notNull().default(0),
   },
-  (t) => [unique('automation_usage_key').on(t.userId, t.automationId, t.day, t.kind).nullsNotDistinct(), check('automation_usage_kind_check', sql`${t.kind} IN ('judge', 'mail', 'extract', 'card', 'notice', 'computer')`)],
+  (t) => [unique('automation_usage_key').on(t.userId, t.automationId, t.day, t.kind).nullsNotDistinct(), check('automation_usage_kind_check', sql`${t.kind} IN ('judge', 'mail', 'extract', 'card', 'notice', 'computer', 'suggest_mail', 'suggest_judge')`)],
 );
 
 /** 자동으로 다시 로그인하지 않을 저장 항목(명세 11 §10). */

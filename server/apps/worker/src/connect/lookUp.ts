@@ -58,8 +58,11 @@ function localTime(at: Date, timeZone: string, dayOnly = false): string {
   return dayOnly ? day : `${day} ${two(w.getUTCHours())}:${two(w.getUTCMinutes())}`;
 }
 
+/** 모델에 함께 넣는 메일 [count]통의 본문 하나의 길이. */
+export const mailShare = (count: number): number => Math.min(BODY_LIMIT, Math.floor(BODIES_LIMIT / Math.max(1, count)));
+
 export const mailLines = (mails: MailMessage[], timeZone: string): string[] => {
-  const each = Math.min(BODY_LIMIT, Math.floor(BODIES_LIMIT / Math.max(1, mails.length)));
+  const each = mailShare(mails.length);
   return mails.map((m, n) => {
     const body = maskOutside(m.body || m.snippet).slice(0, each);
     return `${n + 1}. ${m.fromMe ? '내가 보낸 메일' : '받은 메일'} · ${localTime(m.date, timeZone)}\n${material(`보낸이: ${outsideLine(m.from, 120)}\n제목: ${outsideLine(m.subject, 200)}\n${body}`)}`;

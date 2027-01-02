@@ -246,6 +246,7 @@ if [ -n "$auto" ]; then
     reader_provider=stub
     stub MEDIA_READER_PROVIDER stub
   fi
+  [ -n "$(get .env WEATHER_PROVIDER)" ] || stub WEATHER_PROVIDER stub
 fi
 # 도메인이 없으면 앱이 직접 조작의 중계(coturn)에 localhost 로 닿을 길을 연다. Docker Desktop 은 호스트 망의 포트를 컴퓨터에 내주지 않는다.
 [ -n "$domain" ] || [ -z "$auto" ] || profiles="$profiles,turn-local"

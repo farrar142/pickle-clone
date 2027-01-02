@@ -5,7 +5,9 @@ import { nextOutsideSql, automationEvents, automations, cards, scheduleRuns, sch
 import {
   briefingLeadMs,
   firstNextAt,
+  BRIEFING_JITTER_MS,
   instantOf,
+  nominalAt,
   nextCycleAt,
   parseScheduleRule,
   wallTime,
@@ -19,7 +21,7 @@ import {
 } from '@pickle/protocol';
 import { assertOnRoom, triggerOf } from './automations.js';
 import { publishEnvelope, publishEvent } from './bus.js';
-import { lockScheduleOwner, ScheduleError, SCHEDULE_LIMITS, UNFINISHED_RUNS, INSTRUCTION_MAX, type ScheduleRunStatus } from './scheduleLimits.js';
+import { lockScheduleOwner, ScheduleError, SCHEDULE_LIMITS, UNFINISHED_RUNS, INSTRUCTION_MAX, notOwnOrigin, ownOrigin, type ScheduleRunStatus } from './scheduleLimits.js';
 import { postMessageTx } from './messages.js';
 
 export type ScheduleRow = typeof schedules.$inferSelect;
@@ -53,7 +55,7 @@ export function toWireRun(r: ScheduleRunRow, timeZone: string): WireScheduleRun 
   return {
     id: r.id,
     status: r.status,
-    scheduledAt: (r.deliverAt ?? instantOf(r.slot, timeZone)).toISOString(),
+    scheduledAt: nominalAt(r, timeZone).toISOString(),
     startedAt: r.startedAt?.toISOString() ?? null,
     finishedAt: r.finishedAt?.toISOString() ?? null,
   };
@@ -66,7 +68,7 @@ async function assertRoom(tx: DbExecutor, userId: string, madeBy: ScheduleRow['m
   const [own] = await tx
     .select({ n: count() })
     .from(schedules)
-    .where(and(eq(schedules.userId, userId), eq(schedules.state, 'on'), isNull(schedules.deletedAt), ne(schedules.kind, 'briefing'), eq(schedules.madeBy, 'pickle'), ...(except ? [ne(schedules.id, except)] : [])));
+    .where(and(eq(schedules.userId, userId), eq(schedules.state, 'on'), isNull(schedules.deletedAt), ne(schedules.kind, 'briefing'), eq(schedules.madeBy, 'pickle'), notOwnOrigin, ...(except ? [ne(schedules.id, except)] : [])));
   if (own!.n >= SCHEDULE_LIMITS.pickleOn) throw new ScheduleError('limit');
 }
 
@@ -101,7 +103,7 @@ async function nextAtFor(tx: DbExecutor, o: { kind: ScheduleKind; userId: string
       ),
     );
   const day = (at: Date) => wallTime(at, o.timeZone).toISOString().slice(0, 10);
-  const days = new Set(sent.map((r) => day(r.deliverAt ?? instantOf(r.slot, o.timeZone))));
+  const days = new Set(sent.map((r) => day(nominalAt(r, o.timeZone))));
   // 회차(그곳의 날짜·시각)가 같으면 시간대를 옮겼어도 다시 돌지 않는다.
   const slots = new Set(sent.map((r) => r.slot.getTime()));
   while (nextAt) {
@@ -120,7 +122,7 @@ export async function briefingSentToday(db: DbExecutor, o: { userId: string; tim
     .innerJoin(schedules, eq(schedules.id, scheduleRuns.scheduleId))
     .where(and(eq(schedules.userId, o.userId), eq(schedules.kind, 'briefing'), gt(scheduleRuns.slot, new Date(o.now.getTime() - 3 * DAY)), or(eq(scheduleRuns.status, 'succeeded'), carded(db))));
   const day = (at: Date) => wallTime(at, o.timeZone).toISOString().slice(0, 10);
-  return sent.some((r) => day(r.deliverAt ?? instantOf(r.slot, o.timeZone)) === day(o.now));
+  return sent.some((r) => day(nominalAt(r, o.timeZone)) === day(o.now));
 }
 
 /** 브리핑의 때가 바뀌면 아직 보내지 않은 회차를 버린다(새 때에 다시 만든다). */
@@ -156,6 +158,10 @@ export interface NewSchedule {
   seen?: string | null;
   /** 새로 만들 때 함께 내는 피클의 말풍선. 예약과 같이 저장되거나 같이 안 된다. */
   announce?: string;
+  /** 말풍선의 `body` 에 더하는 값. */
+  announceBody?: { external?: boolean; record?: string };
+  /** 따로 세는 예약(`target.origin`)의 상한. 주면 사용자의 상한과 피클의 상한에 세지 않는다. */
+  own?: { on: number; perDay: number; lifeDays: number };
   /** 첫 때를 이 시각 뒤에서 잡는다. */
   after?: Date;
   /** 만든 쪽의 표시(명세 08 §10). */
@@ -182,13 +188,15 @@ export async function createSchedule(db: Db, redis: Redis, input: NewSchedule, n
       await tx.update(users).set({ briefingState: 'created' }).where(eq(users.id, input.userId));
       const [existing] = await tx.select().from(schedules).where(and(eq(schedules.userId, input.userId), eq(schedules.kind, 'briefing'), isNull(schedules.deletedAt)));
       if (existing) return { schedule: existing, created: false };
+    } else if (input.own) {
+      await assertOwnMayMake(tx, input, user.timezone, now);
     } else {
       await assertRoom(tx, input.userId, input.madeBy);
     }
-    if (input.madeBy === 'pickle' && input.kind !== 'briefing') await assertPickleMayMake(tx, input, user.timezone, now);
+    if (input.madeBy === 'pickle' && input.kind !== 'briefing' && !input.own) await assertPickleMayMake(tx, input, user.timezone, now);
     const nextAt = await nextAtFor(tx, { kind: input.kind, userId: input.userId, rule, timeZone: user.timezone, now: input.after ?? now });
     if (!nextAt) throw new ScheduleError('past');
-    const life = input.madeBy === 'pickle' && input.kind !== 'briefing' ? new Date(now.getTime() + SCHEDULE_LIMITS.pickleLifeDays * DAY) : null;
+    const life = input.madeBy === 'pickle' && input.kind !== 'briefing' ? new Date(now.getTime() + (input.own?.lifeDays ?? SCHEDULE_LIMITS.pickleLifeDays) * DAY) : null;
     const [row] = await tx
       .insert(schedules)
       .values({
@@ -208,7 +216,7 @@ export async function createSchedule(db: Db, redis: Redis, input: NewSchedule, n
       })
       .returning();
     const notice = input.announce
-      ? await postMessageTx(tx, { userId: input.userId, role: 'pickle', kind: 'text', body: { text: input.announce, scheduleId: row!.id, scheduleKind: input.kind }, clientId: `schedule:${row!.id}` })
+      ? await postMessageTx(tx, { userId: input.userId, role: 'pickle', kind: 'text', body: { text: input.announce, scheduleId: row!.id, scheduleKind: input.kind, ...input.announceBody }, clientId: `schedule:${row!.id}` })
       : null;
     return { schedule: row!, created: true, env: notice?.env };
   });
@@ -217,13 +225,31 @@ export async function createSchedule(db: Db, redis: Redis, input: NewSchedule, n
   return out;
 }
 
+/** 갈래마다 따로 센다(명세 22 §9). 같은 대상은 울렸거나 멈춘 것, 지운 지 90일 안의 것이면 다시 만들지 않는다. 답장 확인은 끝난 대화도 다시 보내면 잡는다. */
+async function assertOwnMayMake(tx: DbExecutor, input: NewSchedule, timeZone: string, now: Date): Promise<void> {
+  const own = input.own!;
+  const origin = String((input.target as { origin?: string } | undefined)?.origin);
+  const mine = and(eq(schedules.userId, input.userId), sql`${schedules.target}->>'origin' = ${origin}`);
+  if (input.key) {
+    const since = new Date(now.getTime() - SCHEDULE_LIMITS.reviveDays * DAY);
+    const live = origin === 'reply_check' ? and(isNull(schedules.deletedAt), inArray(schedules.state, ['on', 'paused'])) : isNull(schedules.deletedAt);
+    const [blocked] = await tx.select({ id: schedules.id }).from(schedules).where(and(mine, sql`${schedules.target}->>'key' = ${input.key}`, or(live, gt(schedules.deletedAt, since)))).limit(1);
+    if (blocked) throw new ScheduleError('revived');
+  }
+  const [on] = await tx.select({ n: count() }).from(schedules).where(and(mine, isNull(schedules.deletedAt), inArray(schedules.state, ['on', 'paused'])));
+  const today = wallTime(now, timeZone);
+  today.setUTCHours(0, 0, 0, 0);
+  const [made] = await tx.select({ n: count() }).from(schedules).where(and(mine, gte(schedules.createdAt, instantOf(today, timeZone))));
+  if (on!.n >= own.on || made!.n >= own.perDay) throw new ScheduleError('limit');
+}
+
 async function assertPickleMayMake(tx: DbExecutor, input: NewSchedule, timeZone: string, now: Date): Promise<void> {
   const today = wallTime(now, timeZone);
   today.setUTCHours(0, 0, 0, 0);
   const [made] = await tx
     .select({ n: count() })
     .from(schedules)
-    .where(and(eq(schedules.userId, input.userId), eq(schedules.madeBy, 'pickle'), ne(schedules.kind, 'briefing'), gte(schedules.createdAt, instantOf(today, timeZone))));
+    .where(and(eq(schedules.userId, input.userId), eq(schedules.madeBy, 'pickle'), ne(schedules.kind, 'briefing'), notOwnOrigin, gte(schedules.createdAt, instantOf(today, timeZone))));
   if (made!.n >= SCHEDULE_LIMITS.pickleNewPerDay) throw new ScheduleError('limit');
   if (!input.key) return;
   const since = new Date(now.getTime() - SCHEDULE_LIMITS.reviveDays * DAY);
@@ -303,11 +329,13 @@ export async function updateSchedule(db: Db, redis: Redis, patch: SchedulePatch,
     }
     const state: ScheduleState = patch.state ?? (row.state === 'ended' && patch.rule !== undefined ? 'on' : row.state);
     if (state === 'on' && (row.state !== 'on' || patch.rule !== undefined)) {
-      if (row.state !== 'on' && row.kind !== 'briefing') await assertRoom(tx, patch.userId, row.madeBy, row.id);
+      if (row.state !== 'on' && row.kind !== 'briefing' && !ownOrigin(row)) await assertRoom(tx, patch.userId, row.madeBy, row.id);
       const nextAt = await nextAtFor(tx, { kind: row.kind, userId: row.userId, rule, timeZone: timezone, now });
       if (!nextAt) throw new ScheduleError('past');
       set.nextAt = nextAt;
       if (row.state !== 'on') set.failures = 0;
+      // 먼저 말하기를 꺼 둔 동안이라도 직접 다시 시작한 것은 울린다(명세 22 §9).
+      if (row.state !== 'on' && (row.kind === 'check_reply' || ownOrigin(row))) set.target = sql`${schedules.target} || '{"kept": true}'::jsonb`;
     }
     if (state === 'paused' && row.state === 'ended') throw new ScheduleError('invalid');
     set.state = state;
@@ -326,7 +354,7 @@ export async function updateSchedule(db: Db, redis: Redis, patch: SchedulePatch,
 export async function removeSchedule(db: Db, redis: Redis, o: { userId: string; id: string }, now: Date): Promise<void> {
   await db.transaction(async (tx) => {
     const { row } = await lockMine(tx, o.userId, o.id);
-    await tx.update(schedules).set({ deletedAt: now, instruction: '', nextAt: null, version: row.version + 1, target: sql`${schedules.target} - 'call'` }).where(eq(schedules.id, row.id));
+    await tx.update(schedules).set({ deletedAt: now, instruction: '', nextAt: null, version: row.version + 1, target: sql`${schedules.target} - 'call' - 'say' - 'from' - 'subject'` }).where(eq(schedules.id, row.id));
     await cancelRunsTx(tx, row.id, now, { running: true });
     if (row.kind === 'briefing') await tx.update(users).set({ briefingState: 'removed' }).where(eq(users.id, o.userId));
   });
@@ -375,7 +403,7 @@ export async function setTimeZone(db: Db, redis: Redis, userId: string, timeZone
       const rule = parseScheduleRule(row.rule);
       if (!rule || row.nextAt!.getTime() + leadOf(row.kind, userId) <= now.getTime()) continue;
       if (row.kind === 'briefing') {
-        const moved = (await unsentRuns(tx, row.id, now)).filter((r) => instantOf(r.slot, timeZone).getTime() !== r.deliverAt!.getTime());
+        const moved = (await unsentRuns(tx, row.id, now)).filter((r) => Math.abs(instantOf(r.slot, timeZone).getTime() - r.deliverAt!.getTime()) > BRIEFING_JITTER_MS);
         await dropUnsentTx(tx, moved.map((r) => r.id), now);
       }
       // 지난 한 번짜리(동쪽으로 옮긴 경우)는 지금 때가 된 것으로 둔다.

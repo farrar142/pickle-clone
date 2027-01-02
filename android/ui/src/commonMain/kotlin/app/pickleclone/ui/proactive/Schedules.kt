@@ -114,6 +114,7 @@ import app.pickleclone.ui.resources.schedules_in_minutes
 import app.pickleclone.ui.resources.schedules_include_calendar
 import app.pickleclone.ui.resources.schedules_include_decisions
 import app.pickleclone.ui.resources.schedules_include_mail
+import app.pickleclone.ui.resources.schedules_include_weather
 import app.pickleclone.ui.resources.schedules_instruction
 import app.pickleclone.ui.resources.schedules_load_failed
 import app.pickleclone.ui.resources.schedules_next
@@ -342,12 +343,13 @@ private fun EditSchedule(server: ProactiveServer, s: Schedule, onSaved: () -> Un
     var mail by rememberSaveable(s.id) { mutableStateOf(start.mail) }
     var calendar by rememberSaveable(s.id) { mutableStateOf(start.calendar) }
     var decisions by rememberSaveable(s.id) { mutableStateOf(start.decisions) }
+    var weather by rememberSaveable(s.id) { mutableStateOf(start.weather) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val failedText = stringResource(Res.string.schedules_save_failed)
     val unknownText = stringResource(Res.string.save_unknown)
 
-    val rule = draftRule(every, time, date, weekday, day, if (briefing) BriefingInclude(mail, calendar, decisions) else null)
+    val rule = draftRule(every, time, date, weekday, day, if (briefing) BriefingInclude(mail, calendar, decisions, weather) else null)
     val text = instruction.trim()
     val valid = rule != null && (briefing || text.isNotEmpty())
     // 브리핑은 매일·매주만, 피클이 만든 것은 한 번·매일만 받는다.
@@ -408,6 +410,7 @@ private fun EditSchedule(server: ProactiveServer, s: Schedule, onSaved: () -> Un
             TimeRow(time) { time = it }
             if (briefing) {
                 Column {
+                    SwitchRow(stringResource(Res.string.schedules_include_weather), weather, { weather = it })
                     SwitchRow(stringResource(Res.string.schedules_include_mail), mail, { mail = it })
                     SwitchRow(stringResource(Res.string.schedules_include_calendar), calendar, { calendar = it })
                     SwitchRow(stringResource(Res.string.schedules_include_decisions), decisions, { decisions = it })

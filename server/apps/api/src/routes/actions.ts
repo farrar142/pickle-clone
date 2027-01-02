@@ -197,9 +197,11 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
       // 연결 카드는 승인이 없다(단추가 연결 흐름을 연다). 「나중에」만 받는다.
       const mail = a.kind === 'mail_change';
       const send = a.kind === 'mail_send';
+      /** 먼저 말하기의 제안 단추: 누른 것은 worker 가 한다. */
+      const suggestion = a.kind === 'suggestion';
       /** 단추로 실행하는 일정·메일 카드. */
       const runs = mail || send || a.kind === 'calendar_add' || a.kind === 'calendar_change' || a.kind === 'calendar_delete';
-      if (approve && !runs) throw notFound();
+      if (approve && !runs && !suggestion) throw notFound();
       // 보내지 않으면 뺀 줄이 없는 것이다. 실패한 카드를 다시 누를 때 앞의 뺀 줄이 남지 않는다.
       const exclude = mail && approve ? (excluded(req.body, a.payload) ?? []) : undefined;
       const pick = send && approve ? picked(req.body, a.payload) : undefined;
@@ -223,7 +225,7 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
       const [card] = await tx.select({ id: cards.id }).from(cards).where(eq(cards.actionId, a.id)).limit(1);
       const ops: PatchOp[] = [
         { op: 'replace', path: '/status', value: state },
-        { op: 'replace', path: '/statusText', value: state === 'dismissed' && runs ? NOT_DONE_TEXT[a.kind as keyof typeof NOT_DONE_TEXT] : state === 'approved' && (a.payload as { undo?: boolean }).undo ? '되돌리는 중이에요' : state === 'approved' && mail ? '하는 중이에요' : state === 'approved' && send ? '보내는 중이에요' : STATUS_TEXT[state] },
+        { op: 'replace', path: '/statusText', value: state === 'dismissed' && runs ? NOT_DONE_TEXT[a.kind as keyof typeof NOT_DONE_TEXT] : state === 'approved' && (a.payload as { undo?: boolean }).undo ? '되돌리는 중이에요' : state === 'approved' && (mail || suggestion) ? '하는 중이에요' : state === 'approved' && send ? '보내는 중이에요' : STATUS_TEXT[state] },
         { op: 'replace', path: '/version', value: next },
       ];
       // 고른 주소는 닫힌 카드의 받는 사람 칸에 남긴다.
@@ -239,13 +241,13 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
         await tx.delete(mcpFlows).where(and(eq(mcpFlows.userId, userId), eq(mcpFlows.serverId, added)));
         await dropUnconnected(tx, userId, added);
       }
-      return { state, version: next, env, mail, send };
+      return { state, version: next, env, mail, send, suggestion };
     });
     if (done.env) await publishEnvelope(redis, userId, done.env);
     if (done.state === 'expired') throw closed();
     // 넣지 못해도 카드는 「승인」으로 남고 worker 의 정리가 다시 넣는다.
     if (done.state === 'approved') {
-      const [kind, name] = done.send ? (['mail_send', 'mail-send'] as const) : done.mail ? (['mail_change', 'mail-change'] as const) : (['calendar_add', 'calendar-add'] as const);
+      const [kind, name] = done.suggestion ? (['suggestion', 'suggestion'] as const) : done.send ? (['mail_send', 'mail-send'] as const) : done.mail ? (['mail_change', 'mail-change'] as const) : (['calendar_add', 'calendar-add'] as const);
       await ctx.connectQueue.add(kind, { kind, userId, actionId: id }, { jobId: `${name}-${id}-${done.version}` }).catch((e) => req.log.error({ error: (e as Error).name, kind }, '승인한 일을 줄 세우지 못함'));
     }
     return reply.status(204).send();

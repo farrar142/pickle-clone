@@ -31,6 +31,7 @@ export * from './gate.js';
 export * from './peer.js';
 export * from './ownerPeer.js';
 export * from './schedule.js';
+export * from './proactive.js';
 export * from './pc.js';
 export * from './automation.js';
 export * from './realPhoneTalk.js';

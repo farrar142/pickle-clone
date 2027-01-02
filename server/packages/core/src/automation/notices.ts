@@ -3,7 +3,7 @@
 import { and, asc, eq, gt, inArray, isNull, like, lt, ne, sql } from 'drizzle-orm';
 import { automationEvents, automations, automationUsage, heldNotices, messages, scheduleRuns, schedules, type DbExecutor } from '@pickle/db';
 import { lockScheduleOwner, postMessageTx, publishEnvelope, UNFINISHED_RUNS, type NewMessage } from '@pickle/events';
-import { wallTime, type AutomationTrigger } from '@pickle/protocol';
+import { wallTime, type AutomationTrigger, nominalAt } from '@pickle/protocol';
 import type { FeatureDeps, WorkerFeature } from '../base/feature.js';
 import { markColumns, NO_MARKS, readNow } from '../base/marks.js';
 import { takeHeld } from '../notify/heldNotices.js';
@@ -13,7 +13,7 @@ export const DAILY_NOTICE_MAX = 20;
 export const BUNDLE_LINES = 10;
 export const BUNDLING_TEXT = `오늘 자동화 알림이 ${DAILY_NOTICE_MAX}번을 넘었어요. 다음 알림부터는 한 시간에 한 번 모아 알려 드려요.`;
 export const AUTOMATION_PUSH_TITLE = '자동화 알림이 있어요';
-export const heldPushTitle = (n: number) => `조용한 시간에 모은 알려 드릴 일이 ${n}건 있어요`;
+export const heldPushTitle = (n: number) => `밤사이 알려 드릴 일이 ${n}건 있어요`;
 const HOUR = 3_600_000;
 
 const localDay = (at: Date, timeZone: string) => wallTime(at, timeZone).toISOString().slice(0, 10);
@@ -99,11 +99,12 @@ async function flushBundles(deps: FeatureDeps): Promise<void> {
 async function briefingComing(db: DbExecutor, userId: string, now: Date, user: QuietHours & { timezone: string }): Promise<boolean> {
   const timeZone = user.timezone;
   const rows = await db
-    .select({ deliverAt: scheduleRuns.deliverAt })
+    .select({ slot: scheduleRuns.slot, deliverAt: scheduleRuns.deliverAt })
     .from(scheduleRuns)
     .innerJoin(schedules, eq(schedules.id, scheduleRuns.scheduleId))
     .where(and(eq(schedules.userId, userId), eq(schedules.kind, 'briefing'), ne(schedules.state, 'paused'), isNull(schedules.deletedAt), inArray(scheduleRuns.status, UNFINISHED_RUNS), gt(scheduleRuns.deliverAt, new Date(now.getTime() - HOUR))));
-  return rows.some((r) => inBriefingWindow(r.deliverAt!, timeZone, user) && localDay(r.deliverAt!, timeZone) === localDay(now, timeZone));
+  // 흩은 때가 아니라 사용자가 정한 때로 본다.
+  return rows.map((r) => nominalAt(r, timeZone)).some((at) => inBriefingWindow(at, timeZone, user) && localDay(at, timeZone) === localDay(now, timeZone));
 }
 
 /** 조용한 시간이 끝난 사람의 모은 것을 알림 하나로 보낸다. */
@@ -118,7 +119,10 @@ async function flushHeld(deps: FeatureDeps): Promise<void> {
       if (inBriefingWindow(now, user.timezone, user) && (await briefingComing(tx, userId, now, user))) return null;
       return takeHeld(tx, userId);
     });
-    if (held?.automationId) await deps.push.sendNotice?.(userId, { type: 'schedule', scheduleId: held.automationId, title: heldPushTitle(held.count) }, held.asks ? { chatPost: false } : undefined);
+    if (!held?.count) continue;
+    const title = heldPushTitle(held.count);
+    // 모은 것에 자동화가 없으면 제안 알림 하나로 보낸다(명세 22 §9).
+    await deps.push.sendNotice?.(userId, held.automationId ? { type: 'schedule', scheduleId: held.automationId, title } : { type: 'suggestion', title }, held.asks ? { chatPost: false } : undefined);
   }
 }
 

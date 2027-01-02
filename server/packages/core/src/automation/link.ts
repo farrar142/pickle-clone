@@ -1,12 +1,12 @@
 // 연결 마무리(connect.complete)·끊기(connect.disconnect)·request_connection 도구·정리(명세 06 §4·§5).
 import { SETUP_LEFTOVER_TEXT } from '../connect/setupTask.js';
 import { and, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
-import { automations, connectFlows, connections, memories, memorySources, pendingActions, cards, schedules, syncJobs, vaultKeys, phonebookEntries, phonebookSyncs } from '@pickle/db';
+import { automations, connectFlows, connections, memories, memorySources, pendingActions, cards, schedules, syncJobs, vaultKeys, heldNotices, phonebookEntries, phonebookSyncs } from '@pickle/db';
 import { connectionToolSet, readerProviders, type AgentCall } from '@pickle/agent';
-import { hasCalendarDevice, missingConnection, patchCardTx, postMessage, publishEnvelope, triggerOf, type Envelope } from '@pickle/events';
+import { hasCalendarDevice, missingConnection, patchCardTx, postMessage, publishEnvelope, publishEvent, triggerOf, type Envelope } from '@pickle/events';
 import { itemBindBytes, VaultError, verifyVaultSignature, type VaultRecord } from '@pickle/vault';
-import { RESUME_MS } from '../connect/reconnect.js';
-import { NAVER_SITE, GOOGLE_CALENDAR_SCOPE, GOOGLE_DRIVE_SCOPE, GOOGLE_MAIL_SCOPE, GOOGLE_MAIL_WRITE_SCOPE, GOOGLE_SCOPES, hasMicrosoftScope, isOAuthProvider, MICROSOFT_CALENDAR_SCOPE, MICROSOFT_MAIL_SCOPES, NAVER_FLOW, OAUTH_PROVIDERS, readScopes, unreadScopes, type ConnectionFailedReason, type ConnectProvider, type ConnectTarget, type NaverFlowPayload, type OAuthProvider, type PatchOp } from '@pickle/protocol';
+import { CARD, RESUME_MS } from '../connect/reconnect.js';
+import { NAVER_SITE, GOOGLE_CALENDAR_SCOPE, GOOGLE_DRIVE_SCOPE, GOOGLE_MAIL_SCOPE, GOOGLE_MAIL_WRITE_SCOPE, GOOGLE_SCOPES, hasMicrosoftScope, isOAuthProvider, MICROSOFT_CALENDAR_SCOPE, MICROSOFT_MAIL_SCOPES, NAVER_FLOW, OAUTH_PROVIDERS, readScopes, unreadScopes, type ConnectionFailedReason, type ConnectProvider, type NaverFlowPayload, type OAuthProvider, type PatchOp } from '@pickle/protocol';
 import type { ConnectJob } from '@pickle/queues';
 import { pauseAutomation } from './engine.js';
 import { isKorean } from '../base/phonebook.js';
@@ -58,13 +58,6 @@ const SETUP_GUIDE = '네이버 애플리케이션 비밀번호 화면은 브라�
 /** 비밀번호는 카드와 화면으로만 받는다(명세 06 §4). */
 const PASSWORD_GUIDE =
   '사용자가 채팅에 네이버 애플리케이션 비밀번호를 적으면 그 값을 쓰거나 옮겨 적지 않는다. 네이버에서 그 비밀번호를 지우고 새로 만들어, 채팅이 아니라 네이버 메일 연결 칸에 넣으라고 안내한다.';
-export const CARD: Record<Exclude<ConnectTarget, `phone:${string}`>, { title: string; body: string; buttonLabel: string }> = {
-  'device-calendar': { title: '휴대폰의 캘린더 접근을 허용해 주세요', body: '연결하면 이 휴대폰의 일정을 보고, 승인한 것을 만들고 바꿔요.', buttonLabel: '휴대폰 캘린더 연결' },
-  phonebook: { title: '주소록 연결', body: '연결하면 이름으로 번호를 찾아 전화를 걸어요.', buttonLabel: '주소록 연결' },
-  google: { title: '구글 연결이 필요해요', body: '연결하면 메일을 읽고, 승인한 일정을 캘린더에 넣을 수 있어요.', buttonLabel: '구글 연결' },
-  microsoft: { title: 'Microsoft 연결이 필요해요', body: '연결하면 메일을 읽고, 승인한 일정을 캘린더에 넣을 수 있어요.', buttonLabel: 'Microsoft 연결' },
-  naver: { title: '네이버 메일 연결이 필요해요', body: '연결하면 메일을 읽을 수 있어요.', buttonLabel: '네이버 메일 연결' },
-};
 /** 저장된 사람이 있을 때 연결 카드를 띄워 주는 말. 「전화 연결해 줘」는 아니다. 한국어가 아닌 말은 모델의 판단에 맡긴다. */
 const ASKS_PHONEBOOK = /(?:연락처|주소록|전화번호부)[^.!?\n]{0,12}?(?:연결|연동|동기화)|(?:연결|연동|동기화)[^.!?\n]{0,8}(?:연락처|주소록)|(?:연락처|주소록|전화번호부)\s*(?:를|을|도)?\s*(?:좀\s*)?(?:가져[오와]|불러\s*[오와])/;
 const asksPhonebook = (said: string): boolean => !isKorean(said) || ASKS_PHONEBOOK.test(said.replace(/전화\s*(?:로\s*)?연결/g, ''));
@@ -195,7 +188,8 @@ async function save(deps: FeatureDeps, flow: { userId: string; connectionId: str
     };
     const [row] = existing
       ? await deps.db.update(connections).set(values).where(and(eq(connections.id, existing.id), ne(connections.status, 'disconnecting'))).returning()
-      : await deps.db.insert(connections).values({ ...values, userId, provider, accountKey }).onConflictDoNothing({ target: connections.accountKey }).returning();
+      // 새 연결은 첫 확인에서 먼저 짚는다(명세 22 §4).
+      : await deps.db.insert(connections).values({ ...values, cursors: { greet: { mail: granted.mail, calendar: granted.calendar } }, userId, provider, accountKey }).onConflictDoNothing({ target: connections.accountKey }).returning();
     if (!row) throw new Rejected('failed');
     return row;
   } catch (e) {
@@ -292,7 +286,7 @@ async function saveNaver(deps: FeatureDeps, flow: { userId: string; connectionId
   };
   const [row] = existing
     ? await deps.db.update(connections).set(values).where(and(eq(connections.id, existing.id), ne(connections.status, 'disconnecting'))).returning()
-    : await deps.db.insert(connections).values({ ...values, userId, provider: 'naver', accountKey }).onConflictDoNothing({ target: connections.accountKey }).returning();
+    : await deps.db.insert(connections).values({ ...values, cursors: { greet: { mail: true } }, userId, provider: 'naver', accountKey }).onConflictDoNothing({ target: connections.accountKey }).returning();
   if (!row) throw new Rejected('failed');
   return row;
 }
@@ -365,6 +359,20 @@ async function naverSetupTask(deps: FeatureDeps, job: Job<'naver_setup'>): Promi
   await deps.queues.computerQueue.enqueue(job.taskId, job.userId);
 }
 
+/** 그 연결에서 나온 먼저 말하기의 제안과 그것의 일정 카드를 닫고, 모아 둔 알림에서 뺀다(명세 22 §4). */
+async function closeSuggestions(deps: FeatureDeps, userId: string, connectionId: string): Promise<void> {
+  const mine = await deps.db
+    .select({ id: pendingActions.id })
+    .from(pendingActions)
+    .where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'suggestion'), sql`${pendingActions.payload}->>'connectionId' = ${connectionId}`));
+  if (mine.length === 0) return;
+  const ids = mine.map((a) => a.id);
+  const o = { state: 'expired', statusText: '연결을 끊어 닫았어요', wipe: true } as const;
+  await closeActions(deps, userId, and(eq(pendingActions.kind, 'calendar_add'), inArray(pendingActions.state, ['open', 'failed']), sql`${pendingActions.payload}->>'suggestionId' IN ${ids}`), o);
+  await deps.db.delete(heldNotices).where(and(eq(heldNotices.userId, userId), eq(heldNotices.kind, 'suggestion'), inArray(heldNotices.refId, ids)));
+  await closeActions(deps, userId, and(inArray(pendingActions.id, ids), inArray(pendingActions.state, ['open', 'approved'])), o);
+}
+
 async function disconnect(deps: FeatureDeps, job: Job<'disconnect'>): Promise<void> {
   const where = and(eq(connections.id, job.connectionId), eq(connections.userId, job.userId), eq(connections.status, 'disconnecting'));
   const [row] = await deps.db.select().from(connections).where(where).limit(1);
@@ -386,7 +394,8 @@ async function disconnect(deps: FeatureDeps, job: Job<'disconnect'>): Promise<vo
       : sql`false`;
   await closeActions(deps, job.userId, and(inArray(pendingActions.kind, ['calendar_add', 'calendar_change', 'calendar_delete', 'mail_change', 'mail_send']), inArray(pendingActions.state, ['open', 'failed']), cardsOfThis), { state: 'expired', statusText: '연결을 끊어 닫았어요', wipe: true });
   await closeActions(deps, job.userId, and(eq(pendingActions.kind, 'connect'), eq(pendingActions.state, 'open'), sql`${pendingActions.payload}->>'connectionId' = ${row.id}`), { state: 'expired', statusText: '연결을 끊었어요' });
-  await deps.db.transaction(async (tx) => {
+  await closeSuggestions(deps, job.userId, row.id);
+  const dropped = await deps.db.transaction(async (tx) => {
     // 끊는 중 묶음 저장과 겹치지 않게 연결 행을 먼저 잠근다. 같은 제공자의 것을 모두 잠가, 둘을 한꺼번에 끊어도 뒤의 것이 마지막임을 안다.
     const same = await tx
       .select({ id: connections.id })
@@ -409,8 +418,24 @@ async function disconnect(deps: FeatureDeps, job: Job<'disconnect'>): Promise<vo
       const seen = tx.select({ id: memorySources.memoryId }).from(memorySources).where(eq(memorySources.connectionId, row.id));
       await tx.update(memories).set({ category: null }).where(and(eq(memories.userId, job.userId), inArray(memories.id, seen)));
     }
+    // 마감 알림은 행까지 지운다. 남기면 같은 키가 막혀 다시 연결해도 생기지 않는다. 사용자가 멈추거나 지운 것은 둔다.
+    const ringing = await tx
+      .delete(schedules)
+      .where(
+        and(
+          eq(schedules.userId, job.userId),
+          isNull(schedules.deletedAt),
+          sql`${schedules.target}->>'origin' = 'deadline' AND ${schedules.target}->>'connectionId' = ${row.id}`,
+          or(eq(schedules.state, 'on'), eq(schedules.pausedReason, 'proactive')),
+        ),
+      )
+      .returning({ id: schedules.id });
+    const ids = ringing.map((s) => s.id);
+    if (ids.length > 0) await tx.delete(heldNotices).where(and(eq(heldNotices.userId, job.userId), eq(heldNotices.kind, 'proactive'), inArray(heldNotices.refId, ids)));
     await tx.delete(connections).where(where);
+    return ids;
   });
+  for (const scheduleId of dropped) await publishEvent(deps.db, deps.redis, job.userId, 'schedule.updated', { scheduleId });
   await emit(deps, job.userId, 'connection.updated', { connectionId: row.id });
   if (job.deleteMemories) await emit(deps, job.userId, 'memory.updated', {});
   const guide = row.provider === 'naver' ? NAVER_GUIDE_TEXT : row.provider === 'microsoft' ? MICROSOFT_REVOKE_TEXT : revoked ? null : REVOKE_GUIDE_TEXT;

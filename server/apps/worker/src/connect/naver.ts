@@ -5,7 +5,7 @@ import type { NodeNaver } from '@pickle/core/connect/imapNode.js';
 import { SmtpError, smtpSend } from '@pickle/core/connect/smtp.js';
 import type { ConnectSettings } from '@pickle/protocol';
 import { sentNothing } from '@pickle/vault';
-import { rfc822 } from './mime.js';
+import { messageIdFor, rfc822 } from './mime.js';
 import { MailNotSent, type MailMessage, type MailQuery, type MailSink, type MailSource, type MailSummary } from './mail.js';
 
 const SNIPPET = 200;
@@ -17,7 +17,7 @@ export const NAVER_ONLY_TEXT = '네이버 메일은 읽고 보내기만 돼요.'
 
 const shown = (a: MailAddress) => (a.name ? `"${a.name.replace(/["\\]/g, '')}" <${a.address}>` : a.address);
 
-const summaryOf = (m: MailMessage): MailSummary => ({ id: m.id, from: m.from, subject: m.subject, snippet: m.snippet, date: m.date, fromMe: m.fromMe, threadKey: m.threadKey, replyTo: m.replyTo });
+const summaryOf = (m: MailMessage): MailSummary => ({ id: m.id, from: m.from, subject: m.subject, snippet: m.snippet, date: m.date, fromMe: m.fromMe, threadKey: m.threadKey, replyTo: m.replyTo, listed: m.listed });
 
 export function naverSource(mail: NaverMail): MailSource {
   const read = new Map<string, MailMessage>();
@@ -34,6 +34,7 @@ export function naverSource(mail: NaverMail): MailSource {
       fromMe: box === 'sent',
       threadKey: m.messageId,
       replyTo: m.replyTo,
+      listed: m.listed,
       body: m.text,
     };
     read.set(id, found);
@@ -167,7 +168,12 @@ export const nodeSubmit = (node: Pick<NodeNaver, 'submit'>): NaverAccount['submi
 export function naverSink(account: NaverAccount): MailSink {
   const readOnly = () => Promise.reject(new Error('naver mailbox is read only'));
   return {
-    send: (m) => account.submit([...m.to, ...m.cc, ...m.bcc], rfc822({ ...m, from: m.from || account.email }, { bcc: false })),
+    async send(m) {
+      const from = m.from || account.email;
+      const messageId = messageIdFor(from);
+      await account.submit([...m.to, ...m.cc, ...m.bcc], rfc822({ ...m, from }, { bcc: false, messageId }));
+      return m.threadKey ?? messageId;
+    },
     saveDraft: readOnly,
     change: readOnly,
   };

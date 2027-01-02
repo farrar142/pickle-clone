@@ -189,14 +189,14 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
   const gate: PressGate | undefined = d.peer
     ? undefined
     : async (press) => {
-        pay.judged = await judgePress(db, { userId, taskId, fromCall: task.fromCallId !== null, press, after: s.changedAt, at: d.now(), judge: payJudge(d, s) });
+        pay.judged = await judgePress(db, { userId, taskId, fromCall: task.fromCallId !== null || task.fromSuggestion, press, after: s.changedAt, at: d.now(), judge: payJudge(d, s) });
         return pay.judged.held?.text ?? pay.judged.undo ?? null;
       };
 
   let ranPc: PcRan | null = null;
   if (pcMode && !skip && !resumed?.refused && !resumed?.handedBack && (call.name === USE_PC || call.name === REQUEST_TAKEOVER || isPcModeTool(call.name))) {
     d.attempting ||= isAction;
-    ranPc = await runPcTool({ db, redis, ...(d.screen ? { screen: d.screen } : {}), pc: d.deps.pc!, store: d.deps.store, vault: d.deps.vault, userId, taskId, fromCall: task.fromCallId !== null, scheduled: runId !== null, now: d.now, stopRequested: async () => (await pendingInterrupt(db, taskId)) !== null, running: (pc) => d.patch([{ op: 'add', path: '/pc', value: pc ? { name: pc.name } : null }, ...(pc ? [{ op: 'replace' as const, path: '/currentLabel', value: `「${pc.name}」에서 실행하는 중` }] : [])]) }, call, seq, resumed?.approval ? { approval: resumed.approval } : {});
+    ranPc = await runPcTool({ db, redis, ...(d.screen ? { screen: d.screen } : {}), pc: d.deps.pc!, store: d.deps.store, vault: d.deps.vault, userId, taskId, fromCall: task.fromCallId !== null || task.fromSuggestion, scheduled: runId !== null, now: d.now, stopRequested: async () => (await pendingInterrupt(db, taskId)) !== null, running: (pc) => d.patch([{ op: 'add', path: '/pc', value: pc ? { name: pc.name } : null }, ...(pc ? [{ op: 'replace' as const, path: '/currentLabel', value: `「${pc.name}」에서 실행하는 중` }] : [])]) }, call, seq, resumed?.approval ? { approval: resumed.approval } : {});
     if ('wait' in ranPc) {
       d.attempting = false;
       return { pcWait: ranPc.wait, seq };

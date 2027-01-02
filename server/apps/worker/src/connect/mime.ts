@@ -27,7 +27,9 @@ function words(value: string): string {
 const fileName = (name: string): string => `UTF-8''${encodeURIComponent(flat(name)).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`;
 
 /** [bcc] 는 받는 곳이 따로 적는 길(SMTP)에서는 머리말에 싣지 않는다. */
-export function rfc822(mail: OutgoingMail, { bcc = true }: { bcc?: boolean } = {}): Buffer {
+export const messageIdFor = (from: string): string => `<${randomUUID()}@${flat(from).split('@')[1] ?? 'localhost'}>`;
+
+export function rfc822(mail: OutgoingMail, { bcc = true, messageId = messageIdFor(mail.from) }: { bcc?: boolean; messageId?: string } = {}): Buffer {
   const addresses = (list: string[]) => list.map(flat).join(', ');
   const head = [
     `From: ${flat(mail.from)}`,
@@ -36,7 +38,7 @@ export function rfc822(mail: OutgoingMail, { bcc = true }: { bcc?: boolean } = {
     ...(bcc && mail.bcc.length ? [`Bcc: ${addresses(mail.bcc)}`] : []),
     `Subject: ${words(mail.subject)}`,
     `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`,
-    `Message-ID: <${randomUUID()}@${flat(mail.from).split('@')[1] ?? 'localhost'}>`,
+    `Message-ID: ${messageId}`,
     ...(mail.inReplyTo ? [`In-Reply-To: ${flat(mail.inReplyTo)}`] : []),
     ...(mail.references ? [`References: ${flat(mail.references)}`] : []),
     'MIME-Version: 1.0',

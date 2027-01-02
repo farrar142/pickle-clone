@@ -37,7 +37,7 @@ import app.pickleclone.ui.isChoice
 class PushNotifier(
     private val base: Context,
     /** 종류별 파일이 만드는 알림(`type=briefing`·`schedule`·`connection`·`phone`). */
-    private val notices: List<(Context, Map<String, String>) -> Notice?> = listOf(::briefingNotice, ::scheduleNotice, ::connectionNotice, ::phoneNotice, ::friendNotice, ::loginRequestNotice, ::nearbyNotice),
+    private val notices: List<(Context, Map<String, String>) -> Notice?> = listOf(::briefingNotice, ::suggestionNotice, ::scheduleNotice, ::connectionNotice, ::phoneNotice, ::friendNotice, ::loginRequestNotice, ::nearbyNotice),
     /** 그 전화의 받는 화면·통화 화면이 지금 눈앞에 있다. */
     private val phoneOnScreen: (String) -> Boolean = { id -> AppForeground.resumed && (base.applicationContext as? PickleApp)?.calls?.phone?.onScreen(id) == true },
     /** 앱 잠금이나 「알림 내용 숨기기」가 켜져 있으면 알림에 내용을 싣지 않는다. */

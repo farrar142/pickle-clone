@@ -16,19 +16,23 @@ import { isPrivateSubject, isSecretMail, isSensitiveMail, maskOutside, narrowing
 import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { notifySchedule } from '@pickle/core/schedule/runs.js';
 import type { AutomationRow, ConnectionRow, ConnectionWatcher, Signal } from '@pickle/core/base/automationContract.js';
+import { isOff, muted, proactiveOf, sinceOn } from '@pickle/core/base/proactive.js';
+import { makeDeadlines, type Deadline } from '../proactive/deadline.js';
+import { clearGreet, greetMail, greets } from '../proactive/greet.js';
+import { judgeMails, readable, type Found } from '../proactive/judge.js';
+import { closeReplied, postSuggestions, saveSuggestions } from '../proactive/suggestions.js';
 import { droppedSince, saveWatchCursor, watchCursor } from './cursor.js';
 import { readFailed } from './failure.js';
+import { JUDGE_BATCH, JUDGE_CALLS, JUDGED_MAILS_PER_DAY } from '../base/judgeLimits.js';
 import { WATCH_CONTEXT, watchSecret } from './secrets.js';
-import { takeUsage } from './usage.js';
+import { takeUsage } from '../base/automationUsage.js';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 export const MAIL_READ_MAX = 100;
 /** 끊긴 동안 온 메일은 이만큼 안의 것만 판정한다. */
 const JUDGE_WINDOW_MS = 24 * HOUR;
-export const JUDGE_BATCH = 10;
-export const JUDGE_CALLS = { owner: 100, invited: 40 };
-export const JUDGED_MAILS_PER_DAY = 100;
+export { JUDGE_BATCH, JUDGE_CALLS, JUDGED_MAILS_PER_DAY };
 export const CARDS_PER_DAY = 5;
 /** 읽는 모델이 이만큼 답하지 않으면 그 묶음을 건너뛴다. */
 const MODEL_GIVE_UP_MS = HOUR;
@@ -52,6 +56,14 @@ interface MailState {
   modelFailedAt?: string;
   /** 서비스가 잇따라 물러나라고 한 수. */
   refused?: number;
+  /** 먼저 말하기의 읽는 모델이 답하지 않기 시작한 때. */
+  proactiveFailedAt?: string;
+  /** 먼저 말하기가 아직 보지 못한 곳. 자동화의 위치와 따로 둔다. [alerted] 는 그 뒤로 자동화 신호가 된 메일이다. */
+  proactiveFrom?: { position: MailPosition | null; readAt?: string; alerted: string[] };
+  /** 찾았지만 아직 예약이 되지 않은 마감. */
+  deadlines?: Deadline[];
+  /** 연결 직후의 읽기가 되지 않기 시작한 때. */
+  greetFailedAt?: string;
 }
 
 const triggerOfMail = (a: AutomationRow) => a.trigger as MailTrigger;
@@ -174,21 +186,70 @@ const signalOf = (deps: FeatureDeps, connection: ConnectionRow, c: Candidate): S
   ...(c.automation.action === 'event_card' ? { card: cardOf(deps, connection, c) } : {}),
 });
 
+/**
+ * 같은 읽기에서 먼저 말할 약속을 가려낸다(명세 22 §4). 자동화 신호가 된 메일은 빼고 받는다.
+ * 모델이 답하지 않으면 `failedSince` 를 돌려준다: 먼저 말하기의 위치만 두고 다음에 다시 하며, 한 시간이 넘으면 그 묶음은 건너뛴다.
+ */
+async function suggest(deps: FeatureDeps, connection: ConnectionRow, mails: WatchedMail[], state: MailState): Promise<{ found: Found[]; deadlines: Deadline[]; timeZone: string; failedSince?: string }> {
+  const now = deps.now();
+  const [u] = await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, connection.userId));
+  const timeZone = u?.timezone ?? DEFAULT_TIME_ZONE;
+  const proactive = await proactiveOf(deps.db, connection.userId);
+  // 끈 갈래는 보지 않고, 다시 켠 뒤의 것부터 본다(명세 22 §9).
+  const none = { found: [], deadlines: [], timeZone };
+  const base = connection.proactiveSince;
+  const since = base ? (['mail', 'deadline'] as const).filter((k) => !isOff(proactive, k)).map((k) => sinceOn(proactive, k, base).getTime()) : [];
+  const wanted = since.length ? readable(mails, { since: new Date(Math.min(...since)), now }).filter((m) => !muted(proactive.mutes, { from: m.from, titles: [m.subject] })) : [];
+  if (wanted.length === 0) return none;
+  const asked = (kind: 'mail' | 'deadline', mail: WatchedMail) => !isOff(proactive, kind) && mail.date >= sinceOn(proactive, kind, base!);
+  try {
+    const judged = await judgeMails(deps, { userId: connection.userId, mails: wanted, timeZone, retry: !!state.proactiveFailedAt });
+    return {
+      found: judged.found.filter((f) => asked('mail', f.mail)),
+      deadlines: judged.deadlines.filter((d) => asked('deadline', d.mail)).map((d) => ({ key: `mail:${d.mail.thread}`, date: d.date, from: d.mail.from, subject: d.mail.subject, mailAt: d.mail.date.toISOString() })),
+      timeZone,
+    };
+  } catch (e) {
+    if (!(e instanceof ReaderError)) throw e;
+    logFailure('proactive_mail_judge_failed', { connectionId: connection.id }, e);
+    const failed = state.proactiveFailedAt ?? now.toISOString();
+    return { ...none, ...(now.getTime() - Date.parse(failed) < MODEL_GIVE_UP_MS ? { failedSince: failed } : {}) };
+  }
+}
+
+/** 새 연결의 첫 읽기가 끝났으면 지난 메일에서 한 번 짚는다. 되지 않으면 한 시간까지 다음 확인에서 다시 한다. */
+async function greet(deps: FeatureDeps, connection: ConnectionRow, state: MailState): Promise<{ done: boolean; found: Found[]; deadlines: Deadline[]; failedSince?: string }> {
+  const none = { done: false, found: [], deadlines: [] };
+  if (!connection.proactiveSince || !greets(connection, 'mail') || !(connection.cursors as { read?: { mail?: boolean } } | null)?.read?.mail) return none;
+  const now = deps.now();
+  const [u] = await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, connection.userId));
+  try {
+    return { done: true, ...(await greetMail(deps, connection, { timeZone: u?.timezone ?? DEFAULT_TIME_ZONE, context: WATCH_CONTEXT, retry: !!state.greetFailedAt })) };
+  } catch (e) {
+    logFailure('proactive_greet_mail_failed', { connectionId: connection.id }, e);
+    const failed = state.greetFailedAt ?? now.toISOString();
+    return now.getTime() - Date.parse(failed) < MODEL_GIVE_UP_MS ? { ...none, failedSince: failed } : { ...none, done: true };
+  }
+}
+
 export const mailWatcher: ConnectionWatcher = {
   trigger: 'mail',
   async check(deps, { connection, automations }) {
     const now = deps.now();
     const state = watchCursor<MailState>(connection.cursors, 'mail') ?? {};
     const save = (value: MailState) => (tx: Parameters<typeof saveWatchCursor>[0]) => saveWatchCursor(tx, connection.id, 'mail', value);
-    // 보고 있던 자동화가 하나도 없으면 남은 위치를 잇지 않고 지금부터 본다.
-    const position = automations.some((a) => a.baselineAt) ? (state.position ?? null) : null;
+    // 보고 있던 자동화도 먼저 말하기도 없었으면 남은 위치를 잇지 않고 지금부터 본다.
+    const position = connection.proactiveSince || automations.some((a) => a.baselineAt) ? (state.position ?? null) : null;
 
+    const from = state.proactiveFrom;
     let read;
+    let unseen: WatchedMail[] | undefined;
     try {
       const watch = await openWatch(deps, connection);
       try {
         const since = Math.max(Date.parse(state.readAt ?? '') || 0, now.getTime() - JUDGE_WINDOW_MS);
         read = await watch.read(position, { since: new Date(since), max: MAIL_READ_MAX });
+        if (from) unseen = (await watch.read(from.position, { since: new Date(Math.max(Date.parse(from.readAt ?? '') || 0, now.getTime() - JUDGE_WINDOW_MS)), max: MAIL_READ_MAX })).mails;
       } finally {
         await watch.close();
       }
@@ -215,7 +276,7 @@ export const mailWatcher: ConnectionWatcher = {
     if (read.lost && position && now.getTime() - Date.parse(state.readAt ?? '') > JUDGE_WINDOW_MS) gap ??= automations.find((a) => a.baselineAt);
     if (gap) await tellOnce(deps, gap, 'gap', GAP_TEXT);
 
-    const next: MailState = { position: read.position, readAt: now.toISOString() };
+    let next: MailState = { position: read.position, readAt: now.toISOString() };
     let judged: Candidate[] = [];
     // 소진이면 뜻 조건은 보지 않고 건너뜀으로만 적은 뒤 위치를 넘긴다(명세 21 §3).
     const exhausted = meaning.length > 0 && (await usageStanding(deps.db, connection.userId, now)) !== 'ok';
@@ -245,7 +306,20 @@ export const mailWatcher: ConnectionWatcher = {
       }
     }
     const signals = [...plain, ...judged];
+    const alerted = new Set([...(from?.alerted ?? []), ...signals.map((c) => c.mail.id)]);
+    const proactive = await suggest(deps, connection, (unseen ?? read.mails).filter((m) => !alerted.has(m.id)), state);
+    if (proactive.failedSince) next = { ...next, proactiveFailedAt: proactive.failedSince, proactiveFrom: { ...(from ?? { position, readAt: state.readAt }), alerted: [...alerted] } };
+    const greeted = await greet(deps, connection, state);
+    // 마감은 위치를 넘기는 트랜잭션에 함께 적는다. 앞에서 못 만든 것도 같이 다시 한다.
+    const deadlines = [...(state.deadlines ?? []), ...proactive.deadlines, ...greeted.deadlines];
+    if (deadlines.length > 0) next = { ...next, deadlines };
+    if (greeted.failedSince) next = { ...next, greetFailedAt: greeted.failedSince };
+    else delete next.greetFailedAt;
     return {
+      after: async () => {
+        await closeReplied(deps, { userId: connection.userId, connectionId: connection.id });
+        await postSuggestions(deps, connection.userId, { deadlines: await makeDeadlines(deps, connection.userId, connection.id, 'mail', deadlines) });
+      },
       automations: automations.map((a) => ({ automationId: a.id, signals: signals.filter((c) => c.automation === a).map((c) => signalOf(deps, connection, c)), waiting: null })),
       // 고친 자동화의 신호는 버려지므로 위치를 두고 다시 읽는다. 적힌 신호와 카드는 다시 나가지 않는다.
       commit: async (tx) => {
@@ -255,6 +329,8 @@ export const mailWatcher: ConnectionWatcher = {
           await tx.insert(automationEvents).values({ automationId: c.automation.id, dedupeKey, summary, status: 'skipped', createdAt: now }).onConflictDoNothing();
         }
         await save(next)(tx);
+        await saveSuggestions(tx, { userId: connection.userId, connectionId: connection.id, found: [...proactive.found, ...greeted.found], timeZone: proactive.timeZone, now });
+        if (greeted.done) await clearGreet(tx, connection.id, 'mail');
       },
     };
   },

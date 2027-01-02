@@ -71,4 +71,19 @@ class CalendarAddCardTest {
         assertEquals(0, sentBeforeRenew)
         rule.waitUntil(5_000) { runCatching { rule.onNodeWithText("넣지 못했어요.").assertExists() }.isSuccess }
     }
+
+    @Test
+    fun 이미_바로_한_일정의_카드는_끝난_카드처럼_머리띠가_없다() {
+        val bundle = parseBundle(java.io.File(System.getProperty("pickle.fixtures"), "bundles/calendar-add-card.bundle.json").readText())!!
+        val state = buildJsonObject {
+            put("actionId", "a1"); put("version", 0); put("title", "일정을 바꿨어요"); put("undo", true)
+            putJsonArray("rows") { addJsonObject { put("label", "제목"); put("value", "치과") } }
+            put("source", null as String?); put("approveLabel", "되돌리기"); put("status", "open"); put("statusText", null as String?)
+        }.toValue()
+        rule.setContent {
+            PickleTheme { proactiveCardFor("calendar-add-card")!!(ProactiveCard(bundle, state, "2026-01-01T00:00:00.000Z") { true }) }
+        }
+        rule.onNodeWithText("되돌리기").assertExists()
+        rule.onNodeWithText("확인해 주세요").assertDoesNotExist()
+    }
 }

@@ -12,7 +12,7 @@ export interface WireSchedule {
   nextAt: string | null;
   state: ScheduleState;
   /** 사용자가 멈춘 것이 아닐 때만: `reset` 은 비밀번호를 다시 정해 멈췄다(명세 09 §5). */
-  pausedReason?: 'reset';
+  pausedReason?: 'reset' | 'proactive';
   version: number;
   /** 브리핑만: 오늘 것은 이미 보냈다. */
   sentToday?: true;

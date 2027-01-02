@@ -74,6 +74,7 @@ export type ConnectJob =
   | { kind: 'calendar_add'; userId: string; actionId: string }
   | { kind: 'mail_change'; userId: string; actionId: string }
   | { kind: 'mail_send'; userId: string; actionId: string }
+  | { kind: 'suggestion'; userId: string; actionId: string }
   /** 네이버 메일 설정 맡기기 작업을 만든다(명세 21 §10). */
   | { kind: 'naver_setup'; userId: string; taskId: string }
   /** 휴대폰이 잠긴 앱 비밀번호를 받지 않은 채 시간이 지났는지 본다. */

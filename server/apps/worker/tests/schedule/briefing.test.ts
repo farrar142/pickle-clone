@@ -2,18 +2,19 @@
 import { createHash } from 'node:crypto';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { cards, connectFlows, connections, messages, pendingActions, permissionRequests, scheduleRuns, schedules, tasks, users, vaultKeys, heldNotices } from '@pickle/db';
-import { answerOffer, changeAutonomyTx, chargeUsage, createSchedule, insertCard, pullSchedule, removeSchedule, updateSchedule, usageSettings, type OfferChoice } from '@pickle/events';
-import { briefingLeadMs, instantOf, loadConnectSettings, wallTime, type BriefingCardState, type NoticePushData, type OfferCardState } from '@pickle/protocol';
+import { cards, connectFlows, connections, messages, pendingActions, permissionRequests, scheduleRuns, schedules, tasks, users, vaultKeys, heldNotices, devices, phoneDataDevices, sessions, userLocations } from '@pickle/db';
+import { answerOffer, changeAutonomyTx, chargeUsage, createSchedule, insertCard, pullSchedule, removeSchedule, toWireRun, updateSchedule, usageSettings, type OfferChoice } from '@pickle/events';
+import { BRIEFING_JITTER_MS, briefingJitterMs, briefingLeadMs, instantOf, loadConnectSettings, wallTime, type BriefingCardState, type NoticePushData, type OfferCardState } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
 // @ts-expect-error 타입 없는 스크립트
 import { briefingHold } from '../../../../../scripts/staging/briefingHold.mjs';
 import { startDevGoogle } from '../../../api/src/dev/devGoogle/index.js';
+import { stubWeather } from '@pickle/core/travel/services.js';
 import { heldBriefingLine } from '@pickle/core/notify/heldNotices.js';
 import { quietEnd } from '@pickle/core/notify/quiet.js';
 import { linkFeature } from '@pickle/core/automation/link.js';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
-import { briefingFeature, BRIEFING_SYSTEM, CONNECT_NOTE, deliverBriefing, EMPTY_NOTE, LOCKED_NOTE, READY_PUSH_TITLE } from '../../src/schedule/briefing.js';
+import { briefingFeature, createBriefingFeature, BRIEFING_SYSTEM, CONNECT_NOTE, deliverBriefing, EMPTY_NOTE, LOCKED_NOTE, READY_PUSH_TITLE } from '../../src/schedule/briefing.js';
 import { sweepSchedules } from '../../src/schedule/engine.js';
 import { scriptedRouter, textReply } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
@@ -172,7 +173,7 @@ const sendsAt = async (userId: string) => {
 };
 
 describe('처음부터 켜기', () => {
-  it('가입을 마친 새 사용자는 연결이 없어도 다음 날 08:00 부터이고, 채팅에 알리지 않는다', async () => {
+  it('가입을 마친 새 사용자는 연결이 없어도 다음 날 07:30 부터이고, 채팅에 알리지 않는다', async () => {
     const userId = await unconnectedUser();
     await e.t.db.update(users).set({ onboardingStep: 'autonomy' }).where(eq(users.id, userId));
     await e.t.db.transaction((tx) => changeAutonomyTx(tx, userId, 'ask_when_needed'));
@@ -184,12 +185,12 @@ describe('처음부터 켜기', () => {
     } finally {
       clock = before;
     }
-    expect(await briefings(userId)).toEqual([expect.objectContaining({ rule: { every: 'daily', time: '08:00' }, state: 'on' })]);
-    expect(seoul(await sendsAt(userId))).toBe('2026-12-31T08:00');
+    expect(await briefings(userId)).toEqual([expect.objectContaining({ rule: { every: 'daily', time: '07:30' }, state: 'on' })]);
+    expect(seoul(await sendsAt(userId))).toBe('2026-12-31T07:30');
     expect(await bubbles(userId)).toEqual([]);
   });
 
-  it('있던 사용자는 처음 오는 08:00 부터이고 한 번 알린다. 두 번, 함께 돌아도 하나다', async () => {
+  it('있던 사용자는 처음 오는 07:30 부터이고 한 번 알린다. 두 번, 함께 돌아도 하나다', async () => {
     const empty = await unconnectedUser();
     const offered = await unconnectedUser();
     const actionId = await oldOffer(offered);
@@ -203,7 +204,7 @@ describe('처음부터 켜기', () => {
     }
     for (const userId of [empty, offered]) {
       expect((await briefings(userId)).length).toBe(1);
-      expect(seoul(await sendsAt(userId))).toBe('2026-12-30T08:00');
+      expect(seoul(await sendsAt(userId))).toBe('2026-12-30T07:30');
       expect((await bubbles(userId)).filter((b) => b.text?.startsWith('아침 브리핑을 켰어요'))).toEqual([expect.objectContaining({ scheduleKind: 'briefing' })]);
       expect(await stateOf(userId)).toBe('created');
     }
@@ -471,4 +472,86 @@ it('매주 브리핑은 담을 것을 지키고, 준비가 하루 넘게 남으�
   await sweep();
   const [conn] = await e.t.db.select({ at: connections.nextSyncAt }).from(connections).where(eq(connections.userId, userId));
   expect(conn!.at).toEqual(dawn);
+});
+
+describe('날씨와 제안', () => {
+  const located = async (userId: string) => {
+    const deviceId = crypto.randomUUID();
+    await e.t.db.insert(devices).values({ id: deviceId, userId });
+    await e.t.db.insert(sessions).values({ userId, deviceId, refreshHash: deviceId, expiresAt: new Date(Date.now() + 86_400_000) });
+    await e.t.db.insert(phoneDataDevices).values({ deviceId, userId, kind: 'location' });
+    await e.t.db.insert(userLocations).values({ userId, deviceId, lat: 37.5, lng: 127, at: clock });
+  };
+  const deliver = async (userId: string, weather = createBriefingFeature(stubWeather())) => {
+    const { run } = await queuedRun(userId);
+    await weather.scheduleJobs!.briefing_deliver!(deps, { kind: 'briefing_deliver', runId: run.id, userId });
+    return (await cardsOf(userId))[0]!;
+  };
+
+  it('위치를 알면 오늘 하늘과 최저·최고 한 줄이 맨 앞에 실리고, 모르거나 조회가 실패하거나 끄면 뺀다', async () => {
+    const [known, unknown, failing, off] = [await connected(), await connected(), await connected(), await connected()];
+    await sweep();
+    for (const id of [known, failing, off]) await located(id);
+    const card = await deliver(known);
+    expect(card.sections[0]).toEqual({ title: '날씨', lines: ['맑음 · 최저 15°C 최고 24°C'] });
+    expect(section(await deliver(unknown), /날씨/)).toBeUndefined();
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const broken = createBriefingFeature({ source: 'broken', read: async () => Promise.reject(new Error('down')) });
+    expect(section(await deliver(failing, broken), /날씨/)).toBeUndefined();
+    log.mockRestore();
+    const [s] = await briefings(off);
+    await updateSchedule(e.t.db, e.redis, { userId: off, id: s!.id, rule: { every: 'daily', time: '08:00', include: { weather: false } } }, clock);
+    expect(section(await deliver(off), /날씨/)).toBeUndefined();
+  });
+
+  it('답하지 않은 제안과 상한을 넘긴 제안을 따로 싣고, 답한 것과 그 일정 카드는 되풀이하지 않는다', async () => {
+    const userId = await connected();
+    await sweep();
+    const expiresAt = new Date(clock.getTime() + HOUR * 12);
+    const add = async (payload: object, state: 'open' | 'dismissed' = 'open') =>
+      (await e.t.db.insert(pendingActions).values({ userId, kind: 'suggestion', state, payload, expiresAt }).returning({ id: pendingActions.id }))[0]!.id;
+    await add({ type: 'reply', who: '김하늘', subject: '회의', card: true });
+    const held = await add({ type: 'errand', name: '택배 확인', held: true });
+    await add({ type: 'errand', name: '닫은 일' }, 'dismissed');
+    const waiting = await add({ type: 'event', event: { title: '저녁', start: '2026-12-30' }, card: true });
+    const answered = await add({ type: 'event', event: { title: '점심', start: '2026-12-30' }, card: true });
+    for (const [suggestionId, title, state] of [[waiting, '저녁', 'open'], [answered, '점심', 'dismissed']] as const)
+      await e.t.db.insert(pendingActions).values({ userId, kind: 'calendar_add', state, payload: { suggestionId, event: { title, start: '2026-12-30', end: '2026-12-30', place: null } } });
+    const card = await deliver(userId);
+    expect(section(card, /제안/)).toEqual(['답장 제안: 「김하늘」의 「회의」', '알아볼 일: 택배 확인', '일정 제안: 저녁 · 12월 30일']);
+    expect(section(card, /결정/)).toBeUndefined();
+    // 실은 것은 그 브리핑에 답해 받을 수 있게 보여 준 것이 된다.
+    const [row] = await e.t.db.select({ state: pendingActions.state, payload: pendingActions.payload, expiresAt: pendingActions.expiresAt }).from(pendingActions).where(eq(pendingActions.id, held));
+    expect(row!.state).toBe('open');
+    expect(row!.payload).toEqual({ type: 'errand', name: '택배 확인', posted: true, briefed: true });
+    expect(row!.expiresAt!.getTime()).toBeGreaterThan(clock.getTime() + HOUR * 23);
+  });
+
+  it('정한 때의 앞뒤 7분 안에서 사용자·날마다 흩어 보내고, 화면의 시각은 그대로이며, 흩은 때 전에는 밀린 것이 아니다', async () => {
+    const day = (n: number) => new Date(Date.UTC(2027, 0, n, 8));
+    const offsets = Array.from({ length: 200 }, (_, n) => briefingJitterMs('11111111-2222', day(n)));
+    expect(offsets.every((o) => Math.abs(o) <= BRIEFING_JITTER_MS)).toBe(true);
+    expect(new Set(offsets).size).toBeGreaterThan(100);
+
+    const userId = await connected();
+    await sweep();
+    const [s] = await briefings(userId);
+    const nominal = new Date(s!.nextAt!.getTime() + briefingLeadMs(userId));
+    const before = clock;
+    try {
+      clock = s!.nextAt!;
+      await sweepSchedules(deps);
+      const [run] = await e.t.db.select().from(scheduleRuns).where(eq(scheduleRuns.scheduleId, s!.id));
+      expect(run!.deliverAt!.getTime() - nominal.getTime()).toBe(briefingJitterMs(userId, run!.slot));
+      expect(toWireRun(run!, dawnZone()).scheduledAt).toBe(nominal.toISOString());
+      clock = new Date(run!.deliverAt!.getTime() - 1_000);
+      await sweep();
+      expect(await cardsOf(userId)).toEqual([]);
+      clock = new Date(run!.deliverAt!.getTime() + 60_000);
+      await sweep();
+      expect(await cardsOf(userId)).toHaveLength(1);
+    } finally {
+      clock = before;
+    }
+  });
 });

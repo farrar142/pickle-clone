@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import app.pickleclone.designsystem.Text
+import app.pickleclone.interpreter.Value
 import app.pickleclone.interpreter.BundleAction
 import app.pickleclone.interpreter.BundleView
 import app.pickleclone.protocol.ApiResult
@@ -24,9 +25,12 @@ import org.jetbrains.compose.resources.StringResource
 
 internal const val CALENDAR_ADD_CARD_READY = true
 
-/** `calendar-add-card@1` (#474). 넣기 전에 접근을 갱신한다: 서버는 접근이 켜져 있어야 캘린더에 넣는다. */
+/**
+ * `calendar-add-card@1` (#474) 와 `suggestion-card@1`. 누르기 전에 접근을 갱신한다: 서버는 접근이 켜져 있어야 캘린더에 넣고 메일을 읽는다.
+ * [approveFailed] 는 누름이 닿지 않았을 때의 글이다.
+ */
 @Composable
-internal fun CalendarAddCard(card: ProactiveCard) {
+internal fun CalendarAddCard(card: ProactiveCard, approveFailed: StringResource = Res.string.calendar_add_failed) {
     val ui = LocalProactive.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
@@ -43,14 +47,16 @@ internal fun CalendarAddCard(card: ProactiveCard) {
             if (result !is ApiResult.Ok) {
                 failed = when {
                     result is ApiResult.Failure && result.error?.code == "other_device" -> Res.string.calendar_other_device
-                    approve -> Res.string.calendar_add_failed
+                    approve -> approveFailed
                     else -> Res.string.connect_dismiss_failed
                 }
             }
             busy = false
         }
     }
-    BundleCardFrame(card.state.cardStatus()) { frame ->
+    // 이미 바로 한 일의 카드(「되돌리기」)는 결정할 카드가 아니라 끝난 카드다.
+    val done = (card.state as? Value.Obj)?.fields?.get("undo") == Value.Bool(true) && card.state.cardStatus() == "open"
+    BundleCardFrame(card.state.cardStatus().takeUnless { done }) { frame ->
         BundleView(
             card.bundle,
             card.state,

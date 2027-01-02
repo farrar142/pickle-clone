@@ -21,8 +21,12 @@ interface DevMail {
   attachments?: Array<{ filename: string; mimeType: string; data: string }>;
 }
 
+/** 답장은 원래 메일의 대화를 `thread` 로 가진다. */
+const threadOf = (m: { id: string; thread?: string }): string => m.thread ?? `t-${m.id}`;
+
 /** 켜진 뒤에 온 메일(`POST /__dev/mail`). 그 계정에만 보인다. */
 interface AddedMail extends DevMail {
+  thread?: string;
   account: string;
   at: number;
   historyId: number;
@@ -78,7 +82,7 @@ function messageOf(m: DevMail, format: string | null) {
   const headers = [{ name: 'From', value: m.from }, { name: 'Subject', value: m.subject }, { name: 'Message-ID', value: `<${m.id}@example.com>` }, ...(m.to ? [{ name: 'To', value: m.to }] : [])];
   return {
     id: m.id,
-    threadId: `t-${m.id}`,
+    threadId: threadOf(m),
     labelIds: m.labels,
     snippet: m.body.slice(0, 100),
     internalDate: String(dateOf(m)),
@@ -172,16 +176,18 @@ async function upload(req: IncomingMessage, res: ServerResponse, draft: boolean)
   const parts = body.split(`--${boundary}`);
   const content = (part: string | undefined) => (part ?? '').slice((part ?? '').indexOf('\r\n\r\n') + 4).replace(/\r\n$/, '');
   const meta = JSON.parse(content(parts[1])) as { threadId?: string; message?: { threadId?: string } };
-  outbox.push({ account: account.email, draft, threadId: meta.threadId ?? meta.message?.threadId ?? null, raw: content(parts[2]) });
-  json(res, 200, { id: `s${outbox.length}` });
+  const threadId = meta.threadId ?? meta.message?.threadId ?? null;
+  outbox.push({ account: account.email, draft, threadId, raw: content(parts[2]) });
+  // 실제 Gmail 처럼 새 대화의 메일도 대화 id 를 돌려준다.
+  json(res, 200, { id: `s${outbox.length}`, threadId: threadId ?? `sent-thread-${outbox.length}` });
 }
 
-/** `{account, from, subject, body?, labels?, attachments?}` 의 새 메일 하나. */
+/** `{account, from, subject, body?, labels?, attachments?, thread?}` 의 새 메일 하나. */
 async function addMail(req: IncomingMessage, res: ServerResponse): Promise<void> {
-  const i = JSON.parse(await textOf(req)) as { account: string; from: string; subject: string; body?: string; labels?: string[]; attachments?: DevMail['attachments'] };
+  const i = JSON.parse(await textOf(req)) as { account: string; from: string; subject: string; body?: string; labels?: string[]; attachments?: DevMail['attachments']; thread?: string };
   const nth = ofAccount(i.account).length + 1;
   const n = added.length + 1;
-  added.push({ id: `n${n}`, account: i.account, from: i.from, subject: i.subject, body: i.body ?? '', labels: i.labels ?? ['INBOX'], ...(i.attachments ? { attachments: i.attachments } : {}), agoHours: 0, at: Date.now(), historyId: FIRST_HISTORY + nth });
+  added.push({ id: `n${n}`, account: i.account, from: i.from, subject: i.subject, body: i.body ?? '', labels: i.labels ?? ['INBOX'], ...(i.attachments ? { attachments: i.attachments } : {}), agoHours: 0, ...(i.thread ? { thread: i.thread } : {}), at: Date.now(), historyId: FIRST_HISTORY + nth });
   json(res, 200, { id: `n${n}` });
 }
 
@@ -320,11 +326,13 @@ export const handleRead: DevGoogleHandler = async (req, res, url) => {
     if (Number(q.get('startHistoryId')) < 1000 - (2 * DAY) / HOUR) json(res, 404, { error: 'notFound' });
     else {
       const after = mine.filter((m) => m.historyId > Number(q.get('startHistoryId')) && m.labels.includes(q.get('labelId') ?? 'INBOX'));
-      json(res, 200, { history: after.map((m) => ({ id: String(m.historyId), messagesAdded: [{ message: { id: m.id, threadId: `t-${m.id}` } }] })), historyId: historyNow });
+      json(res, 200, { history: after.map((m) => ({ id: String(m.historyId), messagesAdded: [{ message: { id: m.id, threadId: threadOf(m) } }] })), historyId: historyNow });
     }
   } else if (kind === 'threads') {
-    const found = mails.filter((m) => `t-${m.id}` === id);
-    if (found.length === 0) json(res, 404, { error: 'notFound' });
+    const found = mails.filter((m) => threadOf(m) === id);
+    // 내가 새로 보낸 대화는 답이 오기 전에도 있다(보낸 메일은 메일함에 넣지 않아 비어 있다).
+    const sent = outbox.some((s, i) => s.account === account.email && !s.draft && (s.threadId ?? `sent-thread-${i + 1}`) === id);
+    if (found.length === 0 && !sent) json(res, 404, { error: 'notFound' });
     else json(res, 200, { id, messages: found.map((m) => messageOf(m, 'minimal')) });
   } else if (id) {
     const m = mails.find((x) => x.id === id);
@@ -332,7 +340,7 @@ export const handleRead: DevGoogleHandler = async (req, res, url) => {
     else json(res, 200, messageOf(m, q.get('format')));
   } else {
     const found = mails.filter((m) => matches(m, q.get('q') ?? '')).sort((a, b) => dateOf(b) - dateOf(a));
-    json(res, 200, { messages: found.slice(0, Number(q.get('maxResults') ?? 100)).map((m) => ({ id: m.id, threadId: `t-${m.id}` })) });
+    json(res, 200, { messages: found.slice(0, Number(q.get('maxResults') ?? 100)).map((m) => ({ id: m.id, threadId: threadOf(m) })) });
   }
   return true;
 };

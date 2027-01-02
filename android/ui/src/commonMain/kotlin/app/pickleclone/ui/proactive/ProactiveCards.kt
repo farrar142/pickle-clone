@@ -10,6 +10,8 @@ import app.pickleclone.ui.cardStatus
 import app.pickleclone.ui.call.PhoneCallCard
 import app.pickleclone.ui.call.PhoneQuestionCard
 import app.pickleclone.ui.peer.PhoneNumbersCard
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.offer_failed
 import app.pickleclone.vault.Vault
 
 /** 여섯째 조각의 카드 하나. [armed] 가 거짓이면 막 나타난 카드라 누름을 버린다. */
@@ -28,6 +30,7 @@ fun proactiveCardFor(bundleName: String): (@Composable (ProactiveCard) -> Unit)?
         if (vault != null) McpAddCard(card, vault) else BundleCardFrame(card.state.cardStatus()) { BundleView(card.bundle, card.state, card.now, onAction = {}, frame = it, types = KNOWN_TYPES) }
     }
     "calendar-add-card" -> { card -> CalendarAddCard(card) }
+    "suggestion-card" -> { card -> CalendarAddCard(card, approveFailed = Res.string.offer_failed) }
     "mail-change-card" -> { card -> MailChangeCard(card) }
     "mail-send-card" -> { card -> MailSendCard(card) }
     "briefing-card" -> { card -> BriefingCard(card) }
