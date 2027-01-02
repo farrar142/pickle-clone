@@ -18,18 +18,19 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.hasScrollToNodeAction
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import app.pickleclone.designsystem.PickleTheme
@@ -44,8 +45,17 @@ import app.pickleclone.ui.PermissionUi
 import app.pickleclone.ui.proactive.LocalProactive
 import app.pickleclone.ui.proactive.LocalSayInChat
 import app.pickleclone.ui.proactive.ProactiveUi
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.SocketAddress
+import java.net.URI
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
 import org.junit.After
@@ -55,18 +65,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.io.IOException
-import java.net.Proxy
-import java.net.ProxySelector
-import java.net.SocketAddress
-import java.net.URI
-import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * `connectCatalog` 를 켠 서버의 연결 화면과 「연결됨」(명세 25 §4·§6). 그림 파일은 폴더를 줄 때만 남긴다:
@@ -100,7 +102,8 @@ class ConnectCatalogScreenTest {
     private val harness = Harness(server)
     private val vault = node.vault(harness)
     private val flow = ConnectFlow(harness.api, harness.sessions, harness.store, server.baseUrl) { "fixed-verifier" }
-    private val proactive = ProactiveServer(harness.api, harness.sessions, MutableSharedFlow<ServerEvent.Proactive>(extraBufferCapacity = 4), flow)
+    private val events = MutableSharedFlow<ServerEvent.Proactive>(extraBufferCapacity = 4)
+    private val proactive = ProactiveServer(harness.api, harness.sessions, events, flow)
     private val said = CopyOnWriteArrayList<String>()
     private val pictures = mutableMapOf<String, ByteArray>()
     private var editing by mutableStateOf<String?>(null)
@@ -538,6 +541,30 @@ class ConnectCatalogScreenTest {
         rule.onNode(connectButton).performClick()
     }
 
+    /** 소개 화면의 「연결」로 구글의 「연결 전 안내」까지 간다. */
+    private fun consent(service: Service) {
+        runBlocking { assertNull(vault.createKey()) }
+        serve(listOf(service))
+        detail(service.id)
+        server.on("POST", "/v1/connections/google/start", """{"url":"https://accounts.example.com/consent"}""")
+        show()
+        intro(service)
+        connect()
+        await("동의하고 연결")
+    }
+
+    private fun changed(type: String) = rule.runOnIdle { events.tryEmit(ServerEvent.Proactive(1, type, JsonObject(emptyMap()))) }
+
+    /** [type] 사건으로 목록을 다시 물은 뒤에도 소개 화면이다. */
+    private fun changesNothing(type: String) {
+        val asked = server.count("/v1/connect-catalog")
+        changed(type)
+        rule.waitUntil(5_000) { server.count("/v1/connect-catalog") > asked }
+        rule.waitForIdle()
+        assertEquals("intro:mail", editing)
+        rule.onNode(connectButton).assertExists()
+    }
+
     private fun tag(tag: String) = rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().size
 
     @Test
@@ -659,6 +686,32 @@ class ConnectCatalogScreenTest {
     }
 
     @Test
+    fun 기본_연결에_성공하고_돌아오면_소개_화면을_닫고_줄이_연결됨이다() {
+        val service = mail.copy(builtin = "google")
+        consent(service)
+        rule.onNodeWithText("동의하고 연결").performClick()
+        // 동의 화면을 열면 소개 화면으로 돌아온다. 짝은 브라우저에서 허락한 뒤에 생긴다.
+        rule.waitUntil(5_000) { editing == "intro:mail" }
+        catalog(listOf(service.copy(linked = listOf("account" to "c1"))))
+        accounts("c1")
+        changed("connection.updated")
+        rule.waitUntil(5_000) { editing == null }
+        rule.waitUntil(5_000) { marked(mail) }
+    }
+
+    @Test
+    fun 취소하거나_실패하거나_목록을_못_받으면_소개_화면이_남는다() {
+        consent(mail.copy(builtin = "google"))
+        // 브라우저에서 취소하고 돌아온다.
+        rule.onNodeWithText("동의하고 연결").performClick()
+        rule.waitUntil(5_000) { editing == "intro:mail" }
+        rule.waitUntilAtLeastOneExists(connectButton and isEnabled(), 5_000)
+        changesNothing("connection.failed")
+        server.on("GET", "/v1/connect-catalog", "{}", 500)
+        changesNothing("connection.updated")
+    }
+
+    @Test
     fun 운영자_서버가_있으면_직접_연결이_꺼져도_그_서버의_로그인_창을_연다() {
         runBlocking { assertNull(vault.createKey()) }
         serve(listOf(rail.copy(connectable = "op")))
@@ -681,17 +734,24 @@ class ConnectCatalogScreenTest {
     @Test
     fun 키를_받는_운영자_서버는_키_칸을_펴고_연결한다() {
         runBlocking { assertNull(vault.createKey()) }
-        serve(listOf(rail.copy(connectable = "key")))
+        serve(listOf(rail.copy(connectable = "key"), table))
         servers()
         detail()
         server.on("POST", "/v1/mcp/key/connect", "{}")
         show()
+        await("예시식탁")
+        tap("category:travel")
+        gone("예시식탁")
         intro()
         connect()
         rule.onNode(hasContentDescription("액세스 토큰")).performTextInput("secret-token")
         shoot("intro-token")
+        catalog(listOf(rail.copy(linked = listOf("mcp" to "key")), table))
         rule.onNode(hasText("연결") and isEnabled()).performClick()
-        rule.waitUntilDoesNotExist(hasContentDescription("액세스 토큰"), 5_000)
+        // 짝이 생기면 소개 화면만 닫힌다. 거르기는 뒤로 갈 때처럼 남는다.
+        rule.waitUntil(5_000) { editing == null }
+        rule.waitUntil(5_000) { marked(rail) }
+        assertEquals(0, count("예시식탁"))
         assertEquals(1, server.count("/v1/mcp/key/connect"))
         assertEquals(emptyList<String>(), said.toList())
     }

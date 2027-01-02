@@ -67,7 +67,7 @@ private const val CONNECT_BUTTON = "intro-connect"
 
 /**
  * 서비스 소개 화면(명세 25 §5). 머리(뒤로·이름·닫기)는 부르는 쪽이 그린다.
- * [onOpen] 은 안쪽 화면을 연다. 목록에서 그 서비스가 빠지면 [onGone] 이다.
+ * [onOpen] 은 안쪽 화면을 연다. 목록에서 그 서비스가 빠지거나 짝이 생기면 [onGone] 이다.
  */
 @Composable
 internal fun ServiceIntroScreen(
@@ -81,7 +81,9 @@ internal fun ServiceIntroScreen(
     val server = LocalProactive.current.server ?: return
     val services = hub.services
     val service = services?.firstOrNull { it.id == serviceId }
-    LaunchedEffect(serviceId, services) { if (services != null && service == null) onGone() }
+    // 짝이 있는 서비스의 줄은 연결을 여는 것이라(명세 25 §4), 연결에 성공하면 이 화면은 닫고 목록으로 간다.
+    // 실패·취소에는 짝이 생기지 않고, 못 받은 목록은 앞의 것이 남아 화면이 그대로다.
+    LaunchedEffect(serviceId, services) { if (services != null && (service == null || service.linked.isNotEmpty())) onGone() }
     if (service == null) {
         Box(Modifier.fillMaxSize()) {
             if (services == null && hub.catalogFailed) {
