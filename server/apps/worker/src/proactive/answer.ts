@@ -6,9 +6,8 @@ import { offerConnectCard } from '@pickle/core/connect/reconnect.js';
 import { maskOutside, outsideLine } from '@pickle/core/connect/mask.js';
 import { markColumns } from '@pickle/core/base/marks.js';
 import { billUsage } from '@pickle/core/base/usage.js';
-import { openRunTask } from '@pickle/core/schedule/taskRun.js';
 import { connections, messages, pendingActions, tasks, users } from '@pickle/db';
-import { neverTexts, postMessage, readUsage, userLocale, usageStanding } from '@pickle/events';
+import { createTaskCard, neverTexts, postMessage, readUsage, userLocale, usageStanding, type TaskCardState } from '@pickle/events';
 import { DEFAULT_TIME_ZONE, localize, usageExhaustedText, wallTime } from '@pickle/protocol';
 import { NO_PERMISSION_CARD } from '../connect/changeMail.js';
 import { draftReply } from '../connect/sendMail.js';
@@ -59,7 +58,9 @@ async function delegate(deps: FeatureDeps, o: Accepted, p: SuggestionPayload): P
       return task!.id;
     });
   }
-  await openRunTask(deps, { userId, taskId, title });
+  const state: TaskCardState = { title, status: 'queued', currentLabel: null, startedAt: null, finishedAt: null, steps: [] };
+  await createTaskCard(deps.db, deps.redis, { userId, taskId, state });
+  await deps.queues.computerQueue.enqueue(taskId, userId);
   await moveSuggestion(deps, userId, actionId, ['approved'], 'done', DELEGATED_TEXT);
 }
 
@@ -85,6 +86,7 @@ async function draft(deps: FeatureDeps, o: Accepted, p: SuggestionPayload): Prom
   const seed = `suggestion-failed:${actionId}:${action!.version}`;
   if (got !== 'no_permission') return void (await say(deps, userId, seed, { text: got.failed }));
   const [row] = await deps.db.select({ provider: connections.provider }).from(connections).where(and(eq(connections.id, p.connectionId!), eq(connections.userId, userId)));
+  // rewound-ok: 멱등 키로 제안 말풍선을 찾는다
   const [said] = await deps.db.select({ id: messages.id }).from(messages).where(and(eq(messages.userId, userId), eq(messages.clientId, `suggestion:${actionId}`)));
   const messageId = o.messageId ?? said?.id;
   if (row && messageId) await offerConnectCard(deps, { userId, messageId, provider: row.provider, connectionId: p.connectionId!, card: NO_PERMISSION_CARD });
