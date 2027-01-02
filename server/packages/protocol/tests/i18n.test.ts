@@ -19,6 +19,17 @@ describe('서버가 만드는 글의 언어', () => {
     expect(localize('en', '새 메일 — 「Alice」 「invoice」')).toBe('New mail — “Alice” “invoice”');
   });
 
+  it('브리핑의 스텁 날씨 줄은 5개 언어에서 시험용 표시가 남는다', () => {
+    const line = 'Sunny · 최저 15°C 최고 24°C · 출처: 시험용';
+    expect((['ko', 'en', 'ja', 'zh-Hant', 'tr'] as const).map((l) => localize(l, line))).toEqual([
+      line,
+      'Sunny · Low 15°C, high 24°C · Source: test',
+      'Sunny・最低15°C 最高24°C・出典: テスト用',
+      'Sunny · 最低 15°C 最高 24°C · 來源：測試用',
+      'Sunny · En düşük 15°C, en yüksek 24°C · Kaynak: deneme amaçlı',
+    ]);
+  });
+
   it('짧은 틀은 사용자가 쓴 한국어에 맞지 않는다', () => {
     expect(localize('en', '오늘 할 일')).toBe('오늘 할 일');
     expect(localize('en', '3분')).toBe('3 min');

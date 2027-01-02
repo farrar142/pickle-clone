@@ -614,6 +614,7 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['날씨', 'Weather', '天気'],
   ['제안', 'Suggestions', '提案'],
   ['{0} · 최저 {1}°C 최고 {2}°C', '{0} · Low {1}°C, high {2}°C', '{0}・最低{1}°C 最高{2}°C'],
+  ['{0} · 최저 {1}°C 최고 {2}°C · 출처: 시험용', '{0} · Low {1}°C, high {2}°C · Source: test', '{0}・最低{1}°C 最高{2}°C・出典: テスト用'],
   ['아침 브리핑을 켰어요. 매일 {0} 에 {1}결정할 일을 정리해 보내 드려요.', 'Morning briefing is on. Every day at {0} I’ll send you {1}things to decide.', '朝のブリーフィングをオンにしました。毎日{0}に{1}決めることをまとめてお送りします。'],
   ['{0}과 ', '{0} and ', '{0}と'],
   ['아침 브리핑은 켜지 못했어요. 다시 말해 주세요.', 'Couldn’t turn on the morning briefing. Please tell me again.', '朝のブリーフィングをオンにできませんでした。もう一度お願いします。'],

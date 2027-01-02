@@ -5,7 +5,7 @@ import { and, desc, eq, gt, inArray, isNull, lt, lte, ne, or, sql } from 'drizzl
 import { briefingToolSet, inLocale, material, nowLine, runReader, TURN_ON_BRIEFING, speechWord, type AgentCall } from '@pickle/agent';
 import { cards, connections, memories, pendingActions, peerErrands, peerProposals, peerQuestions, permissionRequests, pickles, scheduleRuns, schedules, users } from '@pickle/db';
 import { BRIEFING_DEFAULT_TIME, BRIEFING_TITLE, closeOpenOffers, createSchedule, insertCard, offerDeclined, ScheduleError, lockScheduleOwner, peerNameOf, publishEnvelope, UNFINISHED_RUNS, hasCalendarDevice, userLocale } from '@pickle/events';
-import { BRIEFING_CARD_REF, DEFAULT_TIME_ZONE, instantOf, isOAuthProvider, nextOccurrence, nominalAt, parseScheduleRule, wallTime, type BriefingCardState, type BriefingInclude } from '@pickle/protocol';
+import { BRIEFING_CARD_REF, DEFAULT_TIME_ZONE, instantOf, isOAuthProvider, nextOccurrence, localize, nominalAt, parseScheduleRule, wallTime, type BriefingCardState, type BriefingInclude } from '@pickle/protocol';
 import { isOff, proactiveOf, SUGGESTION_TTL_MS } from '@pickle/core/base/proactive.js';
 import { heldBriefingLine, takeHeld } from '@pickle/core/notify/heldNotices.js';
 import { inBriefingWindow } from '@pickle/core/notify/quiet.js';
@@ -326,6 +326,8 @@ export async function deliverBriefing(deps: FeatureDeps, runId: string, weather:
   // 날짜와 조용한 시간은 흩은 때가 아니라 사용자가 정한 때로 본다.
   const at = nominalAt(run, timeZone);
   const sky = include.weather === false || !weather ? null : await todayWeather(deps, userId, weather, at, timeZone);
+  // 카드의 `lines` 는 내보낼 때 옮기지 않는 자리라(메일·일정 글) 서버가 만든 날씨 줄은 여기서 옮긴다.
+  const skyLine = sky && localize(await userLocale(deps.db, userId), sky);
   const mails = include.mail === false ? null : await mailsSince(deps, userId, await overnightSince(deps, schedule.id, sendAt));
   const events = include.calendar === false ? null : await todayEvents(deps, userId, at, timeZone);
   const phone = include.calendar !== false && !events?.locked && (await hasCalendarDevice(deps.db, userId)) ? await phoneToday(deps, userId, at, timeZone) : null;
@@ -375,7 +377,7 @@ export async function deliverBriefing(deps: FeatureDeps, runId: string, weather:
     const held = taken?.count ?? 0;
     const read = locked ? LOCKED_NOTE : mails?.failed || events?.failed ? UNREAD_NOTE : sections.length === 0 && held === 0 ? EMPTY_NOTE : null;
     // 날씨는 챙길 일이 아니라서 빈 안내를 정한 뒤에 맨 앞에 둔다.
-    if (sky) sections.unshift({ title: '날씨', lines: [sky] });
+    if (skyLine) sections.unshift({ title: '날씨', lines: [skyLine] });
     const note = [read, hint, ...(phone && phone.items === null ? [PHONE_UNREAD_TEXT] : []), ...(held > 0 ? [heldBriefingLine(held)] : [])].filter(Boolean).join('\n') || null;
     const state: BriefingCardState = { runId, title: BRIEFING_TITLE, sections, note };
     const { envs } = await insertCard(tx, { userId, bundleRef: BRIEFING_CARD_REF, state, briefingRunId: runId });
