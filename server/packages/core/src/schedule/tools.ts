@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, lte, ne, notLike, or } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, lte, ne, notLike, or, sql } from 'drizzle-orm';
 import { CREATE_SCHEDULE, DELETE_SCHEDULE, FOLLOW_UP, FOLLOW_UP_GUIDE, followUpToolSet, PAUSE_SCHEDULE, REMIND_LATER, SCHEDULE_GUIDE, scheduleToolSet, type AgentCall } from '@pickle/agent';
 import { messages, schedules, tasks, notRewound } from '@pickle/db';
 import { createSchedule, INSTRUCTION_MAX, postMessage, removeSchedule, ruleText, ScheduleError, shownOf, whenText, SCHEDULE_LIMITS, updateSchedule, type NewSchedule, type ScheduleErrorCode, type ScheduleRow } from '@pickle/events';
@@ -93,8 +93,8 @@ async function madeForThisMessage(deps: FeatureDeps, ctx: ChatToolContext, sched
 
 /** 만들고 「예약 지우기」가 붙는 말풍선을 낸다(`body.scheduleId`). 같은 것이 이미 켜져 있으면 새로 만들지 않는다. */
 async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, input: Omit<NewSchedule, 'userId' | 'title'> & { instruction: string }, timeZone: string): Promise<ChatToolResult> {
-  // 다시 꺼내기는 사용자가 시키지 않은 것이라 만든 차례가 바깥 글을 읽었으면 말풍선도 바깥 글이다(명세 22 §6).
-  const outside = call.name === FOLLOW_UP && ctx.marks?.tainted ? { external: true, record: '[기록] 다시 꺼낼 일을 잡음' } : {};
+  // 다시 꺼낼 글에 바깥 글이 들었으면 말풍선도 바깥 글이다(명세 22 §6).
+  const outside = (input.target as { outside?: boolean } | undefined)?.outside ? { external: true, record: '[기록] 다시 꺼낼 일을 잡음' } : {};
   const rule = input.rule;
   const rows = await deps.db.select().from(schedules).where(and(eq(schedules.userId, ctx.userId), eq(schedules.kind, input.kind), eq(schedules.instruction, input.instruction), eq(schedules.state, 'on'), isNull(schedules.deletedAt)));
   const same = rows.find((s) => JSON.stringify(parseScheduleRule(s.rule)) === JSON.stringify(rule));
@@ -109,7 +109,7 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, in
     kind: 'text',
     body: { text: `예약했어요: ${schedule.title} · ${ruleText(rule)} · 다음 ${whenText(schedule.nextAt!, timeZone)}`, scheduleId: schedule.id, shown: shownOf(schedule), ...outside },
     clientId: `schedule:${schedule.id}`,
-    ...('external' in outside ? markColumns(ctx.marks!) : {}),
+    ...(call.name === FOLLOW_UP && ctx.marks?.tainted ? markColumns(ctx.marks) : {}),
   });
   // 시킨 것이 이것 하나면 다시 부르지 않는다: 이어 부른 답은 방금 만든 것을 「이미 있다」고 읽었다. 알려 달라는 말이 아닌데 부른 `remind_later` 는 말에 대한 답이 따로 있다.
   const answersAll = onlyOneRequest(ctx.userText) && (call.name === CREATE_SCHEDULE || ASKS_NOTIFY.test(ctx.userText));
@@ -124,6 +124,22 @@ const FOLLOW_UP_ERRORS: Partial<Record<ScheduleErrorCode, string>> = {
   revived: '같은 말의 일은 이미 한 번 잡았다. 다시 잡지 않는다.',
 };
 
+/** 바깥 말풍선에서 옮긴 것으로 보는 이어진 글자 수(빈칸 제외). */
+const COPIED_RUN = 6;
+
+/** [text] 에 최근 바깥 말풍선의 글이 들었다. 사용자도 한 말은 옮긴 것으로 치지 않는다. */
+async function copiesOutside(deps: FeatureDeps, userId: string, text: string, said: readonly string[]): Promise<boolean> {
+  const squeeze = (s: string) => s.replace(/\s+/g, '');
+  const rows = await deps.db.select({ body: messages.body }).from(messages).where(and(eq(messages.userId, userId), sql`${messages.body}->>'external' = 'true'`, notRewound)).orderBy(desc(messages.seq)).limit(30);
+  const outside = rows.map((r) => squeeze(String((r.body as { text?: unknown }).text ?? '')));
+  const own = said.map(squeeze);
+  const chars = [...squeeze(text)];
+  return chars.some((_, at) => {
+    const run = chars.slice(at, at + COPIED_RUN).join('');
+    return [...run].length === COPIED_RUN && outside.some((o) => o.includes(run)) && !own.some((s) => s.includes(run));
+  });
+}
+
 async function followUp(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, said: readonly string[], timeZone: string): Promise<ChatToolResult> {
   const i = (call.input && typeof call.input === 'object' ? call.input : {}) as Record<string, unknown>;
   const no = (text: string): ChatToolResult => ({ call, ok: false, text });
@@ -136,8 +152,10 @@ async function followUp(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall
   if (!text || text.length > INSTRUCTION_MAX) return no(`text 는 1~${INSTRUCTION_MAX}자 한 줄이다.`);
   const first = firstNextAt(rule, timeZone, deps.now());
   if (!first || first.getTime() - deps.now().getTime() > FOLLOW_UP_LIMITS.lifeDays * 24 * 60 * 60_000) return no(`지난 때이거나 ${FOLLOW_UP_LIMITS.lifeDays}일보다 뒤라 잡지 않았다.`);
+  // 사용자의 말이 아니라 메일·일정에서 옮긴 글인가. 이번 차례에 읽었거나, 바깥 말풍선의 글을 옮겼다.
+  const outside = !!ctx.latest?.read || (!!ctx.marks?.tainted && (await copiesOutside(deps, ctx.userId, text, said)));
   try {
-    const made = await make(deps, ctx, call, { kind: 'reminder', madeBy: 'pickle', instruction: text, rule, key: quote, target: { origin: 'follow_up', ...(i.weather === true ? { weather: true } : {}) }, own: FOLLOW_UP_LIMITS }, timeZone);
+    const made = await make(deps, ctx, call, { kind: 'reminder', madeBy: 'pickle', instruction: text, rule, key: quote, target: { origin: 'follow_up', ...(i.weather === true ? { weather: true } : {}), ...(outside ? { outside: true } : {}) }, own: FOLLOW_UP_LIMITS }, timeZone);
     return { ...made, answersAll: false };
   } catch (e) {
     if (e instanceof ScheduleError) return no(FOLLOW_UP_ERRORS[e.code] ?? ERRORS[e.code]);

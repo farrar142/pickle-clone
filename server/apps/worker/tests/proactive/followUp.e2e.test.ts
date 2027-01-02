@@ -83,7 +83,7 @@ describe('다시 꺼내기', () => {
     expect(await mine(userId)).toEqual([]);
   });
 
-  it('바깥 글을 읽은 대화에서 잡은 것은 바깥 말풍선이고 푸시 제목이 고정이며, 날씨는 위치를 알 때만 붙는다', async () => {
+  it('바깥 글이 섞인 대화에서도 사용자 말로 잡은 것은 표시가 없고 푸시 제목만 고정이며, 날씨는 위치를 알 때만 붙는다', async () => {
     clock = new Date('2026-12-22T23:00:00Z');
     const userId = await newUser();
     await postMessage(e.t.db, e.redis, { userId, role: 'pickle', kind: 'text', body: { text: '메일 내용', external: true }, clientId: 'outside', tainted: true, outsideAt: 1 });
@@ -96,8 +96,18 @@ describe('다시 꺼내기', () => {
 
     notices.length = 0;
     await ring(userId, '2026-12-24T09:30:00Z');
-    expect((await bubbles(userId)).at(-1)).toEqual({ text: '산책 어땠어요?\n맑음 · 최저 15°C 최고 24°C', external: true, record: '[기록] 다시 꺼내어 말함' });
+    expect((await bubbles(userId)).at(-1)).toEqual({ text: '산책 어땠어요?\n맑음 · 최저 15°C 최고 24°C' });
     expect(notices).toEqual([REMINDER_TITLE]);
+  });
+
+  it('바깥 말풍선의 글을 옮긴 것은 바깥 말풍선이다', async () => {
+    clock = new Date('2026-12-22T23:00:00Z');
+    const userId = await newUser();
+    await postMessage(e.t.db, e.redis, { userId, role: 'pickle', kind: 'text', body: { text: '마감이 있어요 — 「겨울 정산 서류 제출」 · 관리실', external: true }, clientId: 'outside', tainted: true, outsideAt: 1 });
+    await say(userId, { text: '겨울 정산 서류 제출은 하셨어요?', rule: RULE, quote: SAID });
+    expect((await bubbles(userId)).find((b) => b.text.startsWith('예약했어요'))).toMatchObject({ external: true });
+    await ring(userId, '2026-12-24T09:30:00Z');
+    expect((await bubbles(userId)).at(-1)).toEqual({ text: '겨울 정산 서류 제출은 하셨어요?', external: true, record: '[기록] 다시 꺼내어 말함' });
   });
 
   it('껐으면 도구가 없고, 잡힌 것이 줄에 섰어도 말하지 않는다', async () => {

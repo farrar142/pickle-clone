@@ -296,14 +296,14 @@ async function runReminder(deps: FeatureDeps, runId: string): Promise<void> {
   const { schedule } = found;
   try {
     // 마감 알림은 보낸이·제목을 예약 이름에 두지 않아 말풍선에 쓸 글을 따로 갖는다(명세 22 §5).
-    const target = schedule.target as { origin?: string; say?: string; weather?: boolean; kept?: boolean } | null;
+    const target = schedule.target as { origin?: string; say?: string; weather?: boolean; kept?: boolean; outside?: boolean } | null;
     const kind = target?.origin === 'deadline' ? 'deadline' : target?.origin === 'follow_up' ? 'followup' : null;
     // 줄에 선 뒤에 껐을 수 있다(명세 22 §9).
     if (kind && !target?.kept && isOff(await proactiveOf(deps.db, schedule.userId), kind)) {
       await finishRun(deps, runId, 'cancelled');
       return;
     }
-    const outside = kind === 'deadline' ? { external: true, record: '[기록] 마감을 알림' } : kind === 'followup' && schedule.tainted ? { external: true, record: '[기록] 다시 꺼내어 말함' } : null;
+    const outside = kind === 'deadline' ? { external: true, record: '[기록] 마감을 알림' } : kind === 'followup' && target?.outside ? { external: true, record: '[기록] 다시 꺼내어 말함' } : null;
     const said = (kind === 'deadline' && target?.say) || schedule.instruction || schedule.title;
     const service = target?.weather ? loadTravel(process.env).weather : null;
     let weather: string | null = null;
