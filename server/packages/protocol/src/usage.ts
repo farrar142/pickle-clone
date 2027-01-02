@@ -167,7 +167,7 @@ export function nextPeriodReset(now: Date, timeZone: string, period: UsagePeriod
   return ats.find((at) => at.getTime() > now.getTime())!;
 }
 
-const PERIOD_WORDS: Record<UsagePeriod, string> = { week: '이번 주', month: '이번 달', year: '올해' };
+export const PERIOD_WORDS: Record<UsagePeriod, string> = { week: '이번 주', month: '이번 달', year: '올해' };
 
 /** 닿은 한도와 다시 쓸 수 있는 때(명세 21 §3). */
 export function usageLimitText(resetAt: Date, now: Date, period?: UsagePeriod): string {
