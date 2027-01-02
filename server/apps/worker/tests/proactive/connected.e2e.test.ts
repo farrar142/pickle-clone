@@ -96,6 +96,8 @@ describe('먼저 말하기: 연결 직후', { timeout: 30_000 }, () => {
     await e.t.db.insert(vaultKeys).values({ userId, keyId: `fake-${userId}`, signPk: 'x', logPk: 'x', accessUntil: new Date(Date.now() + 7 * 86_400_000) });
     const at = (hour: number) => ({ dateTime: `${today}T${hour}:00:00+09:00` });
     const created = new Date(Date.now() - 86_400_000).toISOString();
+    // 가짜의 고정 일정 치과(지금 + 20시간)는 KST 0~1시에 「오늘」로 들어와 운동을 밀어낸다.
+    await dev('calendar', { account, id: 'e1', status: 'cancelled' });
     await dev('calendar', { account, id: 'dinner', summary: '저녁 약속', start: at(19), end: at(20), created });
     await dev('calendar', { account, id: 'gym', summary: '운동', start: at(21), end: at(22), created });
     await dev('calendar', { account, id: 'insurance', summary: '보험 갱신', start: { date: dayAfter(10) }, end: { date: dayAfter(11) }, created });

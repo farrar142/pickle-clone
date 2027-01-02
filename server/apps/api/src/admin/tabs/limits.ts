@@ -172,7 +172,6 @@ export const limitsTab: AdminTab = {
     routes.post('', (call) => save(ctx, call));
   },
   css: `
-.limits{max-width:640px}
 .limits .box{background:var(--sf);border:1px solid var(--ln);border-radius:12px;overflow:hidden}
 .limits .lim{display:grid;grid-template-columns:minmax(0,1fr) 130px 44px;gap:4px 10px;align-items:center;padding:9px 16px;border-bottom:1px solid var(--ln)}
 .limits .lim:last-child{border:0}
