@@ -173,7 +173,7 @@ const sendsAt = async (userId: string) => {
 };
 
 describe('처음부터 켜기', () => {
-  it('가입을 마친 새 사용자는 연결이 없어도 다음 날 07:30 부터이고, 채팅에 알리지 않는다', async () => {
+  it('가입을 마친 새 사용자는 연결이 없어도 다음 날 08:54 부터이고, 채팅에 알리지 않는다', async () => {
     const userId = await unconnectedUser();
     await e.t.db.update(users).set({ onboardingStep: 'autonomy' }).where(eq(users.id, userId));
     await e.t.db.transaction((tx) => changeAutonomyTx(tx, userId, 'ask_when_needed'));
@@ -185,12 +185,12 @@ describe('처음부터 켜기', () => {
     } finally {
       clock = before;
     }
-    expect(await briefings(userId)).toEqual([expect.objectContaining({ rule: { every: 'daily', time: '07:30' }, state: 'on' })]);
-    expect(seoul(await sendsAt(userId))).toBe('2026-12-31T07:30');
+    expect(await briefings(userId)).toEqual([expect.objectContaining({ rule: { every: 'daily', time: '08:54' }, state: 'on' })]);
+    expect(seoul(await sendsAt(userId))).toBe('2026-12-31T08:54');
     expect(await bubbles(userId)).toEqual([]);
   });
 
-  it('있던 사용자는 처음 오는 07:30 부터이고 한 번 알린다. 두 번, 함께 돌아도 하나다', async () => {
+  it('있던 사용자는 처음 오는 08:54 부터이고 한 번 알린다. 두 번, 함께 돌아도 하나다', async () => {
     const empty = await unconnectedUser();
     const offered = await unconnectedUser();
     const actionId = await oldOffer(offered);
@@ -204,7 +204,7 @@ describe('처음부터 켜기', () => {
     }
     for (const userId of [empty, offered]) {
       expect((await briefings(userId)).length).toBe(1);
-      expect(seoul(await sendsAt(userId))).toBe('2026-12-30T07:30');
+      expect(seoul(await sendsAt(userId))).toBe('2026-12-30T08:54');
       expect((await bubbles(userId)).filter((b) => b.text?.startsWith('아침 브리핑을 켰어요'))).toEqual([expect.objectContaining({ scheduleKind: 'briefing' })]);
       expect(await stateOf(userId)).toBe('created');
     }
@@ -273,7 +273,7 @@ describe('처음부터 켜기', () => {
       await sweep();
       await createSchedule(e.t.db, e.redis, { userId: full, kind: 'task', madeBy: 'user', title: '장보기', instruction: '장보기', rule: { every: 'daily', time: '09:00' } }, clock);
       await chargeUsage(e.t.db, e.redis, full, usageSettings().dailyUnits, clock);
-      clock = new Date('2026-12-30T07:59:00+09:00');
+      clock = new Date('2026-12-30T08:24:00+09:00');
       await sweepSchedules(deps);
       scripted.seen.length = 0;
       for (const userId of [full, none]) {

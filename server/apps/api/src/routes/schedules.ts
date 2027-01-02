@@ -3,7 +3,7 @@ import { and, asc, desc, eq, exists, gt, inArray, isNotNull, isNull, ne, or, sql
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { automationUsage, connections, heldNotices, pendingActions, scheduleRuns, schedules, suggestionSeen, users } from '@pickle/db';
 import { briefingSentToday, pullSchedule, removeSchedule, ScheduleError, setTimeZone, toWireRun, toWireSchedule, UNFINISHED_RUNS, updateSchedule } from '@pickle/events';
-import { isTimeZone, type ScheduleRunsResponse, type SchedulesResponse } from '@pickle/protocol';
+import { isTimeZone, type ScheduleRunsResponse, type SchedulesResponse, nominalAt } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { authenticate, requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
@@ -70,9 +70,9 @@ export function registerScheduleRoutes(app: FastifyInstance, ctx: AppContext): v
       .from(schedules)
       .where(and(eq(schedules.userId, userId), isNull(schedules.deletedAt), or(ne(schedules.state, 'ended'), running)))
       .orderBy(asc(schedules.nextAt), asc(schedules.createdAt), asc(schedules.id));
-    // 준비 중인 브리핑은 `next_at` 이 이미 내일이다: 아직 보내지 않은 것의 때를 낸다.
+    // 준비 중인 브리핑은 `next_at` 이 이미 내일이다: 아직 보내지 않은 것의 정한 때(흩기 전)를 낸다.
     const [sending] = await db
-      .select({ id: scheduleRuns.scheduleId, at: scheduleRuns.deliverAt })
+      .select({ id: scheduleRuns.scheduleId, slot: scheduleRuns.slot, deliverAt: scheduleRuns.deliverAt })
       .from(scheduleRuns)
       .innerJoin(schedules, eq(schedules.id, scheduleRuns.scheduleId))
       .where(and(eq(schedules.userId, userId), inArray(scheduleRuns.status, UNFINISHED_RUNS), gt(scheduleRuns.deliverAt, now())));
@@ -81,7 +81,7 @@ export function registerScheduleRoutes(app: FastifyInstance, ctx: AppContext): v
     return {
       schedules: rows.map((r) => ({
         ...toWireSchedule(r),
-        ...(r.state === 'on' && sending?.id === r.id ? { nextAt: sending.at!.toISOString() } : {}),
+        ...(r.state === 'on' && sending?.id === r.id ? { nextAt: nominalAt(sending, me!.timezone).toISOString() } : {}),
         ...(r.kind === 'briefing' && r.state === 'on' && sentToday ? { sentToday: true as const } : {}),
       })),
     };

@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { scheduleRuns, schedules, users } from '@pickle/db';
 import { createSchedule } from '@pickle/events';
-import { loadConnectSettings } from '@pickle/protocol';
+import { loadConnectSettings, wallTime } from '@pickle/protocol';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 
 const on = loadConnectSettings({ CONNECTIONS_ENABLED: '1', VAULT_GATE_URL: 'http://gate' });
@@ -83,6 +83,16 @@ describe('예약 API', () => {
     expect(listed.json().schedules).toMatchObject([{ id: s.id, nextAt: '2026-12-21T14:00:00.000Z' }]);
     await call('GET', '/v1/me', undefined, { 'x-time-zone': 'Europe/Paris' });
     expect(await zone()).toBe('Europe/Paris');
+  });
+
+  it('준비 중인 브리핑의 때는 흩은 때가 아니라 정한 때다', async () => {
+    const { me, call } = await setup(h);
+    const now = new Date(h.clock.now);
+    const { schedule } = await createSchedule(h.t.db, h.redis, { userId: me, kind: 'briefing', madeBy: 'user', title: '아침 브리핑', rule: { every: 'daily', time: '09:00' } }, now);
+    const [user] = await h.t.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, me));
+    const nominal = new Date(now.getTime() + 20 * 60_000);
+    await h.t.db.insert(scheduleRuns).values({ scheduleId: schedule.id, slot: wallTime(nominal, user!.timezone), deliverAt: new Date(nominal.getTime() + 5 * 60_000), status: 'running' });
+    expect((await call('GET', '/v1/schedules')).json().schedules[0].nextAt).toBe(nominal.toISOString());
   });
 
   it('시험용 당기기는 그 예약의 때를 지금으로 만든다', async () => {

@@ -8,15 +8,15 @@ import { patchCardTx } from './cards.js';
 import { postMessage } from './messages.js';
 import { BRIEFING_TITLE, createSchedule, leadOf } from './schedules.js';
 
-export const BRIEFING_DEFAULT_TIME = '07:30';
-export const OFFER_ASK_TIME_TEXT = '몇 시에 받을까요? 「7시 30분」처럼 말해 주세요.';
+export const BRIEFING_DEFAULT_TIME = '08:54';
+export const OFFER_ASK_TIME_TEXT = '몇 시에 받을까요? 「8시 54분」처럼 말해 주세요.';
 const ASKED_TEXT = '받을 시각을 말해 주세요';
 const DECLINED_TEXT = '괜찮아요. 받고 싶으면 채팅에서 말해 주세요.';
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
 const two = (n: number) => String(n).padStart(2, '0');
 
-/** 카드의 「매일 8시에 받기」·「시각 바꾸기」. 카드에 적을 글을 돌려준다. */
+/** 카드의 「매일 아침 받기」·「시각 바꾸기」. 카드에 적을 글을 돌려준다. */
 async function accept(db: Db, redis: Redis, o: { userId: string; time: string; now: Date }): Promise<string> {
   const { schedule } = await createSchedule(db, redis, { userId: o.userId, kind: 'briefing', madeBy: 'user', title: BRIEFING_TITLE, rule: { every: 'daily', time: o.time } }, o.now);
   if (schedule.state !== 'on' || !schedule.nextAt) return '아침 브리핑이 이미 있어요';

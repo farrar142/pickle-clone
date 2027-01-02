@@ -239,3 +239,55 @@ describe('0054 상태에서 올리기', () => {
     }
   });
 });
+
+describe('0110 상태에서 올리기', () => {
+  it('시각을 바꾼 적 없는 브리핑만 08:54 로 옮기고 다음 때를 같이 옮긴다', async () => {
+    const t = await createTestDb({ migrate: false });
+    const old = await mkdtemp(join(tmpdir(), 'drizzle-0110-'));
+    try {
+      await cp(migrationsFolder, old, { recursive: true });
+      const journal = join(old, 'meta', '_journal.json');
+      const j = JSON.parse(await readFile(journal, 'utf8')) as { entries: Array<{ idx: number }> };
+      await writeFile(journal, JSON.stringify({ ...j, entries: j.entries.filter((e) => e.idx <= 110) }));
+      await migrate(t.db, { migrationsFolder: old });
+      const add = async (name: string, o: { time?: string; by?: 'user' | 'pickle'; version?: number; kind?: string; state?: 'on' | 'paused'; deleted?: boolean; saidAgo?: string; offered?: boolean } = {}) => {
+        const { rows: [u] } = await t.pool.query(`INSERT INTO users (name) VALUES ($1) RETURNING id`, [name]);
+        const on = (o.state ?? 'on') === 'on';
+        const { rows: [s] } = await t.pool.query(
+          `INSERT INTO schedules (user_id, kind, made_by, title, rule, next_at, state, version, deleted_at) VALUES ($1, $2, $3, 'b', $4, $5, $6, $7, $8) RETURNING id`,
+          [u.id, o.kind ?? 'briefing', o.by ?? 'user', { every: 'daily', time: o.time ?? '07:30', include: { mail: false } }, on ? '2027-01-02T22:00:00Z' : null, o.state ?? 'on', o.version ?? 0, o.deleted ? '2027-01-01T00:00:00Z' : null],
+        );
+        if (o.saidAgo) {
+          await t.pool.query(`INSERT INTO messages (user_id, role, kind, body, created_at) VALUES ($1, 'user', 'text', '{"text":"x"}', timestamptz '2027-01-01T00:00:00Z' - $2::interval)`, [u.id, o.saidAgo]);
+          await t.pool.query(`INSERT INTO messages (user_id, client_id, role, kind, body, created_at) VALUES ($1, $2, 'pickle', 'text', '{"text":"y"}', '2027-01-01T00:00:00Z')`, [u.id, `schedule:${s.id}`]);
+        }
+        if (o.offered) await t.pool.query(`INSERT INTO pending_actions (user_id, kind, payload, state) VALUES ($1, 'automation_offer', '{}', 'done')`, [u.id]);
+      };
+      await add('기본 0730');
+      await add('기본 0800', { time: '08:00' });
+      await add('피클이 만든 것', { by: 'pickle', time: '08:00', saidAgo: '10 seconds' });
+      await add('알림 한참 전의 말', { saidAgo: '1 hour' });
+      await add('카드로 켠 0800', { time: '08:00', offered: true });
+      await add('다른 시각', { time: '07:00' });
+      await add('고친 적 있음', { version: 1 });
+      await add('말하다 켠 것', { saidAgo: '10 seconds' });
+      await add('카드에서 고른 0730', { offered: true });
+      await add('지운 것', { deleted: true });
+      await add('브리핑 아님', { kind: 'reminder', time: '08:00' });
+      await runMigrations(t.db);
+      const { rows } = await t.pool.query(`SELECT u.name, s.rule, s.next_at, s.version FROM schedules s JOIN users u ON u.id = s.user_id`);
+      const by = new Map(rows.map((r) => [r.name as string, r]));
+      // 07:30 → 08:54 는 84분, 08:00 → 08:54 는 54분 뒤다.
+      for (const [name, at] of [['기본 0730', '23:24'], ['알림 한참 전의 말', '23:24'], ['기본 0800', '22:54'], ['피클이 만든 것', '22:54'], ['카드로 켠 0800', '22:54']] as const) {
+        expect(by.get(name), name).toMatchObject({ rule: { every: 'daily', time: '08:54', include: { mail: false } }, next_at: new Date(`2027-01-02T${at}:00Z`), version: 0 });
+      }
+      for (const name of ['다른 시각', '고친 적 있음', '말하다 켠 것', '카드에서 고른 0730', '지운 것', '브리핑 아님']) {
+        expect(by.get(name)!.rule.time, name).not.toBe('08:54');
+        expect(by.get(name)!.next_at, name).toEqual(new Date('2027-01-02T22:00:00Z'));
+      }
+    } finally {
+      await rm(old, { recursive: true, force: true });
+      await t.drop();
+    }
+  });
+});
