@@ -49,6 +49,9 @@ private struct PickleActivityView: View {
             }
             if let steps = steps(context.state) {
                 StepBar(segments: steps.segments, done: steps.done, color: accent)
+            } else if context.attributes.task == true, context.state.state == "done" || context.state.state == "failed" {
+                // 계획이 없으면 안드로이드처럼 끝남은 가득, 실패는 빈 막대다. 도는 동안의 끝없는 막대는 여기서 움직이지 않아 두지 않는다.
+                ProgressView(value: context.state.state == "done" ? 1.0 : 0).tint(accent).accessibilityHidden(true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
