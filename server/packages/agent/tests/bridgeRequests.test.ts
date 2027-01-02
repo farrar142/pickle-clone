@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { ModelMessage, ToolSet } from 'ai';
+import { jsonSchema, tool, type ModelMessage, type ToolSet } from 'ai';
 import { describe, expect, it } from 'vitest';
 import { parseRequest } from '../../../apps/claude-bridge/src/request.js';
 import * as agent from '../src/index.js';
@@ -71,6 +71,7 @@ const kinds: Array<[string, Call]> = [
   ['도구 결과 뒤의 차례', (router) => step(router, toolSets.computer!, afterTool)],
   ['통화(흘려받기)', (router) => agent.streamAgentStep({ router, system: '너는 피클', messages, tools: toolSets.phoneTalk!, now, nowAfterSaid: true, urgent: true }, () => {})],
   ['탐색(가벼운 모델, 도구 없음)', (router) => agent.runAgentStep({ router, role: 'light', priority: 'back', system: '읽어라', messages, tools: {}, maxOutputTokens: 1000 })],
+  ['연결 직후 읽기 도구 고르기', (router) => agent.pickReadTool(router, { system: '골라라', tools: { mcp__wiki__list_pages: tool({ description: '문서 목록', inputSchema: jsonSchema({ type: 'object', properties: {} }) }) } })],
   ['읽기·요약', (_router, root) => agent.runReader({ router: root, userId: 'u', allowed: ['bridge'], system: '요약해라', prompt: '글', priority: 'back', log: () => {} })],
   ['제목', (router) => agent.suggestTaskTitle(router, '이번 말: 내일 날씨 알려 줘')],
   ['이어 보낸 말 나누기', (router) => agent.splitAsks(router, ['가람식당 번호 알려 줘', '내일 날씨 알려 줘'])],
@@ -129,7 +130,7 @@ describe('모델 다리의 요청 해석기', () => {
       'packages/agent/src/localCheck.ts': 1,
       'packages/agent/src/peer.ts': 3,
       'packages/agent/src/phone.ts': 6,
-      'packages/agent/src/reader.ts': 1,
+      'packages/agent/src/reader.ts': 2,
       'packages/agent/src/realPhoneTalk.ts': 5,
       'packages/agent/src/turn.ts': 1,
     });

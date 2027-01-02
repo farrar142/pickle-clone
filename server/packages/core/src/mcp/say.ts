@@ -1,7 +1,6 @@
 // 채팅에 말하는 고정 문구(명세 23 §2·§4). 서버가 준 글과 주소는 사용자에게만 보이고 모델 이력에는 `[기록]` 한 줄만 남는다.
 import { and, eq } from 'drizzle-orm';
-import { generateText } from 'ai';
-import { inLocale, jsonReply, material, readerProviders, runReader, withModelPurpose } from '@pickle/agent';
+import { inLocale, jsonReply, material, pickReadTool, readerProviders, runReader } from '@pickle/agent';
 import { mcpConnections } from '@pickle/db';
 import { postMessage, userLocale } from '@pickle/events';
 import type { VaultRecord } from '@pickle/vault';
@@ -105,8 +104,7 @@ async function firstRead(d: FeatureDeps, userId: string, entries: readonly McpEn
     if (!provider) return null;
     const router = d.router.use?.(provider, userId, { noOverflow: true }) ?? d.router;
     const locale = await userLocale(d.db, userId);
-    const picked = await withModelPurpose('read', () => generateText({ model: router.model('main'), system: inLocale(PICK, locale), messages: [{ role: 'user', content: '읽기 도구 하나를 부른다.' }], tools: toolSet(entries), maxOutputTokens: 2_000, providerOptions: { pickle: { priority: 'urgent' } } }));
-    const call = picked.toolCalls[0];
+    const [call] = await pickReadTool(router, { system: inLocale(PICK, locale), tools: toolSet(entries) });
     const entry = entries.find((e) => e.name === call?.toolName);
     if (!call || !entry) return null;
     const out = await read(entry.server, entry.tool, call.input);
