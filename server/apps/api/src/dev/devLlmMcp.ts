@@ -19,10 +19,10 @@ const SAVED_KEY = /비밀 (값|정보)에 (넣어 둔|저장한).*연결/;
 /** 서버의 설명을 읽는 모델(도구 없음)의 답. */
 const EXPLAIN = '자료는 어느 서버의 도구 이름과 설명';
 const EXPLAINED: Record<string, string> = { search_notes: '회의록을 찾아요', add_note: '노트를 적어요' };
-/** 이름만 말한 연결(명세 23 §3). 「연결 추가」의 말에는 되묻고, 답한 이름은 찾고 사이트 주소는 연결한다. */
+/** 이름만 말한 연결(명세 23 §3). 「연결 추가」의 말에는 되묻고, 답한 이름은 찾고 사이트 주소는 연결한다. 이름은 앱의 소개 화면(명세 25 §5)이 보내는 한글 이름도 받는다. */
 const ADD_ASKED = '내가 쓰는 서비스를 연결하고 싶어';
 const ASK_WHAT = '어떤 앱이나 서비스, 웹사이트를 연결할까요? 연결 목록에 없는 사이트라도 로그인해서 쓰시는 곳이면 알려 주시면 돼요.';
-const NAMED = /^(?:([A-Za-z0-9.-]+)\s*연결해 줘|(.+?)\s*연결하고 싶어)[.!]?$/;
+const NAMED = /^(?:([A-Za-z0-9.가-힣-]+)\s*연결해 줘|(.+?)\s*연결하고 싶어)[.!]?$/;
 const HOST = /[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/;
 const AGREED = /^(응|네|그래|좋아)|남겨/;
 /** 찾기 작업의 시스템 프롬프트. 가짜 모델은 찾아보지 않고 못 찾았다고 알린다. */
@@ -37,13 +37,16 @@ export const mcpRules: FeatureRule = (r, said, system, tools): Block[] | null =>
   const last = r.messages.at(-1)?.content;
   const heard = Array.isArray(last) && last.some((b) => b.type === 'tool_result');
   const before = textOf(r.messages.findLast((m) => m.role === 'assistant')?.content ?? '');
+  const address = SPOKEN.exec(said)?.[1];
+  const addressAsked = before.includes('사이트 주소를 알려 주세요');
   if (!heard && tools.has('find_mcp_server')) {
     if (said.startsWith(ADD_ASKED)) return [{ type: 'text', text: ASK_WHAT }];
     if (before.includes('연결 요청을 남겨 둘까요') && AGREED.test(said) && tools.has('request_service')) return [{ type: 'tool_use', name: 'request_service', input: {} }];
-    const asked = before.includes('어떤 앱이나 서비스') || before.includes('사이트 주소를 알려 주세요');
+    const asked = before.includes('어떤 앱이나 서비스') || addressAsked;
     const named = NAMED.exec(said);
     const name = named?.[1] ?? named?.[2] ?? (asked ? said.replace(/\s*(이요|이야|요)?[.!]?$/, '') : null);
-    if (name) {
+    // 전체 주소를 말했으면 이름이 아니다: 아래의 주소 규칙이 그 주소를 그대로 넘긴다.
+    if (name && !address) {
       const host = HOST.exec(name)?.[0];
       if (host && tools.has('add_mcp_server')) return [{ type: 'tool_use', name: 'add_mcp_server', input: { url: host } }];
       return [{ type: 'tool_use', name: 'find_mcp_server', input: { name, quote: said } }];
@@ -52,12 +55,11 @@ export const mcpRules: FeatureRule = (r, said, system, tools): Block[] | null =>
   if (APPROVED.test(said) && tools.has('check_mcp_connection')) return [{ type: 'tool_use', name: 'check_mcp_connection', input: {} }];
   if (REMOVE.test(said) && tools.has('remove_mcp_server')) return [{ type: 'tool_use', name: 'remove_mcp_server', input: { quote: said } }];
   if (TYPED_KEY.test(said)) return [{ type: 'text', text: '채팅에 적은 키는 쓰지 않아요. 연결 카드의 키 칸에 넣어 주세요.' }];
-  const address = SPOKEN.exec(said)?.[1];
   if (SAVED_KEY.test(said)) {
     if (address && tools.has('add_mcp_server')) return [{ type: 'tool_use', name: 'add_mcp_server', input: { url: address, saved: true } }];
     if (tools.has('use_saved_key')) return [{ type: 'tool_use', name: 'use_saved_key', input: {} }];
   }
-  if (address && /연결|붙여/.test(said) && tools.has('add_mcp_server')) return [{ type: 'tool_use', name: 'add_mcp_server', input: { url: address } }];
+  if (address && (addressAsked || /연결|붙여/.test(said)) && tools.has('add_mcp_server')) return [{ type: 'tool_use', name: 'add_mcp_server', input: { url: address } }];
   const asked = USER_ASKED.exec(said)?.[1];
   if (asked) {
     const suffix = asked === '적어' ? '__add_note' : '__search_notes';

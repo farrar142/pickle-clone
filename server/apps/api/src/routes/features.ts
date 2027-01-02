@@ -6,6 +6,7 @@ import { launcherUrlOf } from '@pickle/core/base/config.js';
 import type { FeaturesResponse } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
+import { connectCatalogOn } from './connectCatalog.js';
 
 export function registerFeatureRoutes(app: FastifyInstance, ctx: AppContext, env: NodeJS.ProcessEnv = process.env): void {
   const mcpUserServers = ctx.connect.enabled && !!ctx.vault && loadMcpSettings(env).user.enabled;
@@ -18,6 +19,7 @@ export function registerFeatureRoutes(app: FastifyInstance, ctx: AppContext, env
     taskProgress: true,
     vaultForgotId: true,
     connectRequests: true,
+    connectCatalog: connectCatalogOn(ctx),
     mcpUserServers,
     mcpServerBrowser: mcpUserServers && mcpServerBrowser(loadMcpSettings(env), env),
   };

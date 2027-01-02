@@ -23,7 +23,7 @@ case "$1" in
     ;;
   compose)
     [ "$2" != version ] || exit 0
-    echo "profiles=${COMPOSE_PROFILES:-} shop=${STUB_SHOP_IP:-} live=${LIVE_PUBLIC_URL:-} livekit=${LIVEKIT_PUBLIC_URL:-} mcp=${STUB_MCP_SERVERS_FILE:-},${STUB_MCP_ALLOW_HOSTS:-} :: $*" >>"$FAKE_LOG"
+    echo "profiles=${COMPOSE_PROFILES:-} shop=${STUB_SHOP_IP:-} live=${LIVE_PUBLIC_URL:-} livekit=${LIVEKIT_PUBLIC_URL:-} mcp=${STUB_MCP_SERVERS_FILE:-},${STUB_MCP_ALLOW_HOSTS:-} catalog=${STUB_CONNECT_CATALOG_FILE:-} :: $*" >>"$FAKE_LOG"
     case "$*" in *" api invite") echo FAKE-INVITE ;; *" up -d --wait") [ -z "${FAKE_UP_FAILS:-}" ] || exit 1 ;; *" logs "*) echo "api  | Error: ACCOUNT_DELETION_BUCKET 이 있어야 한다 redis://u:hunter2@redis" ;; *"select id from users "*) printf '%s\n' ${FAKE_USERS:-} ;; esac
     ;;
 esac
@@ -76,7 +76,7 @@ has .env.stub MEDIA_READER_PROVIDER=stub
 has .env.stub FINANCE_PROVIDER=stub
 has .env.stub WALLET_PROVIDER=stub
 has .env.stub TICKET_STORE_PROVIDER=stub
-grep -q ' mcp=/app/server/apps/api/dev-mcp/servers.json,dev-mcp ::' "$dir/log" || fail "가짜 MCP 서버 목록이 compose 에 가지 않았다"
+grep -q ' mcp=/app/server/apps/api/dev-mcp/servers.json,dev-mcp ' "$dir/log" || fail "가짜 MCP 서버 목록이 compose 에 가지 않았다"
 has .env.stub PUBLIC_BASE_URL=http://localhost:18420
 for p in mail stub stub-google stub-naver stub-mcp egress turn-local; do profile "$p"; done
 no_profile https
@@ -92,6 +92,8 @@ row 문자 스텁
 row 그림 스텁
 row 읽기 스텁
 row MCP 스텁
+row 서비스 스텁
+grep -q 'catalog=/app/server/apps/api/dev-catalog/services.json ' "$dir/log" || fail "예시 서비스 목록이 compose 에 가지 않았다"
 for k in 간편결제 티켓구매; do grep -q -- "^  $k *스텁  결제 없이 된다" "$dir/out" || fail "$k 이 결제 없이 된다고 알리지 않는다"; done
 row 전화 "연습 전화"
 grep -q '모델 *스텁  연습용 모델 · ' "$dir/out" || fail "쓰는 모델 이름이 없다"
@@ -117,14 +119,15 @@ profile stub-mcp
 lacks out real-model-secret
 
 case_name=add-rest
-printf '%s\n' "${mail[@]}" PICKLE_DOMAIN=pickle.test GOOGLE_CLIENT_ID=real-google GOOGLE_CLIENT_SECRET=google-secret-value NAVER_IMAP_HOST=imap.naver.com MCP_SERVERS_FILE=/srv/mcp.json IMAGE_PROVIDER=none >>"$dir/.env"
+printf '%s\n' "${mail[@]}" PICKLE_DOMAIN=pickle.test GOOGLE_CLIENT_ID=real-google GOOGLE_CLIENT_SECRET=google-secret-value NAVER_IMAP_HOST=imap.naver.com MCP_SERVERS_FILE=/srv/mcp.json CONNECT_CATALOG_FILE=/srv/catalog.json IMAGE_PROVIDER=none >>"$dir/.env"
 ok
 for k in MAIL_ GOOGLE_ NAVER_ DEV_IMAP IMAGE_ PUBLIC_BASE_URL; do lacks .env.stub "^$k"; done
 has .env PUBLIC_BASE_URL=https://api.pickle.test
 has .env LIVE_PUBLIC_URL=https://live.pickle.test
 profile https
 for p in mail stub-google stub-naver stub-mcp turn-local; do no_profile "$p"; done
-for k in 메일 모델 Google 네이버 MCP; do row "$k" 실제; done
+for k in 메일 모델 Google 네이버 MCP 서비스; do row "$k" 실제; done
+grep -q 'catalog= ' "$dir/log" || fail "운영자의 서비스 목록을 예시로 덮는다"
 row 그림 끔
 row 읽기 스텁
 row 주소 실제

@@ -9,3 +9,10 @@ fun objectParticle(word: String): String {
     if (c !in '가'..'힣') return ""
     return if ((c - '가') % 28 == 0) "를" else "을"
 }
+
+/** 이/가. 한글로 끝나지 않는 이름은 [objectParticle] 처럼 조사를 뺀다. */
+fun subjectParticle(word: String): String {
+    val c = word.trimEnd().lastOrNull() ?: return "가"
+    if (c !in '가'..'힣') return ""
+    return if ((c - '가') % 28 == 0) "가" else "이"
+}

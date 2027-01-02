@@ -177,6 +177,19 @@ import app.pickleclone.vault.Vault
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.StringResource
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.size
+import app.pickleclone.designsystem.PickleIcons
+import org.jetbrains.compose.resources.painterResource
+import app.pickleclone.ui.resources.close
+import app.pickleclone.ui.proactive.connectedPage
+import app.pickleclone.ui.proactive.connectedTitle
+import app.pickleclone.ui.proactive.LINKED_PAGE
+import app.pickleclone.ui.proactive.MyConnectedApps
+import app.pickleclone.ui.proactive.currentPage
+import app.pickleclone.ui.proactive.popPage
+import app.pickleclone.ui.proactive.rememberConnectHub
 
 /** 나의 피클에서 들어가는 화면. */
 private enum class MyPage(val title: StringResource, val parent: MyPage? = null) {
@@ -337,6 +350,8 @@ fun MyTab(
     val entry: String? = rememberSaveable { startPage.takeIf { onExit != null }.orEmpty() }
     LaunchedEffect(page) { onPage(page?.name) }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    // 「연결됨」을 「나의 피클」에서 바로 열었으면 뒤로도 여기로 온다.
+    var linkedFromMy by rememberSaveable { mutableStateOf(false) }
     // 안쪽 화면에서 돌아오면 보던 자리다.
     val listScroll = rememberScrollState()
     val contacts = LocalContacts.current
@@ -354,18 +369,27 @@ fun MyTab(
     // 줄의 유무를 첫 화면 안에서 읽으면 돌아올 때 잠깐 줄어 보던 자리가 어긋난다.
     val phones = rememberPhoneList()
     val historyServed = rememberHistoryServed()
+    // 닫기는 연결 화면을 열기 전 화면으로 간다.
+    val closeConnect = {
+        editing = null
+        if (onExit != null && page?.name == entry) onExit() else page = page?.parent
+    }
     val back = {
         val open = editing
-        if (page == MyPage.Pcs && open?.startsWith(PC_LEVEL) == true) {
+        if (linkedFromMy && open == LINKED_PAGE) {
+            closeConnect()
+        } else if (page == MyPage.Pcs && open?.startsWith(PC_LEVEL) == true) {
             editing = open.removePrefix(PC_LEVEL)
         } else if (open != null) {
-            editing = null
+            // 연결 화면의 안쪽 화면은 하나씩 걷는다.
+            editing = if (page == MyPage.ConnectedApps) popPage(open) else null
         } else if (onExit != null && page?.name == entry) {
             onExit()
         } else {
             page = page?.parent
         }
     }
+    val hub = vault?.let { rememberConnectHub(it) }
     BackHandler(enabled = page != null) { back() }
     when (val p = page) {
         null -> {
@@ -415,12 +439,24 @@ fun MyTab(
             val reportsServed = LocalReports.current != null
             val lock = LocalAppLock.current
             val served = peerPages + listOfNotNull(MyPage.History.takeIf { historyServed }, MyPage.Pcs.takeIf { pcsServed }, MyPage.MyNumber.takeIf { numberServed && identity == false }, MyPage.PhoneRecords.takeIf { phones != null }, MyPage.Phonebook.takeIf { phonebookServed }, MyPage.Report.takeIf { reportsServed }, MyPage.Security.takeIf { lock != null })
-            MyList(vaultOn, served, listScroll) { page = it }
+            // 연결 목록을 켠 서버만 「연결된 앱 및 서비스」 줄이 칸이 된다(명세 25 §6). 받지 못하면 줄 그대로다.
+            val connectRow = vaultOn && NotYet.Vault !in LocalNotYet.current
+            if (connectRow) hub?.Watch()
+            val open: (MyPage, String?) -> Unit = { next, inner ->
+                linkedFromMy = inner == LINKED_PAGE
+                editing = inner
+                page = next
+            }
+            val connect: (@Composable () -> Unit)? = hub?.takeIf { connectRow && it.catalogOn == true && it.connectedKnown }?.let { known ->
+                { MyConnectedApps(known, onConnect = { open(MyPage.ConnectedApps, null) }, onLinked = { open(MyPage.ConnectedApps, LINKED_PAGE) }) }
+            }
+            MyList(vaultOn, served, listScroll, connect) { open(it, null) }
         }
         MyPage.PhoneRecords -> PhoneRecordsPage { back() }
         MyPage.History -> HistoryPage { back() }
         else -> SubPage(
             when {
+                p == MyPage.ConnectedApps && connectedPage(currentPage(editing)) -> connectedTitle(hub, currentPage(editing).orEmpty())
                 p == MyPage.Pcs && editing == PC_NEW -> stringResource(Res.string.pc_add)
                 p == MyPage.Pcs && editing?.startsWith(PC_LEVEL) == true -> stringResource(Res.string.pc_level_title)
                 p == MyPage.Pcs && editing != null -> stringResource(Res.string.pc_settings)
@@ -431,12 +467,17 @@ fun MyTab(
                 p == MyPage.Payments && editing == NEW_ITEM -> stringResource(Res.string.vault_card_add)
                 p == MyPage.Secrets && editing == NEW_ITEM -> stringResource(Res.string.vault_secret_add)
                 p == MyPage.PersonalInfo && editing == NEW_ITEM -> stringResource(Res.string.vault_info_add)
-                p == MyPage.ConnectedApps && editing?.startsWith(CONNECT_PAGE) == true -> connectPageTitle(editing.orEmpty())
+                p == MyPage.ConnectedApps && currentPage(editing)?.startsWith(CONNECT_PAGE) == true -> connectPageTitle(currentPage(editing).orEmpty())
                 p == MyPage.ConnectedApps -> stringResource(p.title, pickleName)
                 else -> stringResource(p.title)
             },
             onBack = { back() },
-            actions = { if (p in VAULT_PAGES && editing == ACCESS_LOG && vault != null) LogSettingsButton(vault) },
+            actions = {
+                if (p in VAULT_PAGES && editing == ACCESS_LOG && vault != null) LogSettingsButton(vault)
+                if (p == MyPage.ConnectedApps && connectedPage(currentPage(editing))) {
+                    IconButton({ closeConnect() }) { Icon(painterResource(PickleIcons.Close), stringResource(Res.string.close), Modifier.size(PickleTheme.sizes.iconMd)) }
+                }
+            },
         ) {
             when (p) {
                 MyPage.Sharing -> SharingScreen()
@@ -501,7 +542,7 @@ fun MyTab(
                 MyPage.Widget -> LocalWidgetPin.current?.let { WidgetScreen(pickleName, it) }
                 MyPage.Security -> LocalAppLock.current?.let { SecurityPage(it) }
                 MyPage.Permission -> PermissionScreen(pickleName, permission, onTalk)
-                MyPage.ConnectedApps -> if (vault != null) ConnectedApps(vault, editing, onSignOut) { editing = it }
+                MyPage.ConnectedApps -> if (vault != null && hub != null) ConnectedApps(vault, editing, onSignOut, hub, pickleName) { editing = it }
                 MyPage.Payments -> if (vault != null) DeviceLocked(stringResource(p.title), onDenied = { back() }) { PaymentMethods(vault, editing) { editing = it } }
                 MyPage.Never -> if (contacts != null) NeverPage(contacts)
                 MyPage.Facts -> if (contacts != null) KnownByPickle({ (contacts.service.facts() as? ApiResult.Ok)?.value?.isEmpty() == true }) { FactsPage(contacts) }
@@ -564,7 +605,7 @@ private fun MyNumberPage(server: ProactiveServer) {
 }
 
 @Composable
-private fun MyList(hasVault: Boolean, peerPages: Set<MyPage>, scroll: ScrollState, onOpen: (MyPage) -> Unit) {
+private fun MyList(hasVault: Boolean, peerPages: Set<MyPage>, scroll: ScrollState, connect: (@Composable () -> Unit)?, onOpen: (MyPage) -> Unit) {
     val notYet = LocalNotYet.current
     val widgets = LocalWidgetPin.current != null
     Column(Modifier.fillMaxSize()) {
@@ -579,7 +620,11 @@ private fun MyList(hasVault: Boolean, peerPages: Set<MyPage>, scroll: ScrollStat
                 SectionTitle(stringResource(section))
                 for ((label, row) in rows) {
                     val open = (hasVault || row !in VAULT_PAGES) && (row !in PEER_PAGES || row in peerPages)
-                    MyRow(stringResource(label), if (open) ({ onOpen(row) }) else null)
+                    if (row == MyPage.ConnectedApps && connect != null) {
+                        connect()
+                    } else {
+                        MyRow(stringResource(label), if (open) ({ onOpen(row) }) else null)
+                    }
                 }
             }
             val feedbackEmail = LocalFeedbackEmail.current

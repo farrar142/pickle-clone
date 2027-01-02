@@ -233,6 +233,69 @@ STAGING_MAIL_URL=http://<STAGING_HOST>:55408 STAGING_INVITES=<초대 코드>,<�
 
 항목마다 됨/안 됨과 걸린 시간을 찍고, 하나라도 안 되면 0 이 아닌 값으로 끝난다. 주문은 영수증의 번호(`/__orders/<번호>`), 결제는 카드 명의자 뒤에 붙인 실행 표시(`/__paid?holder=`)로 제 것만 센다. 피클끼리 대화 항목의 사용자(`peer-a`~`peer-e`)는 한 번에 용건을 하나씩 연다 — 가입 7일 안의 계정은 하루 3개라, 첫 주에는 하루 세 번까지 돈다. 문자 인증번호(`/__code`)는 쇼핑몰에 하나뿐이라, 다른 문자 로그인과 겹치면 그 항목만 안 될 수 있다. 직접 조작은 인증번호 카드를 거절시키므로 로그인 두 항목 뒤에 돈다. 인증번호 대기 슬롯은 서버 전체에 하나라, 두 로그인의 카드가 같은 순간에 겹치면 뒤의 것이 거절된다(worker 로그 `tool_call_failed` 의 `code_slot_taken`).
 
+## 24번(MCP 직접 추가)을 로컬에서
+
+`.env` 를 고치므로 새 복사본에서 돌린다. `<HOST>` 는 컨테이너와 이 컴퓨터가 함께 닿는 이 컴퓨터의 주소(리눅스는 도커 기본 망의 게이트웨이), `<이름>` 은 이 확인만 쓰는 compose 프로젝트 이름이다.
+
+1. 이미지 `pickle-local` 과 `.env`·`.env.*` 를 만든다.
+
+```bash
+PICKLE_PROJECT=<이름> ./start.sh
+PICKLE_PROJECT=<이름> ./start.sh compose down -v
+rm .env.stub
+```
+
+2. `.env` 에 [개발 환경](development.md) 「로그인」 표의 키를 넣는다. IdP 주소(`PICKLE_AUTH_ISSUER`·`OIDC_MAIN_ISSUER`)는 `http://<HOST>:55401`, api 주소(`PUBLIC_BASE_URL`·콜백)는 `http://127.0.0.1:55400` 으로 바꾸고 아래를 더한다.
+
+```
+API_BIND_PORT=55400
+ANDROID_PACKAGE=app.pickleclone.android
+OIDC_MAIN_BUTTON_GOOGLE_ENTRY=http://<HOST>:55401/login/google?next={authorize_path}
+LIVE_BIND_IP=127.0.0.1
+LIVE_PUBLIC_URL=http://127.0.0.1:55403
+LIVE_TURN_IP=<HOST>
+LIVE_TURN_URLS=turn:<HOST>:3478
+```
+
+3. 외부 로그인 대신 쓸 가짜 IdP 겹침 파일 `idp.yml` 을 둔다.
+
+```yaml
+services:
+  dev-idp:
+    image: ${APP_IMAGE}
+    command: ["node", "/app/server/apps/api/dist/devIdpMain.js"]
+    environment:
+      DEV_IDP_ALLOW: "1"
+      DEV_IDP_HOST: 0.0.0.0
+      DEV_IDP_ISSUER: ${PICKLE_AUTH_ISSUER}
+      PICKLE_AUTH_CLIENT_ID: ${PICKLE_AUTH_CLIENT_ID}
+      PICKLE_AUTH_CLIENT_SECRET: ${PICKLE_AUTH_CLIENT_SECRET}
+      PICKLE_AUTH_REDIRECT_URI: ${PICKLE_AUTH_REDIRECT_URI}
+    ports:
+      - "<HOST>:55401:8090"
+```
+
+4. 띄운다. `vault-gate`·`vault-node` 를 빼면 `/v1/vault/nodes` 가 503 이다.
+
+```bash
+dc() { docker compose -p <이름> -f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.voice.yml -f docker-compose.staging.yml -f idp.yml --project-directory . "$@"; }
+dc up -d --wait db redis minio
+dc --profile setup run --rm -T vault-setup <deploy/vault-node/setup.sh
+dc run --rm -T api migrate </dev/null
+dc --profile prefetch pull computer-image
+dc up -d --wait api worker launcher dev-idp vault-gate vault-node
+```
+
+5. 초대 코드 두 개를 만들어(`dc run --rm -T --no-deps api invite`) 24번만 돌린다. `STAGING_SHOP_URL` 은 24번이 열지 않지만 있어야 한다.
+
+```bash
+pnpm install && pnpm build
+STAGING_URL=http://127.0.0.1:55400 STAGING_SHOP_URL=http://<HOST>:8091 STAGING_INVITES=<초대 코드>,<초대 코드> STAGING_ONLY=24 \
+node scripts/staging/check.mjs
+```
+
+끝나면 `dc down -v`. 작업 컴퓨터가 남긴 컨테이너와 `pickle-ws-*` 볼륨은 이 확인의 것만 골라 지운다.
+
 ## 관리자 화면
 
 `check.mjs` 의 26번이 `/admin` 을 지난다: 로그인 → 신고 확인 → 사용자 찾기·초기화·티켓·대화 열람·통화 중 정지와 풀기 → 후기·파트너 업체 승인 → 번호 차단과 풀기 → 한도 저장과 1분 안의 반영·환경값으로 되돌리기 → 로그아웃 → 예전 쿠키 거절. 스텁 로그인·모델·전화만 쓴다. 서버 전체의 동시 통화 한도를 바꾸므로 다른 항목이 끝난 뒤 혼자 돈다(한도 180초).

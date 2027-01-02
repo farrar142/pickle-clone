@@ -96,7 +96,11 @@ services:
     restart: unless-stopped
 
   api:
-    environment: *stub_env
+    environment:
+      <<: *stub_env
+      # start.sh 가 .env 에 목록이 없으면 이미지의 예시를 넣고, 있으면 prod 겹침이 마운트한 자리를 읽는다.
+      CONNECT_CATALOG_FILE: ${STUB_CONNECT_CATALOG_FILE:-/etc/pickle/connect-catalog.json}
+      CONNECT_CATALOG_ICONS_DIR: ${STUB_CONNECT_CATALOG_ICONS_DIR:-/etc/pickle/connect-catalog-icons}
 
   worker:
     environment: *stub_env

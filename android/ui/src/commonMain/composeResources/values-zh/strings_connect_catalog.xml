@@ -1,0 +1,31 @@
+<resources>
+    <string name="connect_protected">已透過加密保護</string>
+    <string name="connect_protected_detail">密碼會用你專屬的金鑰加密保存</string>
+    <string name="connect_category_all">全部</string>
+    <string name="connect_category_travel">旅行</string>
+    <string name="connect_category_food">美食</string>
+    <string name="connect_category_shopping">購物</string>
+    <string name="connect_category_finance">金融</string>
+    <string name="connect_category_living">生活</string>
+    <string name="connect_category_health">健康</string>
+    <string name="connect_category_culture">文化</string>
+    <string name="connect_category_work">工作</string>
+    <string name="connect_see_all">查看全部</string>
+    <string name="connect_footer_title">找不到想要的服務嗎？</string>
+    <string name="connect_footer_body">即使這裡沒有，只要是能用瀏覽器使用的服務，%1$s 都能連結。</string>
+    <string name="connect_catalog_failed">無法載入服務清單</string>
+    <string name="connect_provided_by">由 %1$s 提供</string>
+    <string name="connect_example_n">範例 %1$d</string>
+    <string name="connect_abilities_title">可以做的事</string>
+    <string name="connect_ability_say">「%1$s」</string>
+    <string name="connect_safety_title">如何保護您的安全</string>
+    <string name="connect_safety_card">登入資訊只透過安全卡片接收，密碼以您的金鑰加密</string>
+    <string name="connect_safety_scope">只在您連結時允許的權限範圍內使用</string>
+    <string name="connect_safety_ask">購買與取消會依照權限設定先向您確認</string>
+    <string name="connect_detail_failed">無法載入服務介紹</string>
+    <string name="connect_say">請幫我連結「%1$s」</string>
+    <string name="connect_options">連結選項</string>
+    <string name="connect_email">電子郵件</string>
+    <string name="connect_user_name">使用者名稱</string>
+    <string name="connect_password_note">密碼以您的金鑰加密。</string>
+</resources>

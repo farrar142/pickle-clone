@@ -12,6 +12,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -61,14 +62,17 @@ import app.pickleclone.vault.Vault
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
-/** 「연결된 앱」의 MCP 서버 줄(명세 18 §9, 명세 19 §4). [query] 에 맞는 서버가 없으면 아무것도 그리지 않는다. [onServers] 는 거르지 않은 목록이다. */
+/**
+ * 「연결된 앱」의 MCP 서버 줄(명세 18 §9, 명세 19 §4). [query] 에 맞는 서버가 없으면 아무것도 그리지 않는다. [onServers] 는 거르지 않은 목록, [onChanged] 는 줄에서 연결을 바꾼 뒤다.
+ * [known] 은 부르는 쪽이 이미 받아 둔 목록이다: 안쪽 화면에서 돌아올 때 다시 받는 동안에도 줄이 있어 보던 자리가 밀리지 않는다.
+ */
 @Composable
-fun McpSection(vault: Vault, query: String = "", onServers: (List<McpServer>) -> Unit = {}) {
+fun McpSection(vault: Vault, query: String = "", onChanged: () -> Unit = {}, known: List<McpServer> = emptyList(), onServers: (List<McpServer>) -> Unit = {}) {
     val server = LocalProactive.current.server ?: return
     val revision by server.connect.mcpRevision.collectAsState()
     val returnFailed by server.connect.mcpFailed.collectAsState()
     var attempt by remember { mutableIntStateOf(0) }
-    var servers by remember { mutableStateOf<List<McpServer>>(emptyList()) }
+    var servers by remember { mutableStateOf(known) }
     LaunchedEffect(revision, attempt) {
         val r = server.sessions.authorized { server.api.mcpServers(it) }
         if (r is ApiResult.Ok) servers = r.value.servers
@@ -82,8 +86,96 @@ fun McpSection(vault: Vault, query: String = "", onServers: (List<McpServer>) ->
 
     Column(Modifier.fillMaxWidth()) {
         SectionTitle(stringResource(Res.string.mcp_title))
-        for (target in shown) key(target.id) { McpServerRow(vault, target) { attempt++ } }
+        for (target in shown) key(target.id) {
+            McpServerRow(vault, target) {
+                attempt++
+                onChanged()
+            }
+        }
         if (returnFailed) Column(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)) { ErrorBox(stringResource(Res.string.mcp_failed)) }
+    }
+}
+
+/**
+ * 서버 하나의 「연결」(명세 23 §2): [start] 는 로그인 창을 열고, 키를 받는 서버는 키 칸([McpTokenField])을 편다.
+ * 「다른 서비스」 줄과 소개 화면(명세 25 §5)이 같이 쓴다. [run] 은 한 번에 하나만 돌린다.
+ */
+internal class McpConnector(
+    val attempt: McpAttempt,
+    val run: (suspend () -> Unit) -> Unit,
+    val start: () -> Unit,
+    val connectToken: () -> Unit,
+) {
+    var typing by mutableStateOf(false)
+    var token by mutableStateOf("")
+}
+
+@Composable
+internal fun rememberMcpConnector(vault: Vault, target: McpServer, onChanged: () -> Unit): McpConnector? {
+    val server = LocalProactive.current.server ?: return null
+    val openLink by rememberUpdatedState(rememberOpenLink())
+    val current by rememberUpdatedState(target)
+    val changed by rememberUpdatedState(onChanged)
+    val scope = rememberCoroutineScope()
+    return remember(server, vault, target.id) {
+        val attempt = McpAttempt(vault)
+        lateinit var connector: McpConnector
+        fun run(action: suspend () -> Unit) {
+            if (attempt.busy) return
+            attempt.busy = true
+            attempt.error = null
+            scope.launch {
+                action()
+                attempt.busy = false
+            }
+        }
+
+        suspend fun connectOAuth() {
+            if (!attempt.ready()) return
+            when (val r = server.connect.startMcp(current.id)) {
+                is ConnectStart.Open -> openLink(r.url)
+                is ConnectStart.Failed -> attempt.refused(r.code)
+            }
+        }
+
+        suspend fun connectToken() {
+            if (!attempt.ready()) return
+            when (val r = server.sessions.authorized { server.api.connectMcp(it, current.id, token = connector.token.trim()) }) {
+                is ApiResult.Ok -> {
+                    connector.token = ""
+                    connector.typing = false
+                    changed()
+                }
+                is ApiResult.Failure -> attempt.refused(r.error?.code)
+                is ApiResult.NetworkError -> attempt.refused(null)
+            }
+        }
+
+        connector = McpConnector(
+            attempt,
+            run = ::run,
+            start = {
+                if (current.auth == "token") {
+                    connector.token = ""
+                    attempt.error = null
+                    connector.typing = true
+                } else {
+                    run { connectOAuth() }
+                }
+            },
+            connectToken = { run { connectToken() } },
+        )
+        connector
+    }
+}
+
+/** 키를 받는 서버의 키 칸. [McpConnector.start] 를 누른 뒤에만 보인다. */
+@Composable
+internal fun McpTokenField(connector: McpConnector, modifier: Modifier) {
+    if (!connector.typing) return
+    Column(modifier, Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+        SecureField(connector.token, { connector.token = it }, stringResource(Res.string.mcp_token), secret = true, enabled = !connector.attempt.busy)
+        PickleButton(stringResource(Res.string.mcp_connect), connector.connectToken, Modifier.fillMaxWidth(), enabled = !connector.attempt.busy && connector.token.isNotBlank())
     }
 }
 
@@ -91,45 +183,12 @@ fun McpSection(vault: Vault, query: String = "", onServers: (List<McpServer>) ->
 @Composable
 internal fun McpServerRow(vault: Vault, target: McpServer, onChanged: () -> Unit) {
     val server = LocalProactive.current.server ?: return
-    val openLink = rememberOpenLink()
-    val scope = rememberCoroutineScope()
-    val attempt = remember { McpAttempt(vault) }
-    var typing by remember { mutableStateOf(false) }
-    var token by remember { mutableStateOf("") }
+    val connector = rememberMcpConnector(vault, target, onChanged) ?: return
+    val attempt = connector.attempt
+    val run = connector.run
     var leaving by remember { mutableStateOf(false) }
     val connected = target.status != "none"
     val side = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal)
-
-    fun run(action: suspend () -> Unit) {
-        if (attempt.busy) return
-        attempt.busy = true
-        attempt.error = null
-        scope.launch {
-            action()
-            attempt.busy = false
-        }
-    }
-
-    suspend fun connectOAuth() {
-        if (!attempt.ready()) return
-        when (val r = server.connect.startMcp(target.id)) {
-            is ConnectStart.Open -> openLink(r.url)
-            is ConnectStart.Failed -> attempt.refused(r.code)
-        }
-    }
-
-    suspend fun connectToken() {
-        if (!attempt.ready()) return
-        when (val r = server.sessions.authorized { server.api.connectMcp(it, target.id, token = token.trim()) }) {
-            is ApiResult.Ok -> {
-                token = ""
-                typing = false
-                onChanged()
-            }
-            is ApiResult.Failure -> attempt.refused(r.error?.code)
-            is ApiResult.NetworkError -> attempt.refused(null)
-        }
-    }
 
     suspend fun allow(tools: List<McpAllowedTool>) {
         val r = server.sessions.authorized { server.api.setMcpAllowed(it, target.id, tools) }
@@ -151,15 +210,7 @@ internal fun McpServerRow(vault: Vault, target: McpServer, onChanged: () -> Unit
                 if (target.status != "connected" && !target.user) {
                     PickleButton(
                         stringResource(if (connected) Res.string.mcp_reconnect else Res.string.mcp_connect),
-                        {
-                            if (target.auth == "token") {
-                                token = ""
-                                attempt.error = null
-                                typing = true
-                            } else {
-                                run { connectOAuth() }
-                            }
-                        },
+                        connector.start,
                         kind = ButtonKind.Text,
                         enabled = !attempt.busy,
                     )
@@ -179,12 +230,7 @@ internal fun McpServerRow(vault: Vault, target: McpServer, onChanged: () -> Unit
             )
         }
     }
-    if (typing) {
-        Column(side, Arrangement.spacedBy(PickleTheme.spacing.sm)) {
-            SecureField(token, { token = it }, stringResource(Res.string.mcp_token), secret = true, enabled = !attempt.busy)
-            PickleButton(stringResource(Res.string.mcp_connect), { run { connectToken() } }, Modifier.fillMaxWidth(), enabled = !attempt.busy && token.isNotBlank())
-        }
-    }
+    McpTokenField(connector, side)
     val share = target.peerShare
     if (target.status == "connected" && share != null) {
         PeerShareRow(share, !attempt.busy, side, Res.string.peer_share_hint_apps) { next ->

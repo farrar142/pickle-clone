@@ -372,6 +372,7 @@ FEEDBACK_EMAIL=<의견 받을 메일 주소>
 | 네이버 메일 | `NAVER_IMAP_HOST=imap.naver.com` | 네이버 IMAP | 가짜 메일 서버 |
 | 문자 | `SMS_PROVIDER` | 없음(직접 추가) | `stub`. 코드를 api 로그에 남긴다 |
 | [MCP](#mcp-서버-연결) | `MCP_SERVERS_FILE` | 원격 MCP 서버(Streamable HTTP) | 가짜 MCP 서버 둘(승인 화면 `127.0.0.1:55409`) |
+| [서비스 목록](#연결-화면의-서비스-목록) | `CONNECT_CATALOG_FILE`, `CONNECT_CATALOG_ICONS_DIR` | 없음(직접 적는다) | 지어낸 이름의 예시 목록 |
 | 날씨·길 찾기·교통 | `WEATHER_PROVIDER`, `ROUTE_PROVIDER`, `MAP_PROVIDER`, `PLACE_PROVIDER`(`google`), `GOOGLE_MAPS_API_KEY`, `TMAP_APP_KEY`(국내 길 찾기) | Google Maps Platform(Geocoding, Weather, Routes, Static Maps), TMAP(경로·대중교통·장소 검색) | 웹 검색. `stub` 을 적으면 시험용 결과 |
 | 그림 만들기 | `IMAGE_PROVIDER`, `IMAGE_API_KEY` | 없음(직접 추가) | `stub`(단색 시험용 그림) |
 | 동영상·음성 읽기 | `MEDIA_READER_PROVIDER`, `MEDIA_READER_API_KEY` | 없음(직접 추가) | `stub`(파일 내용을 읽지 않는 시험용 결과) |
@@ -635,6 +636,51 @@ MCP_NOTION=1
 GITHUB_MCP_CLIENT_ID=<값>
 GITHUB_MCP_CLIENT_SECRET=<값>
 ```
+
+### 연결 화면의 서비스 목록
+
+JSON 파일에 적은 서비스가 「연결된 앱 및 서비스」에 갈래별로 나온다. 금고와 `CONNECTIONS_ENABLED` 가 켜져 있어야 한다. 예시는 [`services.json`](server/apps/api/dev-catalog/services.json).
+
+```
+CONNECT_CATALOG_FILE=/srv/pickle/connect-catalog.json
+CONNECT_CATALOG_ICONS_DIR=/srv/pickle/connect-catalog-icons
+```
+
+```json
+{ "version": 1, "services": [
+  { "id": "sample-rail", "category": "travel", "name": "예시철도", "tagline": "기차표 예매", "icon": "sample-rail.png", "provider": "예시철도", "domain": "rail.example.com",
+    "intro": "기차표를 찾고 예매하는 일을 맡길 수 있어요.",
+    "examples": [
+      { "user": "토요일 아침 기차 알아봐 줘", "doing": "시간표를 찾는 중", "answer": "7시와 8시 30분에 자리가 있어요." },
+      { "user": "창가 자리로 잡아 줘", "doing": "좌석을 고르는 중", "answer": "8시 30분 창가 자리를 골랐어요." },
+      { "user": "예매 내역 보여 줘", "doing": "내역을 읽는 중", "answer": "토요일 8시 30분 한 건이에요." }
+    ],
+    "abilities": [
+      { "title": "시간표 찾기", "say": "내일 저녁 기차 있어?" },
+      { "title": "예매하기", "say": "토요일 8시 30분 표 예매해 줘" },
+      { "title": "내역 확인", "say": "이번 달 예매 내역 알려 줘" }
+    ] }
+] }
+```
+
+| 칸 | 값 |
+|---|---|
+| `id` | `[a-z0-9-]` 1~40자, 겹치지 않게 |
+| `category` | `travel` `food` `shopping` `finance` `living` `health` `culture` `work` |
+| `name`, `tagline` | 한 줄 1~40자 |
+| `icon` | 선택. 아이콘 폴더의 파일 이름(`[a-z0-9-]` 1~40자 + `.png`·`.webp`, 64KB 까지) |
+| `provider` | 선택. 한 줄 1~40자 |
+| `domain` | 선택. `example.com` 꼴의 호스트(`www.`·경로·포트 없이) |
+| `hosts` | 선택. 연결한 것과 짝지을 때만 쓰는 호스트 5개까지 |
+| `builtin` | 선택. `google` `microsoft` `naver` |
+| `intro` | 1~200자 |
+| `examples` | 셋. `user` 100자, `doing` 60자, `answer` 300자까지 |
+| `abilities` | 셋이나 넷. `title` 40자, `say` 80자까지 |
+
+- 줄의 차례가 보이는 차례다. 300줄, 1MB 까지다.
+- 저장한 로그인과 MCP 서버는 호스트가 `domain`·`hosts` 와 같거나 그 하위면 그 줄에 붙고, 기본 연결 계정은 `builtin` 으로 붙는다.
+- 파일과 폴더는 컨테이너의 `node` 계정이 읽을 수 있어야 한다. 고친 뒤에는 `./start.sh compose restart api`.
+- 틀린 줄은 빠지고 api 로그에 몇째 줄과 칸이 남는다. 파일 전체를 못 읽으면 목록이 없다.
 
 ### 파트너 서비스
 

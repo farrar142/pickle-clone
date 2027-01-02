@@ -79,6 +79,9 @@ services:
       MCP_USER_ALLOW_HOSTS: ${MCP_USER_ALLOW_HOSTS-dev-mcp,dev-mcp.test}
       MCP_REGISTRY_URL: ${MCP_REGISTRY_URL-http://dev-mcp:8095}
       MCP_SERVERS_FILE: ${STAGING_MCP_SERVERS_FILE:-/app/server/apps/api/dev-mcp/servers.staging.json}
+      # 연결 화면의 서비스 목록은 이미지에 든 예시를 읽는다(명세 25).
+      CONNECT_CATALOG_FILE: /app/server/apps/api/dev-catalog/services.json
+      CONNECT_CATALOG_ICONS_DIR: /app/server/apps/api/dev-catalog/icons
       # 그림 만들기와 동영상·음성 읽기는 시험용 제공자로 켠다. 운영의 기본은 없음이다.
       STUB_ALLOW: ${STUB_ALLOW:-1}
       IMAGE_PROVIDER: ${IMAGE_PROVIDER:-stub}

@@ -87,10 +87,15 @@ services:
       DEV_VOICE_ALLOW: ""
       # 동의 화면 주소 바꾸기는 스테이징에서만 쓴다.
       DEV_AUTHORIZE_OPEN: ""
+      # 연결 화면의 갈래별 서비스 목록과 그 아이콘(명세 25 §2). 값이 없으면 /dev/null 이 붙어 목록이 없다.
+      CONNECT_CATALOG_FILE: /etc/pickle/connect-catalog.json
+      CONNECT_CATALOG_ICONS_DIR: /etc/pickle/connect-catalog-icons
     volumes:
       - miniodata:/minio-data:ro
       - appkeys:/var/lib/pickle-keys
       - ${MCP_SERVERS_FILE:-/dev/null}:/etc/pickle/mcp-servers.json:ro
+      - ${CONNECT_CATALOG_FILE:-/dev/null}:/etc/pickle/connect-catalog.json:ro
+      - ${CONNECT_CATALOG_ICONS_DIR:-/dev/null}:/etc/pickle/connect-catalog-icons:ro
     depends_on:
       db:
         condition: service_healthy

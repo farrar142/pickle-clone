@@ -31,6 +31,8 @@ import { registerDiaryRoutes } from './routes/diaries.js';
 import { registerRuleRoutes } from './routes/rules.js';
 import { registerFeatureRoutes } from './routes/features.js';
 import { registerConnectionRequestRoutes } from './routes/connectionRequests.js';
+import { registerConnectCatalogRoutes } from './routes/connectCatalog.js';
+import { loadConnectCatalog, type ConnectCatalog } from './connectCatalog.js';
 import { registerUsageRoutes } from './routes/usage.js';
 import { registerRewindRoutes } from './routes/rewind.js';
 import { registerMcpRoutes } from './routes/mcp.js';
@@ -151,6 +153,8 @@ export interface AppDeps {
   peer?: Partial<Pick<PeerDeps, 'transport' | 'tasks' | 'changed'>>;
   /** 메일·일정 연결 설정. 기본은 env. */
   connect?: ConnectSettings;
+  /** 연결 화면의 서비스 목록(명세 25 §2). 기본은 env 의 파일을 한 번 읽는다. */
+  connectCatalog?: ConnectCatalog;
   /** 없으면 `FINANCE_PROVIDER` 를 읽는다. */
   finance?: FinanceProvider | null;
   /** 이 사용자의 메일·일정을 볼 읽는 모델이 있다(없으면 연결을 열지 않는다, 명세 06 §7). 기본은 있다. */
@@ -219,6 +223,7 @@ export interface AppContext {
   relay: MediaRelay | null;
   peer: PeerDeps;
   connect: ConnectSettings;
+  connectCatalog: ConnectCatalog;
   /** 금융 계좌 업체. 없으면 null. */
   finance: FinanceProvider | null;
   canRead: (userId: string) => boolean;
@@ -274,6 +279,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     computerQueue: deps.computerQueue ?? { enqueue: async () => {}, enqueueResume: async () => {} },
     chatQueue: deps.chatQueue ?? { enqueueTurn: async () => {}, enqueueChoiceConfirm: async () => {} },
     connect: deps.connect ?? loadConnectSettings(process.env),
+    connectCatalog: deps.connectCatalog ?? loadConnectCatalog(process.env),
     finance: deps.finance === undefined ? financeProvider(process.env) : deps.finance,
     canRead: deps.canRead ?? (() => true),
     readerModel: deps.readerModel ?? (() => undefined),
@@ -343,6 +349,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerMessageRoutes(app, ctx);
   registerFeatureRoutes(app, ctx);
   registerConnectionRequestRoutes(app, ctx);
+  registerConnectCatalogRoutes(app, ctx);
   registerUsageRoutes(app, ctx);
   registerRewindRoutes(app, ctx);
   registerMcpRoutes(app, ctx);
