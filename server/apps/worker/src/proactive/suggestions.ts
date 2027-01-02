@@ -344,19 +344,20 @@ export async function closeReplied(deps: FeatureDeps, o: { userId: string; conne
     .from(schedules)
     .where(and(eq(schedules.userId, o.userId), isNull(schedules.deletedAt), inArray(schedules.state, ['on', 'paused']), sql`${schedules.target}->>'origin' = 'deadline' AND ${schedules.target}->>'connectionId' = ${o.connectionId} AND starts_with(${schedules.target}->>'key', ${prefix})`));
   if (open.length === 0 && ringing.length === 0) return;
+  let source: Awaited<ReturnType<typeof openMailSource>> | undefined;
   try {
-    const source = await openMailSource(deps, { ...o, context: '먼저 말하기 답장 확인' });
+    const mail = (source = await openMailSource(deps, { ...o, context: '먼저 말하기 답장 확인' }));
     // 그 메일보다 뒤에 보낸 것이 답장이다. 올리기 전에 답한 것도 닫는다.
     const replied = async (thread: string, after: () => Promise<Date | undefined>): Promise<boolean> => {
-      const ids = await source.list({ box: 'sent', thread, limit: 5 });
+      const ids = await mail.list({ box: 'sent', thread, limit: 5 });
       if (ids.length === 0) return false;
       const at = await after();
-      return !!at && (await source.summaries(ids)).some((m) => m.fromMe && m.date > at);
+      return !!at && (await mail.summaries(ids)).some((m) => m.fromMe && m.date > at);
     };
     for (const a of open) {
       const { thread, mailId } = a.payload as SuggestionPayload;
       if (!thread || !mailId) continue;
-      if (await replied(thread, async () => (await source.summaries([mailId]))[0]?.date)) await moveSuggestion(deps, o.userId, a.id, ['open'], 'dismissed', '답장한 메일이에요');
+      if (await replied(thread, async () => (await mail.summaries([mailId]))[0]?.date)) await moveSuggestion(deps, o.userId, a.id, ['open'], 'dismissed', '답장한 메일이에요');
     }
     for (const s of ringing) {
       const { key, mailAt } = s.target as { key: string; mailAt?: string };
@@ -364,6 +365,8 @@ export async function closeReplied(deps: FeatureDeps, o: { userId: string; conne
     }
   } catch (e) {
     logFailure('proactive_reply_check_failed', { connectionId: o.connectionId }, e);
+  } finally {
+    await source?.close().catch((e: unknown) => logFailure('proactive_reply_close_failed', { connectionId: o.connectionId }, e));
   }
 }
 

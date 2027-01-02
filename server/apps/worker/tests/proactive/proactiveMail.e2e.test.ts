@@ -21,13 +21,14 @@ import { automationFeature } from '../../src/automation/feature.js';
 import { calendarWatcher } from '../../src/automation/calendar.js';
 import { mailWatchFeature, mailWatcher } from '../../src/automation/mail.js';
 import { sendMailFeature } from '../../src/connect/sendMail.js';
+import * as sources from '../../src/connect/sources.js';
 import { createDeadlines, ringAt } from '../../src/proactive/deadline.js';
 import { proactiveFeature } from '../../src/proactive/feature.js';
 import { applyProactive } from '../../src/proactive/off.js';
 import { changeOf, proactiveOffFeature } from '../../src/proactive/offTools.js';
 import { judgeMails, type Found } from '../../src/proactive/judge.js';
 import { suggestionTools } from '../../src/proactive/tool.js';
-import { moveSuggestion, postSuggestions, saveSuggestions, type SuggestionPayload } from '../../src/proactive/suggestions.js';
+import { closeReplied, moveSuggestion, postSuggestions, saveSuggestions, type SuggestionPayload } from '../../src/proactive/suggestions.js';
 import { scheduleEngineFeature, sweepSchedules } from '../../src/schedule/engine.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 
@@ -268,6 +269,25 @@ describe('먼저 말하기: 약속 메일', { timeout: 30_000 }, () => {
     await schedulePass();
     const texts = (await e.t.db.select().from(messages).where(eq(messages.userId, owner))).map((m) => (m.body as { text: string }).text);
     expect(texts).toContain('서류 챙기기');
+  });
+
+  it('답장을 확인하고 나면 메일 연결을 닫는다', async () => {
+    clock = new Date();
+    const [connection] = await e.t.db.select({ id: connections.id }).from(connections).where(eq(connections.userId, userId));
+    await e.t.db.insert(pendingActions).values({ userId, kind: 'suggestion', payload: { type: 'reply', connectionId: connection!.id, thread: 'none', mailId: 'none', who: '김하늘', subject: '회의' }, expiresAt: new Date(clock.getTime() + 3_600_000) });
+    const open = sources.openMailSource;
+    const close = vi.fn();
+    const spy = vi.spyOn(sources, 'openMailSource').mockImplementation(async (...args) => {
+      const source = await open(...args);
+      return { ...source, close: async () => (close(), source.close()) };
+    });
+    try {
+      await closeReplied(deps, { userId, connectionId: connection!.id });
+      expect(spy).toHaveBeenCalled();
+      expect(close).toHaveBeenCalledTimes(spy.mock.calls.length);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('올리다 죽은 제안은 다음 바퀴에 마저 올린다', async () => {
