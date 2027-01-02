@@ -24,4 +24,8 @@
     <string name="connect_safety_ask">購買與取消會依照權限設定先向您確認</string>
     <string name="connect_detail_failed">無法載入服務介紹</string>
     <string name="connect_say">請幫我連結「%1$s」</string>
+    <string name="connect_options">連結選項</string>
+    <string name="connect_email">電子郵件</string>
+    <string name="connect_user_name">使用者名稱</string>
+    <string name="connect_password_note">密碼以您的金鑰加密。</string>
 </resources>

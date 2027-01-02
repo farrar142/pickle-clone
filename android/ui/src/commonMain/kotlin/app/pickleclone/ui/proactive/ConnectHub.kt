@@ -51,27 +51,36 @@ internal const val MCP_PAGE = "mcp:"
 /** 서비스 소개 화면(명세 25 §5). 뒤는 서비스의 id. */
 internal const val INTRO_PAGE = "intro:"
 
+/** 연결된 사이트(저장한 로그인) 한 건의 화면(명세 25 §6). 뒤는 항목의 id, 서비스 줄로 들어왔으면 `:` 와 서비스의 id. */
+internal const val SITE_PAGE = "site:"
+
+/** [SITE_PAGE] 값의 항목 id 와 들어온 서비스의 id. */
+internal fun siteOf(page: String): Pair<String, String?> {
+    val rest = page.removePrefix(SITE_PAGE)
+    return rest.substringBefore(':') to rest.substringAfter(':', "").ifEmpty { null }
+}
+
 internal fun currentPage(editing: String?): String? = editing?.substringAfterLast('\n')
 
 internal fun pushPage(editing: String?, page: String): String = if (editing == null) page else "$editing\n$page"
 
 internal fun popPage(editing: String?): String? = editing?.substringBeforeLast('\n', "")?.ifEmpty { null }
 
-/** 「연결됨」·한 건·소개 화면. 머리에 닫기가 있다. */
+/** 「연결됨」·한 건·소개·연결된 사이트 화면. 머리에 닫기가 있다. */
 internal fun connectedPage(page: String?): Boolean =
-    page != null && (page.startsWith(LINKED_PAGE) || page.startsWith(ACCOUNT_PAGE) || page.startsWith(MCP_PAGE) || page.startsWith(INTRO_PAGE))
+    page != null && (page.startsWith(LINKED_PAGE) || page.startsWith(ACCOUNT_PAGE) || page.startsWith(MCP_PAGE) || page.startsWith(INTRO_PAGE) || page.startsWith(SITE_PAGE))
 
-/** 연결 하나가 여는 화면. 저장한 로그인은 그 항목의 바꾸기 화면이다. */
-internal fun pageOf(link: ConnectCatalogLink): String = when (link.kind) {
+/** 연결 하나가 여는 화면. [serviceId] 는 서비스 줄로 들어왔을 때 그 줄이다. */
+internal fun pageOf(link: ConnectCatalogLink, serviceId: String? = null): String = when (link.kind) {
     "account" -> ACCOUNT_PAGE + link.id
     "mcp" -> MCP_PAGE + link.id
-    else -> link.id
+    else -> SITE_PAGE + link.id + serviceId?.let { ":$it" }.orEmpty()
 }
 
 /** 서비스 줄이 여는 화면. 짝이 없으면 null. */
 internal fun pageOf(service: ConnectCatalogService): String? = when (service.linked.size) {
     0 -> null
-    1 -> pageOf(service.linked.single())
+    1 -> pageOf(service.linked.single(), service.id)
     else -> LINKED_PAGE + service.id
 }
 
@@ -174,6 +183,16 @@ class ConnectHub(private val server: ProactiveServer?, private val vault: Vault,
 
     /** 짝인 서비스 줄이 하나일 때 그 줄. */
     fun serviceOf(link: ConnectCatalogLink): ConnectCatalogService? = services?.singleOrNull { link in it.linked }
+
+    /** 「연결됨」의 줄을 이루는 목록을 모두 받았다. */
+    val connectedKnown: Boolean get() = (!accounts || connections != null) && mcp != null && logins != null
+
+    /** 연결된 사이트 화면의 이름(명세 25 §6): 들어온 서비스 줄의 이름, 아니면 짝인 줄이 하나일 때 그 이름, 그 밖에는 `site`. */
+    fun siteName(page: String): String? {
+        val (itemId, serviceId) = siteOf(page)
+        return (services?.firstOrNull { it.id == serviceId } ?: serviceOf(ConnectCatalogLink("login", itemId)))?.name
+            ?: logins?.firstOrNull { it.id == itemId }?.site
+    }
 
     /** 「연결됨」의 줄: 기본 연결 계정, 연결한 적 있는 MCP 서버, 저장한 로그인 순서. 이 수가 연결된 것의 개수다. */
     @Composable

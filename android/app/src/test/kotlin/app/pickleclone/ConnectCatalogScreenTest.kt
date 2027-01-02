@@ -164,9 +164,9 @@ class ConnectCatalogScreenTest {
         """{"servers":[{"id":"op","name":"운영 위키","auth":"oauth","status":"none"},{"id":"mine","name":"내 서버","auth":"oauth","status":"$status","user":true,"host":"tools.example.com"}]}""",
     )
 
-    private fun login(vararg ids: String) {
+    private fun login(vararg ids: String, username: String = "sky@example.com", ciphertext: (String) -> String = { "c" }) {
         node.items = ids.joinToString(",", "[", "]") {
-            """{"id":"$it","keyId":"k","kind":"login","site":"$it.example.com","username":"sky@example.com","record":{"v":1,"id":"r","user_id":"u","key_id":"k","custody":"c","kind":"vault_password","provider":"vault","nonce":"n","ct":"c"}}"""
+            """{"id":"$it","keyId":"k","kind":"login","site":"$it.example.com","username":"$username","record":{"v":1,"id":"r","user_id":"u","key_id":"k","custody":"c","kind":"vault_password","provider":"vault","nonce":"n","ct":"${ciphertext(it)}"}}"""
         }
     }
 
@@ -327,7 +327,7 @@ class ConnectCatalogScreenTest {
         rule.waitUntil(5_000) { marked(rail) && marked(table) }
         assertTrue(!marked(mail))
         tap("service:rail")
-        assertEquals("pass", editing)
+        assertEquals("site:pass:rail", editing)
     }
 
     @Test
@@ -831,6 +831,258 @@ class ConnectCatalogScreenTest {
     @Test
     @Config(qualifiers = "+tr-rTR")
     fun 보내는_말_터키어() = sends("\"예시철도\" hizmetini bağla")
+
+    private val dots = "••••••••"
+
+    private fun site() = await("연결 옵션")
+
+    private fun close() = rule.onNode(hasContentDescription("닫기")).performClick()
+
+    /** 화면의 글과 접근성 값 전부. */
+    private fun semantics() = rule.onAllNodes(SemanticsMatcher("모든 요소") { true }, useUnmergedTree = true)
+        .fetchSemanticsNodes().joinToString("\n") { node -> node.config.joinToString { "${it.key.name}=${it.value}" } }
+
+    @Test
+    fun 서비스_줄로_들어온_연결된_사이트는_그_이름이고_이메일과_비밀번호_점이다() {
+        login("pass")
+        serve(listOf(rail.copy(linked = listOf("login" to "pass")), table))
+        myTab()
+        await("예시식탁")
+        rule.waitUntil(5_000) { marked(rail) }
+        tap("service:rail")
+        site()
+        val order = listOf("연결 옵션", "연결됨", "로그인", "이메일", "비밀번호", "비밀번호는 내 키로 암호화돼요.").map { top(it) }
+        assertEquals(order.sorted(), order)
+        assertEquals(1, count("예시철도"))
+        assertEquals(0, count("pass.example.com"))
+        assertEquals(1, count("sky@example.com"))
+        assertEquals(0, count("사용자 이름"))
+        assertEquals(1, count(dots))
+        rule.onNode(hasContentDescription("닫기")).assertExists()
+        shoot("connected-site")
+        click("연결 옵션")
+        await("연결 끊기")
+        shoot("connected-site-options")
+    }
+
+    @Test
+    fun 아이디에_골뱅이가_없으면_사용자_이름이다() {
+        login("pass", username = "sky-fan")
+        serve(listOf(rail.copy(linked = listOf("login" to "pass"))))
+        show()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("service:rail")).fetchSemanticsNodes().isNotEmpty() && marked(rail) }
+        tap("service:rail")
+        site()
+        assertEquals(1, count("사용자 이름"))
+        assertEquals(1, count("sky-fan"))
+        assertEquals(0, count("이메일"))
+    }
+
+    @Test
+    fun 사이트_이름은_짝인_줄이_하나면_그_이름이고_없거나_여럿이면_site_다() {
+        login("one", "none", "many", "food1", "food2")
+        serve(
+            listOf(
+                rail.copy(linked = listOf("login" to "one")),
+                air.copy(linked = listOf("login" to "many")),
+                stay.copy(linked = listOf("login" to "many")),
+                table.copy(linked = listOf("login" to "food1", "login" to "food2", "login" to "many")),
+            ),
+        )
+        myTab()
+        summaryCounts(5)
+        tap("connected-summary")
+        fun opened(row: String, title: String) {
+            await(row)
+            click(row)
+            site()
+            assertEquals(row, 1, count(title))
+            back()
+            gone("연결 옵션")
+        }
+        opened("one.example.com", "예시철도")
+        opened("none.example.com", "none.example.com")
+        opened("many.example.com", "many.example.com")
+        // 서비스 줄에서 짝만 담은 「연결됨」을 거치면 그 줄의 이름이다.
+        back()
+        await("예시식탁")
+        tap("service:table")
+        await("food2.example.com")
+        opened("many.example.com", "예시식탁")
+    }
+
+    @Test
+    fun 비밀번호_점은_길이와_상관없이_같고_값은_화면과_접근성_글에_없다() {
+        runBlocking { assertNull(vault.createKey()) }
+        login("short", "long", ciphertext = { if (it == "long") "c".repeat(200) else "c" })
+        serve(listOf(rail.copy(linked = listOf("login" to "short")), table.copy(linked = listOf("login" to "long"))))
+        myTab()
+        await("예시철도")
+        rule.waitUntil(5_000) { marked(rail) && marked(table) }
+        for (service in listOf(rail, table)) {
+            tap("service:${service.id}")
+            site()
+            assertEquals(1, count(dots))
+            assertTrue("cccc" !in semantics())
+            back()
+            gone("연결 옵션")
+        }
+
+        tap("service:rail")
+        site()
+        click("비밀번호")
+        await("저장")
+        val secret = "made-up-secret-value-for-test"
+        rule.onNode(hasSetTextAction() and hasContentDescription("비밀번호")).performTextInput(secret)
+        click("저장")
+        site()
+        assertEquals(1, count(dots))
+        assertTrue(secret !in semantics())
+    }
+
+    @Test
+    fun 연결_옵션의_연결_끊기는_확인_뒤_지우고_취소하면_그대로다() {
+        login("pass")
+        serve(listOf(rail.copy(linked = listOf("login" to "pass")), table))
+        accounts("c1")
+        show()
+        await("예시철도")
+        summaryCounts(2)
+        rule.waitUntil(5_000) { marked(rail) }
+        tap("service:rail")
+        site()
+        click("이메일")
+        assertEquals("site:pass:rail\npass", editing)
+        rule.runOnIdle { editing = "site:pass:rail" }
+        site()
+
+        fun ask() {
+            click("연결 옵션")
+            await("연결 끊기")
+            click("연결 끊기")
+            await("pass.example.com 연결을 끊을까요?")
+        }
+        fun deletes() = server.requests.count { it.method == "DELETE" }
+        ask()
+        click("취소")
+        gone("pass.example.com 연결을 끊을까요?")
+        assertEquals("site:pass:rail", editing)
+        assertEquals(0, deletes())
+
+        ask()
+        catalog(listOf(rail, table))
+        click("연결 끊기")
+        rule.waitUntil(5_000) { editing == null }
+        summaryCounts(1)
+        rule.waitUntil(5_000) { !marked(rail) }
+        assertEquals(1, deletes())
+    }
+
+    private fun myList() = show { MyTab({}, { emptyList() }, NotificationSetting(), "콩이", PermissionUi(), onTalk = {}, vault = vault) }
+
+    /** 「나의 피클」의 연결 칸이 [number] 개로 떴다. */
+    private fun block(number: Int) = rule.waitUntil(5_000) { inside("my-connected-title", hasText("$number")) == 1 }
+
+    private fun versionShown() = rule.onNode(hasText("앱 버전", substring = true)).assertExists()
+
+    private fun add() = rule.onNode(hasContentDescription("연결 추가"))
+
+    @Test
+    fun 나의_피클의_연결_칸은_개수와_아이콘_다섯과_더하기다() {
+        serve(listOf(rail.copy(icon = true, linked = listOf("account" to "c1")), table))
+        pictures["/v1/connect-catalog/rail/icon"] = picture()
+        accounts("c1", "c2", "c3", "c4", "c5", "c6")
+        myList()
+        block(6)
+        rule.waitUntil(5_000) { inside("my-connected-icons", hasTestTag("catalog-image:rail")) == 1 }
+        assertEquals(5, inside("my-connected-icons", tagged("catalog-")))
+        assertEquals(4, inside("my-connected-icons", tagged("catalog-letter:")))
+        add().assertExists()
+        versionShown()
+        shoot("my-connected")
+    }
+
+    @Test
+    fun 제목과_더하기는_연결_화면이고_아이콘은_연결됨이며_뒤로는_나의_피클이다() {
+        serve()
+        accounts("c1")
+        myList()
+        block(1)
+        tap("my-connected-title")
+        await("암호화로 보호 중이에요")
+        back()
+        block(1)
+        add().performClick()
+        await("암호화로 보호 중이에요")
+        back()
+        block(1)
+
+        tap("my-connected-icons")
+        await("c1@example.com")
+        assertEquals(0, count("암호화로 보호 중이에요"))
+        click("c1@example.com")
+        await("연결 끊기")
+        back()
+        await("c1@example.com")
+        back()
+        block(1)
+        tap("my-connected-icons")
+        await("c1@example.com")
+        close()
+        block(1)
+
+        // 연결 화면을 거쳐 연 「연결됨」의 뒤로는 연결 화면이다.
+        tap("my-connected-title")
+        summaryCounts(1)
+        tap("connected-summary")
+        await("c1@example.com")
+        back()
+        await("암호화로 보호 중이에요")
+    }
+
+    @Test
+    fun 연결이_없으면_개수_없이_더하기만_있다() {
+        serve()
+        myList()
+        rule.waitUntilAtLeastOneExists(hasContentDescription("연결 추가"), 5_000)
+        assertEquals(1, inside("my-connected-title", SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)))
+        assertEquals(0, tag("my-connected-icons"))
+        versionShown()
+        shoot("my-connected-empty")
+    }
+
+    @Test
+    fun 연결_목록을_못_받으면_지금의_줄이고_받으면_칸이다() {
+        serve()
+        accounts("c1")
+        server.on("GET", "/v1/mcp/servers", "{}", 500)
+        myList()
+        rule.waitUntil(5_000) { server.count("/v1/mcp/servers") > 0 && server.count("/v1/connections") > 0 && server.count("/v1/connect-catalog") > 0 }
+        rule.waitForIdle()
+        await("연결된 앱 및 서비스")
+        assertEquals(0, tag("my-connected-title"))
+        versionShown()
+
+        mcp("none")
+        changed("mcp.changed")
+        block(1)
+    }
+
+    @Test
+    fun 목록을_켜지_않은_서버의_나의_피클은_지금_줄이다() {
+        serve()
+        accounts("c1")
+        server.on("GET", "/v1/features", """{"connectCatalog":false}""")
+        myList()
+        rule.waitUntil(5_000) { server.count("/v1/features") > 0 }
+        rule.waitForIdle()
+        await("연결된 앱 및 서비스")
+        assertEquals(0, tag("my-connected-title"))
+        assertEquals(0, server.count("/v1/connect-catalog"))
+        assertEquals(0, server.count("/v1/connections"))
+        versionShown()
+        shoot("my-list-off")
+    }
 
     @Test
     fun 목록을_켜지_않은_서버는_지금_화면이다() {

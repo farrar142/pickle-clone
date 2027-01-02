@@ -24,4 +24,8 @@
     <string name="connect_safety_ask">구매와 해지는 권한 설정에 맞춰 먼저 확인해요</string>
     <string name="connect_detail_failed">서비스 소개를 불러오지 못했어요</string>
     <string name="connect_say">%1$s 연결해 줘</string>
+    <string name="connect_options">연결 옵션</string>
+    <string name="connect_email">이메일</string>
+    <string name="connect_user_name">사용자 이름</string>
+    <string name="connect_password_note">비밀번호는 내 키로 암호화돼요.</string>
 </resources>

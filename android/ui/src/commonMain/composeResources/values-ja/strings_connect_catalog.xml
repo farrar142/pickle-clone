@@ -24,4 +24,8 @@
     <string name="connect_safety_ask">購入と解約は権限の設定に合わせて先に確認します</string>
     <string name="connect_detail_failed">サービスの紹介を読み込めませんでした</string>
     <string name="connect_say">「%1$s」を連携して</string>
+    <string name="connect_options">連携オプション</string>
+    <string name="connect_email">メールアドレス</string>
+    <string name="connect_user_name">ユーザー名</string>
+    <string name="connect_password_note">パスワードはあなたの鍵で暗号化されます。</string>
 </resources>

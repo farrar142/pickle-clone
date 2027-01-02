@@ -1,5 +1,6 @@
 package app.pickleclone.ui.proactive
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,7 +19,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,6 +35,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import app.pickleclone.designsystem.AddButton
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.Chevron
@@ -254,12 +261,56 @@ private fun ConnectedSummary(hub: ConnectHub, rows: List<ConnectedRow>, onClick:
         onClick = onClick,
         trailing = {
             Row(horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs), verticalAlignment = Alignment.CenterVertically) {
-                for (row in rows.take(SUMMARY_ICONS)) CatalogIcon(hub, row.service, row.name, Modifier.size(PickleTheme.sizes.avatarSm))
+                ConnectedIcons(hub, rows)
                 Text(rows.size.toString(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Chevron()
             }
         },
     )
+}
+
+/** 「연결된 앱 및 서비스」와 「나의 피클」이 같이 보이는 아이콘 다섯까지. */
+@Composable
+private fun ConnectedIcons(hub: ConnectHub, rows: List<ConnectedRow>) {
+    for (row in rows.take(SUMMARY_ICONS)) CatalogIcon(hub, row.service, row.name, Modifier.size(PickleTheme.sizes.avatarSm))
+}
+
+/**
+ * 「나의 피클」의 연결 칸(명세 25 §6): 제목 옆 개수, 아래에 아이콘 다섯까지와 + 단추.
+ * 제목과 + 는 [onConnect], 아이콘 묶음은 [onLinked] 다. 연결이 없으면 개수 없이 + 만 있다.
+ */
+@Composable
+internal fun MyConnectedApps(hub: ConnectHub, onConnect: () -> Unit, onLinked: () -> Unit) {
+    val rows = hub.connected()
+    Column(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal)) {
+        Row(
+            Modifier.fillMaxWidth().testTag("my-connected-title").clickable(role = Role.Button, onClick = onConnect).heightIn(min = PickleTheme.sizes.touchTarget),
+            horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(Res.string.my_connected_apps), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
+            if (rows.isNotEmpty()) Text(rows.size.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = PickleTheme.spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (rows.isNotEmpty()) {
+                val label = stringResource(Res.string.connect_status_connected)
+                Row(
+                    Modifier.testTag("my-connected-icons").clickable(role = Role.Button, onClick = onLinked)
+                        .semantics { contentDescription = label }.heightIn(min = PickleTheme.sizes.touchTarget),
+                    horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) { ConnectedIcons(hub, rows) }
+            }
+            IconButton(onConnect) {
+                Icon(painterResource(PickleIcons.Add), stringResource(Res.string.connect_add), Modifier.size(PickleTheme.sizes.iconMd), tint = MaterialTheme.colorScheme.primary)
+            }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
 }
 
 /** 연결된 것 한 줄. */
@@ -323,7 +374,7 @@ internal fun LinkedScreen(hub: ConnectHub, serviceId: String?, onOpen: (String) 
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        items(rows, key = { "${it.link.kind}:${it.link.id}" }) { row -> ConnectedListRow(hub, row) { onOpen(pageOf(row.link)) } }
+        items(rows, key = { "${it.link.kind}:${it.link.id}" }) { row -> ConnectedListRow(hub, row) { onOpen(pageOf(row.link, serviceId)) } }
     }
 }
 
@@ -361,13 +412,14 @@ internal fun ConnectionScreen(
     }
 }
 
-/** 「연결됨」·한 건·소개 화면의 머리 제목. */
+/** 「연결됨」·한 건·소개·연결된 사이트 화면의 머리 제목. */
 @Composable
 internal fun connectedTitle(hub: ConnectHub?, page: String): String {
     val name = when {
         page.startsWith(ACCOUNT_PAGE) -> hub?.connections?.connections?.firstOrNull { it.id == page.removePrefix(ACCOUNT_PAGE) }?.let { providerLabel(it.provider) }
         page.startsWith(MCP_PAGE) -> hub?.mcp?.firstOrNull { it.id == page.removePrefix(MCP_PAGE) }?.name
         page.startsWith(INTRO_PAGE) -> hub?.services?.firstOrNull { it.id == page.removePrefix(INTRO_PAGE) }?.name
+        page.startsWith(SITE_PAGE) -> hub?.siteName(page)
         else -> null
     }
     return name ?: stringResource(Res.string.connect_status_connected)

@@ -24,4 +24,8 @@
     <string name="connect_safety_ask">Purchases and cancellations are confirmed first, according to your permission settings</string>
     <string name="connect_detail_failed">Couldn\'t load the service details</string>
     <string name="connect_say">Please connect "%1$s"</string>
+    <string name="connect_options">Connection options</string>
+    <string name="connect_email">Email</string>
+    <string name="connect_user_name">Username</string>
+    <string name="connect_password_note">Your password is encrypted with your key.</string>
 </resources>

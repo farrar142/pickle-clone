@@ -24,4 +24,8 @@
     <string name="connect_safety_ask">Satın alma ve iptaller, izin ayarınıza göre önce onaylanır</string>
     <string name="connect_detail_failed">Hizmet tanıtımı yüklenemedi</string>
     <string name="connect_say">"%1$s" hizmetini bağla</string>
+    <string name="connect_options">Bağlantı seçenekleri</string>
+    <string name="connect_email">E-posta</string>
+    <string name="connect_user_name">Kullanıcı adı</string>
+    <string name="connect_password_note">Şifreniz kendi anahtarınızla şifrelenir.</string>
 </resources>

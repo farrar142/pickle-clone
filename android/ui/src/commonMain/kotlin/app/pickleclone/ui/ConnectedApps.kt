@@ -23,6 +23,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.saveable.rememberSaveable
 import app.pickleclone.ui.proactive.ConnectCatalogScreen
 import app.pickleclone.ui.proactive.ConnectHub
+import app.pickleclone.ui.proactive.ConnectedSiteScreen
+import app.pickleclone.ui.proactive.LoginDisconnectDialog
+import app.pickleclone.ui.proactive.SITE_PAGE
 import app.pickleclone.ui.proactive.ConnectionScreen
 import app.pickleclone.ui.proactive.INTRO_PAGE
 import app.pickleclone.ui.proactive.LINKED_PAGE
@@ -55,7 +58,6 @@ import app.pickleclone.designsystem.ErrorBox
 import app.pickleclone.designsystem.ListRow
 import app.pickleclone.designsystem.LoadFailed
 import app.pickleclone.designsystem.PickleButton
-import app.pickleclone.designsystem.PickleConfirmDialog
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.Progress
 import app.pickleclone.designsystem.SectionTitle
@@ -69,12 +71,9 @@ import app.pickleclone.ui.proactive.LocalProactive
 import app.pickleclone.ui.proactive.FinanceSection
 import app.pickleclone.ui.proactive.PartnerSection
 import app.pickleclone.ui.resources.Res
-import app.pickleclone.ui.resources.cancel
 import app.pickleclone.ui.resources.vault_apps_empty
 import app.pickleclone.ui.resources.vault_apps_logins
 import app.pickleclone.ui.resources.vault_disconnect
-import app.pickleclone.ui.resources.vault_disconnect_confirm
-import app.pickleclone.ui.resources.vault_disconnect_message
 import app.pickleclone.ui.resources.vault_load_failed
 import app.pickleclone.ui.resources.vault_password
 import app.pickleclone.ui.resources.vault_save_failed
@@ -136,6 +135,7 @@ fun ConnectedApps(
         when {
             hub.catalogOn == null -> Box(Modifier.fillMaxSize()) { Progress(Modifier.align(Alignment.Center)) }
             page.orEmpty().startsWith(INTRO_PAGE) -> ServiceIntroScreen(hub, vault, page.orEmpty().removePrefix(INTRO_PAGE), open, close)
+            page.orEmpty().startsWith(SITE_PAGE) -> ConnectedSiteScreen(hub, vault, page.orEmpty(), open, close)
             page.orEmpty().startsWith(LINKED_PAGE) -> LinkedScreen(hub, page.orEmpty().removePrefix(LINKED_PAGE).ifEmpty { null }, open)
             else -> ConnectionScreen(hub, vault, page.orEmpty(), open, close)
         }
@@ -275,15 +275,7 @@ private fun EditLogin(vault: Vault, item: VaultItemView, onDone: () -> Unit) {
         }
     }
     if (confirming) {
-        PickleConfirmDialog(
-            title = stringResource(Res.string.vault_disconnect_confirm, site),
-            confirm = stringResource(Res.string.vault_disconnect),
-            onConfirm = { confirming = false; run { vault.deleteItem(item.id) } },
-            onDismiss = { confirming = false },
-            message = stringResource(Res.string.vault_disconnect_message, item.username.orEmpty()),
-            dismiss = stringResource(Res.string.cancel),
-            danger = true,
-        )
+        LoginDisconnectDialog(item, onConfirm = { confirming = false; run { vault.deleteItem(item.id) } }, onDismiss = { confirming = false })
     }
 }
 
