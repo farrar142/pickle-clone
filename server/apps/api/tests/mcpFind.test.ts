@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { and, desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { connectionRequests, messages, pendingActions, tasks, vaultKeys } from '@pickle/db';
+import { connectionRequests, messages, pendingActions, tasks, vaultKeys, users } from '@pickle/db';
 import type { ChatToolContext, FeatureDeps } from '@pickle/core/base/feature.js';
 import { registryDirectory, verifyFound } from '@pickle/core/mcp/directory.js';
 import { loadMcpSettings } from '@pickle/core/mcp/servers.js';
@@ -161,6 +161,16 @@ describe('이름으로 찾기', () => {
     expect(task!.handoff).toMatchObject({ find: { name: '별빛장부', saidMcp: false } });
     expect(queued).toContain(task!.id);
     expect(await lastSaid(userId)).toBe('「별빛장부」의 주소를 찾아볼게요.');
+  });
+
+  it('찾기 작업의 제목은 만들 때 사용자의 말로 저장한다', async () => {
+    const userId = await newUser();
+    await h.t.db.update(users).set({ locale: 'en' }).where(eq(users.id, userId));
+    const { message } = await postMessage(h.t.db, h.redis, { userId, role: 'user', kind: 'text', body: { text: 'connect Starledger' } });
+    await find(userId, 'connect Starledger', { name: 'Starledger', quote: 'connect' }, { messageId: message.id });
+    const [task] = await h.t.db.select().from(tasks).where(eq(tasks.userId, userId));
+    expect(task!.title).toContain('Starledger');
+    expect(task!.title).not.toMatch(/[가-힣]/);
   });
 });
 

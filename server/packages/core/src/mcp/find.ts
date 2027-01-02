@@ -2,7 +2,8 @@
 import { and, eq } from 'drizzle-orm';
 import { DEFAULT_PROVIDER } from '@pickle/agent';
 import { mcpConnections, tasks, vaultKeys } from '@pickle/db';
-import { createTaskCard, type TaskCardState } from '@pickle/events';
+import { createTaskCard, userLocale, type TaskCardState } from '@pickle/events';
+import { localize } from '@pickle/protocol';
 import type { VaultRecord } from '@pickle/vault';
 import type { FeatureDeps } from '../base/feature.js';
 import { markColumns, NO_MARKS, type Marks } from '../base/marks.js';
@@ -86,7 +87,8 @@ const instruction = ({ name, spelling, domain }: McpFind): string =>
 
 /** 검색과 페이지 읽기만 하는 찾기 작업을 만든다. */
 async function queueFind(deps: FeatureDeps, o: { userId: string; messageId: string; find: McpFind; marks?: Marks }): Promise<void> {
-  const title = `${o.find.domain ?? o.find.name} 연결 주소 찾기`;
+  // 제목은 사용자에게 보이는 서버 글이라 사용자의 말로 저장한다.
+  const title = localize(await userLocale(deps.db, o.userId), `${o.find.domain ?? o.find.name} 연결 주소 찾기`);
   const provider = deps.router?.providerFor?.(o.userId) ?? DEFAULT_PROVIDER;
   const [task] = await deps.db
     .insert(tasks)
