@@ -1,13 +1,14 @@
+import { storeLimits } from '@pickle/events/testing';
 import { BYE_TEXT } from '../src/turn.js';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createModelRouter, loadLlmConfig } from '@pickle/agent';
-import { calls, messages, usageTickets, usageWindows, users } from '@pickle/db';
+import { calls, messages, usageTickets, usageWindows, users, serverLimits } from '@pickle/db';
 import { closeCall } from '@pickle/events';
 import { CALL_LIMITS, loadCallSettings, loadUsageSettings, type CallEndReason } from '@pickle/protocol';
 import { userIdentity, type RoomSession, type SpeechToText, type TextToSpeech } from '@pickle/voice';
 import { LoopbackTransport, StubSpeechToText, StubTextToSpeech } from '@pickle/voice/testing';
-import { PhraseCache, runCall, type AgentDeps } from '../src/agent.js';
+import { PhraseCache, runCall, type AgentDeps, voiceConcurrency } from '../src/agent.js';
 import { selectTextToSpeech } from '../src/tts.js';
 import { PHRASES } from '../src/conversation.js';
 import { USAGE_BYE_TEXT } from '../src/turn.js';
@@ -319,6 +320,28 @@ describe('통화 시간과 사용량(명세 21 §3)', () => {
     expect(heard.samples).toBe(0);
     await c.close('user');
     await done;
+  });
+
+  it('저장한 통화 한 번의 길이를 1분 안에 따른다. 걸린 통화는 시작할 때의 값이다', async () => {
+    const passMinute = () => vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 61_000 });
+    try {
+      await storeLimits(e.t.db, { callMaxMinutes: 2 });
+      passMinute();
+      const c = await setup({ usage: limit(10_000_000, 0), callMaxMs: null });
+      const { done } = await talking(c, 120_000);
+      await storeLimits(e.t.db, { callMaxMinutes: 5 });
+      passMinute();
+      await c.clock.advance(120_000);
+      await done;
+      expect(await c.status()).toEqual({ status: 'ended', endReason: 'max_length' });
+    } finally {
+      vi.useRealTimers();
+      await e.t.db.delete(serverLimits);
+    }
+  });
+
+  it('동시 통화를 1 로 띄워도 에이전트가 함께 받는 수는 거기에 묶이지 않는다', () => {
+    expect(voiceConcurrency(loadCallSettings({ CALLS_MAX_CONCURRENT: '1' }))).toBeGreaterThanOrEqual(1000);
   });
 
   it('사용량이 넉넉해도 2시간에 끊는다', async () => {

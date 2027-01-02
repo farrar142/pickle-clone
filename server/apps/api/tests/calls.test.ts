@@ -1,7 +1,8 @@
 import { chargeUsage } from '@pickle/events';
+import { storeLimits } from '@pickle/events/testing';
 import { and, eq, ne } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { users, calls, events, phoneCalls } from '@pickle/db';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi, afterEach } from 'vitest';
+import { users, calls, events, phoneCalls, serverLimits } from '@pickle/db';
 import { activateCall, heartbeatCall } from '@pickle/events';
 import { loadCallSettings, loadUsageSettings } from '@pickle/protocol';
 import { VoiceGatewayStatusError } from '@pickle/voice';
@@ -51,7 +52,11 @@ describe('통화 API', () => {
   beforeEach(async () => {
     await h.t.db.update(calls).set({ status: 'ended' }).where(ne(calls.status, 'ended'));
     await h.t.db.delete(phoneCalls);
+    await h.t.db.delete(serverLimits);
   });
+  afterEach(() => void vi.useRealTimers());
+  /** 읽어 둔 한도가 낡는 1분 뒤로 시계를 당긴다. */
+  const passMinute = () => vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 61_000 });
 
   it('만들고 끝낸다. 끝내기는 여러 번 불러도 같고 call.changed 가 남는다', async () => {
     const me = await user(h);
@@ -129,6 +134,39 @@ describe('통화 API', () => {
     const res = await Promise.all(people.map((p) => p.call('POST', '/v1/calls'))).finally(() => (settings.maxConcurrent = Infinity));
     expect(res.map((r) => r.statusCode).sort()).toEqual([200, 200, 409]);
     expect(res.find((r) => r.statusCode === 409)!.json().error.code).toBe('calls_busy');
+  });
+
+  it('동시 통화 한도가 없던 서버에 1 을 저장하면 1분 안에 다른 사용자의 통화가 막힌다', async () => {
+    const [a, b] = [await user(h), await user(h)];
+    expect((await a.call('POST', '/v1/calls')).statusCode).toBe(200);
+    await storeLimits(h.t.db, { callMaxConcurrent: 1 });
+    passMinute();
+    expect((await b.call('POST', '/v1/calls')).json().error.code).toBe('calls_busy');
+  });
+
+  it('동시 통화 1 로 띄운 서버에 3 을 저장하면 1분 안에 세 사람이 모두 연결된다', async () => {
+    const people = [await user(h), await user(h), await user(h)];
+    settings.maxConcurrent = 1;
+    try {
+      expect((await people[0]!.call('POST', '/v1/calls')).statusCode).toBe(200);
+      expect((await people[1]!.call('POST', '/v1/calls')).statusCode).toBe(409);
+      await storeLimits(h.t.db, { callMaxConcurrent: 3 });
+      passMinute();
+      expect([(await people[1]!.call('POST', '/v1/calls')).statusCode, (await people[2]!.call('POST', '/v1/calls')).statusCode]).toEqual([200, 200]);
+    } finally {
+      settings.maxConcurrent = Infinity;
+    }
+  });
+
+  it('저장한 1분에 거는 통화 수를 1분 안에 따른다', async () => {
+    const me = await user(h);
+    const first = await me.call('POST', '/v1/calls');
+    expect(first.statusCode).toBe(200);
+    await me.call('POST', `/v1/calls/${first.json().callId}/end`);
+    await storeLimits(h.t.db, { callStartsPerMinute: 1 });
+    passMinute();
+    expect((await me.call('POST', '/v1/calls')).statusCode).toBe(200);
+    expect((await me.call('POST', '/v1/calls')).json().error.code).toBe('rate_limited');
   });
 
   it('게이트웨이의 자리가 하나면 통화도 하나만 잡는다', async () => {

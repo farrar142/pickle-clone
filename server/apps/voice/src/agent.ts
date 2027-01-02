@@ -3,7 +3,7 @@ import { errorKind } from '@pickle/agent';
 import { and, eq } from 'drizzle-orm';
 import { calls, cards, phoneCalls, pickles, tasks, users } from '@pickle/db';
 import { activateCall, agentCallTimeout, closeCall, heartbeatCall, keepSample, postMessage, limitNow, usageSettings, type Subscriber, periodStopText } from '@pickle/events';
-import { EDGE_LANGUAGE_VOICES, CALL_LIMITS, localize, maskCardNumbers, sttLanguage, type CallEndReason, type UsageSettings } from '@pickle/protocol';
+import { EDGE_LANGUAGE_VOICES, CALL_LIMITS, localize, maskCardNumbers, sttLanguage, type CallEndReason, type UsageSettings, type CallSettings } from '@pickle/protocol';
 import { AGENT_IDENTITY, userIdentity, type PhoneLine, type RealtimeTransport, type RoomSession, type SpeechToText, type SttSession, type TextToSpeech } from '@pickle/voice';
 import type { VoiceJob } from '@pickle/queues';
 import { Conversation, PHRASES, type Clock } from './conversation.js';
@@ -43,6 +43,14 @@ export interface AgentDeps extends CallTurnDeps {
 }
 
 export const HEARTBEAT_MS = 10_000;
+/** 한 에이전트가 함께 받는 앱 통화. */
+const VOICE_JOBS_MAX = 1000;
+
+/**
+ * 에이전트가 함께 받는 job 수: 앱 통화와 실제 전화의 회선. 동시 통화 한도는 다시 띄우지 않고 바뀌므로(명세 24) 여기에 두지 않는다.
+ * 한도는 거는 쪽(api·worker)이 막고, 기계의 자리는 게이트웨이와 LiveKit 이 막는다.
+ */
+export const voiceConcurrency = (settings: CallSettings): number => VOICE_JOBS_MAX + settings.phonePlan.lines;
 /** 사용량이 다했을 때 하던 답을 기다리는 가장 긴 시간. */
 const USAGE_CUT_GRACE_MS = 30_000;
 

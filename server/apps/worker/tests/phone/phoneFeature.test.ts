@@ -1,13 +1,14 @@
 // 연습 전화 걸기(명세 07 §5·§8). 모델은 목 모델, LiveKit·음성 게이트웨이는 가짜, 시계는 주입한다.
 import { phoneWhen } from '@pickle/protocol';
 import { asc, eq, ne } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { calls, cards, messages, pendingActions, phoneCalls, pickles, schedules, users } from '@pickle/db';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { calls, cards, messages, pendingActions, phoneCalls, pickles, schedules, users, serverLimits } from '@pickle/db';
 import { createSchedule, phoneDayStart, postMessage } from '@pickle/events';
 import { CALL_LIMITS, loadCallSettings, parseScheduleRule, WAKE_CALL_TITLE, type PhoneCallCardState } from '@pickle/protocol';
 import { StubVoiceGateway } from '@pickle/voice/testing';
 import { loadChatTools, loadTaskTools, type FeatureDeps, type Features } from '@pickle/core/base/feature.js';
 import { callsLater } from '@pickle/core/base/contactGate.js';
+import { storeLimits } from '@pickle/events/testing';
 import { sweepSchedules } from '../../src/schedule/engine.js';
 import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { CALL_CARD_TEXT, CARD_TEXT, DIALING_TEXT, needsCard, parsePhoneCall, phoneFeature, type PhoneRequest } from '@pickle/core/phone/phoneFeature.js';
@@ -249,6 +250,26 @@ describe('phone 큐', () => {
     clock = new Date(clock.getTime() + CALL_LIMITS.phoneQueueMs);
     await feature.sweep!(deps);
     expect((await phones(me))[0]!.status).toBe('failed');
+  });
+
+  it('저장한 동시 통화 수를 1분 안에 따른다', async () => {
+    const [me, other] = [await newUser(), await newUser()];
+    await e.t.db.insert(calls).values({ userId: other, kind: 'user' });
+    const phone = await queued(me);
+    const passMinute = () => vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 61_000 });
+    try {
+      await storeLimits(e.t.db, { callMaxConcurrent: 1 });
+      passMinute();
+      await job(phone);
+      expect((await phones(me))[0]!.status).toBe('queued');
+      await storeLimits(e.t.db, { callMaxConcurrent: 2 });
+      passMinute();
+      await job(phone);
+      expect((await phones(me))[0]!.status).toBe('calling');
+    } finally {
+      vi.useRealTimers();
+      await e.t.db.delete(serverLimits);
+    }
   });
 
   it('하루 10통을 다 쓰면 걸지 않고, 도구도 그렇게 말한다', async () => {

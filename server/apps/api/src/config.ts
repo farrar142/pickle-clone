@@ -1,6 +1,6 @@
 import { loadAttachmentLimits, type AttachmentLimits } from './attachments/limits.js';
 import { loadMailConfig, type MailConfig } from './mail/config.js';
-import { loadSmsConfig, type SmsConfig } from '@pickle/events';
+import { loadSmsConfig, type SmsConfig, INVITE_LINK_MAX_DEFAULT } from '@pickle/events';
 import { PLACEHOLDER_BASE_URL } from './placeholderUrl.js';
 import { LOGIN_METHODS, parseFeedbackEmail, TAKEOVER_DEFAULTS, type LoginMethod, waitlistKeepDays } from '@pickle/protocol';
 import { INTEGRITY_PROVIDERS, type IntegrityProvider } from './login/integrity.js';
@@ -250,7 +250,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     unlockCheckDays: int(env, 'UNLOCK_CHECK_DAYS', 30),
     phoneLoginDormantDays: int(env, 'PHONE_LOGIN_DORMANT_DAYS', 90),
     chatRatePerMinute: int(env, 'CHAT_RATE_PER_MINUTE', 20),
-    inviteLinkMax: int(env, 'INVITE_LINK_MAX', 5),
+    inviteLinkMax: int(env, 'INVITE_LINK_MAX', INVITE_LINK_MAX_DEFAULT),
     inviteLinkTtlDays: optionalInt(env, 'INVITE_LINK_TTL_DAYS'),
     exploreRefreshesPerDay: optionalInt(env, 'EXPLORE_REFRESHES_PER_DAY'),
     reportsPerDay: optionalInt(env, 'REPORTS_PER_DAY'),
