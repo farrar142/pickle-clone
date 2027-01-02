@@ -1,5 +1,5 @@
-// MCP 직접 추가: 말한 주소 → 카드 → 기기 승인 → 읽기 허락 → 끊기(명세 19 §4, 항목 24). 가짜 MCP 서버(dev-mcp) 앞에서만 돈다.
-import { createHash, randomBytes } from 'node:crypto';
+// 채팅 기기 승인: 말한 주소 → 채팅의 승인 주소·코드 → 「했어」 → 도구 나열 → 카드 없이 읽기 → 쓰기는 카드 → 말로 끊기(명세 23, 항목 24).
+// 가짜 MCP 서버(dev-mcp) 앞에서만 돈다.
 import { DEV_MCP_TOOLS } from '../../server/apps/api/dist/dev/devMcp.js';
 
 /** 이 항목이 초대 코드로 가입하는 사용자 이름. 둘째는 남의 목록을 본다. */
@@ -15,7 +15,10 @@ const check = (ok, message) => {
   if (!ok) throw new Error(message);
 };
 
-const replied = (f) => f.type === 'message.created' && f.payload.message.role === 'pickle' && f.payload.message.body.text?.includes(REPLY);
+const said = (f) => (f.type === 'message.created' && f.payload.message.role === 'pickle' ? (f.payload.message.body.text ?? '') : '');
+const replied = (f) => said(f).includes(REPLY);
+/** `from` 뒤에 피클이 `part` 를 담아 한 말. */
+const spoken = (c, from, part, what = part) => c.next(from, (f) => said(f).includes(part) && said(f), what);
 
 const servers = async (c) => (await c.call('GET', '/v1/mcp/servers')).servers;
 const mine = async (c) => (await servers(c)).filter((s) => s.user);
@@ -30,7 +33,7 @@ async function read(c) {
       (replied(f) && { card: null }),
     '더한 서버의 읽기',
   );
-  return got.card;
+  return { card: got.card, from };
 }
 
 /** 받는 것: `{ client, signal }`. */
@@ -41,26 +44,26 @@ export async function mcpUserCheck({ client, signal }) {
   for (const s of await mine(c)) await c.call('DELETE', `/v1/mcp/${s.id}`);
 
   const from = c.say(`${ADDRESS} 연결해 줘`);
-  const card = await c.created(from, 'mcp-add-card', (s) => s.url === ADDRESS, 'MCP 추가 카드');
-  check((await mine(c)).length === 0, '누르기 전에 서버가 생겼다');
+  const guide = await spoken(c, from, '확인 코드:', '채팅의 승인 주소와 확인 코드');
+  const url = guide.split('\n').find((line) => /^https?:\/\//.test(line));
+  check(url, `승인 주소가 없다: ${guide}`);
+  check(!c.frames.slice(from).some((f) => f.type === 'card.created' && f.payload.bundleRef.startsWith('mcp-add-card@')), '말한 주소에 카드가 떴다');
+  await spoken(c, c.say('했어'), '아직이에요', '승인 전의 「했어」');
 
-  const appChallenge = createHash('sha256').update(randomBytes(32).toString('base64url')).digest('base64url');
-  const started = await c.call('POST', '/v1/mcp/user-servers', { actionId: card.state.actionId, appChallenge });
-  check(started.kind === 'device', `기기 승인이 아니다: ${started.kind}`);
+  const approving = c.frames.length;
   // 가짜 서버는 승인 화면을 열면 승인한다.
-  const approved = await fetch(started.verificationUri, { signal });
+  const approved = await fetch(url, { signal });
   check(approved.ok, `가짜 MCP 승인: ${approved.status}`);
-  await c.until(card.cardId, (s) => s.status === 'done', '연결된 카드');
+  c.say('했어');
+  const listed = await spoken(c, approving, '에 연결했어요', '연결과 도구 나열');
+  check(listed.includes('`search_notes`') && listed.includes('`add_note`'), `도구 이름이 없다: ${listed}`);
 
   const [server] = await mine(c);
   check(server?.status === 'connected', '연결이 되지 않았다');
-  check(server.readTools.length > 0 && server.readTools.every((t) => !t.allowed), '읽기 도구가 허락 전 상태가 아니다');
+  check(server.readTools.length > 0 && server.readTools.every((t) => t.allowed), '읽기 도구를 바로 쓸 수 있는 상태가 아니다');
   const other = await client('mcp-user-other');
   check((await mine(other)).length === 0, '남의 목록에 보인다');
-
-  const allow = (tools) => c.call('PUT', `/v1/mcp/user-servers/${server.id}/allowed`, { tools });
-  await allow(server.readTools.map(({ name, hash }) => ({ name, hash })));
-  check((await read(c)) === null, '허락한 읽기에 카드가 떴다');
+  check((await read(c)).card === null, '읽기에 카드가 떴다');
 
   const writing = c.say('더한 서버에서 회의록 적어 줘');
   const write = await c.created(writing, 'permission-card', (s) => s.title.includes(titleOf('add_note')), 'MCP 쓰기 카드');
@@ -71,10 +74,12 @@ export async function mcpUserCheck({ client, signal }) {
   // 답은 일이 끝나야 온다. 받고 넘어가야 다음 읽기의 답과 섞이지 않는다.
   await c.next(writing, replied, '쓰기를 시킨 말의 답');
 
-  await allow([]);
+  await c.call('PUT', `/v1/mcp/user-servers/${server.id}/allowed`, { tools: [] });
   const asked = await read(c);
-  check(asked?.state.title.includes(titleOf('search_notes')), '허락을 끈 읽기에 카드가 없다');
+  check(asked.card?.state.title.includes(titleOf('search_notes')), '「읽기는 묻지 않기」를 끈 읽기에 카드가 없다');
+  c.answer(asked.card.state.requestId, asked.card.state.options[0].id);
+  await c.next(asked.from, replied, '허락한 읽기의 답');
 
-  await c.call('DELETE', `/v1/mcp/${server.id}`);
+  await spoken(c, c.say('연결을 끊고 저장한 설정도 지워 줘'), '지웠어요', '말로 끊기');
   check((await mine(c)).length === 0, '끊기지 않았다');
 }
