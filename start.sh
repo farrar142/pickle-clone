@@ -179,6 +179,8 @@ google=
 naver=real
 mcp=
 [ -z "$(get .env MCP_SERVERS_FILE)" ] || mcp=real
+catalog=
+[ -z "$(get .env CONNECT_CATALOG_FILE)" ] || catalog=real
 sms="$(get .env SMS_PROVIDER)"
 image_provider="$(get .env IMAGE_PROVIDER)"
 reader_provider="$(get .env MEDIA_READER_PROVIDER)"
@@ -219,6 +221,10 @@ if [ -n "$auto" ]; then
     profiles="$profiles,stub-mcp"
     # 겹침 파일의 environment 가 읽는 값이라 .env.stub(컨테이너 env)이 아니라 compose 의 환경에 둔다.
     export STUB_MCP_SERVERS_FILE=/app/server/apps/api/dev-mcp/servers.json STUB_MCP_ALLOW_HOSTS=dev-mcp STUB_DEV_TLS_CA=/dev-tls/ca.crt
+  fi
+  if [ -z "$catalog" ]; then
+    catalog=stub
+    export STUB_CONNECT_CATALOG_FILE=/app/server/apps/api/dev-catalog/services.json STUB_CONNECT_CATALOG_ICONS_DIR=/app/server/apps/api/dev-catalog/icons
   fi
   # 읽는 것이 모두 가짜 데이터면 어느 모델이 읽어도 된다.
   [ "$google$naver" != stubstub ] || [ -n "$(get .env PERSONAL_DATA_PROVIDERS)" ] || stub PERSONAL_DATA_PROVIDERS bridge,local,anthropic
@@ -421,6 +427,7 @@ row Google "$(state "$google")" "GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET"
 row 네이버 "$(state "$naver")" "NAVER_IMAP_HOST=imap.naver.com"
 row 문자 "$(state "$sms")" "SMS_PROVIDER (실제 문자 업체는 아직 없다)"
 row MCP "$(state "$mcp")" MCP_SERVERS_FILE
+row 서비스 "$(state "$catalog")" CONNECT_CATALOG_FILE
 row 그림 "$(state "$image_provider")" "IMAGE_PROVIDER (실제 업체는 아직 없다)"
 row 읽기 "$(state "$reader_provider")" "MEDIA_READER_PROVIDER (실제 업체는 아직 없다)"
 row 금융 "$(state "$finance_provider")" "FINANCE_PROVIDER (실제 업체는 아직 없다)"

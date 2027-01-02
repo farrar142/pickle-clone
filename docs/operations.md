@@ -173,6 +173,18 @@ Testing 인 동안 사용자가 「액세스 차단됨」을 보면 그 구글 �
 - 금고와 `CONNECTIONS_ENABLED` 가 켜져 있어야 한다. `MCP_SERVERS_FILE` 은 비어 있어도 된다.
 - 사용자가 더한 서버는 `https` 공개 주소만 받는다.
 
+## 연결 화면의 서비스 목록
+
+| 변수 | 값 |
+|---|---|
+| `CONNECT_CATALOG_FILE` | 서비스 목록 JSON 의 절대 경로. 비우면 목록이 없다 |
+| `CONNECT_CATALOG_ICONS_DIR` | 아이콘 폴더의 절대 경로. 비우면 글자 원이다 |
+
+- 둘 다 api 에만 읽기 전용으로 마운트한다. 값이 없으면 `/dev/null` 이 붙는다.
+- 시작할 때 한 번 읽는다. 바꾼 뒤에는 api 를 다시 시작한다.
+- 스테이징은 이미지에 든 예시 목록을 읽는다. 스텁은 `.env` 에 `CONNECT_CATALOG_FILE` 이 없으면 예시를 읽는다.
+- 칸의 규칙은 [README](../README.md#연결-화면의-서비스-목록).
+
 ## 번호 연락처
 
 `.env`: `PHONEBOOK_KEY=$(openssl rand -hex 32)`. 비우면 첫 기동 때 만들어 `appkeys` 볼륨의 `phonebook.key` 에 둔다. 바꾸거나 잃으면 저장한 연락처를 읽지 못하므로 DB 와 함께 백업한다.

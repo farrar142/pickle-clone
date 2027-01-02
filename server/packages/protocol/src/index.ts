@@ -16,6 +16,7 @@ export * from './permissionText.js';
 export * from './walletLabel.js';
 export * from './invites.js';
 export * from './connect.js';
+export * from './connectCatalog.js';
 export * from './finance.js';
 export * from './deviceCalendar.js';
 export * from './calls.js';

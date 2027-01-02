@@ -41,6 +41,8 @@ export interface FeaturesResponse {
   mcpServerBrowser: boolean;
   /** 목록에 없는 서비스의 연결을 부탁받는다. */
   connectRequests: boolean;
+  /** 연결 화면의 갈래별 서비스 목록이 있다(명세 25). */
+  connectCatalog: boolean;
 }
 
 /** 연결에서 기억한 것을 상대에게 말할지(`PATCH /v1/connections/{id}`). */

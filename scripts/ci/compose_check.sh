@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-# 1) .env.example 키 == 첫 조각 명세 §11 + 둘째 조각 명세 §13·넷째 조각 명세 §11·여섯째 조각 명세 §14·일곱째 조각 명세 §16·여덟째 조각 명세 §17·아홉째 조각 명세 §5·§7·열째 조각 명세 §12·열한째 조각 명세 §16·열넷째 조각 명세 §15·열다섯째 조각 명세 §3.2·§6·열여섯째 조각 명세 §10 ·열일곱째 조각 명세 §9·열여덟째 조각 명세 §4·§9·스물한째 조각 명세 §17 + 작업 엔진 설계의 키 목록
+# 1) .env.example 키 == 첫 조각 명세 §11 + 둘째 조각 명세 §13·넷째 조각 명세 §11·여섯째 조각 명세 §14·일곱째 조각 명세 §16·여덟째 조각 명세 §17·아홉째 조각 명세 §5·§7·열째 조각 명세 §12·열한째 조각 명세 §16·열넷째 조각 명세 §15·열다섯째 조각 명세 §3.2·§6·열여섯째 조각 명세 §10 ·열일곱째 조각 명세 §9·열여덟째 조각 명세 §4·§9·스물한째 조각 명세 §17·명세 25 + 작업 엔진 설계의 키 목록
 keys_in() { # keys_in <명세> <제목 정규식> <몇 번째 ``` 에서 멈추나>
   awk -v head="$2" -v end="$3" '$0 ~ head {f=1} f&&/^```$/{n++; if(n==end) exit} f&&/^[A-Z][A-Z0-9_]*=/{sub(/=.*/,""); print}' "$1"
 }
@@ -52,7 +52,10 @@ seat_keys="$(grep -oE '\bSEAT_WATCH_[A-Z_]*SECONDS' docs/spec/21-match-original.
 # 스물한째 조각 §17 환경값 표: 첫 칸의 키.
 match_keys="$(awk '/^## 17[.] /{f=1;next} f&&/^## /{exit} f&&/^\| `/' docs/spec/21-match-original.md | sed -n 's/^| `\([A-Z][A-Z0-9_]*\)` |.*/\1/p')"
 [ -n "$match_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
-spec_keys="$(printf '%s\n' "$first_keys" "$second_keys" "$fourth_keys" "$sixth_keys" "$seventh_keys" "$eighth_keys" "$ninth_keys" "$tenth_keys" "$eleventh_keys" "$thirteenth_keys" "$fourteenth_keys" "$fifteenth_keys" "$sixteenth_keys" "$seventeenth_keys" "$eighteenth_keys" "$nineteenth_keys" "$usage_keys" "$seat_keys" "$match_keys" | sort -u)"
+# 명세 25 의 서비스 목록 키.
+catalog_keys="$(grep -oE '\bCONNECT_CATALOG_(FILE|ICONS_DIR)' docs/spec/25-connect-catalog.md | sort -u)"
+[ -n "$catalog_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
+spec_keys="$(printf '%s\n' "$first_keys" "$second_keys" "$fourth_keys" "$sixth_keys" "$seventh_keys" "$eighth_keys" "$ninth_keys" "$tenth_keys" "$eleventh_keys" "$thirteenth_keys" "$fourteenth_keys" "$fifteenth_keys" "$sixteenth_keys" "$seventeenth_keys" "$eighteenth_keys" "$nineteenth_keys" "$usage_keys" "$seat_keys" "$match_keys" "$catalog_keys" | sort -u)"
 env_keys="$(sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' .env.example | sort)"
 [ -n "$spec_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
 if [ "$spec_keys" != "$env_keys" ]; then
@@ -86,7 +89,7 @@ fi
 
 # 2) compose config(더미 값으로 보간). .env 는 임시 폴더에 만든다.
 # 파일 경로 키는 더미로 채우면 이름 붙은 볼륨이 된다.
-export MCP_SERVERS_FILE=/dev/null
+export MCP_SERVERS_FILE=/dev/null CONNECT_CATALOG_FILE=/dev/null CONNECT_CATALOG_ICONS_DIR=/dev/null
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 sed -E 's/^([A-Z][A-Z0-9_]*)=$/\1=dummy/' .env.example | grep -E '^[A-Z]' >"$tmp/.env"
@@ -399,6 +402,10 @@ grep -qxF "    image: $test_node" docker-compose.staging.yml || { echo "✗ 스�
 if grep -nE 'vault-node-testca|TEST_CA|test-ca' docker-compose.prod.yml docker-compose.live.yml docker-compose.voice.yml compose.yaml >&2; then echo "✗ 운영·기본 compose 는 시험 CA 가 든 금고 노드를 쓰지 않는다" >&2; exit 1; fi
 # voice 파일 없이 겹쳐도 해석된다(갱신 스크립트가 아직 voice 파일을 모를 때).
 LIVE_BIND_IP=127.0.0.1 docker compose -p pickle-staging -f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.staging.yml --project-directory "$tmp" config --quiet
+# 스테이징은 이미지에 든 예시 서비스 목록을 읽는다.
+LIVE_BIND_IP=127.0.0.1 docker compose -p pickle-staging -f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.staging.yml --project-directory "$tmp" config --format json |
+  node -e 'process.exit(JSON.parse(require("node:fs").readFileSync(0,"utf8")).services.api.environment.CONNECT_CATALOG_FILE === "/app/server/apps/api/dev-catalog/services.json" ? 0 : 1)' ||
+  { echo "✗ 스테이징이 예시 서비스 목록을 읽지 않는다" >&2; exit 1; }
 # 스테이징에 새 필수 값을 두지 않는다.
 [ "$(grep -oE '\$\{[A-Z_]+:\?' docker-compose.staging.yml | grep -cvE 'APP_IMAGE|LIVE_')" = 0 ] || { echo "✗ 스테이징 compose 에 새 필수 값이 있다" >&2; exit 1; }
 # 6) 새로 띄우는 서버의 profile(https·egress·stub)은 켜지 않으면 없다. 켜면 밖에 더 여는 것은 프록시의 둘뿐이고, 가짜 모델은 stub 에만 있다.
@@ -417,12 +424,24 @@ const host = Object.entries(all).filter(([, v]) => v.network_mode === "host").ma
 if (host.join() !== "coturn,egress-guard") fail("호스트 망은 coturn 과 egress-guard 뿐이어야 한다: " + host);
 if (Object.keys(all.proxy.networks).sort().join() !== "default,live-edge") fail("프록시는 default 와 live-edge 에만 붙는다");
 ' "$(started)" "$(started --profile https --profile egress --profile stub)"
+# 서비스 목록의 마운트는 api 에만, 읽기 전용이고 값이 없으면 /dev/null 이다.
+node -e '
+const fail = (m) => { console.error("✗ " + m); process.exit(1); };
+const services = JSON.parse(process.argv[1]).services;
+const targets = ["/etc/pickle/connect-catalog.json", "/etc/pickle/connect-catalog-icons"];
+const mounted = Object.entries(services).flatMap(([n, s]) => (s.volumes ?? []).filter((v) => targets.includes(v.target)).map((v) => [n, v.target, v.source, v.read_only === true].join(" ")));
+const want = targets.map((t) => ["api", t, "/dev/null", true].join(" "));
+if (mounted.sort().join() !== want.sort().join()) fail("서비스 목록의 마운트가 다르다: " + mounted);
+const env = services.api.environment;
+if (env.CONNECT_CATALOG_FILE !== targets[0] || env.CONNECT_CATALOG_ICONS_DIR !== targets[1]) fail("api 가 마운트한 서비스 목록을 읽지 않는다");
+' "$(CONNECT_CATALOG_FILE= CONNECT_CATALOG_ICONS_DIR= started)"
 # 7) 가짜 가게 겹침(docker-compose.stub.yml)은 start.sh 만 쓴다. 가게는 받은 주소에서만 듣고, 송신 차단의 예외는 그 주소의 TCP 8091 하나다.
-stubbed="$(STUB_MCP_SERVERS_FILE=/app/server/apps/api/dev-mcp/servers.json STUB_MCP_ALLOW_HOSTS=dev-mcp STUB_SHOP_IP=192.0.2.1 STUB_SHOP_DASH=192-0-2-1 started -f docker-compose.stub.yml --profile https --profile egress --profile stub --profile stub-mcp --profile turn-local)"
+stubbed="$(STUB_CONNECT_CATALOG_FILE=/app/server/apps/api/dev-catalog/services.json STUB_MCP_SERVERS_FILE=/app/server/apps/api/dev-mcp/servers.json STUB_MCP_ALLOW_HOSTS=dev-mcp STUB_SHOP_IP=192.0.2.1 STUB_SHOP_DASH=192-0-2-1 started -f docker-compose.stub.yml --profile https --profile egress --profile stub --profile stub-mcp --profile turn-local)"
 node -e '
 const fail = (m) => { console.error("✗ " + m); process.exit(1); };
 const s = JSON.parse(process.argv[1]).services;
 for (const n of ["api", "worker"]) if (s[n].environment.MCP_SERVERS_FILE !== "/app/server/apps/api/dev-mcp/servers.json") fail(n + " 가 가짜 MCP 서버 목록을 읽지 않는다");
+if (s.api.environment.CONNECT_CATALOG_FILE !== "/app/server/apps/api/dev-catalog/services.json") fail("api 가 예시 서비스 목록을 읽지 않는다");
 const shop = s.devshop;
 if (shop?.network_mode !== "host" || shop.environment.DEV_SHOP_HOST !== "192.0.2.1" || (shop.ports ?? []).length) fail("가짜 가게는 받은 주소에서만 듣고 포트를 게시하지 않는다");
 if (s["egress-guard"].environment.FETCHER_SUBNET_POOL !== "10.241.0.0/22") fail("송신 차단이 fetcher 대역을 받지 않는다");
