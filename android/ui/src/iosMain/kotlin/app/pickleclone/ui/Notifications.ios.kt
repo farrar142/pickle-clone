@@ -9,7 +9,9 @@ import platform.UIKit.UIApplicationOpenSettingsURLString
 import platform.UserNotifications.UNAuthorizationOptionAlert
 import platform.UserNotifications.UNAuthorizationOptionBadge
 import platform.UserNotifications.UNAuthorizationOptionSound
+import platform.UserNotifications.UNAuthorizationStatusAuthorized
 import platform.UserNotifications.UNAuthorizationStatusDenied
+import platform.UserNotifications.UNAuthorizationStatusProvisional
 import platform.UserNotifications.UNMutableNotificationContent
 import platform.UserNotifications.UNNotification
 import platform.UserNotifications.UNNotificationRequest
@@ -23,7 +25,7 @@ object IosNotifications : Notifier {
     private val center get() = UNUserNotificationCenter.currentNotificationCenter()
     private var denied by mutableStateOf(false)
 
-    /** 푸시를 받는 빌드는 작업 진행을 잠금 화면 현황으로 보인다. */
+    /** 작업 진행을 잠금 화면 현황으로 보인다. */
     var liveActivities = false
 
     override val showsTaskProgress: Boolean get() = liveActivities
@@ -43,6 +45,14 @@ object IosNotifications : Notifier {
         center.getNotificationSettingsWithCompletionHandler { settings ->
             val off = settings?.authorizationStatus == UNAuthorizationStatusDenied
             dispatch_async(dispatch_get_main_queue()) { denied = off }
+        }
+    }
+
+    /** 알림이 실제로 뜨는 때만(허용됨) [block] 을 메인에서 부른다. */
+    fun ifShown(block: () -> Unit) {
+        center.getNotificationSettingsWithCompletionHandler { settings ->
+            val status = settings?.authorizationStatus
+            if (status == UNAuthorizationStatusAuthorized || status == UNAuthorizationStatusProvisional) dispatch_async(dispatch_get_main_queue()) { block() }
         }
     }
 

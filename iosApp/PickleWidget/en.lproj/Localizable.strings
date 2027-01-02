@@ -23,3 +23,9 @@
 "activity.done" = "Done";
 "activity.failed" = "Couldn’t do it";
 "activity.removed" = "Removed";
+"task.running" = "Working";
+"task.choice" = "Your choice needed";
+"task.input" = "Input needed";
+"task.approval" = "Permission needed";
+"task.done" = "Task finished";
+"task.failed" = "Couldn’t do it";
