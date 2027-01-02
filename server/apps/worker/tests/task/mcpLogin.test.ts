@@ -101,7 +101,7 @@ const stored = async (userId: string, taskId: string) =>
   ]);
 
 describe('연결 작업', () => {
-  it('로그인 화면을 지나면 코드가 교환돼 연결되고, 인가 주소와 code 는 모델 입력·작업 기록·로그에 없다', async () => {
+  it('로그인 화면을 지나면 코드가 교환돼 연결되고, 인가 주소·code·토큰은 모델 입력·작업 기록·로그에 없고 토큰은 DB 에 평문으로 남지 않는다', async () => {
     const { userId, taskId } = await opened();
     let back!: URL;
     handler = async (p) => {
@@ -129,7 +129,11 @@ describe('연결 작업', () => {
     const code = back.searchParams.get('code')!;
     const state = back.searchParams.get('state')!;
     const seen = `${prompts.map((p) => p.json).join('\n')}\n${await stored(userId, taskId)}\n${logged.join('\n')}`;
-    for (const secret of [code, state, '/login/authorize?']) expect(seen).not.toContain(secret);
+    const { access, refresh } = mcp.state();
+    expect([access.length, refresh.length]).not.toContain(0);
+    for (const secret of [code, state, '/login/authorize?', ...access, ...refresh]) expect(seen).not.toContain(secret);
+    const saved = JSON.stringify(await connectionsOf(userId));
+    for (const secret of [...access, ...refresh]) expect(saved).not.toContain(secret);
   });
 
   it('연결 작업의 모델은 화면 읽기·누르기·입력과 로그인 카드 도구만 받는다', async () => {
