@@ -193,8 +193,6 @@ export type PhoneContentCheck = (userId: string, content: Record<string, unknown
 export type PhoneTranslate = (userId: string, asked: { question: string; said: string }) => Promise<string>;
 
 export interface AppContext {
-  /** 시험의 문자 발송기(`AppDeps.smsSender`). 없으면 설정의 `SMS_PROVIDER` 를 쓴다. */
-  smsSender?: SmsSender;
   db: Db;
   previewFetch: PreviewFetch;
   config: Config;
@@ -205,6 +203,8 @@ export interface AppContext {
   idps: Map<string, IdpClient>;
   /** `password` 를 끄면 null. */
   mail: MailService | null;
+  /** 시험의 문자 발송기. 없으면 설정의 업체를 쓴다. */
+  smsSender?: SmsSender;
   setupQueue: SetupQueue;
   chatQueue: ChatQueue;
   computerQueue: ComputerQueue;
@@ -257,8 +257,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     config: deps.config,
     redis: deps.redis,
     subscriber,
-    smsSender: deps.smsSender,
     previewFetch: deps.previewFetch ?? previewFetcher({ allowHosts: new Set(), timeoutMs: 5_000 }),
+    smsSender: deps.smsSender,
     now: deps.now ?? Date.now,
     idps: new Map(deps.config.oidc.map((p) => [p.name, createIdpClient(p)])),
     setupQueue: deps.setupQueue ?? { enqueue: async () => {} },

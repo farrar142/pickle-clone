@@ -202,6 +202,8 @@ docker compose -p pickle-clone logs api | grep sms_stub
 ./start.sh compose run --rm api waitlist --count 10
 ```
 
+`ADMIN_USERS` 를 적은 서버는 관리자 화면의 「승인」 칸에서도 보낸다. 화면과 명령 가운데 한 곳이 보내는 중이면 다른 쪽은 「보내는 중이에요」라고 하고 보내지 않는다.
+
 `SIGNUP_COUNTRIES` 에 지역(ISO 3166-1 두 글자)을 적으면 앱은 그 밖의 지역 기기에 지원하지 않는다고 알린다. 비우면 가리지 않는다.
 
 ### 문자 업체
