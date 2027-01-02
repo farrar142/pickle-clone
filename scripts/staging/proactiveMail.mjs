@@ -119,6 +119,8 @@ export async function briefingToday(c, { origin, signal, account }) {
   const lines = (title) => state.sections.find((s) => s.title === title)?.lines ?? [];
   check(/최저 -?\d+°C 최고 -?\d+°C/.test(lines('날씨')[0] ?? ''), `날씨 구획: ${JSON.stringify(state.sections)}`);
   check(lines('제안').some((l) => l.includes('산책')), `제안 구획: ${JSON.stringify(state.sections)}`);
+  // 비운 뒤에 온 메일은 산책 하나다. 다른 것이 있으면 연결 직후의 훑기가 늦게 돌아 하루 상한을 쓴 것이다.
+  check(lines('제안').length === 1, `기다린 뒤에 앞선 메일의 제안이 왔다: ${JSON.stringify(lines('제안'))}`);
   for (const path of kinds) await c.call('DELETE', path);
   await c.call('POST', '/__dev/proactive/forget');
 }
