@@ -97,6 +97,9 @@ const DEFS: Record<LimitKey, LimitDef> = {
 const valid = (def: LimitDef, value: unknown): value is number | null =>
   value === null ? def.nullable : Number.isInteger(value) && (value as number) >= def.min && (value as number) <= def.max;
 
+/** 그 칸이 받는 범위. 화면이 틀린 까닭을 말할 때 쓴다(판정은 [saveLimits] 가 한다). */
+export const limitRange = (key: LimitKey): { nullable: boolean; min: number; max: number } => DEFS[key];
+
 /** 저장한 행에서 아는 칸의 맞는 값만 남긴다. */
 function known(raw: Record<string, unknown>): SavedLimits {
   return Object.fromEntries(LIMIT_KEYS.flatMap((key) => (valid(DEFS[key], raw[key]) ? [[key, raw[key]]] : []))) as SavedLimits;
