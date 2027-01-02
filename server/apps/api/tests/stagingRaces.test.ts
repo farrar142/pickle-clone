@@ -69,7 +69,7 @@ describe('staging 확인의 대기 조건', () => {
   it('산책 일정 카드를 기다린다: 앞서 연결에서 온 다른 일정 카드로 넘어가지 않는다', async () => {
     const calendarCard = (title: string) => c.emit('card.created', { bundleRef: 'calendar-add-card@3', state: { rows: [{ label: '제목', value: title }] } });
     const c = fakeClient((_method, path) => {
-      if (path === '/v1/schedules') return { schedules: [{ id: 'b', kind: 'briefing', rule: { time: '07:30' } }] };
+      if (path === '/v1/schedules') return { schedules: [{ id: 'b', kind: 'briefing', rule: { time: '08:54' } }] };
       if (path === '/v1/phone-data') return { deviceId: 'd' };
       if (path === '/__dev/schedules/b/due') {
         const walked = c.frames.some((f) => f.payload.state?.rows?.[0]?.value === '산책 약속');

@@ -25,8 +25,8 @@ import app.pickleclone.ui.resources.offer_time_title
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
-/** 「매일 8시에 받기」의 시각. 시각 고르기는 여기서 시작한다. */
-private const val OFFER_DEFAULT_TIME = "08:00"
+/** 「매일 아침 받기」의 시각(서버의 기본값). 시각 고르기는 여기서 시작한다. */
+private const val OFFER_DEFAULT_TIME = "08:54"
 
 /**
  * `offer-card@1`: 자동화를 권하는 카드. 번들의 단추는 옛 앱도 누를 수 있게 `answerPermission` 이고,

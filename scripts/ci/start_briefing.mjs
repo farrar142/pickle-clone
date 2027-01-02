@@ -27,7 +27,7 @@ const summary = state.sections.find((s) => s.title === '메일 요약');
 check(summary?.lines.some((l) => l.includes('회의')) && state.note === null, `브리핑: ${state.note} / ${state.sections.map((s) => s.title)}`);
 console.log('아침 브리핑: 메일 요약');
 await speakFirst(c, { api, origin, signal, account: 'ci@example.com' });
-console.log('아침 브리핑: 07:30, 날씨 줄, 제안');
+console.log('아침 브리핑: 08:54, 날씨 줄, 제안');
 console.log('먼저 말하기: 약속 메일의 제안·알림, 밤에 온 것은 모아서');
 console.log('먼저 말하기: 다시 꺼내기, 답장이 없다는 말 한 번');
 console.log('먼저 말하기: 연결 직후의 일정 말·마감 알림·제안');

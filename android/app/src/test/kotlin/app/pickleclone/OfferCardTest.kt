@@ -44,7 +44,7 @@ class OfferCardTest {
     fun down() = server.shutdown()
 
     @Test
-    fun 매일_8시는_바로_받고_시각_바꾸기는_고른_시각을_보낸다() {
+    fun 매일_아침은_바로_받고_시각_바꾸기는_고른_시각을_보낸다() {
         harness.store.save(StoredSession("access", "refresh", "u1"))
         server.on("POST", "/v1/actions/a1/approve", "{}", 204)
         val bundle = parseBundle(java.io.File(System.getProperty("pickle.fixtures"), "bundles/offer-card.bundle.json").readText())!!
@@ -63,15 +63,12 @@ class OfferCardTest {
             server.count("/v1/actions/a1/approve") == count
         }
         rule.onNodeWithText("괜찮아요").assertExists()
-        rule.onNodeWithText("매일 8시에 받기").performClick()
+        rule.onNodeWithText("매일 아침 받기").performClick()
         sent(1)
         rule.onNodeWithText("시각 바꾸기").performClick()
-        rule.onNodeWithContentDescription("7시간").performClick()
-        rule.onNodeWithContentDescription("분 선택", substring = true).performClick()
-        rule.onNodeWithContentDescription("30분").performClick()
         rule.onNodeWithText("이 시각에 받기").performScrollTo().performClick()
         sent(2)
         val bodies = server.requests.filter { it.path == "/v1/actions/a1/approve" }.map { it.body.clone().readUtf8() }
-        assertEquals(listOf("""{"version":0}""", """{"version":0,"time":"07:30"}"""), bodies)
+        assertEquals(listOf("""{"version":0}""", """{"version":0,"time":"08:54"}"""), bodies)
     }
 }

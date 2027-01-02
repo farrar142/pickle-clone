@@ -478,7 +478,7 @@ export const OFFER_CARD_BUNDLE: Bundle = {
         "children": [
           {
             "type": "Button",
-            "text": "매일 8시에 받기",
+            "text": "매일 아침 받기",
             "onTap": {
               "action": "answerPermission",
               "requestId": "{{ state.actionId }}",

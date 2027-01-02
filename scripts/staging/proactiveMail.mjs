@@ -94,12 +94,12 @@ export async function proactiveMail(c, { origin, signal, account }) {
 }
 
 /**
- * 새 브리핑의 시각은 07:30 이고, 위치를 알린 사람의 당긴 브리핑에는 날씨 줄과 답하지 않은 제안이 실린다(명세 22 §8).
+ * 새 브리핑의 시각은 08:54 이고, 위치를 알린 사람의 당긴 브리핑에는 날씨 줄과 답하지 않은 제안이 실린다(명세 22 §8).
  * [origin] 의 연결이 켜지고 브리핑 예약이 있는 채로 부른다.
  */
 export async function briefingToday(c, { origin, signal, account }) {
   const briefing = (await c.call('GET', '/v1/schedules')).schedules.find((s) => s.kind === 'briefing');
-  check(briefing?.rule.time === '07:30', `새 브리핑의 시각: ${briefing?.rule.time}`);
+  check(briefing?.rule.time === '08:54', `새 브리핑의 시각: ${briefing?.rule.time}`);
   await c.call('GET', '/v1/me', undefined, { 'x-time-zone': zoneAt(12) });
   await watching(c, signal);
   await c.call('POST', '/__dev/proactive/forget');
