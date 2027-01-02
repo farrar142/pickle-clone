@@ -9,10 +9,10 @@
 3. 지금 어느 사이트의 화면인지 늘 보인다.
 4. 「다 했어요」를 누르면 피클이 그 화면에서 이어 간다.
 5. 「그만두기」를 누르면 피클이 다른 길을 찾거나 못 한 것을 말한다.
-6. 10분 안에 넘겨받지 않으면 브라우저를 닫고, 피클은 거기까지의 결과를 말한다. 다시 하려면 처음부터 부탁한다.
+6. 잡아 두는 시간(`TAKEOVER_HOLD_SECONDS`, [21](21-match-original.md) §16.38) 안에 넘겨받지 않으면 브라우저를 닫고, 피클은 거기까지의 결과를 말한다. 다시 하려면 처음부터 부탁한다.
 7. 연결이 끊기거나 앱을 나갔다 와도 시간이 남아 있으면 같은 화면에 다시 붙는다.
 8. 직접 조작하는 동안 피클은 화면과 입력을 보지 않는다.
-9. 넘겨받은 뒤에는 누르고 글을 넣는 동안 시간이 늘어난다. 마지막 조작부터 10분이 지나면 닫히고, 컴퓨터를 더 켜 둘 수 없는 때가 가까우면 남은 시간이 그것을 보여 준다.
+9. 넘겨받은 뒤에는 누르고 글을 넣는 동안 시간이 늘어난다. 마지막 조작부터 `TAKEOVER_DRIVE_SECONDS` 가 지나면 닫히고, 컴퓨터를 더 켜 둘 수 없는 때가 가까우면 남은 시간이 그것을 보여 준다.
 
 ## 2. 흐름
 
@@ -173,7 +173,7 @@ live 설정이 없으면 도구를 빼고 지금 문장을 그대로 쓴다. 제
 
 `permission_requests` 에 `kind='takeover'`, `takeover` jsonb(`host`, `reason`, `openedAt`, `capAt`, `session`, `result`)를 더하고 02 의 대기(`awaitAnswer`)를 쓴다. 작업 상태는 `awaiting_permission`, 단계 줄은 「직접 하기를 기다리는 중」. 대기 동안 5분 무단계 시계는 돌지 않는다.
 
-- 마감은 `hold_until` 하나다. 처음은 카드부터 +10분(`TAKEOVER_HOLD_SECONDS`). 넘겨받으면 `min(now() + TAKEOVER_DRIVE_SECONDS, capAt)`, 그 뒤에는 조작이 있을 때마다 마지막 조작 + 10분까지 늘어난다(`capAt` 을 넘지 않는다). 줄어들지 않는다. 바꿀 때마다 `permission:{taskId}` 로 알리고 `awaitAnswer` 는 행의 `hold_until` 을 다시 읽어 타이머를 다시 건다. 기존의 만료 컨테이너 정리(`releaseExpiredHolds`)와 쥔 수 세기가 이 열을 그대로 본다.
+- 마감은 `hold_until` 하나다. 처음은 카드부터 +`TAKEOVER_HOLD_SECONDS`. 넘겨받으면 `min(now() + TAKEOVER_DRIVE_SECONDS, capAt)`, 그 뒤에는 조작이 있을 때마다 마지막 조작 + `TAKEOVER_DRIVE_SECONDS` 까지 늘어난다(`capAt` 을 넘지 않는다). 줄어들지 않는다. 바꿀 때마다 `permission:{taskId}` 로 알리고 `awaitAnswer` 는 행의 `hold_until` 을 다시 읽어 타이머를 다시 건다. 기존의 만료 컨테이너 정리(`releaseExpiredHolds`)와 쥔 수 세기가 이 열을 그대로 본다.
 
 ### 마감 늘리기
 
@@ -194,9 +194,9 @@ live 설정이 없으면 도구를 빼고 지금 문장을 그대로 쓴다. 제
 
 ```mermaid
 stateDiagram-v2
-  [*] --> 기다림: 카드(hold_until = +10분)
-  기다림 --> 조작중: api 가 토큰 교환에서 확정(hold_until = +10분)
-  조작중 --> 조작중: 조작(마지막 조작 + 10분, 상한 capAt)
+  [*] --> 기다림: 카드(hold_until = + 설정 시간)
+  기다림 --> 조작중: api 가 토큰 교환에서 확정(hold_until = + 설정 시간)
+  조작중 --> 조작중: 조작(마지막 조작 + 설정 시간, 상한 capAt)
   조작중 --> 조작중: 다시 붙기·다른 기기
   기다림 --> done: 다 했어요
   기다림 --> dismissed: 그만두기
@@ -362,7 +362,7 @@ stateDiagram-v2
 
 | 대상 | 키 |
 |---|---|
-| api | `LIVE_PUBLIC_URL`, `LIVE_INTERNAL_TOKEN`, `LIVE_TURN_URLS`, `LIVE_TURN_SECRET`, `TAKEOVER_HOLD_SECONDS`(600, 넘겨받기까지), `TAKEOVER_DRIVE_SECONDS`(600, 마지막 조작부터) |
+| api | `LIVE_PUBLIC_URL`, `LIVE_INTERNAL_TOKEN`, `LIVE_TURN_URLS`, `LIVE_TURN_SECRET`, `TAKEOVER_HOLD_SECONDS`(비우면 컨테이너 최대 나이까지. 넘겨받기까지), `TAKEOVER_DRIVE_SECONDS`(비우면 컨테이너 최대 나이까지. 마지막 조작부터) |
 | worker | `LIVE_PUBLIC_URL`, `TAKEOVER_HOLD_SECONDS`, `TAKEOVER_DRIVE_SECONDS`, `TAKEOVER_MAX_CONCURRENT`(2, 동시 직접 조작 수) |
 | live | `LIVE_PUBLIC_URL`, `LIVE_INTERNAL_TOKEN`, `LIVE_API_URL`(비우면 `http://api:8080`), `LIVE_REDIS_URL`(비우면 compose 가 만든다), `LIVE_BIND_PORT`(18421), `COMPUTER_NETWORK_SUBNET_POOL`(launcher 와 같은 값) |
 | redis | `LIVE_REDIS_PASSWORD`(live 계정, 읽기·구독만), `LIVE_REDIS_ADMIN_PASSWORD`(기본 계정) |
@@ -418,9 +418,9 @@ stateDiagram-v2
 
 1. 피클이 막혔을 때만(사람만 할 수 있는 단계) 브라우저를 넘긴다.
 2. 화면은 처음부터 영상(WebRTC)이다.
-3. 넘겨받을 때까지 작업 컴퓨터를 10분 붙든다. 넘으면 내리고 다시 하려면 처음부터다. 시간은 설정값이다.
+3. 넘겨받을 때까지 작업 컴퓨터를 붙드는 시간은 `TAKEOVER_HOLD_SECONDS` 다(비우면 컨테이너 최대 나이까지). 넘으면 내리고 다시 하려면 처음부터다. 시간은 설정값이다.
 4. 최대한 똑같고 빠르게. 바깥 서비스와 임시 방식은 갈아 끼울 수 있는 어댑터로 둔다.
-5. 넘겨받은 뒤의 시간은 10분이고 사용자가 조작하면 마지막 조작부터 10분으로 늘어난다.
+5. 넘겨받은 뒤의 시간은 `TAKEOVER_DRIVE_SECONDS` 이고 사용자가 조작하면 마지막 조작부터 다시 잰다.
 6. 붙든 동안 같은 사용자의 새 컴퓨터 일은 기다린다.
 
 기본값으로 확정한 것:

@@ -123,7 +123,6 @@ import app.pickleclone.ui.resources.vault_info_add
 import app.pickleclone.ui.resources.my_section_account
 import app.pickleclone.ui.resources.my_section_connect
 import app.pickleclone.ui.resources.my_section_guard
-import app.pickleclone.ui.resources.my_section_upcoming
 import app.pickleclone.ui.resources.my_support
 import app.pickleclone.ui.resources.my_terms
 import app.pickleclone.ui.resources.my_visibility
@@ -314,11 +313,6 @@ private val MY_SECTIONS: List<Pair<StringResource, List<Pair<StringResource, MyP
         Res.string.my_display to MyPage.Display,
         Res.string.my_language to MyPage.Language,
     ),
-)
-
-/** 아직 기능이 없는 것. 줄로 두지 않고 한 문단으로 적는다. */
-private val MY_UPCOMING = listOf(
-    Res.string.my_support,
 )
 
 const val MY_CHEVRON_TAG = "my-chevron"
@@ -594,16 +588,6 @@ private fun MyList(hasVault: Boolean, peerPages: Set<MyPage>, scroll: ScrollStat
                 SectionTitle(stringResource(Res.string.my_support))
                 if (MyPage.Report in peerPages) MyRow(stringResource(Res.string.report_title)) { onOpen(MyPage.Report) }
                 if (feedbackEmail != null) MyRow(stringResource(Res.string.my_feedback)) { runCatching { uris.openUri(feedbackUri(feedbackEmail)) } }
-            }
-            val upcoming = MY_UPCOMING.filterNot { support && it == Res.string.my_support }.map { stringResource(it) }.joinToString(" · ")
-            if (upcoming.isNotEmpty()) {
-                SectionTitle(stringResource(Res.string.my_section_upcoming))
-                Text(
-                    upcoming,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
-                )
             }
             Text(
                 LocalAppVersion.current,

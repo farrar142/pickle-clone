@@ -4,7 +4,6 @@
     <string name="mcp_user_unreachable">連不上伺服器</string>
     <string name="mcp_user_not_mcp">這不是 MCP 伺服器</string>
     <string name="mcp_user_auth_unsupported">不支援的登入方式</string>
-    <string name="mcp_user_limit">最多可新增 5 個伺服器</string>
     <string name="mcp_user_tools_changed">工具已變更。請重新確認</string>
     <string name="mcp_user_auth_host">%1$s 要求登入 %2$s</string>
     <string name="mcp_user_code">登入代碼</string>

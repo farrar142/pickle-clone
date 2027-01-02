@@ -222,6 +222,7 @@
     <string name="invite_link_title">招待リンク</string>
     <string name="invite_link_remaining">残りの招待 %1$d</string>
     <string name="invite_link_until">%1$sまで</string>
+    <string name="invite_link_no_expiry">有効期限なし</string>
     <string name="invite_link_revoke">取り消し</string>
     <string name="invite_link_limit">招待リンクはこれ以上作れません</string>
     <string name="invite_link_failed">招待リンクを作れませんでした</string>
@@ -230,8 +231,6 @@
     <string name="qr_unavailable">QRスキャナーを使えません</string>
     <string name="contact_their_id">相手のID</string>
     <string name="contact_id_failed">IDを読み込めませんでした</string>
-    <string name="contact_rotate">新しいIDを取得</string>
-    <string name="contact_rotate_warning">現在のID・QR・リンクは使えなくなり、元に戻せません。</string>
     <string name="contact_not_found">見つからないIDです</string>
     <string name="contact_self">自分のIDです</string>
     <string name="contact_lookup_failed">確認できませんでした</string>
@@ -526,7 +525,6 @@
     <string name="contact_alerts">通知</string>
     <string name="contact_pickle">Pickle</string>
     <string name="contact_person">人</string>
-    <string name="contact_rotate_title">新しいIDを取得しますか？</string>
     <string name="contact_unsaved_title">保存せずに戻りますか？</string>
     <string name="contact_delete_title">%1$sさんを削除しますか？</string>
     <string name="contact_block_title">%1$sさんをブロックしますか？</string>
@@ -840,7 +838,6 @@
     <string name="pc_outcome_unknown">結果を確認できず</string>
     <string name="pc_exit_code">終了コード %1$d</string>
     <string name="pc_disconnect_failed">解除できませんでした。もう一度お試しください</string>
-    <string name="my_section_upcoming">準備中</string>
     <string name="notifications_task_done">作業完了</string>
     <string name="notifications_progress">作業の進行</string>
     <string name="notifications_device_off">端末でオフ</string>

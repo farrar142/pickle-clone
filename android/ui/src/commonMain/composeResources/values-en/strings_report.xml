@@ -16,7 +16,6 @@
     <string name="report_attach">Send this text too</string>
     <string name="report_send">Send</string>
     <string name="report_failed">Could not send</string>
-    <string name="report_limit">You can send up to 5 reports a day</string>
     <string name="report_files_add">Attach screenshots or recordings</string>
     <string name="report_files_too_many">You can attach up to 5</string>
     <string name="report_problem">Problem</string>

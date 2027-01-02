@@ -16,7 +16,6 @@
     <string name="report_attach">この文章も送る</string>
     <string name="report_send">送る</string>
     <string name="report_failed">送れませんでした</string>
-    <string name="report_limit">報告は1日5件まで送れます</string>
     <string name="report_files_add">スクリーンショット・録画を添付</string>
     <string name="report_files_too_many">5個まで添付できます</string>
     <string name="report_problem">問題</string>

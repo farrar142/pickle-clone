@@ -9,7 +9,7 @@ import { hashOf, isRead, toolTitle, usableTools } from '@pickle/core/mcp/calls.j
 import { emit } from '@pickle/core/connect/events.js';
 import { enqueueDevicePoll, type DeviceFlowOAuth } from '@pickle/core/mcp/devicePoll.js';
 import { authorizeDevice, browserUrl, discoverUser, McpUserError, otherHost, probe, saveUserConnection, type McpUserErrorCode } from '@pickle/core/mcp/userConnect.js';
-import { dropUnconnected, findUserServer, isUserServerId, MCP_MAX_USER_SERVERS, newUserServerId, removeConnection, userServerConfig, userServerRows, type McpUserServerRow } from '@pickle/core/mcp/userServers.js';
+import { dropUnconnected, findUserServer, isUserServerId, newUserServerId, removeConnection, userServerConfig, userServerRows, type McpUserServerRow } from '@pickle/core/mcp/userServers.js';
 import { listTools, withMcpClient, type McpTool } from '@pickle/core/mcp/client.js';
 import { saveConnection, sealSecret } from '@pickle/core/mcp/connection.js';
 import { MCP_NODE_PROVIDER, mcpDefinitions, nodeBeginParams, type NodeMcpRecord } from '@pickle/core/mcp/node.js';
@@ -41,7 +41,6 @@ const USER_ERROR: Record<McpUserErrorCode, [number, string]> = {
   mcp_unreachable: [502, '서버에 닿지 않아요.'],
   mcp_not_mcp: [502, 'MCP 서버가 아니에요.'],
   mcp_auth_unsupported: [502, '지원하지 않는 로그인 방식이에요.'],
-  mcp_user_limit: [409, '서버는 5개까지 더할 수 있어요.'],
   mcp_connect_failed: [502, '연결하지 못했어요.'],
   mcp_token_rejected: [400, '연결하지 못했어요. 토큰을 확인해 주세요.'],
 };
@@ -354,7 +353,6 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
       const rows = await userServerRows(tx, userId);
       let server = rows.find((r) => r.url === card.url);
       if (!server) {
-        if (rows.length >= MCP_MAX_USER_SERVERS) throw userError('mcp_user_limit');
         [server] = await tx.insert(mcpUserServers).values({ id: newUserServerId(), userId, name: card.name, url: card.url }).returning();
       }
       await patchMcpCardTx(tx, { userId, actionId, serverId: server!.id, statusText: null });

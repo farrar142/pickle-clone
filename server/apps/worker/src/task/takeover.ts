@@ -8,7 +8,7 @@ import { logFailure } from '@pickle/agent';
 import type { ComputerEndpoint, ComputerHost, LiveStream, TakeoverRun, TakeoverScreen } from '@pickle/computer';
 import { cards, permissionRequests, taskSteps, tasks, type Db, type DbExecutor, type TakeoverResult } from '@pickle/db';
 import { closeTakeover, createTakeoverTx, patchCardTx, permissionChannel, publishEnvelope, readTakeover, type TakeoverPush, subscriberConnection } from '@pickle/events';
-import { liveConnKey, liveHostKey, liveLeaseKey, LIVE_LEASE_RENEW_MS, LIVE_LEASE_TTL_SECONDS, takeoverChannel, TAKEOVER_PREPARE, type LiveConnValue } from '@pickle/protocol';
+import { liveConnKey, liveHostKey, liveLeaseKey, LIVE_LEASE_RENEW_MS, LIVE_LEASE_TTL_SECONDS, takeoverChannel, TAKEOVER_PREPARE, type LiveConnValue, TAKEOVER_UNLIMITED_SECONDS } from '@pickle/protocol';
 import { drivenTasks, releaseContainer, spareFirst, type PermissionLimits } from '@pickle/core/task/permission.js';
 import { transitionTask } from '@pickle/core/task/taskState.js';
 
@@ -82,7 +82,9 @@ export async function holdingRoom(db: DbExecutor, limits: PermissionLimits, now:
 export function takeoverCap(live: LiveDeps, target: TakeoverTarget, now: Date): Date | null {
   const expiresAt = target.endpoint.expiresAt ? Date.parse(target.endpoint.expiresAt) : Number.NaN;
   const capAt = new Date(expiresAt - CAP_MARGIN_MS);
-  return capAt.getTime() - now.getTime() >= (live.holdSeconds + live.driveSeconds) * 1000 ? capAt : null;
+  // 정하지 않은 시간은 1분만 남아 있으면 된다.
+  const need = (seconds: number) => (seconds === TAKEOVER_UNLIMITED_SECONDS ? 60 : seconds);
+  return capAt.getTime() - now.getTime() >= (need(live.holdSeconds) + need(live.driveSeconds)) * 1000 ? capAt : null;
 }
 
 /** 넘길 수 없으면 `null`(모델에는 거절 글 하나). 열면 작업은 `awaiting_permission` 이다. */

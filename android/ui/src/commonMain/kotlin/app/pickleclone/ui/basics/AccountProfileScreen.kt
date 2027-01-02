@@ -61,7 +61,6 @@ import app.pickleclone.ui.resources.account_id_taken
 import app.pickleclone.ui.resources.account_name
 import app.pickleclone.ui.resources.account_pickle_id
 import app.pickleclone.ui.resources.account_pickle_id_hint
-import app.pickleclone.ui.resources.account_pickle_id_warning
 import app.pickleclone.ui.resources.account_save
 import app.pickleclone.ui.resources.account_save_failed
 import app.pickleclone.ui.resources.account_unset
@@ -206,7 +205,6 @@ private fun IdEditor(current: String?, busy: Boolean, onSave: (String) -> Unit) 
         stringResource(Res.string.account_pickle_id),
         help = stringResource(Res.string.account_pickle_id_hint),
     )
-    Text(stringResource(Res.string.account_pickle_id_warning), style = MaterialTheme.typography.bodyMedium)
     SaveButton(!busy && text.length >= 3 && text != current) { onSave(text) }
 }
 

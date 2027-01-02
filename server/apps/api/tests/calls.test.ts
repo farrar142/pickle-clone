@@ -117,9 +117,16 @@ describe('통화 API', () => {
     expect((await me.call('GET', '/v1/messages')).json().messages).toEqual([]);
   });
 
-  it('기본은 앱 통화 둘까지 함께 잡고, 셋이 걸면 하나는 자리가 없다', async () => {
+  it('값이 없으면 앱 통화의 자리를 막지 않는다', async () => {
     const people = [await user(h), await user(h), await user(h)];
     const res = await Promise.all(people.map((p) => p.call('POST', '/v1/calls')));
+    expect(res.map((r) => r.statusCode)).toEqual([200, 200, 200]);
+  });
+
+  it('CALLS_MAX_CONCURRENT 만큼만 함께 잡고, 하나 더 걸면 자리가 없다', async () => {
+    const people = [await user(h), await user(h), await user(h)];
+    settings.maxConcurrent = 2;
+    const res = await Promise.all(people.map((p) => p.call('POST', '/v1/calls'))).finally(() => (settings.maxConcurrent = Infinity));
     expect(res.map((r) => r.statusCode).sort()).toEqual([200, 200, 409]);
     expect(res.find((r) => r.statusCode === 409)!.json().error.code).toBe('calls_busy');
   });
@@ -160,10 +167,16 @@ describe('통화 API', () => {
     }
   });
 
-  it('분당 한도를 넘으면 rate_limited', async () => {
+  it('다시 걸기는 CALLS_STARTS_PER_MINUTE 가 있을 때만 막는다', async () => {
     const me = await user(h);
-    for (let i = 0; i < h.config.chatRatePerMinute; i++) await h.redis.incr(`pickle:rate:call:${me.id}:${Math.floor(h.clock.now / 60_000)}`);
-    expect((await me.call('POST', '/v1/calls')).json().error.code).toBe('rate_limited');
+    for (let i = 0; i < 30; i++) await h.redis.incr(`pickle:rate:call:${me.id}:${Math.floor(h.clock.now / 60_000)}`);
+    expect((await me.call('POST', '/v1/calls')).statusCode).toBe(200);
+    settings.startsPerMinute = 2;
+    try {
+      expect((await me.call('POST', '/v1/calls')).json().error.code).toBe('rate_limited');
+    } finally {
+      settings.startsPerMinute = null;
+    }
   });
 
   it('아무도 안 들어온 통화는 60초, 소식이 끊긴 통화는 30초 뒤에 닫는다', async () => {

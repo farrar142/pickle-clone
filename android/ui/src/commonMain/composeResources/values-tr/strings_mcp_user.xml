@@ -4,7 +4,6 @@
     <string name="mcp_user_unreachable">Sunucuya ulaşılamıyor</string>
     <string name="mcp_user_not_mcp">Bu bir MCP sunucusu değil</string>
     <string name="mcp_user_auth_unsupported">Bu giriş yöntemi desteklenmiyor</string>
-    <string name="mcp_user_limit">En fazla 5 sunucu ekleyebilirsin</string>
     <string name="mcp_user_tools_changed">Araçlar değişti. Tekrar kontrol et</string>
     <string name="mcp_user_auth_host">%1$s, %2$s için giriş istiyor</string>
     <string name="mcp_user_code">Giriş kodu</string>

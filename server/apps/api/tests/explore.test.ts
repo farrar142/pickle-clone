@@ -31,7 +31,7 @@ describe('둘러보기', () => {
     const { me, list } = await setup();
     const first = await list();
     expect(first.cards.map((c) => c.group)).toEqual(['starter', 'starter', 'starter']);
-    expect(first).toMatchObject({ pending: true, refreshesLeft: 3 });
+    expect(first).toMatchObject({ pending: true, refreshesLeft: 2_147_483_647 });
     await h.redis.del(explorePendingKey(me));
     const again = await list();
     expect(again.pending).toBe(false);
@@ -95,7 +95,16 @@ describe('둘러보기', () => {
     expect((await other.call('POST', `/v1/explore/${made.id}/like`)).statusCode).toBe(404);
   });
 
-  it('새로 고침은 하루 3번까지 새로 만든다', async () => {
+  it('EXPLORE_REFRESHES_PER_DAY 가 없으면 새로 고침을 막지 않는다', async () => {
+    const { me, call } = await setup();
+    for (let i = 0; i < 4; i += 1) {
+      await h.redis.del(explorePendingKey(me));
+      expect((await call('POST', '/v1/explore/refresh')).json()).toMatchObject({ pending: true });
+    }
+  });
+
+  it('EXPLORE_REFRESHES_PER_DAY=3 이면 하루 3번까지 새로 만든다', async () => {
+    h.config.exploreRefreshesPerDay = 3;
     const { me, call } = await setup();
     const refresh = async () => (await call('POST', '/v1/explore/refresh')).json() as ExploreResponse;
     for (const left of [2, 1, 0]) expect(await refresh()).toMatchObject({ refreshesLeft: left, pending: true });

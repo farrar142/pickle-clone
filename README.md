@@ -84,7 +84,7 @@
 |---|---|---|---|
 | 채팅, 작업 카드, 답장 | 있음 | 같음 | |
 | 첨부 | 20개, 파일당 100MB | 같음 | 동영상·음성의 내용은 읽지 못한다(읽기 업체가 스텁) |
-| 받아쓰기 | 서버 또는 기기 음성 인식 | 같음 | 말하는 동안 글이 보인다. 서버 방식의 최대 길이는 우리 값 300초(`DICTATION_MAX_SECONDS`) |
+| 받아쓰기 | 서버 또는 기기 음성 인식 | 같음 | 말하는 동안 글이 보인다. 서버 방식의 최대 길이는 600초(`DICTATION_MAX_SECONDS`) |
 | 지난 대화 검색 | 낱말·날짜 | 같음 | |
 | 대화 되돌리기 | 있음(동작은 확인 못 함) | 확인 못 함 | 화면에서만 지우고 기억·작업은 남는다 |
 | 보관함 | 파일·페이지·사진·동영상 | 같음 | |
@@ -386,6 +386,22 @@ FEEDBACK_EMAIL=<의견 받을 메일 주소>
 | 개인정보 요청 메일·처리방침 | `PRIVACY_EMAIL`, `PRIVACY_POLICY_URL`(https) | 운영자의 메일 주소와 처리방침 페이지 | 「데이터와 개인 정보」에 그 줄이 없다. 남이 쓰는 서버의 운영자는 둘 다 넣는다 |
 
 메일·일정을 읽는 모델은 `PERSONAL_DATA_PROVIDERS` 에 적은 것만이고 비우면 `local` 이다. 로컬 모델 없이 쓰려면 `bridge`·`gemini`·`anthropic` 가운데 쓰는 것을 적는다.
+
+##### 사용 한도
+
+비우면 막지 않는다.
+
+| 한도 | 환경값 | 기본 |
+|---|---|---|
+| 받아쓰기 한 번의 초 | `DICTATION_MAX_SECONDS` | 600(최대) |
+| 앱 통화 한 통의 분 | `CALLS_MAX_MINUTES` | 없음. `USAGE_DAILY_UNITS` 를 켠 서버는 남은 사용량까지(최대 2시간) |
+| 동시 앱 통화 | `CALLS_MAX_CONCURRENT` | 없음. 음성 게이트웨이의 `VOICE_MAX_SESSIONS`(4)는 그대로 |
+| 사용자마다 1분에 거는 통화 | `CALLS_STARTS_PER_MINUTE` | 없음 |
+| 초대 링크 수 | `INVITE_LINK_MAX` | 5 |
+| 초대 링크 만료(일) | `INVITE_LINK_TTL_DAYS` | 없음 |
+| 제안 새로 고침(하루) | `EXPLORE_REFRESHES_PER_DAY` | 없음 |
+| 화면 넘겨받기 잡기·조작(초) | `TAKEOVER_HOLD_SECONDS`, `TAKEOVER_DRIVE_SECONDS` | 없음. 작업 컴퓨터의 수명(`COMPUTER_MAX_AGE_SECONDS`, 3600)까지 |
+| 문제 신고(하루) | `REPORTS_PER_DAY` | 없음 |
 
 ##### 모델 고르기
 

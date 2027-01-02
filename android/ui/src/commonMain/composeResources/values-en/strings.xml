@@ -222,6 +222,7 @@
     <string name="invite_link_title">Invite link</string>
     <string name="invite_link_remaining">%1$d invites left</string>
     <string name="invite_link_until">Until %1$s</string>
+    <string name="invite_link_no_expiry">No expiry</string>
     <string name="invite_link_revoke">Cancel</string>
     <string name="invite_link_limit">You can’t create more invite links</string>
     <string name="invite_link_failed">Could not create the invite link</string>
@@ -230,8 +231,6 @@
     <string name="qr_unavailable">The QR scanner is not available</string>
     <string name="contact_their_id">Their ID</string>
     <string name="contact_id_failed">Could not load the ID</string>
-    <string name="contact_rotate">Get a new ID</string>
-    <string name="contact_rotate_warning">Your current ID, QR and link will stop working. This cannot be undone.</string>
     <string name="contact_not_found">No such ID</string>
     <string name="contact_self">That’s your own ID</string>
     <string name="contact_lookup_failed">Could not check</string>
@@ -526,7 +525,6 @@
     <string name="contact_alerts">Notifications</string>
     <string name="contact_pickle">Pickle</string>
     <string name="contact_person">Person</string>
-    <string name="contact_rotate_title">Get a new ID?</string>
     <string name="contact_unsaved_title">Leave without saving?</string>
     <string name="contact_delete_title">Delete %1$s?</string>
     <string name="contact_block_title">Block %1$s?</string>
@@ -841,7 +839,6 @@
     <string name="pc_outcome_unknown">Result not confirmed</string>
     <string name="pc_exit_code">Exit code %1$d</string>
     <string name="pc_disconnect_failed">Could not disconnect. Please try again</string>
-    <string name="my_section_upcoming">Coming soon</string>
     <string name="notifications_task_done">Task finished</string>
     <string name="notifications_progress">Task progress</string>
     <string name="notifications_device_off">Off on this device</string>

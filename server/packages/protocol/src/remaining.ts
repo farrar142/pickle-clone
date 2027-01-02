@@ -89,7 +89,7 @@ export type McpUserConnectResponse =
   | { kind: 'oauth'; serverId: string; url: string; authHost?: string }
   | { kind: 'device'; serverId: string; userCode: string; verificationUri: string; expiresAt: string; authHost?: string }
   | { kind: 'token'; serverId: string };
-export const MCP_USER_ERRORS = ['mcp_address_blocked', 'mcp_unreachable', 'mcp_not_mcp', 'mcp_auth_unsupported', 'mcp_user_limit'] as const;
+export const MCP_USER_ERRORS = ['mcp_address_blocked', 'mcp_unreachable', 'mcp_not_mcp', 'mcp_auth_unsupported'] as const;
 export interface McpServersResponse {
   servers: McpServerView[];
 }

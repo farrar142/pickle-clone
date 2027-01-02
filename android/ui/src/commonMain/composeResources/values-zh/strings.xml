@@ -222,6 +222,7 @@
     <string name="invite_link_title">邀請連結</string>
     <string name="invite_link_remaining">剩餘邀請 %1$d</string>
     <string name="invite_link_until">到 %1$s 為止</string>
+    <string name="invite_link_no_expiry">沒有期限</string>
     <string name="invite_link_revoke">取消</string>
     <string name="invite_link_limit">無法再建立更多邀請連結</string>
     <string name="invite_link_failed">無法建立邀請連結</string>
@@ -230,8 +231,6 @@
     <string name="qr_unavailable">無法使用 QR 掃描器</string>
     <string name="contact_their_id">對方 ID</string>
     <string name="contact_id_failed">無法載入 ID</string>
-    <string name="contact_rotate">取得新 ID</string>
-    <string name="contact_rotate_warning">目前的 ID、QR 和連結將無法使用，而且無法復原。</string>
     <string name="contact_not_found">找不到這個 ID</string>
     <string name="contact_self">這是我的 ID</string>
     <string name="contact_lookup_failed">無法確認</string>
@@ -525,7 +524,6 @@
     <string name="contact_alerts">通知</string>
     <string name="contact_pickle">Pickle</string>
     <string name="contact_person">人</string>
-    <string name="contact_rotate_title">要取得新 ID 嗎？</string>
     <string name="contact_unsaved_title">要不儲存就離開嗎？</string>
     <string name="contact_delete_title">要刪除 %1$s 嗎？</string>
     <string name="contact_block_title">要封鎖 %1$s 嗎？</string>
@@ -838,7 +836,6 @@
     <string name="pc_outcome_unknown">無法確認結果</string>
     <string name="pc_exit_code">結束代碼 %1$d</string>
     <string name="pc_disconnect_failed">無法解除。請再試一次</string>
-    <string name="my_section_upcoming">準備中</string>
     <string name="notifications_task_done">任務結束</string>
     <string name="notifications_progress">任務進度</string>
     <string name="notifications_device_off">此裝置上已關閉</string>

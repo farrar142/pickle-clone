@@ -1,6 +1,5 @@
 package app.pickleclone.ui.peer
 
-import app.pickleclone.ui.saveFailure
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -37,7 +36,6 @@ import app.pickleclone.designsystem.ErrorBox
 import app.pickleclone.designsystem.InitialAvatar
 import app.pickleclone.designsystem.OneLineText
 import app.pickleclone.designsystem.PickleButton
-import app.pickleclone.designsystem.PickleConfirmDialog
 import app.pickleclone.designsystem.PickleField
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.QrDark
@@ -47,7 +45,6 @@ import app.pickleclone.designsystem.Text
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.ContactLink
 import app.pickleclone.ui.resources.Res
-import app.pickleclone.ui.resources.cancel
 import app.pickleclone.ui.resources.confirm
 import app.pickleclone.ui.resources.connect_retry
 import app.pickleclone.ui.resources.contact_add
@@ -62,16 +59,12 @@ import app.pickleclone.ui.resources.contact_my_qr
 import app.pickleclone.ui.resources.contact_not_found
 import app.pickleclone.ui.resources.contact_person
 import app.pickleclone.ui.resources.contact_pickle
-import app.pickleclone.ui.resources.contact_rotate
-import app.pickleclone.ui.resources.contact_rotate_title
-import app.pickleclone.ui.resources.contact_rotate_warning
 import app.pickleclone.ui.resources.contact_same_alias
 import app.pickleclone.ui.resources.contact_scan
 import app.pickleclone.ui.resources.contact_scan_unavailable
 import app.pickleclone.ui.resources.contact_self
 import app.pickleclone.ui.resources.contact_share_link
 import app.pickleclone.ui.resources.contact_their_id
-import app.pickleclone.ui.resources.error_save_failed
 import app.pickleclone.ui.resources.invite_link_create
 import app.pickleclone.ui.resources.phonebook_add
 import app.pickleclone.ui.resources.phonebook_connect
@@ -96,9 +89,7 @@ internal fun AddContact(
     val out = rememberShareOut()
     val scope = rememberCoroutineScope()
     val mine = rememberLoad<String>(Unit) { ui.service.myId() }
-    var rotated by rememberSaveable { mutableStateOf<String?>(null) }
     var input by rememberSaveable { mutableStateOf("") }
-    var confirming by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<StringResource?>(null) }
     var blocked by remember { mutableStateOf<StringResource?>(null) }
     val submit = { input.trim().takeIf { it.isNotEmpty() }?.let(onFound) ?: Unit }
@@ -109,7 +100,7 @@ internal fun AddContact(
         verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        val id = rotated ?: mine.value
+        val id = mine.value
         if (id != null) {
             val link = ContactLink.of(ui.serverBaseUrl, id)
             Row(wide, verticalAlignment = Alignment.CenterVertically) {
@@ -168,25 +159,6 @@ internal fun AddContact(
         PickleButton(stringResource(Res.string.invite_link_create), onInvite, wide, ButtonKind.Outline)
         onPhonebook?.let { PickleButton(stringResource(Res.string.phonebook_connect), it, wide, ButtonKind.Outline) }
         onNumber?.let { PickleButton(stringResource(Res.string.phonebook_add), it, wide, ButtonKind.Outline) }
-        if (id != null) PickleButton(stringResource(Res.string.contact_rotate), { confirming = true }, kind = ButtonKind.Text)
-    }
-    if (confirming) {
-        PickleConfirmDialog(
-            title = stringResource(Res.string.contact_rotate_title),
-            message = stringResource(Res.string.contact_rotate_warning),
-            confirm = stringResource(Res.string.contact_rotate),
-            dismiss = stringResource(Res.string.cancel),
-            danger = true,
-            onDismiss = { confirming = false },
-            onConfirm = {
-                confirming = false
-                scope.launch {
-                    val r = ui.service.rotateId()
-                    if (r is ApiResult.Ok) rotated = r.value
-                    error = if (r is ApiResult.Ok) null else saveFailure(r, Res.string.error_save_failed)
-                }
-            },
-        )
     }
 }
 

@@ -348,7 +348,7 @@ describe('설정·중계', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     expect(loadConfig(TEST_ENV).live).toBeNull();
     expect(loadConfig({ ...TEST_ENV, LIVE_PUBLIC_URL: LIVE.publicUrl }).live).toBeNull();
-    expect(loadConfig({ ...TEST_ENV, LIVE_PUBLIC_URL: `${LIVE.publicUrl}/`, LIVE_INTERNAL_TOKEN: 't', LIVE_TURN_URLS: 'turn:a, turn:b', LIVE_TURN_SECRET: 's' }).live).toEqual({ publicUrl: LIVE.publicUrl, internalToken: 't', turnUrls: ['turn:a', 'turn:b'], turnSecret: 's', driveSeconds: 600 });
+    expect(loadConfig({ ...TEST_ENV, LIVE_PUBLIC_URL: `${LIVE.publicUrl}/`, LIVE_INTERNAL_TOKEN: 't', LIVE_TURN_URLS: 'turn:a, turn:b', LIVE_TURN_SECRET: 's' }).live).toEqual({ publicUrl: LIVE.publicUrl, internalToken: 't', turnUrls: ['turn:a', 'turn:b'], turnSecret: 's', driveSeconds: 86_400 });
     warn.mockRestore();
 
     const off = await createHarness();

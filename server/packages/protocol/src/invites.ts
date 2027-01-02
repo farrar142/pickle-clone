@@ -6,6 +6,7 @@ export interface InviteLinkDto {
   id: string;
   status: InviteLinkStatus;
   createdAt: string;
+  /** 만료가 없으면 빈 글. */
   expiresAt: string;
 }
 
@@ -22,5 +23,6 @@ export interface CreatedInviteLink {
   id: string;
   code: string;
   url: string;
+  /** 만료가 없으면 빈 글. */
   expiresAt: string;
 }

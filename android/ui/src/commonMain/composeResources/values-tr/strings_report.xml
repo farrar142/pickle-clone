@@ -16,7 +16,6 @@
     <string name="report_attach">Bu metni de gönder</string>
     <string name="report_send">Gönder</string>
     <string name="report_failed">Gönderilemedi</string>
-    <string name="report_limit">Günde en fazla 5 bildirim gönderebilirsin</string>
     <string name="report_files_add">Ekran görüntüsü veya kayıt ekle</string>
     <string name="report_files_too_many">En fazla 5 tane ekleyebilirsin</string>
     <string name="report_problem">Sorun</string>

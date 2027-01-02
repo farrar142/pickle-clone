@@ -16,7 +16,6 @@
     <string name="report_attach">이 글 함께 보내기</string>
     <string name="report_send">보내기</string>
     <string name="report_failed">보내지 못했어요</string>
-    <string name="report_limit">신고는 하루에 5건까지 보낼 수 있어요</string>
     <string name="report_files_add">스크린샷·녹화 붙이기</string>
     <string name="report_files_too_many">5개까지 붙일 수 있어요</string>
     <string name="report_problem">문제</string>

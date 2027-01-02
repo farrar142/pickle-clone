@@ -28,8 +28,8 @@ export const TIMING = {
   endSilenceMs: 60_000,
   /** 안내할 틈이 없을 때 다시 보는 간격. */
   noticeRetryMs: 500,
-  warnMs: 29 * 60_000,
-  maxMs: 30 * 60_000,
+  /** 상한에 끊기 이만큼 전에 알린다. */
+  warnBeforeMs: 60_000,
 } as const;
 
 export interface Clock {
@@ -54,6 +54,8 @@ export interface TurnRequest {
 
 export interface ConversationIo {
   clock: Clock;
+  /** `CALLS_MAX_MINUTES`. 없으면 길이로 끊지 않는다. */
+  maxMs?: number | null;
   detect: SpeechDetector;
   /** 말이 아닌 소리였으면 null. */
   transcribe(pcm: Int16Array): Promise<string | null>;
@@ -162,9 +164,11 @@ export class Conversation {
 
   /** 양쪽이 방에 들어왔고 사용량 한도가 꺼져 있다(켜져 있으면 [meterCall] 이 시간을 본다). */
   start(): void {
+    const { maxMs } = this.io;
+    if (!maxMs) return;
     this.timers.push(
-      this.io.clock.after(TIMING.warnMs, () => void this.say(PHRASES.warn)),
-      this.io.clock.after(TIMING.maxMs, () => this.io.end('max_length')),
+      this.io.clock.after(Math.max(0, maxMs - TIMING.warnBeforeMs), () => void this.say(PHRASES.warn)),
+      this.io.clock.after(maxMs, () => this.io.end('max_length')),
     );
   }
 

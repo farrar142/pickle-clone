@@ -59,6 +59,10 @@ export interface CallSettings {
   enabled: boolean;
   /** 서버 전체의 동시 앱 통화(연습 전화 포함). 실제 전화는 `phonePlan.lines` 다. */
   maxConcurrent: number;
+  /** 앱 통화 한 통의 상한(분, `CALLS_MAX_MINUTES`). null 이면 길이로 끊지 않는다. */
+  maxMinutes: number | null;
+  /** 사용자마다 1분에 걸 수 있는 수(`CALLS_STARTS_PER_MINUTE`). null 이면 막지 않는다. */
+  startsPerMinute: number | null;
   /** `enabled` 일 때만 값이 있다. */
   livekit: LiveKitSettings | null;
   gateway: { url: string; token: string } | null;
@@ -82,11 +86,16 @@ export function loadCallSettings(env: Record<string, string | undefined>): CallS
   const livekit = { publicUrl: get('LIVEKIT_PUBLIC_URL'), url: get('LIVEKIT_URL'), apiKey: get('LIVEKIT_API_KEY'), apiSecret: get('LIVEKIT_API_SECRET') };
   const gateway = { url: get('VOICE_API_URL').replace(/\/+$/, ''), token: get('VOICE_API_TOKEN') };
   const enabled = get('CALLS_ENABLED') === '1' && [...Object.values(livekit), ...Object.values(gateway)].every((v) => v !== '');
-  const max = Number(get('CALLS_MAX_CONCURRENT'));
+  const limit = (key: string): number | null => {
+    const n = Number(get(key));
+    return Number.isInteger(n) && n > 0 ? n : null;
+  };
   const { phoneLine, phoneSip, phonePlan, phoneInvalid } = loadPhoneSettings(env, enabled);
   return {
     enabled,
-    maxConcurrent: Number.isInteger(max) && max > 0 ? max : 2,
+    maxConcurrent: limit('CALLS_MAX_CONCURRENT') ?? Infinity,
+    maxMinutes: limit('CALLS_MAX_MINUTES'),
+    startsPerMinute: limit('CALLS_STARTS_PER_MINUTE'),
     livekit: enabled ? livekit : null,
     gateway: enabled ? gateway : null,
     phoneLine,
@@ -118,8 +127,6 @@ export const CALL_LIMITS = {
   staleStartingPhoneMs: 90_000,
   reconnectMs: 15_000,
   heartbeatStaleMs: 30_000,
-  warnMs: 29 * 60_000,
-  maxMs: 30 * 60_000,
   phoneRingMs: 60_000,
   phoneQueueMs: 60 * 60_000,
   phoneMaxMs: 5 * 60_000,

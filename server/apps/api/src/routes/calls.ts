@@ -130,11 +130,13 @@ export function registerCallRoutes(app: FastifyInstance, ctx: AppContext): void 
   app.post('/v1/calls', { preHandler: auth }, async (req, reply) => {
     if (!on) return notFound(reply);
     const userId = req.auth!.userId;
-    // 채팅과 같은 분당 한도(따로 센다).
-    const key = `pickle:rate:call:${userId}:${Math.floor(now() / 60_000)}`;
-    const tries = await redis.incr(key);
-    if (tries === 1) await redis.expire(key, 120);
-    if (tries > ctx.config.chatRatePerMinute) return callError(reply, 'rate_limited');
+    const { startsPerMinute } = ctx.calls;
+    if (startsPerMinute !== null) {
+      const key = `pickle:rate:call:${userId}:${Math.floor(now() / 60_000)}`;
+      const tries = await redis.incr(key);
+      if (tries === 1) await redis.expire(key, 120);
+      if (tries > startsPerMinute) return callError(reply, 'rate_limited');
+    }
 
     // mac 합성에는 이 말의 목소리가 없다.
     if (ctx.calls.ttsProvider === 'mac') {

@@ -28,7 +28,13 @@ describe('문제 신고', () => {
     expect(await stored(s)).toEqual([expect.objectContaining({ kind: 'chat', body: '답이 물은 것과 달랐어요', messageText: null, appVersion: '1.2.0', os: 'Android 16', model: 'Pixel' })]);
   });
 
-  it('사용자 시간대의 하루에 5건이다', async () => {
+  it('REPORTS_PER_DAY 가 없으면 건수를 막지 않는다', async () => {
+    const s = await newSession(h);
+    for (let i = 0; i < 6; i += 1) expect((await send(s, { kind: 'other', body: '같은 문제가 계속 나요' })).statusCode).toBe(201);
+  });
+
+  it('REPORTS_PER_DAY=5 면 사용자 시간대의 하루에 5건이다', async () => {
+    h.config.reportsPerDay = 5;
     const s = await newSession(h);
     const report = () => send(s, { kind: 'other', body: '같은 문제가 계속 나요', messageText: '그 답' });
     for (let i = 0; i < 5; i += 1) expect((await report()).statusCode).toBe(201);

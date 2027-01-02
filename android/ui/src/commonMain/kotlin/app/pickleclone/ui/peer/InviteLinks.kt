@@ -52,6 +52,7 @@ import app.pickleclone.ui.resources.invite_link_create
 import app.pickleclone.ui.resources.invite_link_failed
 import app.pickleclone.ui.resources.invite_link_limit
 import app.pickleclone.ui.resources.invite_link_new
+import app.pickleclone.ui.resources.invite_link_no_expiry
 import app.pickleclone.ui.resources.invite_link_none
 import app.pickleclone.ui.resources.invite_link_remaining
 import app.pickleclone.ui.resources.invite_link_revoke
@@ -214,8 +215,8 @@ internal fun InviteLinksPage(ui: ContactsUi) {
                 )
             }
             for (link in active) {
-                val until = localOf(link.expiresAt)?.date?.monthDay().orEmpty()
-                ListRow(stringResource(Res.string.invite_link_until, until), trailing = {
+                val until = localOf(link.expiresAt)?.date?.monthDay()
+                ListRow(until?.let { stringResource(Res.string.invite_link_until, it) } ?: stringResource(Res.string.invite_link_no_expiry), trailing = {
                     PickleButton(
                         stringResource(Res.string.invite_link_revoke),
                         {

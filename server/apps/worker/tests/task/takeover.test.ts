@@ -5,13 +5,13 @@ import { FakeComputerHost, FakeLiveStream, FakeTakeoverScreen } from '@pickle/co
 import { TAKEOVER_ALONE_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, USER_TAKEOVER_DISMISSED_TEXT, USER_TAKEOVER_DONE_TEXT, USER_TAKEOVER_SKIPPED_TEXT, TAKEOVER_TIMEOUT_TEXT, COMPUTER_CLOSED_TEXT } from '@pickle/agent';
 import { cards, messages, permissionRequests, tasks, type TakeoverData } from '@pickle/db';
 import { claimTakeover, closeTakeover, createTakeoverTx, permissionChannel, type TaskCardState } from '@pickle/events';
-import { LIVE_KILL_CHANNEL, liveConnKey, liveHostKey, liveLeaseKey, takeoverChannel, TAKEOVER_PREPARE, TAKEOVER_IDLE, TAKEOVER_VIEWING, liveAskKey, LIVE_ASK_FULL } from '@pickle/protocol';
+import { LIVE_KILL_CHANNEL, liveConnKey, liveHostKey, liveLeaseKey, takeoverChannel, TAKEOVER_PREPARE, TAKEOVER_IDLE, TAKEOVER_VIEWING, liveAskKey, LIVE_ASK_FULL, TAKEOVER_DEFAULTS } from '@pickle/protocol';
 import { resumeTask, runTask, type TaskDeps } from '../../src/run/task.js';
 import { interruptTask } from '@pickle/core/task/interrupt.js';
 import { closeOrphanTakeovers } from '../../src/run/recovery.js';
 import { DEFAULT_PERMISSION_LIMITS, isResumable, openWait, type PermissionLimits } from '@pickle/core/task/permission.js';
 import { purchaseApproval } from '@pickle/core/purchase/purchase.js';
-import { openTakeover, TAKEOVER_QUEUED_LABEL, TAKEOVER_WAITING_LABEL, type LiveDeps } from '../../src/task/takeover.js';
+import { openTakeover, takeoverCap, TAKEOVER_QUEUED_LABEL, TAKEOVER_WAITING_LABEL, type LiveDeps } from '../../src/task/takeover.js';
 import { taskRunLock } from '../../src/run/userLocks.js';
 import { computerUserLock, startWorkers, BEHIND_QUEUED_LABEL } from '../../src/workers.js';
 import { slotKeeper } from '../../src/run/slots.js';
@@ -605,5 +605,21 @@ describe('넘기기 거절과 자리', () => {
     } finally {
       await workers.close();
     }
+  });
+});
+
+describe('넘기기의 상한', () => {
+  const now = new Date();
+  const target = (lifeSeconds: number) => ({ endpoint: { expiresAt: new Date(now.getTime() + lifeSeconds * 1000).toISOString() } }) as never;
+
+  it('시간을 정하지 않으면 컨테이너의 남은 나이까지 넘긴다', () => {
+    const unset = live({ holdSeconds: TAKEOVER_DEFAULTS.holdSeconds, driveSeconds: TAKEOVER_DEFAULTS.driveSeconds });
+    expect(takeoverCap(unset, target(600), now)).toEqual(new Date(now.getTime() + 540_000));
+    expect(takeoverCap(unset, target(120), now)).toBeNull();
+  });
+
+  it('정한 시간은 남은 나이에 들어가야 넘긴다', () => {
+    expect(takeoverCap(live(), target(600), now)).toBeNull();
+    expect(takeoverCap(live(), target(1260), now)).not.toBeNull();
   });
 });

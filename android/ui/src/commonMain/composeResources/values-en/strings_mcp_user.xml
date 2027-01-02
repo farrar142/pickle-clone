@@ -4,7 +4,6 @@
     <string name="mcp_user_unreachable">Can’t reach the server</string>
     <string name="mcp_user_not_mcp">This isn’t an MCP server</string>
     <string name="mcp_user_auth_unsupported">This sign-in method isn’t supported</string>
-    <string name="mcp_user_limit">You can add up to 5 servers</string>
     <string name="mcp_user_tools_changed">The tools changed. Please check again</string>
     <string name="mcp_user_auth_host">%1$s asks you to sign in at %2$s</string>
     <string name="mcp_user_code">Sign-in code</string>

@@ -2,7 +2,7 @@
 import { and, eq, inArray, isNotNull, isNull, like, or, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { artifacts, reports, users } from '@pickle/db';
-import { REPORT_ATTACHMENTS_MAX, REPORT_BODY_MAX, REPORT_BODY_MIN, REPORT_KINDS, REPORTS_PER_DAY, type ReportKind } from '@pickle/protocol';
+import { REPORT_ATTACHMENTS_MAX, REPORT_BODY_MAX, REPORT_BODY_MIN, REPORT_KINDS, type ReportKind } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
@@ -31,6 +31,7 @@ export function registerReportRoutes(app: FastifyInstance, ctx: AppContext): voi
     }
     const userId = req.auth!.userId;
     const now = new Date(ctx.now());
+    const perDay = ctx.config.reportsPerDay;
     const id = await db.transaction(async (tx) => {
       // 사용자 행을 잠가 하루 한도를 동시에 넘기지 못하게 한다.
       const [u] = await tx.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId)).for('update');
@@ -39,7 +40,7 @@ export function registerReportRoutes(app: FastifyInstance, ctx: AppContext): voi
         .select({ n: sql<number>`count(*)::int` })
         .from(reports)
         .where(and(eq(reports.userId, userId), sql`(${reports.createdAt} AT TIME ZONE ${tz})::date = (${now.toISOString()}::timestamptz AT TIME ZONE ${tz})::date`));
-      if (today!.n >= REPORTS_PER_DAY) return null;
+      if (perDay !== null && today!.n >= perDay) return null;
       const [row] = await tx
         .insert(reports)
         .values({ userId, kind, body, messageText: clip(raw.messageText, MESSAGE_MAX), appVersion: clip(raw.appVersion, DEVICE_MAX), os: clip(raw.os, DEVICE_MAX), model: clip(raw.model, DEVICE_MAX), createdAt: now })
@@ -69,7 +70,7 @@ export function registerReportRoutes(app: FastifyInstance, ctx: AppContext): voi
       throw e;
     });
     if (id instanceof ApiError) return sendError(reply, id);
-    if (!id) return sendError(reply, new ApiError(429, 'report_limit', `신고는 하루에 ${REPORTS_PER_DAY}건까지 보낼 수 있어요.`));
+    if (!id) return sendError(reply, new ApiError(429, 'report_limit', `신고는 하루에 ${perDay}건까지 보낼 수 있어요.`));
     // 운영자 알림: 본문 없이.
     req.log.warn({ reportId: id, kind }, '문제 신고가 들어왔다');
     return reply.status(201).send({ id });

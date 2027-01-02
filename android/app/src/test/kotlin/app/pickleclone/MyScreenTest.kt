@@ -56,7 +56,6 @@ class MyScreenTest {
         "내 계정", "개인 정보를 안전하게 보호하고 있어요", "알림 설정", "화면 및 디자인", "언어",
     )
     private val working = listOf("권한 설정", "내 계정", "개인 정보를 안전하게 보호하고 있어요", "알림 설정", "화면 및 디자인", "언어")
-    private val upcoming = "고객 지원"
 
     private var signedOut = 0
     private val sent = mutableListOf<String>()
@@ -73,7 +72,7 @@ class MyScreenTest {
     @Test
     fun 구역과_줄이_명세_순서로_있고_맨_아래에_앱_판_번호() {
         open()
-        val order = listOf("연결") + rows.take(3) + "피클이 지키는 것" + rows.subList(3, 5) + "계정" + rows.subList(5, 7) + "앱 사용" + rows.drop(7) + "준비 중" + upcoming + BuildConfig.VERSION_NAME
+        val order = listOf("연결") + rows.take(3) + "피클이 지키는 것" + rows.subList(3, 5) + "계정" + rows.subList(5, 7) + "앱 사용" + rows.drop(7) + BuildConfig.VERSION_NAME
         val tops = order.map { rule.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
         assertEquals(tops.sorted(), tops)
         assertEquals(tops.size, tops.distinct().size)
@@ -87,7 +86,8 @@ class MyScreenTest {
             if (label in working) row.assertHasClickAction() else row.assertHasNoClickAction().assertIsNotEnabled()
         }
         rule.onAllNodesWithTag(MY_CHEVRON_TAG, useUnmergedTree = true).fetchSemanticsNodes().let { assertEquals(working.size, it.size) }
-        rule.onNodeWithText(upcoming).assertHasNoClickAction()
+        // 받을 곳이 없으면 고객 지원 구역을 두지 않는다.
+        rule.onNodeWithText("고객 지원").assertDoesNotExist()
     }
 
     @Test
@@ -95,11 +95,11 @@ class MyScreenTest {
         open()
         for (label in working) {
             rule.onNodeWithText(label).performScrollTo().performClick()
-            rule.onNodeWithText("준비 중").assertDoesNotExist()
+            rule.onNodeWithText("앱 사용").assertDoesNotExist()
             // 개인 정보 줄이 여는 화면의 제목은 줄의 이름과 다르다.
             rule.onNodeWithText(if (label == "개인 정보를 안전하게 보호하고 있어요") "데이터와 개인 정보" else label).assertExists()
             rule.onNodeWithContentDescription("뒤로").performClick()
-            rule.onNodeWithText("준비 중").assertExists()
+            rule.onNodeWithText("앱 사용").assertExists()
         }
     }
 
@@ -107,7 +107,6 @@ class MyScreenTest {
     fun 의견_받는_주소가_있으면_고객_지원에_의견_보내기가_있다() {
         open(feedbackEmail = "feedback@example.com")
         rule.onNodeWithText("의견 보내기").performScrollTo().assertHasClickAction()
-        rule.onNodeWithText("준비 중").assertDoesNotExist()
     }
 
     private fun openDevices(loadDevices: suspend () -> List<LoggedInDevice>?) {
