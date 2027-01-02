@@ -204,7 +204,7 @@ open class PickleApp : Application() {
             api = api,
             sessions = sessions,
             store = store,
-            install = InstallInfo(store.deviceId(), Build.MODEL ?: "unknown", BuildConfig.VERSION_NAME),
+            install = InstallInfo(store.deviceId(), Build.MODEL ?: "unknown", BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toString()),
             serverBaseUrl = serverUrl,
             otherBuild = ServerConfig.OTHER_BUILD,
             scope = scope,

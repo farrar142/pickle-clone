@@ -1,6 +1,7 @@
 package app.pickleclone
 
 import app.pickleclone.ui.LocalFeedbackEmail
+import app.pickleclone.ui.AppVersion
 import app.pickleclone.ui.LocalAppVersion
 import app.pickleclone.ui.LocalDeviceSignOut
 import androidx.compose.runtime.CompositionLocalProvider
@@ -62,7 +63,7 @@ class MyScreenTest {
 
     private fun open(notifications: NotificationSetting = NotificationSetting(), loadDevices: suspend () -> List<LoggedInDevice>? = { emptyList() }, permission: PermissionUi = PermissionUi(), feedbackEmail: String? = null) {
         rule.setContent {
-            CompositionLocalProvider(LocalAppVersion provides BuildConfig.VERSION_NAME, LocalFeedbackEmail provides feedbackEmail) {
+            CompositionLocalProvider(LocalAppVersion provides AppVersion(BuildConfig.VERSION_NAME, "7"), LocalFeedbackEmail provides feedbackEmail) {
                 PickleTheme { ChatHomeScreen("삐뺘", ChatState(), { sent += it }, { _, _ -> }, { signedOut++ }, loadDevices = loadDevices, notifications = notifications, permission = permission) }
             }
         }
@@ -72,7 +73,7 @@ class MyScreenTest {
     @Test
     fun 구역과_줄이_명세_순서로_있고_맨_아래에_앱_판_번호() {
         open()
-        val order = listOf("연결") + rows.take(3) + "피클이 지키는 것" + rows.subList(3, 5) + "계정" + rows.subList(5, 7) + "앱 사용" + rows.drop(7) + BuildConfig.VERSION_NAME
+        val order = listOf("연결") + rows.take(3) + "피클이 지키는 것" + rows.subList(3, 5) + "계정" + rows.subList(5, 7) + "앱 사용" + rows.drop(7) + "앱 버전: ${BuildConfig.VERSION_NAME} (7)"
         val tops = order.map { rule.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
         assertEquals(tops.sorted(), tops)
         assertEquals(tops.size, tops.distinct().size)
@@ -165,7 +166,7 @@ class MyScreenTest {
         val asked = mutableListOf<String?>()
         var ok = false
         rule.setContent {
-            CompositionLocalProvider(LocalAppVersion provides BuildConfig.VERSION_NAME, LocalDeviceSignOut provides { id -> asked += id; ok }) {
+            CompositionLocalProvider(LocalAppVersion provides AppVersion(BuildConfig.VERSION_NAME, "7"), LocalDeviceSignOut provides { id -> asked += id; ok }) {
                 PickleTheme { ChatHomeScreen("삐뺘", ChatState(), { sent += it }, { _, _ -> }, { signedOut++ }, loadDevices = { listOf(LoggedInDevice("d1", "Pixel 9", current = true), LoggedInDevice("d2", "Galaxy", removable = true)) }) }
             }
         }
@@ -189,7 +190,7 @@ class MyScreenTest {
     @Test
     fun 로그아웃을_알리지_않는_서버의_다른_기기에는_단추가_없다() {
         rule.setContent {
-            CompositionLocalProvider(LocalAppVersion provides BuildConfig.VERSION_NAME, LocalDeviceSignOut provides { true }) {
+            CompositionLocalProvider(LocalAppVersion provides AppVersion(BuildConfig.VERSION_NAME, "7"), LocalDeviceSignOut provides { true }) {
                 PickleTheme { ChatHomeScreen("삐뺘", ChatState(), { sent += it }, { _, _ -> }, { signedOut++ }, loadDevices = { listOf(LoggedInDevice("d2", "Galaxy")) }) }
             }
         }

@@ -123,6 +123,7 @@ import app.pickleclone.ui.resources.vault_info_add
 import app.pickleclone.ui.resources.my_section_account
 import app.pickleclone.ui.resources.my_section_connect
 import app.pickleclone.ui.resources.my_section_guard
+import app.pickleclone.ui.resources.my_app_version
 import app.pickleclone.ui.resources.my_support
 import app.pickleclone.ui.resources.my_terms
 import app.pickleclone.ui.resources.my_visibility
@@ -589,8 +590,9 @@ private fun MyList(hasVault: Boolean, peerPages: Set<MyPage>, scroll: ScrollStat
                 if (MyPage.Report in peerPages) MyRow(stringResource(Res.string.report_title)) { onOpen(MyPage.Report) }
                 if (feedbackEmail != null) MyRow(stringResource(Res.string.my_feedback)) { runCatching { uris.openUri(feedbackUri(feedbackEmail)) } }
             }
+            val version = LocalAppVersion.current
             Text(
-                LocalAppVersion.current,
+                stringResource(Res.string.my_app_version, version.name, version.build),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.align(Alignment.CenterHorizontally).padding(PickleTheme.spacing.lg),

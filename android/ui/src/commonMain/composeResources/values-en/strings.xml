@@ -851,6 +851,7 @@
     <string name="notifications_hide_content">Hide notification content</string>
     <string name="devices_current">This device</string>
     <string name="devices_unknown">Unknown device</string>
+    <string name="my_app_version">App version: %1$s (%2$s)</string>
     <string name="devices_app_version">App %1$s</string>
     <string name="devices_last_seen">Last seen %1$s</string>
     <string name="devices_in_use">In use now</string>

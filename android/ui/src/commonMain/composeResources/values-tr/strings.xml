@@ -849,6 +849,7 @@
     <string name="notifications_hide_content">Bildirim içeriğini gizle</string>
     <string name="devices_current">Bu cihaz</string>
     <string name="devices_unknown">Bilinmeyen cihaz</string>
+    <string name="my_app_version">Uygulama sürümü: %1$s (%2$s)</string>
     <string name="devices_app_version">Uygulama %1$s</string>
     <string name="devices_last_seen">Son görülme %1$s</string>
     <string name="devices_in_use">Şu an kullanılıyor</string>

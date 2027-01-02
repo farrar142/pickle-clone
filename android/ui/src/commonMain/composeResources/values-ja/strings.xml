@@ -850,6 +850,7 @@
     <string name="notifications_hide_content">通知の内容を隠す</string>
     <string name="devices_current">この端末</string>
     <string name="devices_unknown">不明な端末</string>
+    <string name="my_app_version">アプリのバージョン: %1$s (%2$s)</string>
     <string name="devices_app_version">アプリ %1$s</string>
     <string name="devices_last_seen">最終接続 %1$s</string>
     <string name="devices_in_use">使用中</string>

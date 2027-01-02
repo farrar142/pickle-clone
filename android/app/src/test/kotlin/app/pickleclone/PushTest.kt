@@ -313,7 +313,7 @@ class PushTokenTest {
     fun tearDown() = fake.shutdown()
 
     private fun controller(h: Harness, token: String?) = AppController(
-        api = h.api, sessions = h.sessions, store = h.store, install = InstallInfo(h.store.deviceId(), "Pixel", "0.1.1"),
+        api = h.api, sessions = h.sessions, store = h.store, install = InstallInfo(h.store.deviceId(), "Pixel", "0.1.1", "1"),
         serverBaseUrl = fake.baseUrl, scope = CoroutineScope(SupervisorJob() + Dispatchers.Default), chat = h.chat, pushToken = { token },
     )
 
