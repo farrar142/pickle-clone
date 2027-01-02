@@ -74,8 +74,14 @@ export async function submitReview(db: Db, userId: string, url: string): Promise
   return made.length > 0;
 }
 
+/** 검토를 기다리는 후기, 먼저 낸 순. */
 export const pendingReviews = (db: Db) =>
-  db.select({ id: reviewSubmissions.id, userId: reviewSubmissions.userId, url: reviewSubmissions.url, createdAt: reviewSubmissions.createdAt }).from(reviewSubmissions).where(eq(reviewSubmissions.status, 'pending')).orderBy(asc(reviewSubmissions.createdAt));
+  db
+    .select({ id: reviewSubmissions.id, userId: reviewSubmissions.userId, name: users.name, url: reviewSubmissions.url, createdAt: reviewSubmissions.createdAt })
+    .from(reviewSubmissions)
+    .innerJoin(users, eq(users.id, reviewSubmissions.userId))
+    .where(eq(reviewSubmissions.status, 'pending'))
+    .orderBy(asc(reviewSubmissions.createdAt), asc(reviewSubmissions.id));
 
 /** 운영자의 검토. 검토 중인 것이 아니면 false. */
 export async function decideReview(db: Db, redis: Redis, id: string, grantIt: boolean, now: Date = new Date(), settings?: UsageSettings): Promise<boolean> {

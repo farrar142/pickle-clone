@@ -9,11 +9,13 @@ export function shownOf(query: Record<string, string | undefined>): number {
   return Number.isInteger(n) && n > PAGE_SIZE ? Math.min(n, 1_000_000) : PAGE_SIZE;
 }
 
-export function moreList<T>(o: { rows: T[]; show: number; item: (row: T) => Html; href: (show: number) => string }): Html {
+/** 한 화면에 목록이 여럿이면 `anchor` 를 목록마다 다르게 준다. */
+export function moreList<T>(o: { rows: T[]; show: number; item: (row: T) => Html; href: (show: number) => string; anchor?: string }): Html {
+  const anchor = o.anchor ?? 'more';
   if (o.rows.length === 0) return html`<p class="s">아직 없어요</p>`;
   // 더 본 화면은 새로 붙은 첫 줄로 간다.
   const first = o.show > PAGE_SIZE ? o.show - PAGE_SIZE : -1;
-  return html`<ul class="list">${o.rows.slice(0, o.show).map((row, i) => html`<li${i === first ? html` id="more"` : ''}>${o.item(row)}</li>`)}</ul>${
-    o.rows.length > o.show ? html`<p><a class="b" href="${o.href(o.show + PAGE_SIZE)}#more">더 보기</a></p>` : ''
+  return html`<ul class="list">${o.rows.slice(0, o.show).map((row, i) => html`<li${i === first ? html` id="${anchor}"` : ''}>${o.item(row)}</li>`)}</ul>${
+    o.rows.length > o.show ? html`<p><a class="b" href="${o.href(o.show + PAGE_SIZE)}#${anchor}">더 보기</a></p>` : ''
   }`;
 }

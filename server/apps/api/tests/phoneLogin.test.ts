@@ -278,7 +278,7 @@ describe('가입 대기 신청', () => {
     const waiting = mobile();
     await apply(waiting);
     const sent = await admitWaitlist({ db: h.t.db, send: deps.smsSender, secret: h.config.phonebookKey!, publicBaseUrl: 'https://pickle.test', count: 100, now: new Date(h.clock.now) });
-    expect(sent).toBeGreaterThan(0);
+    expect(sent!.sent).toBeGreaterThan(0);
     const code = /\/join\/(\S+)/.exec(texts.at(-1)!.text)![1]!;
     // 시각을 당긴 뒤에 초대를 확인해야 초대 토큰이 살아 있다.
     const codeId = (await askCode(waiting, device())).json().codeId as string;
