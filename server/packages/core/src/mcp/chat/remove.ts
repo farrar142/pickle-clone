@@ -6,7 +6,7 @@ import { quotableText } from '@pickle/protocol';
 import type { ChatToolContext, FeatureDeps } from '../../base/feature.js';
 import { detachMcp } from '../attach.js';
 import { sayMcp } from '../say.js';
-import { userServerRows, type McpUserServerRow } from '../userServers.js';
+import { maybePasted, userServerRows, type McpUserServerRow } from '../userServers.js';
 import type { McpChatItemMaker } from './item.js';
 
 export const REMOVE_MCP = 'remove_mcp_server';
@@ -27,13 +27,13 @@ const removeTool = tool({
 /** 되물음 말풍선의 `client_id` 앞머리. 다음 차례가 이것으로 답하는 차례인지 안다. */
 const ASKED = 'mcp-which:';
 
-/** 이번 말이 서버를 되물은 데 답한 것이면 그 물음 바로 앞의 사용자 말. */
-async function saidBeforeAsked(deps: FeatureDeps, ctx: ChatToolContext): Promise<string> {
+/** 이번 말이 서버를 되물은 데 답한 것이면 그 물음 바로 앞의 사용자 말, 아니면 null. */
+async function saidBeforeAsked(deps: FeatureDeps, ctx: ChatToolContext): Promise<string | null> {
   const [mine] = await deps.db.select({ seq: messages.seq }).from(messages).where(and(notRewound, eq(messages.id, ctx.messageId), eq(messages.userId, ctx.userId)));
-  if (!mine) return '';
+  if (!mine) return null;
   const texts = (role: 'user' | 'pickle', before: number) => [eq(messages.userId, ctx.userId), eq(messages.role, role), eq(messages.kind, 'text'), lt(messages.seq, before)];
   const [asked] = await deps.db.select({ seq: messages.seq, clientId: messages.clientId }).from(messages).where(and(notRewound, ...texts('pickle', mine.seq!))).orderBy(desc(messages.seq)).limit(1);
-  if (!asked?.clientId?.startsWith(ASKED)) return '';
+  if (!asked?.clientId?.startsWith(ASKED)) return null;
   const [said] = await deps.db
     .select({ body: messages.body })
     .from(messages)
@@ -49,7 +49,7 @@ const hostOf = (row: McpUserServerRow) => new URL(row.url).host;
 /** 말에 이 서버의 이름이나 호스트가 있다. */
 const named = (said: string, row: McpUserServerRow): boolean => [row.name, hostOf(row)].some((word) => squeezed(said).includes(squeezed(word)));
 
-export const removeItem: McpChatItemMaker = async ({ deps, ctx, adds }) => {
+export const removeItem: McpChatItemMaker = async ({ deps, ctx, adds, settings }) => {
   if (ctx.call || !adds) return null;
   const rows = await userServerRows(deps.db, ctx.userId);
   if (rows.length === 0) return null;
@@ -61,12 +61,12 @@ export const removeItem: McpChatItemMaker = async ({ deps, ctx, adds }) => {
       const { server, quote } = (call.input ?? {}) as { server?: unknown; quote?: unknown };
       const said = typeof quote === 'string' ? quote.trim() : '';
       const before = await saidBeforeAsked(deps, ctx);
-      if ([...said].length < 2 || ![ctx.userText, before].some((text) => text.includes(said))) return fail('지워 달라는 말이 사용자의 말에 없어 지우지 않았다. 사용자가 말했을 때만 부른다.');
+      if ([...said].length < 2 || ![ctx.userText, before ?? ''].some((text) => text.includes(said))) return fail('지워 달라는 말이 사용자의 말에 없어 지우지 않았다. 사용자가 말했을 때만 부른다.');
       const asked = typeof server === 'string' ? server.trim() : '';
       const target = asked ? rows.find((r) => squeezed(r.name) === squeezed(asked) || hostOf(r) === asked) : rows.length === 1 ? rows[0] : undefined;
       if (asked && !target) return fail(`그런 MCP 서버가 없어 지우지 않았다. 더한 서버: ${rows.map((r) => r.name).join(', ')}`);
-      // 여럿이면 사용자의 말이 가리키는 것만 지운다.
-      if (!target || (rows.length > 1 && !named(`${before}\n${ctx.userText}`, target))) {
+      // 옮겨 온 글일 수 있는 말(접속과 같은 판정)로는 지우지 않는다. 여럿이거나 되물은 뒤면 이번 말이 가리키는 것만 지운다.
+      if (!target || maybePasted(ctx.userText, settings.user.allowHosts) || ((before !== null || rows.length > 1) && !named(ctx.userText, target))) {
         await sayMcp(deps, { userId: ctx.userId, clientId: `${ASKED}${ctx.messageId}`, text: `어느 서버를 지울까요?\n${rows.map((r) => r.name).join(', ')}` });
         return { call, ok: true, endsTurn: true, text: '어느 서버인지 채팅에서 물었다. 아직 지우지 않았다.' };
       }
