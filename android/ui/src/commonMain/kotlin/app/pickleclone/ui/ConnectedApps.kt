@@ -24,8 +24,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import app.pickleclone.ui.proactive.ConnectCatalogScreen
 import app.pickleclone.ui.proactive.ConnectHub
 import app.pickleclone.ui.proactive.ConnectionScreen
+import app.pickleclone.ui.proactive.INTRO_PAGE
 import app.pickleclone.ui.proactive.LINKED_PAGE
 import app.pickleclone.ui.proactive.LinkedScreen
+import app.pickleclone.ui.proactive.ServiceIntroScreen
 import app.pickleclone.ui.proactive.connectedPage
 import app.pickleclone.ui.proactive.currentPage
 import app.pickleclone.ui.proactive.popPage
@@ -133,6 +135,7 @@ fun ConnectedApps(
     if (connectedPage(page)) {
         when {
             hub.catalogOn == null -> Box(Modifier.fillMaxSize()) { Progress(Modifier.align(Alignment.Center)) }
+            page.orEmpty().startsWith(INTRO_PAGE) -> ServiceIntroScreen(hub, vault, page.orEmpty().removePrefix(INTRO_PAGE), open, close)
             page.orEmpty().startsWith(LINKED_PAGE) -> LinkedScreen(hub, page.orEmpty().removePrefix(LINKED_PAGE).ifEmpty { null }, open)
             else -> ConnectionScreen(hub, vault, page.orEmpty(), open, close)
         }

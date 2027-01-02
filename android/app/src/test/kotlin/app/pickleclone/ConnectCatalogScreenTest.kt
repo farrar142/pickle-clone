@@ -25,6 +25,11 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import app.pickleclone.designsystem.PickleTheme
@@ -50,6 +55,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -119,12 +125,17 @@ class ConnectCatalogScreenTest {
         val tagline: String,
         val icon: Boolean = false,
         val linked: List<Pair<String, String>> = emptyList(),
+        val builtin: String? = null,
+        val connectable: String? = null,
+        val provider: String? = "$name 주식회사",
+        val domain: String? = "$id.example.com",
     ) {
         val json: String
             get() {
                 val links = linked.joinToString(",") { (kind, id) -> """{"kind":"$kind","id":"$id"}""" }
                 val hash = if (icon) "\"0123456789abcdef\"" else "null"
-                return """{"id":"$id","category":"$category","name":"$name","tagline":"$tagline","icon":$hash,"provider":"$name 주식회사","domain":"$id.example.com","builtin":null,"linked":[$links],"connectable":null}"""
+                fun quoted(value: String?) = value?.let { "\"$it\"" } ?: "null"
+                return """{"id":"$id","category":"$category","name":"$name","tagline":"$tagline","icon":$hash,"provider":${quoted(provider)},"domain":${quoted(domain)},"builtin":${quoted(builtin)},"linked":[$links],"connectable":${quoted(connectable)}}"""
             }
     }
 
@@ -252,6 +263,7 @@ class ConnectCatalogScreenTest {
         accounts("c1")
         show()
         await("예시철도")
+        await("운영 위키")
         summaryCounts(1)
         assertEquals(0, count("예시렌터카"))
         assertEquals(1, count("전체 보기"))
@@ -311,8 +323,6 @@ class ConnectCatalogScreenTest {
         summaryCounts(1)
         rule.waitUntil(5_000) { marked(rail) && marked(table) }
         assertTrue(!marked(mail))
-        click("예시우편")
-        assertNull(editing)
         tap("service:rail")
         assertEquals("pass", editing)
     }
@@ -492,6 +502,275 @@ class ConnectCatalogScreenTest {
         rule.onNode(hasTestTag("catalog-image:rail"), useUnmergedTree = true).assertDoesNotExist()
         shoot("catalog-icon-missing")
     }
+
+    private fun features(userServers: Boolean = true, requests: Boolean = true) =
+        server.on("GET", "/v1/features", """{"mcpUserServers":$userServers,"connectRequests":$requests,"connectCatalog":true}""")
+
+    private fun detail(id: String = "rail", status: Int = 200) = server.on(
+        "GET",
+        "/v1/connect-catalog/$id",
+        """{"intro":"기차표를 찾고 예매해요.","examples":[
+            {"user":"내일 아침 표 있어?","doing":"시간표를 보는 중","answer":"아침 표가 두 장 남았어요."},
+            {"user":"금요일 저녁 표 잡아 줘","doing":"좌석을 고르는 중","answer":"창가 자리로 잡았어요."},
+            {"user":"지난 예매 보여 줘","doing":"예매 내역을 읽는 중","answer":"지난달에 한 번 타셨어요."}],
+            "abilities":[{"title":"기차표 찾기","say":"내일 가는 표 찾아 줘"},{"title":"예매 확인","say":"내 예매 보여 줘"}]}""",
+        status,
+    )
+
+    private fun servers() = server.on(
+        "GET",
+        "/v1/mcp/servers",
+        """{"servers":[{"id":"op","name":"운영 위키","auth":"oauth","status":"none"},{"id":"key","name":"키 서버","auth":"token","status":"none"}]}""",
+    )
+
+    /** [service] 줄을 눌러 소개 화면을 연다. */
+    private fun intro(service: Service = rail) {
+        await(service.name)
+        tap("service:${service.id}")
+        rule.waitUntilAtLeastOneExists(hasText("안전하게 지키는 방법"), 5_000)
+    }
+
+    private val connectButton = hasTestTag("intro-connect")
+
+    /** 누를 수 있게 된 「연결」을 누른다. */
+    private fun connect() {
+        rule.waitUntilAtLeastOneExists(connectButton and isEnabled(), 5_000)
+        rule.onNode(connectButton).performClick()
+    }
+
+    private fun tag(tag: String) = rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().size
+
+    @Test
+    fun 짝이_없는_줄은_소개_화면을_열고_예시_셋이_바뀌며_할_일은_눌리지_않는다() {
+        serve(listOf(rail.copy(icon = true), table))
+        pictures["/v1/connect-catalog/rail/icon"] = picture()
+        detail()
+        show()
+        intro()
+        assertEquals("intro:rail", editing)
+        await("예시철도 주식회사 제공")
+        await("기차표를 찾고 예매해요.")
+        rule.waitUntil(5_000) { tag("catalog-image:rail") == 1 }
+        for (text in listOf("내일 아침 표 있어?", "시간표를 보는 중", "아침 표가 두 장 남았어요.", "예시 1", "예시 2", "예시 3")) assertEquals(text, 1, count(text))
+        tap("example:1")
+        await("창가 자리로 잡았어요.")
+        assertEquals(0, count("아침 표가 두 장 남았어요."))
+        tap("example:2")
+        await("지난달에 한 번 타셨어요.")
+        assertEquals(0, count("창가 자리로 잡았어요."))
+
+        await("할 수 있는 일")
+        rule.onNode(hasText("기차표 찾기")).assertHasNoClickAction()
+        rule.onNode(hasText("“내 예매 보여 줘”")).assertHasNoClickAction()
+        val safety = listOf(
+            "로그인 정보는 보안 카드로만 받고 비밀번호는 내 키로 암호화해요",
+            "연결할 때 허락한 권한 안에서만 써요",
+            "구매와 해지는 권한 설정에 맞춰 먼저 확인해요",
+        )
+        for (line in safety) assertEquals(line, 1, count(line))
+        assertTrue(texts().none { "항상" in it })
+        val order = listOf("예시철도 주식회사 제공", "기차표를 찾고 예매해요.", "예시 1", "할 수 있는 일", "안전하게 지키는 방법", "연결").map { top(it) }
+        assertEquals(order.sorted(), order)
+        shoot("intro")
+    }
+
+    @Test
+    fun 제공자가_없으면_도메인이고_둘_다_없으면_이름만이며_그림이_없으면_글자_원이다() {
+        serve(listOf(table.copy(provider = null), mail.copy(provider = null, domain = null)))
+        detail("table")
+        detail("mail")
+        show()
+        intro(table)
+        assertEquals(1, count("table.example.com"))
+        rule.onNode(hasTestTag("intro-by")).assertTextEquals("table.example.com")
+        assertEquals(1, tag("catalog-letter:예시식탁"))
+        editing = "intro:mail"
+        await("예시우편")
+        rule.waitUntilDoesNotExist(hasTestTag("intro-by"), 5_000)
+    }
+
+    @Test
+    fun 소개를_못_받으면_이름과_제공자는_두고_다시_시도다() {
+        serve()
+        detail(status = 500)
+        show()
+        intro()
+        await("서비스 소개를 불러오지 못했어요")
+        assertEquals(1, count("예시철도"))
+        assertEquals(1, count("예시철도 주식회사 제공"))
+        shoot("intro-failed")
+        detail()
+        click("다시 시도")
+        await("기차표를 찾고 예매해요.")
+        gone("서비스 소개를 불러오지 못했어요")
+    }
+
+    @Test
+    fun 소개에서_뒤로는_거르기와_검색어를_두고_닫기는_연결_화면_앞이다() {
+        serve()
+        detail()
+        myTab()
+        await("예시철도")
+        tap("category:travel")
+        await("예시렌터카")
+        intro()
+        rule.onNode(hasContentDescription("닫기")).assertExists()
+        back()
+        await("예시렌터카")
+        assertEquals(0, count("예시식탁"))
+        search("철도")
+        intro()
+        back()
+        rule.waitUntilAtLeastOneExists(hasSetTextAction() and hasText("철도"), 5_000)
+        intro()
+        rule.onNode(hasContentDescription("닫기")).performClick()
+        rule.waitUntilDoesNotExist(hasTestTag("intro-connect"), 5_000)
+        rule.onNode(hasSetTextAction()).assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "+h600dp")
+    fun 소개에서_뒤로_오면_보던_자리다() {
+        serve()
+        detail("table")
+        myTab()
+        await("예시철도")
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("service:table"))
+        rule.onNode(hasSetTextAction()).assertDoesNotExist()
+        val before = rule.onNode(hasTestTag("service:table")).fetchSemanticsNode().boundsInRoot.top
+        tap("service:table")
+        await("안전하게 지키는 방법")
+        back()
+        rule.waitUntilAtLeastOneExists(hasTestTag("service:table"), 5_000)
+        assertEquals(before, rule.onNode(hasTestTag("service:table")).fetchSemanticsNode().boundsInRoot.top, 1f)
+    }
+
+    @Test
+    fun 기본_연결이_있는_줄의_연결은_그_연결_화면이고_채팅에_말하지_않는다() {
+        serve(listOf(mail.copy(builtin = "google", connectable = "op")))
+        servers()
+        detail("mail")
+        show()
+        intro(mail)
+        connect()
+        assertEquals("intro:mail\nconnect:google:", editing)
+        await("동의하고 연결")
+        assertEquals(emptyList<String>(), said.toList())
+    }
+
+    @Test
+    fun 운영자_서버가_있으면_직접_연결이_꺼져도_그_서버의_로그인_창을_연다() {
+        runBlocking { assertNull(vault.createKey()) }
+        serve(listOf(rail.copy(connectable = "op")))
+        features(userServers = false)
+        servers()
+        detail()
+        server.on("POST", "/v1/mcp/op/connect", """{"url":"https://login.example.com/consent"}""")
+        show()
+        intro()
+        connect()
+        var opened: String? = null
+        rule.waitUntil(5_000) {
+            opened = opened ?: shadowOf(rule.activity).nextStartedActivity?.dataString
+            opened != null
+        }
+        assertEquals("https://login.example.com/consent", opened)
+        assertEquals(emptyList<String>(), said.toList())
+    }
+
+    @Test
+    fun 키를_받는_운영자_서버는_키_칸을_펴고_연결한다() {
+        runBlocking { assertNull(vault.createKey()) }
+        serve(listOf(rail.copy(connectable = "key")))
+        servers()
+        detail()
+        server.on("POST", "/v1/mcp/key/connect", "{}")
+        show()
+        intro()
+        connect()
+        rule.onNode(hasContentDescription("액세스 토큰")).performTextInput("secret-token")
+        shoot("intro-token")
+        rule.onNode(hasText("연결") and isEnabled()).performClick()
+        rule.waitUntilDoesNotExist(hasContentDescription("액세스 토큰"), 5_000)
+        assertEquals(1, server.count("/v1/mcp/key/connect"))
+        assertEquals(emptyList<String>(), said.toList())
+    }
+
+    @Test
+    fun 다른_길이_없으면_채팅으로_가서_파일의_이름_그대로_한_번_보낸다() {
+        val bus = Service("bus", "travel", "예시 고속버스 2", "버스표 예매", builtin = "microsoft")
+        // 서버가 그 기본 연결을 주지 않고, 운영자 서버 목록에도 없으면 다음 길이다.
+        serve(listOf(bus.copy(connectable = "gone")))
+        detail("bus")
+        show()
+        intro(bus)
+        connect()
+        rule.waitUntil(5_000) { said.isNotEmpty() }
+        rule.onNode(connectButton).performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("예시 고속버스 2 연결해 줘"), said.toList())
+        assertEquals("intro:bus", editing)
+    }
+
+    @Test
+    fun 말할_수도_없으면_연결_단추_대신_연결_부탁하기다() {
+        serve()
+        features(userServers = false)
+        detail()
+        server.on("POST", "/v1/connection-requests", "{}")
+        show()
+        intro()
+        await("「예시철도」 연결 부탁하기")
+        rule.onNode(connectButton).assertDoesNotExist()
+        shoot("intro-request")
+        click("「예시철도」 연결 부탁하기")
+        rule.waitUntilDoesNotExist(hasText("「예시철도」 연결 부탁하기"), 5_000)
+        assertTrue(server.requests.any { it.method == "POST" && "예시철도" in it.body.clone().readUtf8() })
+    }
+
+    @Test
+    fun 부탁도_꺼져_있으면_단추가_없다() {
+        serve()
+        features(userServers = false, requests = false)
+        detail()
+        show()
+        intro()
+        rule.waitUntilDoesNotExist(connectButton, 5_000)
+        rule.waitUntilDoesNotExist(hasText("「예시철도」 연결 부탁하기"), 5_000)
+        assertEquals(0, count("연결"))
+    }
+
+    /** 채팅에 말하는 길만 남긴 소개 화면에서 「연결」을 눌러 보낸 말. */
+    private fun sends(expected: String) {
+        serve()
+        detail()
+        show()
+        await("예시철도")
+        tap("service:rail")
+        connect()
+        rule.waitUntil(5_000) { said.isNotEmpty() }
+        assertEquals(listOf(expected), said.toList())
+    }
+
+    @Test
+    @Config(qualifiers = "+ko-rKR")
+    fun 보내는_말_한국어() = sends("예시철도 연결해 줘")
+
+    @Test
+    @Config(qualifiers = "+en-rUS")
+    fun 보내는_말_영어() = sends("Please connect \"예시철도\"")
+
+    @Test
+    @Config(qualifiers = "+ja-rJP")
+    fun 보내는_말_일본어() = sends("「예시철도」を連携して")
+
+    @Test
+    @Config(qualifiers = "+zh-rTW")
+    fun 보내는_말_번체() = sends("請幫我連結「예시철도」")
+
+    @Test
+    @Config(qualifiers = "+tr-rTR")
+    fun 보내는_말_터키어() = sends("\"예시철도\" hizmetini bağla")
 
     @Test
     fun 목록을_켜지_않은_서버는_지금_화면이다() {

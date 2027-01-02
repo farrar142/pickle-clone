@@ -14,4 +14,14 @@
     <string name="connect_footer_title">Aradığınız hizmet listede yok mu?</string>
     <string name="connect_footer_body">Burada olmayan bir hizmet de tarayıcıda kullanılabiliyorsa %1$s onu bağlayabilir.</string>
     <string name="connect_catalog_failed">Hizmet listesi yüklenemedi</string>
+    <string name="connect_provided_by">%1$s tarafından</string>
+    <string name="connect_example_n">Örnek %1$d</string>
+    <string name="connect_abilities_title">Neler yapabilirsiniz</string>
+    <string name="connect_ability_say">“%1$s”</string>
+    <string name="connect_safety_title">Güvenliğinizi nasıl koruyoruz</string>
+    <string name="connect_safety_card">Giriş bilgileri yalnızca güvenlik kartıyla alınır, şifreler kendi anahtarınızla şifrelenir</string>
+    <string name="connect_safety_scope">Yalnızca bağlanırken izin verdiğiniz yetkiler kullanılır</string>
+    <string name="connect_safety_ask">Satın alma ve iptaller, izin ayarınıza göre önce onaylanır</string>
+    <string name="connect_detail_failed">Hizmet tanıtımı yüklenemedi</string>
+    <string name="connect_say">"%1$s" hizmetini bağla</string>
 </resources>

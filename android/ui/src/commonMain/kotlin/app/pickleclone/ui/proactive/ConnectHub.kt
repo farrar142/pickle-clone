@@ -48,15 +48,18 @@ internal const val ACCOUNT_PAGE = "account:"
 /** MCP 서버 한 건의 화면. 뒤는 서버의 id. */
 internal const val MCP_PAGE = "mcp:"
 
+/** 서비스 소개 화면(명세 25 §5). 뒤는 서비스의 id. */
+internal const val INTRO_PAGE = "intro:"
+
 internal fun currentPage(editing: String?): String? = editing?.substringAfterLast('\n')
 
 internal fun pushPage(editing: String?, page: String): String = if (editing == null) page else "$editing\n$page"
 
 internal fun popPage(editing: String?): String? = editing?.substringBeforeLast('\n', "")?.ifEmpty { null }
 
-/** 「연결됨」 화면과 아래의 한 건 화면들. 머리에 닫기가 있다. */
+/** 「연결됨」·한 건·소개 화면. 머리에 닫기가 있다. */
 internal fun connectedPage(page: String?): Boolean =
-    page != null && (page.startsWith(LINKED_PAGE) || page.startsWith(ACCOUNT_PAGE) || page.startsWith(MCP_PAGE))
+    page != null && (page.startsWith(LINKED_PAGE) || page.startsWith(ACCOUNT_PAGE) || page.startsWith(MCP_PAGE) || page.startsWith(INTRO_PAGE))
 
 /** 연결 하나가 여는 화면. 저장한 로그인은 그 항목의 바꾸기 화면이다. */
 internal fun pageOf(link: ConnectCatalogLink): String = when (link.kind) {
@@ -109,6 +112,10 @@ class ConnectHub(private val server: ProactiveServer?, private val vault: Vault,
         private set
     var accessOff by mutableStateOf(false)
         private set
+
+    /** 목록들을 한 번 다 물었다. 못 받은 것은 null 인 채다. */
+    var settled by mutableStateOf(false)
+        private set
     private var attempt by mutableIntStateOf(0)
 
     private val icons = mutableMapOf<String, ImageBitmap>()
@@ -157,6 +164,7 @@ class ConnectHub(private val server: ProactiveServer?, private val vault: Vault,
                 accessOff = vault.accessOff()
             }
         }
+        settled = true
     }
 
     suspend fun turnOnAccess() {

@@ -14,4 +14,14 @@
     <string name="connect_footer_title">찾는 서비스가 없으신가요?</string>
     <string name="connect_footer_body">여기에 없는 서비스도 브라우저로 이용할 수 있는 서비스라면 %1$s%2$s 연결할 수 있어요.</string>
     <string name="connect_catalog_failed">서비스 목록을 불러오지 못했어요</string>
+    <string name="connect_provided_by">%1$s 제공</string>
+    <string name="connect_example_n">예시 %1$d</string>
+    <string name="connect_abilities_title">할 수 있는 일</string>
+    <string name="connect_ability_say">“%1$s”</string>
+    <string name="connect_safety_title">안전하게 지키는 방법</string>
+    <string name="connect_safety_card">로그인 정보는 보안 카드로만 받고 비밀번호는 내 키로 암호화해요</string>
+    <string name="connect_safety_scope">연결할 때 허락한 권한 안에서만 써요</string>
+    <string name="connect_safety_ask">구매와 해지는 권한 설정에 맞춰 먼저 확인해요</string>
+    <string name="connect_detail_failed">서비스 소개를 불러오지 못했어요</string>
+    <string name="connect_say">%1$s 연결해 줘</string>
 </resources>

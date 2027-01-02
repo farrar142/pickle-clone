@@ -204,7 +204,7 @@ internal fun ConnectCatalogScreen(
             item("new-title") { SectionTitle(stringResource(Res.string.connect_title)) }
             items(newRows, key = { "new:${it.name}" }) { row -> NewConnectRow(row) }
         }
-        item("others") { McpSection(vault, query, onChanged = hub::refresh) }
+        item("others") { McpSection(vault, query, onChanged = hub::refresh, known = hub.mcp.orEmpty()) }
         if (nowhere && server != null) item("nowhere") {
             Column(Modifier.fillMaxWidth()) {
                 if (say != null) {
@@ -274,7 +274,7 @@ private fun ConnectedListRow(hub: ConnectHub, row: ConnectedRow, onClick: () -> 
     )
 }
 
-/** 서비스 줄. 짝이 없는 줄은 아직 눌리지 않는다(소개 화면은 #1508). */
+/** 서비스 줄. 짝이 없는 줄은 소개 화면을 연다. */
 @Composable
 private fun ServiceRow(hub: ConnectHub, service: ConnectCatalogService, onOpen: (String) -> Unit) {
     val page = pageOf(service)
@@ -282,7 +282,7 @@ private fun ServiceRow(hub: ConnectHub, service: ConnectCatalogService, onOpen: 
         service.name,
         modifier = Modifier.testTag("service:${service.id}"),
         detail = service.tagline,
-        onClick = page?.let { { onOpen(it) } },
+        onClick = { onOpen(page ?: (INTRO_PAGE + service.id)) },
         leading = { CatalogIcon(hub, service, service.name) },
         trailing = {
             if (page == null) {
@@ -361,12 +361,13 @@ internal fun ConnectionScreen(
     }
 }
 
-/** 「연결됨」과 아래 한 건 화면의 머리 제목. */
+/** 「연결됨」·한 건·소개 화면의 머리 제목. */
 @Composable
 internal fun connectedTitle(hub: ConnectHub?, page: String): String {
     val name = when {
         page.startsWith(ACCOUNT_PAGE) -> hub?.connections?.connections?.firstOrNull { it.id == page.removePrefix(ACCOUNT_PAGE) }?.let { providerLabel(it.provider) }
         page.startsWith(MCP_PAGE) -> hub?.mcp?.firstOrNull { it.id == page.removePrefix(MCP_PAGE) }?.name
+        page.startsWith(INTRO_PAGE) -> hub?.services?.firstOrNull { it.id == page.removePrefix(INTRO_PAGE) }?.name
         else -> null
     }
     return name ?: stringResource(Res.string.connect_status_connected)

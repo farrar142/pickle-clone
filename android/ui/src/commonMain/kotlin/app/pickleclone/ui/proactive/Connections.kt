@@ -233,11 +233,14 @@ fun ConnectSection(
     }
 }
 
+/** 서버가 주는 기본 연결 가운데 앱에 연결 화면이 있는 것. */
+internal fun offeredProviders(available: List<String>, naverReady: Boolean): List<String> =
+    available.filter { it == ConnectRequest.GOOGLE || it == ConnectRequest.MICROSOFT || (naverReady && it == ConnectRequest.NAVER) }
+
 /** 새 연결 줄. 이미 연결한 곳도 둔다: 계정을 하나 더 연결한다. */
 @Composable
 internal fun newConnectRows(available: List<String>, naverReady: Boolean, onOpen: (String) -> Unit): List<ConnectRow> =
-    available
-        .filter { it == ConnectRequest.GOOGLE || it == ConnectRequest.MICROSOFT || (naverReady && it == ConnectRequest.NAVER) }
+    offeredProviders(available, naverReady)
         .map { provider ->
             val detail = when (provider) {
                 ConnectRequest.GOOGLE -> Res.string.connect_reads_google

@@ -14,4 +14,14 @@
     <string name="connect_footer_title">找不到想要的服務嗎？</string>
     <string name="connect_footer_body">即使這裡沒有，只要是能用瀏覽器使用的服務，%1$s 都能連結。</string>
     <string name="connect_catalog_failed">無法載入服務清單</string>
+    <string name="connect_provided_by">由 %1$s 提供</string>
+    <string name="connect_example_n">範例 %1$d</string>
+    <string name="connect_abilities_title">可以做的事</string>
+    <string name="connect_ability_say">「%1$s」</string>
+    <string name="connect_safety_title">如何保護您的安全</string>
+    <string name="connect_safety_card">登入資訊只透過安全卡片接收，密碼以您的金鑰加密</string>
+    <string name="connect_safety_scope">只在您連結時允許的權限範圍內使用</string>
+    <string name="connect_safety_ask">購買與取消會依照權限設定先向您確認</string>
+    <string name="connect_detail_failed">無法載入服務介紹</string>
+    <string name="connect_say">請幫我連結「%1$s」</string>
 </resources>

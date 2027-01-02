@@ -14,4 +14,14 @@
     <string name="connect_footer_title">Looking for another service?</string>
     <string name="connect_footer_body">If a service works in a browser, %1$s can connect it even if it isn\'t listed here.</string>
     <string name="connect_catalog_failed">Couldn\'t load the service list</string>
+    <string name="connect_provided_by">By %1$s</string>
+    <string name="connect_example_n">Example %1$d</string>
+    <string name="connect_abilities_title">What you can do</string>
+    <string name="connect_ability_say">“%1$s”</string>
+    <string name="connect_safety_title">How we keep you safe</string>
+    <string name="connect_safety_card">Sign-in details are only entered on a secure card, and passwords are encrypted with your key</string>
+    <string name="connect_safety_scope">We only use what you allow when you connect</string>
+    <string name="connect_safety_ask">Purchases and cancellations are confirmed first, according to your permission settings</string>
+    <string name="connect_detail_failed">Couldn\'t load the service details</string>
+    <string name="connect_say">Please connect "%1$s"</string>
 </resources>

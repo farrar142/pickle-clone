@@ -27,8 +27,22 @@ data class ConnectCatalogService(
 @Serializable
 data class ConnectCatalog(val services: List<ConnectCatalogService> = emptyList())
 
+/** 소개 화면의 예시 대화 하나: 사용자 말, 하는 중 표시, 피클의 답. */
+@Serializable
+data class ConnectCatalogExample(val user: String, val doing: String, val answer: String)
+
+/** 할 수 있는 일 하나. [say] 는 예시 말이다. */
+@Serializable
+data class ConnectCatalogAbility(val title: String, val say: String)
+
+@Serializable
+data class ConnectCatalogDetail(val intro: String, val examples: List<ConnectCatalogExample> = emptyList(), val abilities: List<ConnectCatalogAbility> = emptyList())
+
 suspend fun PickleApi.connectCatalog(accessToken: String): ApiResult<ConnectCatalog> =
     get("v1/connect-catalog", accessToken) { WireJson.decodeFromString<ConnectCatalog>(it) }
 
 suspend fun PickleApi.connectCatalogIcon(accessToken: String, serviceId: String): ApiResult<ByteArray> =
     getBytes("v1/connect-catalog/$serviceId/icon", accessToken)
+
+suspend fun PickleApi.connectCatalogDetail(accessToken: String, serviceId: String): ApiResult<ConnectCatalogDetail> =
+    get("v1/connect-catalog/$serviceId", accessToken) { WireJson.decodeFromString<ConnectCatalogDetail>(it) }

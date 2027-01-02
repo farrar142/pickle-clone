@@ -14,4 +14,14 @@
     <string name="connect_footer_title">お探しのサービスがありませんか？</string>
     <string name="connect_footer_body">ここにないサービスも、ブラウザで使えるサービスなら%1$sが連携できます。</string>
     <string name="connect_catalog_failed">サービス一覧を読み込めませんでした</string>
+    <string name="connect_provided_by">提供: %1$s</string>
+    <string name="connect_example_n">例%1$d</string>
+    <string name="connect_abilities_title">できること</string>
+    <string name="connect_ability_say">「%1$s」</string>
+    <string name="connect_safety_title">安全に守るしくみ</string>
+    <string name="connect_safety_card">ログイン情報はセキュリティカードでのみ受け取り、パスワードはあなたの鍵で暗号化します</string>
+    <string name="connect_safety_scope">連携するときに許可した権限の範囲でのみ使います</string>
+    <string name="connect_safety_ask">購入と解約は権限の設定に合わせて先に確認します</string>
+    <string name="connect_detail_failed">サービスの紹介を読み込めませんでした</string>
+    <string name="connect_say">「%1$s」を連携して</string>
 </resources>

@@ -121,6 +121,15 @@ describe('이름으로 찾기', () => {
     expect(await cardsOf(userId)).toEqual([]);
   });
 
+  it('이름을 따옴표로 감싼 말은 따옴표 없는 이름과 말 전체를 토막으로 받는다', async () => {
+    // 연결 화면이 대신 보내는 말의 꼴이다(명세 25 §5).
+    for (const said of ['Please connect "Memoland"', '「Memoland」を連携して']) {
+      const userId = await newUser();
+      expect((await find(userId, said, { name: 'Memoland', quote: said })).result).toMatchObject({ ok: true, endsTurn: true });
+      expect(await cardsOf(userId)).toEqual([expect.objectContaining({ url: 'https://mcp.memoland.test/mcp' })]);
+    }
+  });
+
   it('레지스트리에 있으면 접속하지 않고 출처를 적은 카드를 띄운다', async () => {
     const userId = await newUser();
     const { result } = await find(userId, '메모랜드 연결해 줘', { name: '메모랜드', quote: '메모랜드 연결해 줘', spelling: 'Memoland' });

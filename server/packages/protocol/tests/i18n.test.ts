@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { findBundle } from '../src/bundles.js';
 import { languageOf, localeOf, localize, localizeBundle, localizeDeep, localizeOp } from '../src/i18n.js';
@@ -126,5 +127,23 @@ describe('끼워 넣는 말', () => {
   it('연습 전화 카드의 제목과 결과 줄의 머리를 옮긴다', () => {
     expect(localize('en', '연습 전화를 걸까요?')).toBe('Make a practice call?');
     expect(localize('en', '연습 전화 · 확인 치과')).toBe('Practice call · 확인 치과');
+  });
+});
+
+describe('연결 화면이 대신 보내는 말', () => {
+  // 서비스 소개 화면의 「연결」이 채팅에 보내는 말(명세 25 §5). 이름이 한글이어도 답은 앱의 언어다.
+  const said = [
+    ['ko', 'values', '%1$s 연결해 줘'],
+    ['en', 'values-en', 'Please connect "%1$s"'],
+    ['ja', 'values-ja', '「%1$s」を連携して'],
+    ['zh-Hant', 'values-zh', '請幫我連結「%1$s」'],
+    ['tr', 'values-tr', '"%1$s" hizmetini bağla'],
+  ] as const;
+
+  it.each(said)('%s: 앱의 글 그대로이고 그 언어로 읽힌다', (locale, folder, words) => {
+    const strings = readFileSync(new URL(`../../../../android/ui/src/commonMain/composeResources/${folder}/strings_connect_catalog.xml`, import.meta.url), 'utf8');
+    expect(/<string name="connect_say">(.*)<\/string>/.exec(strings)?.[1]).toBe(words);
+    // 한자만 남는 말은 화면 언어를 따른다.
+    expect(languageOf(words.replace('%1$s', '예시 고속버스'), locale === 'zh-Hant' ? locale : null)).toBe(locale);
   });
 });
