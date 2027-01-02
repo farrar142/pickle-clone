@@ -152,12 +152,15 @@ export const authFlows = pgTable('auth_flows', {
   codeVerifier: text('code_verifier').notNull(),
   /** 흐름을 시작한 발급자 이름(`OIDC_PROVIDERS`). */
   provider: text('provider'),
-  appChallenge: text('app_challenge').notNull(),
+  /** 앱의 로그인 흐름만 갖는다. */
+  appChallenge: text('app_challenge'),
+  /** 관리자 로그인 흐름의 표시: 흐름을 시작한 브라우저가 가진 값의 SHA-256(명세 24). */
+  adminBrowser: text('admin_browser'),
   inviteId: uuid('invite_id').references(() => invites.id),
   /** 앱이 알려 준 플랫폼. 없으면 안드로이드다. */
   platform: text('platform').$type<'android' | 'ios'>(),
   expiresAt: ts('expires_at').notNull(),
-});
+}, (t) => [check('auth_flows_kind_check', sql`(${t.appChallenge} IS NULL) <> (${t.adminBrowser} IS NULL)`)]);
 
 export const authTickets = pgTable('auth_tickets', {
   id: id(),
@@ -1583,7 +1586,7 @@ export const authCodes = pgTable(
   'auth_codes',
   {
     flowId: uuid('flow_id').primaryKey().defaultRandom(),
-    purpose: text('purpose').$type<'signup' | 'add' | 'device' | 'reset'>().notNull(),
+    purpose: text('purpose').$type<'signup' | 'add' | 'device' | 'reset' | 'admin'>().notNull(),
     email: text('email').notNull(),
     deviceId: uuid('device_id').notNull(),
     codeHmac: text('code_hmac').notNull(),
@@ -1749,6 +1752,8 @@ export const reports = pgTable(
     os: text('os'),
     model: text('model'),
     createdAt: createdAt(),
+    /** 관리자가 처음 「확인함」으로 바꾼 때(명세 24). null 이면 새 신고다. */
+    seenAt: ts('seen_at'),
   },
   (t) => [
     index('reports_user_idx').on(t.userId, t.createdAt),
@@ -1769,11 +1774,39 @@ export const improvementSamples = pgTable(
   (t) => [index('improvement_samples_user_idx').on(t.userId)],
 );
 
-/** 직원의 내용 열람 기록(명세 21 §16.24). 책임을 남기려 계정을 지워도 1년 남아 `users` 를 참조하지 않는다. */
+/** 관리자의 내용 열람 기록(명세 21 §16.24, 24). 책임을 남기려 계정을 지워도 1년 남아 `users` 를 참조하지 않는다. */
 export const staffAccessLogs = pgTable(
   'staff_access_logs',
-  { id: id(), staff: text('staff').notNull(), targetUserId: uuid('target_user_id').notNull(), reason: text('reason').notNull(), createdAt: createdAt() },
+  /** `staff` 는 관리자의 계정 id. 그 계정을 지우면 비운다. */
+  { id: id(), staff: text('staff'), targetUserId: uuid('target_user_id').notNull(), reason: text('reason').notNull(), createdAt: createdAt() },
   (t) => [index('staff_access_logs_created_idx').on(t.createdAt)],
+);
+
+/** 관리자 화면의 로그인(명세 24). 쿠키 값은 SHA-256 만 둔다. 앱 세션과 따로다. */
+export const adminSessions = pgTable(
+  'admin_sessions',
+  {
+    tokenHash: text('token_hash').primaryKey(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+    expiresAt: ts('expires_at').notNull(),
+  },
+  (t) => [index('admin_sessions_user_idx').on(t.userId), index('admin_sessions_expires_idx').on(t.expiresAt)],
+);
+
+/** 관리자가 한 일(명세 24). 번호·대화 내용·까닭의 글은 적지 않는다. 1년 뒤 worker 가 지운다. */
+export const adminActions = pgTable(
+  'admin_actions',
+  {
+    id: id(),
+    /** 한 사람의 계정 id. 계정을 지우면 비운다. */
+    adminId: uuid('admin_id'),
+    action: text('action').notNull(),
+    /** 대상의 id. 대상 사용자의 계정을 지우면 비운다. */
+    target: text('target'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('admin_actions_created_idx').on(t.createdAt)],
 );
 
 /** 업체의 파트너 등록 신청(명세 21 §16.11). 직원이 승인한 것만 목록에 오른다. */
@@ -1955,7 +1988,7 @@ export const usageTickets = pgTable(
   {
     id: id(),
     userId: userRef('user_id').notNull(),
-    reason: text('reason').$type<'onboarding' | 'friends' | 'invite' | 'review' | 'event' | 'purchase'>().notNull(),
+    reason: text('reason').$type<'onboarding' | 'friends' | 'invite' | 'review' | 'event' | 'purchase' | 'admin'>().notNull(),
     /** 같은 이유로 여러 번 받는 것을 가르는 값: 초대·후기·구매의 id, 행사 이름. 한 번뿐인 이유는 빈 글이다. */
     source: text('source').notNull().default(''),
     kind: text('kind').$type<'full' | 'half'>().notNull().default('full'),
@@ -1965,7 +1998,7 @@ export const usageTickets = pgTable(
     useKey: text('use_key'),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex('usage_tickets_grant_idx').on(t.userId, t.reason, t.source, t.seq), check('usage_tickets_reason_check', sql`${t.reason} IN ('onboarding', 'friends', 'invite', 'review', 'event', 'purchase')`), check('usage_tickets_kind_check', sql`${t.kind} IN ('full', 'half')`)],
+  (t) => [uniqueIndex('usage_tickets_grant_idx').on(t.userId, t.reason, t.source, t.seq), check('usage_tickets_reason_check', sql`${t.reason} IN ('onboarding', 'friends', 'invite', 'review', 'event', 'purchase', 'admin')`), check('usage_tickets_kind_check', sql`${t.kind} IN ('full', 'half')`)],
 );
 
 /** 티켓을 받으려고 낸 후기 링크. 운영자가 보고 지급하거나 돌려보낸다. */

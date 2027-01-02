@@ -19,9 +19,27 @@ import { PASSWORD_PROVIDER, invalidRequest, codeInvalid, mailUnavailable, bodyOf
 
 export { PASSWORD_PROVIDER };
 
-const badLogin = () => new ApiError(401, 'credentials_invalid', '이메일이나 비밀번호를 확인해 주세요.');
+export const badLogin = () => new ApiError(401, 'credentials_invalid', '이메일이나 비밀번호를 확인해 주세요.');
 const inviteRequired = () => new ApiError(403, 'invite_required', '초대 코드가 필요해요.');
 const signupFailed = () => new ApiError(409, 'signup_failed', '가입할 수 없어요. 로그인해 주세요.');
+
+// 비밀번호 시도의 횟수와 확인. 앱과 관리자 로그인(`admin/login.ts`)이 같은 이름으로 함께 센다.
+export const limitPasswordIp = (limits: AuthLimits, ip: string): Promise<void> => limits.check('login-ip', clientKey(ip), 100, 15 * MINUTE);
+
+/** 믿는 기기가 아닌 곳의 주소 한도. */
+export async function limitPasswordAddress(limits: AuthLimits, email: string, ip: string): Promise<void> {
+  await limits.check('login', `${email} ${clientKey(ip)}`, 10, 15 * MINUTE);
+  await limits.check('login-day', email, 100, DAY);
+}
+
+/** 확인하는 사이에 비밀번호가 바뀌었으면 옛 비밀번호의 로그인이다. */
+export const unchangedPassword = <T>(db: Db, userId: string, passwordHash: string, work: (tx: DbExecutor) => Promise<T>): Promise<T> =>
+  db.transaction(async (tx) => {
+    await lockUser(tx, userId);
+    const [cur] = await tx.select({ passwordHash: passwordCredentials.passwordHash }).from(passwordCredentials).where(eq(passwordCredentials.userId, userId)).limit(1);
+    if (cur?.passwordHash !== passwordHash) throw badLogin();
+    return work(tx);
+  });
 
 /** 자체 로그인의 가입·로그인(명세 09 §5). `password` 방식을 켠 서버에만 등록된다. */
 export function registerPasswordRoutes(app: FastifyInstance, ctx: AppContext): void {
@@ -109,27 +127,17 @@ export function registerPasswordRoutes(app: FastifyInstance, ctx: AppContext): v
     const email = emailOf(b);
     const password = text(b, 'password', 512);
     const device = deviceIn(b);
-    await limits.check('login-ip', clientKey(req.ip), 100, 15 * MINUTE);
+    await limitPasswordIp(limits, req.ip);
     const found = await account(email);
     const trustHash = typeof b.trustToken === 'string' && b.trustToken.length <= 100 ? sha256(b.trustToken) : null;
     const mine = and(eq(trustedDevices.userId, found?.userId ?? '00000000-0000-0000-0000-000000000000'), eq(trustedDevices.deviceId, device.id), eq(trustedDevices.tokenHash, trustHash ?? ''));
     const [trusted] = await db.select({ userId: trustedDevices.userId }).from(trustedDevices).where(mine).limit(1);
     // 믿는 기기는 주소 한도 대신 토큰의 한도를 쓴다: 남이 틀린 비밀번호를 넣어 주인을 잠그지 못한다.
     if (trusted) await limits.check('login-trust', trustHash!, 10, 15 * MINUTE);
-    else {
-      await limits.check('login', `${email} ${clientKey(req.ip)}`, 10, 15 * MINUTE);
-      await limits.check('login-day', email, 100, DAY);
-    }
+    else await limitPasswordAddress(limits, email, req.ip);
     if (!(await verifyPassword(found?.passwordHash ?? null, password))) throw badLogin();
     const { userId, passwordHash } = found!;
-    // 확인하는 사이에 비밀번호가 바뀌었으면 옛 비밀번호의 로그인이다.
-    const unchanged = <T>(work: (tx: DbExecutor) => Promise<T>): Promise<T> =>
-      db.transaction(async (tx) => {
-        await lockUser(tx, userId);
-        const [cur] = await tx.select({ passwordHash: passwordCredentials.passwordHash }).from(passwordCredentials).where(eq(passwordCredentials.userId, userId)).limit(1);
-        if (cur?.passwordHash !== passwordHash) throw badLogin();
-        return work(tx);
-      });
+    const unchanged = <T>(work: (tx: DbExecutor) => Promise<T>) => unchangedPassword(db, userId, passwordHash, work);
     if (trusted) {
       const session = await unchanged(async (tx) => {
         const still = await tx.update(trustedDevices).set({ lastUsedAt: new Date(now()) }).where(mine).returning({ userId: trustedDevices.userId });
@@ -174,8 +182,8 @@ export function registerPasswordRoutes(app: FastifyInstance, ctx: AppContext): v
 
 export type PasswordParts = ReturnType<typeof passwordParts>;
 
-/** 가입·로그인과 계정 관리 라우트가 함께 쓰는 것. */
-function passwordParts(ctx: AppContext, limits: AuthLimits, codes: AuthCodes) {
+/** 가입·로그인과 계정 관리, 관리자 로그인이 함께 쓰는 것. `ctx.mail` 이 있어야 한다. */
+export function passwordParts(ctx: AppContext, limits: AuthLimits, codes: AuthCodes) {
   const { db } = ctx;
   const mail = ctx.mail!;
   return {
