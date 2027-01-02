@@ -294,15 +294,12 @@ jobs:
       - uses: ./.github/actions/ios-cache
         with:
           mode: restore
-      # Swift 패키지 해석(대부분 내려받기)은 Gradle 이 컴파일하는 동안 함께 돈다. Gradle 데몬은 남겨 xcodebuild 안의 gradlew 가 이어 쓴다.
-      # ui 의 iosMain 은 CONFIGURATION=Debug 면 iosDebug·paste 를, 아니면 iosRelease 를 넣는다. 시험을 xcodebuild 와 같은 Debug 로 지어
-      # :ui 를 한 번만 컴파일하고, iosRelease 는 타입 검사만 한다 — cinterop 호출·expect/actual 처럼 네이티브에서만 드러나는 오류는 못 잡는다.
+      # Swift 패키지 해석(대부분 내려받기)은 Gradle 이 컴파일하는 동안 함께 돈다.
       - name: 공통 코드 시험·링크와 Swift 패키지 해석
         run: |
           xcodebuild -project ../iosApp/iosApp.xcodeproj -scheme iosApp -resolvePackageDependencies >"$RUNNER_TEMP/packages.log" 2>&1 &
           packages=$!
-          ./gradlew :ui:compileIosMainKotlinMetadata
-          CONFIGURATION=Debug ./gradlew :crypto:iosSimulatorArm64Test :vault:iosSimulatorArm64Test :designsystem:iosSimulatorArm64Test :interpreter:iosSimulatorArm64Test :ui:iosSimulatorArm64Test :vault:linkDebugTestIosArm64 :storage:iosSimulatorArm64Test :storage:linkDebugTestIosArm64 :protocol:iosSimulatorArm64Test :protocol:linkDebugTestIosArm64
+          ./gradlew --no-daemon :crypto:iosSimulatorArm64Test :vault:iosSimulatorArm64Test :designsystem:iosSimulatorArm64Test :interpreter:iosSimulatorArm64Test :ui:iosSimulatorArm64Test :vault:linkDebugTestIosArm64 :storage:iosSimulatorArm64Test :storage:linkDebugTestIosArm64 :protocol:iosSimulatorArm64Test :protocol:linkDebugTestIosArm64
           wait "$packages" || { cat "$RUNNER_TEMP/packages.log"; exit 1; }
       - run: xcodebuild -project ../iosApp/iosApp.xcodeproj -scheme iosApp -destination 'generic/platform=iOS Simulator' -configuration Debug ARCHS=arm64 build
       # 위 빌드의 산출물을 지우고 증분으로 다시 지어, 위젯이 App Group 대신 키체인 공유로 들어가는지와 PICKLE_WIDGET=0 이면 빠지는지 본다.
