@@ -595,6 +595,7 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['다시 켰어요.', 'Turned back on.', 'もう一度オンにしました。'],
   ['바꾸지 못했어요. 무엇을 그만할지 다시 말해 주세요.', 'I couldn\'t change that. Tell me again what to stop.', '変更できませんでした。何をやめるかもう一度教えてください。'],
   ['{0} 마감이 있어 {1}에 알려 드릴게요 — {2}', 'There’s a deadline on {0}. I’ll remind you on {1} — {2}', '{0}に締め切りがあります。{1}にお知らせします — {2}'],
+  ['알림 한도를 넘어 예약하지 못한 마감이에요', 'These deadlines are over the reminder limit, so I didn’t schedule them', 'リマインダーの上限を超えたため予約できなかった締め切りです'],
   ['{0} 마감이 있어요 — {1}', 'Deadline on {0} — {1}', '{0}が締め切りです — {1}'],
   ['마감 알림 · {0}', 'Deadline reminder · {0}', '締め切りのお知らせ · {0}'],
   ['일정 넣기 확인', 'Confirm adding event', '予定追加の確認'],

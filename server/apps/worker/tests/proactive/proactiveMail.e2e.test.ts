@@ -20,7 +20,7 @@ import { automationFeature } from '../../src/automation/feature.js';
 import { calendarWatcher } from '../../src/automation/calendar.js';
 import { mailWatchFeature, mailWatcher } from '../../src/automation/mail.js';
 import { sendMailFeature } from '../../src/connect/sendMail.js';
-import { createDeadlines, ringDay } from '../../src/proactive/deadline.js';
+import { createDeadlines, ringAt } from '../../src/proactive/deadline.js';
 import { proactiveFeature } from '../../src/proactive/feature.js';
 import { applyProactive } from '../../src/proactive/off.js';
 import { changeOf } from '../../src/proactive/offTools.js';
@@ -330,12 +330,27 @@ describe('먼저 말하기: 답장 초안·맡길 일', { timeout: 30_000 }, () 
 });
 
 describe('먼저 말하기: 마감 알림', { timeout: 30_000 }, () => {
-  it('알릴 날은 마감 3일 전 아침, 이미 그 안이면 다음 아침이다. 지난 마감은 없다', () => {
+  it('알릴 때는 마감 3일 전 아침, 이미 그 안이면 다음 아침, 오늘이 마감인데 아침이 지났으면 곧이다. 지난 마감은 없다', () => {
     const now = new Date('2027-01-10T03:00:00Z'); // 서울 12:00
-    expect(ringDay('2027-01-20', now, 'Asia/Seoul')).toBe('2027-01-17');
-    expect(ringDay('2027-01-12', now, 'Asia/Seoul')).toBe('2027-01-11');
-    expect(ringDay('2027-01-13', now, 'Asia/Seoul')).toBe('2027-01-11');
-    expect(ringDay('2027-01-09', now, 'Asia/Seoul')).toBeNull();
+    const at = (date: string) => ringAt(date, now, 'Asia/Seoul');
+    expect(at('2027-01-20')).toEqual({ date: '2027-01-17', time: '09:00' });
+    expect(at('2027-01-12')).toEqual({ date: '2027-01-11', time: '09:00' });
+    expect(at('2027-01-13')).toEqual({ date: '2027-01-11', time: '09:00' });
+    expect(at('2027-01-10')).toEqual({ date: '2027-01-10', time: '12:01' });
+    expect(at('2027-01-09')).toBeNull();
+  });
+
+  it('알림은 마감까지 살아 있고, 한도를 넘어 못 만든 마감은 못 만들었다고 말한다', async () => {
+    const owner = await newSettingUser(e);
+    clock = new Date();
+    const date = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+    const found = [120, 121, 122].map((days, i) => ({ key: `event:c:far${i}`, date: date(days), subject: `먼 마감 ${i}` }));
+    expect(await createDeadlines(deps, owner, found)).toHaveLength(2);
+    const made = await e.t.db.select().from(schedules).where(eq(schedules.userId, owner));
+    for (const s of made) expect(s.expiresAt!.getTime()).toBeGreaterThan(Date.parse(`${date(120)}T23:59:59+09:00`));
+    const said = (await e.t.db.select().from(messages).where(eq(messages.userId, owner))).map((m) => (m.body as { text: string }).text);
+    expect(said.filter((t) => t.includes('알려 드릴게요'))).toHaveLength(2);
+    expect(said.at(-1)).toMatch(/^알림 한도를 넘어 예약하지 못한 마감이에요\n.*「먼 마감 2」/);
   });
 
   it('마감 메일과 일정에 알림이 생기고, 사용자의 예약 수에 세지 않으며, 지우면 다시 생기지 않는다', async () => {

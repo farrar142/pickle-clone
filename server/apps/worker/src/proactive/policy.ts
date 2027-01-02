@@ -31,4 +31,6 @@ export function blockedForReader(mail: { from: string; subject: string; snippet:
 /** 마감 알림: 마감 며칠 전 몇 시에 알리는가. */
 export const DEADLINE_AHEAD_DAYS = 3;
 export const DEADLINE_RING_TIME = '09:00';
-export const DEADLINE_LIMITS = { on: 10, perDay: 2, lifeDays: 60 };
+export const DEADLINE_LIMITS = { on: 10, perDay: 2 };
+/** 연결 직후에 앞으로 이만큼의 일정에서 마감을 찾는다. */
+export const DEADLINE_LOOKAHEAD_DAYS = 60;

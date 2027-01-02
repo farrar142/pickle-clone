@@ -14,7 +14,7 @@ import type { WatchedMail } from '../connect/mailWatch.js';
 import { openMailSource } from '../connect/sources.js';
 import type { Deadline } from './deadline.js';
 import { judgeEvents, judgeMails, type Found } from './judge.js';
-import { blockedForReader, DEADLINE_LIMITS } from './policy.js';
+import { blockedForReader, DEADLINE_LOOKAHEAD_DAYS } from './policy.js';
 
 export const TODAY_TEXT = '오늘 남은 일정이에요';
 export const TODAY_RECORD = '[기록] 오늘 일정을 알림';
@@ -47,7 +47,7 @@ export function todayText(events: readonly WatchedEvent[], o: { now: Date; timeZ
 export async function comingEvents(deps: FeatureDeps, userId: string, watch: CalendarWatch): Promise<WatchedEvent[]> {
   const now = deps.now();
   const proactive = await proactiveOf(deps.db, userId);
-  const events = await watch.list(now, new Date(now.getTime() + DEADLINE_LIMITS.lifeDays * DAY));
+  const events = await watch.list(now, new Date(now.getTime() + DEADLINE_LOOKAHEAD_DAYS * DAY));
   return events.filter((e) => !muted(proactive.mutes, { titles: [e.title] }));
 }
 
