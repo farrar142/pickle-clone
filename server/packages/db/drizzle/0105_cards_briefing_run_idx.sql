@@ -1,0 +1,1 @@
+CREATE INDEX "cards_briefing_run_idx" ON "cards" USING btree ("briefing_run_id") WHERE "cards"."briefing_run_id" IS NOT NULL;
