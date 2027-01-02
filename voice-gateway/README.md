@@ -29,7 +29,7 @@ VOICE_TTS_PROVIDER=mac
 |---|---|
 | `VOICE_API_TOKEN` | 필수 |
 | `VOICE_CPU_THREADS` | 인식·합성에 쓸 스레드(기본 4) |
-| `VOICE_MAX_SESSIONS` | 동시 통화(기본 4). 서버의 `CALLS_MAX_CONCURRENT` + `PHONE_MAX_CONCURRENT` 이상. 인식·합성은 스레드 하나에서 차례로 돌아, 겹친 통화만큼 늦어진다 |
+| `VOICE_MAX_SESSIONS` | 동시 통화(기본 4). 서버의 `CALLS_MAX_CONCURRENT`(넣었을 때) + `PHONE_MAX_CONCURRENT` 이상. 인식·합성은 스레드 하나에서 차례로 돌아, 겹친 통화만큼 늦어진다 |
 | `VOICE_IDLE_UNLOAD_SECONDS` | 모델을 내리기까지(기본 600) |
 
 더 정확한 인식 모델은 `--build-arg VOICE_STT_REPO=deepdml/faster-whisper-large-v3-turbo-ct2 --build-arg VOICE_STT_REVISION=4df90f75321148c3a29a9e2351b7ddf8f5b115a8` 로 빌드한다. 말 하나에 6초 가까이 걸려 통화에는 느리다.
