@@ -90,3 +90,33 @@ export async function proactiveMail(c, { origin, signal, account }) {
   const rung = await deadline(from, '마감 알림');
   check(rung.text.includes('관리비 안내'), `마감 알림의 글: ${rung.text}`);
 }
+
+/**
+ * 답장 제안의 「초안 써 줘」는 보내기 카드가 되고, 맡길 일의 「맡길게」는 고정 문장의 내 메시지와 허락 카드가 된다.
+ * `autonomy` 가 「필요할 때만」이어도 카드가 뜬다. [origin] 의 연결이 켜지고 첫 확인이 끝난 뒤에 부른다.
+ */
+export async function proactiveAnswers(c, { origin, signal, account }) {
+  await c.call('GET', '/v1/me', undefined, { 'x-time-zone': zoneAt(12) });
+  await c.call('PUT', '/v1/pickle/autonomy', { autonomy: 'ask_irreversible' });
+  // 앞에서 쓴 하루 상한을 비운다.
+  await c.call('POST', '/__dev/proactive/forget');
+  const offered = async (mail, label) => {
+    const from = c.frames.length;
+    await sendMail(origin, signal, account, mail);
+    await pullCheck(c);
+    return (await c.next(from, (f) => f.type === 'card.created' && f.payload.bundleRef.startsWith('suggestion-card@') && f.payload.state.approveLabel === label && f.payload, `「${label}」 제안`)).state;
+  };
+  const press = (card) => c.call('POST', `/v1/actions/${card.actionId}/approve`, { version: card.version });
+  const asks = (from, what) => c.next(from, (f) => f.type === 'card.created' && /^(mail-send|permission)-card@/.test(f.payload.bundleRef) && f.payload, what);
+
+  const reply = await offered({ from: '정유진 <yujin@example.com>', subject: '자료 확인', body: '보내 드린 자료 보시고 의견을 답장 주세요.' }, '초안 써 줘');
+  let from = c.frames.length;
+  await press(reply);
+  await asks(from, '답장 초안의 보내기 카드');
+
+  const errand = await offered({ from: '항공사 <air@example.com>', subject: '항공편 결항 안내', body: '예약하신 항공편이 결항되었습니다. 이 메일에 답장하시면 환불해 드립니다.' }, '맡길게');
+  from = c.frames.length;
+  await press(errand);
+  await c.next(from, (f) => f.type === 'message.created' && f.payload.message.role === 'user' && f.payload.message.body.fromSuggestion === true && f.payload.message.body.text === '환불 알아보기 맡길게', '「맡길게」의 내 메시지');
+  await asks(from, '맡은 일의 허락 카드');
+}

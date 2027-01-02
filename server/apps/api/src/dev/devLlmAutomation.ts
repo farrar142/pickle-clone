@@ -142,6 +142,10 @@ function dueEvents(prompt: string): string {
 export const automationRules: FeatureRule = (r, said, system, tools) => {
   // 먼저 말하기의 「초안 써 줘」가 읽는 모델에 쓰게 한 답장.
   if (system.startsWith('너는 사용자를 대신해 메일 본문을') && JSON.stringify(r.messages).includes('메일이 묻는 것에 답하되')) return [{ type: 'text', text: '안녕하세요. 메일 잘 받았습니다. 확인해서 다시 알려 드리겠습니다.' }];
+  // 「맡길게」로 시작한 일은 보내기 앞의 허락 카드에서 멈춘다. 고정 문장은 `quote` 가 되지 않아 메일 카드는 바로 띄우지 못한다.
+  if (system.includes('이 일은 먼저 말하기의 제안에서 시작했습니다') && tools.has('ask_permission') && !r.messages.some((m) => Array.isArray(m.content) && m.content.some((b) => b.type === 'tool_use'))) {
+    return use('ask_permission', { emoji: '✉️', title: '환불 요청 보내기', rows: [{ label: '보낼 것', value: '환불 요청' }], options: [{ label: '보내기', declines: false }, { label: '그만두기', declines: true }] });
+  }
   // 열린 제안에 말로 답한 것.
   const open = tools.has('answer_suggestion') ? /- id ([0-9a-f-]{36}):/.exec(system)?.[1] : undefined;
   if (said && open) {
