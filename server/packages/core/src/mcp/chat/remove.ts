@@ -65,8 +65,9 @@ export const removeItem: McpChatItemMaker = async ({ deps, ctx, adds, settings }
       const asked = typeof server === 'string' ? server.trim() : '';
       const target = asked ? rows.find((r) => squeezed(r.name) === squeezed(asked) || hostOf(r) === asked) : rows.length === 1 ? rows[0] : undefined;
       if (asked && !target) return fail(`그런 MCP 서버가 없어 지우지 않았다. 더한 서버: ${rows.map((r) => r.name).join(', ')}`);
-      // 옮겨 온 글일 수 있는 말(접속과 같은 판정)로는 지우지 않는다. 여럿이거나 되물은 뒤면 이번 말이 가리키는 것만 지운다.
-      if (!target || maybePasted(ctx.userText, settings.user.allowHosts) || ((before !== null || rows.length > 1) && !named(ctx.userText, target))) {
+      // 옮겨 온 글일 수 있는 말(접속과 같은 판정)이나 바깥 글을 읽은 차례에는 지우지 않는다: 인용은 말에 있어도 부르게 한 것이 그 글일 수 있다.
+      // 여럿이거나 되물은 뒤면 이번 말이 가리키는 것만 지운다.
+      if (!target || ctx.latest?.read || maybePasted(ctx.userText, settings.user.allowHosts) || ((before !== null || rows.length > 1) && !named(ctx.userText, target))) {
         await sayMcp(deps, { userId: ctx.userId, clientId: `${ASKED}${ctx.messageId}`, text: `어느 서버를 지울까요?\n${rows.map((r) => r.name).join(', ')}` });
         return { call, ok: true, endsTurn: true, text: '어느 서버인지 채팅에서 물었다. 아직 지우지 않았다.' };
       }
