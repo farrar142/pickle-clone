@@ -11,7 +11,7 @@ import { automationNoticeFeature } from '@pickle/core/automation/notices.js';
 import { runAutomationJob, runConnectJob, type FeatureDeps, type Features } from '@pickle/core/base/feature.js';
 import { gatedPush } from '@pickle/core/notify/gate.js';
 import { automationUsage, cards, connectFlows, connections, heldNotices, messages, pendingActions, schedules, suggestionSeen, tasks, users, vaultKeys } from '@pickle/db';
-import { createSchedule, removeSchedule } from '@pickle/events';
+import { createSchedule, removeSchedule, updateSchedule } from '@pickle/events';
 import { loadConnectSettings, type NoticePushData } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
 import { startDevGoogle } from '../../../api/src/dev/devGoogle/index.js';
@@ -23,7 +23,7 @@ import { sendMailFeature } from '../../src/connect/sendMail.js';
 import { createDeadlines, ringAt } from '../../src/proactive/deadline.js';
 import { proactiveFeature } from '../../src/proactive/feature.js';
 import { applyProactive } from '../../src/proactive/off.js';
-import { changeOf } from '../../src/proactive/offTools.js';
+import { changeOf, proactiveOffFeature } from '../../src/proactive/offTools.js';
 import { judgeMails, type Found } from '../../src/proactive/judge.js';
 import { suggestionTools } from '../../src/proactive/tool.js';
 import { moveSuggestion, saveSuggestions, type SuggestionPayload } from '../../src/proactive/suggestions.js';
@@ -238,6 +238,35 @@ describe('먼저 말하기: 약속 메일', { timeout: 30_000 }, () => {
     expect(await mine()).toEqual(['briefing:paused', 'reminder:on']);
     await applyProactive(deps, owner, { on: true, kinds: ['briefing'] });
     expect(await mine()).toEqual(['briefing:on', 'reminder:on']);
+  });
+
+  const said = async (owner: string, userText: string, input: object) => {
+    const tools = await proactiveOffFeature.chatTools!(deps, { userId: owner, messageId: randomUUID(), userText });
+    const [out] = await tools!.run!([{ id: 'c1', name: 'set_proactive', input: { ...input, quote: userText } }]);
+    return out!;
+  };
+
+  it('다시 켜도 지워진 브리핑은 새로 만들지 않고, 바뀐 것이 없으면 다시 켰다고 하지 않는다', async () => {
+    const owner = await newSettingUser(e);
+    await e.t.db.update(users).set({ briefingState: 'removed', proactiveOff: { briefing: { off: true } } }).where(eq(users.id, owner));
+    const briefing = await said(owner, '브리핑 다시 해 줘', { on: true, kinds: ['briefing'] });
+    expect(await e.t.db.select().from(schedules).where(eq(schedules.userId, owner))).toEqual([]);
+    expect(briefing.fallback).not.toBe('다시 켰어요.');
+    await applyProactive(deps, owner, { on: false, kinds: [], mute: { type: 'ad', value: '' } });
+    expect((await said(owner, '광고 다시 알려 줘', { on: true, kinds: [], mute: { type: 'ad' } })).fallback).toBe('광고 메일은 원래 먼저 말하지 않아서 바뀐 것이 없어요.');
+    expect((await said(owner, '마감 알림 다시 해 줘', { on: true, kinds: ['deadline'] })).fallback).toBe('이미 켜져 있어서 바뀐 것이 없어요.');
+  });
+
+  it('꺼 둔 동안 사용자가 직접 다시 시작한 예약은 울린다', async () => {
+    const owner = await newSettingUser(e);
+    clock = new Date();
+    const { schedule } = await createSchedule(e.t.db, e.redis, { userId: owner, kind: 'reminder', madeBy: 'pickle', title: '서류 챙기기', instruction: '서류 챙기기', rule: { every: 'daily', time: '09:00' }, target: { origin: 'follow_up' } }, clock);
+    await applyProactive(deps, owner, { on: false, kinds: ['followup'] });
+    await updateSchedule(e.t.db, e.redis, { userId: owner, id: schedule.id, state: 'on' }, clock);
+    await e.t.db.update(schedules).set({ nextAt: clock }).where(eq(schedules.id, schedule.id));
+    await schedulePass();
+    const texts = (await e.t.db.select().from(messages).where(eq(messages.userId, owner))).map((m) => (m.body as { text: string }).text);
+    expect(texts).toContain('서류 챙기기');
   });
 
   it('끄는 값은 이번 말에 있는 것만 받는다', () => {

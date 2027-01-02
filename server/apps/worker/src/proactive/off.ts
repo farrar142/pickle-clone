@@ -4,7 +4,7 @@ import type { ProactiveKind } from '@pickle/agent';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { isOff, muted, proactiveOf, type Mute, type Proactive } from '@pickle/core/base/proactive.js';
 import { cards, heldNotices, pendingActions, schedules, users, type DbExecutor } from '@pickle/db';
-import { BRIEFING_DEFAULT_TIME, BRIEFING_TITLE, cancelRunsTx, createSchedule, lockScheduleOwner, patchCardTx, publishEnvelope, publishEvent, ScheduleError, updateSchedule, type Envelope, type ScheduleRow } from '@pickle/events';
+import { cancelRunsTx, lockScheduleOwner, patchCardTx, publishEnvelope, publishEvent, ScheduleError, updateSchedule, type Envelope, type ScheduleRow } from '@pickle/events';
 import { suggestionKind, type SuggestionPayload } from './suggestions.js';
 
 const MUTES_MAX = 20;
@@ -23,7 +23,7 @@ function scheduleKind(s: Pick<ScheduleRow, 'kind' | 'target'>): ProactiveKind | 
   return origin === 'deadline' ? 'deadline' : origin === 'follow_up' ? 'followup' : undefined;
 }
 
-const same = (a: Mute, b: Mute) => a.type === b.type && (!b.value || a.value.toLocaleLowerCase('tr') === b.value.toLocaleLowerCase('tr'));
+export const sameMute = (a: Mute, b: Mute) => a.type === b.type && (!b.value || a.value.toLocaleLowerCase('tr') === b.value.toLocaleLowerCase('tr'));
 
 function changed(p: Proactive, c: Change, now: Date): Proactive {
   const off = { ...p.off };
@@ -32,7 +32,7 @@ function changed(p: Proactive, c: Change, now: Date): Proactive {
     else if (isOff(p, kind)) off[kind] = { since: now.toISOString() };
   }
   const mute = c.mute;
-  const mutes = !mute ? p.mutes : c.on ? p.mutes.filter((m) => !same(m, mute)) : [...p.mutes.filter((m) => !same(m, mute)), mute].slice(-MUTES_MAX);
+  const mutes = !mute ? p.mutes : c.on ? p.mutes.filter((m) => !sameMute(m, mute)) : [...p.mutes.filter((m) => !sameMute(m, mute)), mute].slice(-MUTES_MAX);
   return { off, mutes };
 }
 
@@ -82,7 +82,7 @@ export async function dismissSuggestion(deps: Pick<FeatureDeps, 'db' | 'redis'>,
   for (const env of envs) await publishEnvelope(deps.redis, userId, env);
 }
 
-/** 다시 켠 갈래의 예약 가운데 때가 남은 것을 다시 켠다. 브리핑이 지워졌으면 새로 만든다. */
+/** 다시 켠 갈래의 예약 가운데 때가 남은 것을 다시 켠다. 지워진 것은 되살리지 않는다. */
 async function resume(deps: FeatureDeps, userId: string, kinds: readonly ProactiveKind[]): Promise<void> {
   const now = deps.now();
   const rows = await deps.db.select().from(schedules).where(and(eq(schedules.userId, userId), isNull(schedules.deletedAt)));
@@ -94,9 +94,6 @@ async function resume(deps: FeatureDeps, userId: string, kinds: readonly Proacti
     } catch (e) {
       if (!(e instanceof ScheduleError)) throw e;
     }
-  }
-  if (kinds.includes('briefing') && !rows.some((s) => s.kind === 'briefing')) {
-    await createSchedule(deps.db, deps.redis, { userId, kind: 'briefing', madeBy: 'user', title: BRIEFING_TITLE, rule: { every: 'daily', time: BRIEFING_DEFAULT_TIME } }, now);
   }
 }
 
@@ -131,7 +128,7 @@ export async function applyProactive(deps: FeatureDeps, userId: string, c: Chang
       if (!dropped && !(c.kinds.includes(kind) && s.state === 'on')) continue;
       await tx
         .update(schedules)
-        .set({ version: s.version + 1, nextAt: null, ...(dropped ? { deletedAt: now, instruction: '', target: sql`${schedules.target} - 'say' - 'from' - 'subject'` } : { state: 'paused', pausedReason: 'proactive' }) })
+        .set({ version: s.version + 1, nextAt: null, ...(dropped ? { deletedAt: now, instruction: '', target: sql`${schedules.target} - 'say' - 'from' - 'subject'` } : { state: 'paused', pausedReason: 'proactive', target: sql`${schedules.target} - 'kept'` }) })
         .where(eq(schedules.id, s.id));
       await cancelRunsTx(tx, s.id, now, { running: true });
       await tx.delete(heldNotices).where(and(eq(heldNotices.userId, userId), eq(heldNotices.kind, 'proactive'), eq(heldNotices.refId, s.id)));

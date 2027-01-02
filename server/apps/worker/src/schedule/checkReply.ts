@@ -65,6 +65,8 @@ export async function planReplyCheck(deps: FeatureDeps, o: ReplyCheckRequest): P
 }
 
 interface ReplyTarget {
+  /** 꺼 둔 동안 사용자가 직접 다시 시작했다. */
+  kept?: boolean;
   connectionId: string;
   thread: string;
   since: string;
@@ -97,7 +99,7 @@ async function runCheckReply(deps: FeatureDeps, runId: string): Promise<void> {
   const target = found.schedule.target as unknown as ReplyTarget;
   try {
     // 줄에 선 뒤에 껐을 수 있다(명세 22 §9).
-    if (isOff(await proactiveOf(deps.db, userId), 'reply_check')) {
+    if (!target.kept && isOff(await proactiveOf(deps.db, userId), 'reply_check')) {
       await finishRun(deps, runId, 'cancelled');
       return;
     }

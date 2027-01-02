@@ -334,6 +334,8 @@ export async function updateSchedule(db: Db, redis: Redis, patch: SchedulePatch,
       if (!nextAt) throw new ScheduleError('past');
       set.nextAt = nextAt;
       if (row.state !== 'on') set.failures = 0;
+      // 먼저 말하기를 꺼 둔 동안이라도 직접 다시 시작한 것은 울린다(명세 22 §9).
+      if (row.state !== 'on' && (row.kind === 'check_reply' || ownOrigin(row))) set.target = sql`${schedules.target} || '{"kept": true}'::jsonb`;
     }
     if (state === 'paused' && row.state === 'ended') throw new ScheduleError('invalid');
     set.state = state;
