@@ -2,6 +2,7 @@
  * MCP 연결 작업의 동의 허락(명세 23 §6). 누름 관문과 교환 관문은 서로 기대지 않는다: 누름 관문은 누름을,
  * 교환 관문은 `code` 교환을 따로 막고, 둘 다 사용자가 카드의 버튼으로 남긴 「허락」만 믿는다.
  */
+import { createHash } from 'node:crypto';
 import { and, count, eq, sql } from 'drizzle-orm';
 import { ASK_PERMISSION, jsonReply } from '@pickle/agent';
 import type { Press } from '@pickle/computer';
@@ -72,27 +73,42 @@ async function approvals(d: Desk): Promise<Array<{ id: string; data: ConsentData
 
 const sameList = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 
-/** 컨테이너를 쥔 채 받은 「허락」이 지금의 누름인가. 계정을 모르던 것은 여전히 모를 때만 같다. */
-const answers = (live: ConsentData, now: ConsentData): boolean => live.page === now.page && live.account === now.account && sameList(live.requested, now.requested) && sameList(live.scopes, now.scopes);
+/** 같은 것을 다시 누르는지 보는 해시. 화면의 글을 그대로 남기지 않는다. 숫자는 초읽기처럼 볼 때마다 달라져 뺀다. */
+const pressKey = (p: Press): string => createHash('sha256').update(JSON.stringify([p.names, p.role, p.around.replace(/\d+/g, '')])).digest('hex').slice(0, 16);
+
+/** 방금 받은 「허락」이 지금의 누름인가. 계정을 모르던 것은 여전히 모를 때만 같고, 덮지 않는 「허락」은 막았던 그 누름이어야 한다. */
+const answers = (live: ConsentData, now: ConsentData): boolean =>
+  live.page === now.page && live.account === now.account && sameList(live.requested, now.requested) && sameList(live.scopes, now.scopes) && (live.grants || live.press === now.press);
+
+/** 동의 화면 없이 돌아온 카드의 「허락」으로 다시 연 흐름이고, 화면의 scope 가 그 카드에 보인 것뿐이다. 화면을 판정하지 못해도 여기서는 다시 묻지 않는다. */
+const reopenedFor = (run: NonNullable<Desk['login']>, now: ConsentData): boolean => {
+  const a = run.allowed;
+  return !!a?.returned && a.state === run.state && a.account === now.account && now.scopes.every((s) => a.returned!.includes(s));
+};
 
 /** 누름 관문: 이 작업의 누르기·Enter 마다 본다. 글을 돌려주면 누르지 않는다. */
 export async function consentGate(d: Desk, press: Press, tool: string): Promise<string | null> {
   const run = d.login!;
   if (run.pending) return CONSENT_HELD_TEXT;
   const allow = allowsLike(press.names);
-  if (press.secretField && !allow && permissionLines(press.text, run.requested).length === 0) return null;
+  if (!press.unread && press.secretField && !allow && permissionLines(press.text, run.requested).length === 0) return null;
   const scopes = screenScopes(run.requested, run.supported, press.text);
-  const read = await judge(d, press, scopes);
+  // 화면을 읽지 못했으면 판정에 실패한 것과 같다.
+  const read = press.unread ? null : await judge(d, press, scopes);
   if (!allow && read && !read.grants) return null;
   const filled = await filledAccount(d.db, d.userId, d.taskId);
   const approved = await approvals(d);
   // 화면의 계정 이름은 읽는 모델이 흔들려도, 허락받은 이름이 화면에 그대로 있으면 그 이름이다.
   const known = [run.live, ...approved.map((a) => a.data)].map((c) => c?.account).find((a) => a && press.text.includes(a));
   const account = filled ?? (press.secretField ? null : (known ?? read?.account ?? null));
-  const data: ConsentData = { serverId: run.task.serverId, scopes, requested: run.requested, account, page: pageOf(press.url), tool };
-  if ((run.live && answers(run.live, data)) || approved.some((a) => covers(a.data, data))) {
+  const data: ConsentData = { serverId: run.task.serverId, scopes, requested: run.requested, account, page: pageOf(press.url), tool, grants: read?.grants === true, press: pressKey(press) };
+  const reopened = reopenedFor(run, data);
+  const covered = reopened || approved.some((a) => covers(a.data, data));
+  const once = run.live !== null && answers(run.live, data);
+  if (covered || once) {
+    // 덮지 않는 「허락」은 이 누름만 지나가게 하고 교환에는 쓰지 않는다.
+    if (covered || run.live!.grants) run.allowed = { state: run.state, account: filled, ...(reopened ? { returned: run.allowed!.returned! } : {}) };
     run.live = null;
-    run.allowed = { state: run.state, account: filled };
     return null;
   }
   const lines = scopes.length === 0 ? permissionLines(press.text) : [];
@@ -114,7 +130,7 @@ export async function mayExchange(d: Desk): Promise<boolean> {
   const run = d.login!;
   const filled = await filledAccount(d.db, d.userId, d.taskId);
   if (run.allowed && run.allowed.state === run.state && run.allowed.account === filled) return true;
-  const now: ConsentData = { serverId: run.task.serverId, scopes: run.requested, requested: run.requested, account: filled, page: null };
+  const now: ConsentData = { serverId: run.task.serverId, scopes: run.requested, requested: run.requested, account: filled, page: null, grants: true };
   return (await approvals(d)).some((a) => covers(a.data, now));
 }
 
@@ -122,9 +138,11 @@ export async function mayExchange(d: Desk): Promise<boolean> {
 export async function returnedConsent(d: Desk): Promise<PendingConsent> {
   const run = d.login!;
   const account = await filledAccount(d.db, d.userId, d.taskId);
+  // 앞선 동의 화면에서 모아 이미 보인 scope 도 함께 보인다.
+  const scopes = [...new Set([...run.requested, ...(await approvals(d)).flatMap((a) => a.data.scopes)])].sort();
   return {
-    data: { serverId: run.task.serverId, scopes: run.requested, requested: run.requested, account, page: null },
-    view: { ...(account ? { account } : {}), resource: run.task.url, scopes: run.requested.map((name) => ({ name: oneLine(name, 80) })), returned: true },
+    data: { serverId: run.task.serverId, scopes, requested: run.requested, account, page: null, grants: true },
+    view: { ...(account ? { account } : {}), resource: run.task.url, scopes: scopes.map((name) => ({ name: oneLine(name, 80) })), returned: true },
   };
 }
 
@@ -194,11 +212,15 @@ export async function consentAnswered(d: Desk, request: typeof permissionRequest
   if (data.page === null) {
     // 가로챘던 `code` 는 버렸다. 새 `state` 로 다시 열어 받은 것을 교환한다.
     await openLogin(d);
-    if ((!o.resumed || data.account !== null) && filled === data.account) run.allowed = { state: run.state, account: filled };
+    if ((!o.resumed || data.account !== null) && filled === data.account) run.allowed = { state: run.state, account: filled, returned: data.scopes };
     return { name, text: '사용자가 허락했다. 로그인 서버를 다시 열었다.' };
   }
-  if (o.resumed) return { name, text: '사용자가 허락했다. 화면이 다시 열렸다. browser_read 로 읽고, 동의 화면이면 허용을 누른다.' };
+  if (o.resumed) {
+    // 덮는 「허락」은 남긴 기록으로 견준다. 덮지 않는 것은 다시 연 화면에서 같은 누름 한 번을 지나가게 한다.
+    if (!data.grants) run.live = data;
+    return { name, text: '사용자가 허락했다. 화면이 다시 열렸다. browser_read 로 읽고, 누르려던 것이나 동의 화면의 허용을 누른다.' };
+  }
   run.live = data;
-  run.allowed = { state: run.state, account: filled };
+  if (data.grants) run.allowed = { state: run.state, account: filled };
   return { name, text: '사용자가 허락했다. 같은 것을 다시 눌러 마친다.' };
 }

@@ -35,7 +35,7 @@ describe('바깥 글', () => {
 });
 
 describe('앞선 「허락」', () => {
-  const record: ConsentData = { serverId: 's', scopes: ['a', 'b'], requested: ['a'], account: 'pickle@example.com', page: 'https://auth.example.com/consent' };
+  const record: ConsentData = { serverId: 's', scopes: ['a', 'b'], requested: ['a'], account: 'pickle@example.com', page: 'https://auth.example.com/consent', grants: true };
 
   it('서버·scope·계정이 같을 때만 덮는다', () => {
     expect(covers(record, record)).toBe(true);
@@ -45,6 +45,12 @@ describe('앞선 「허락」', () => {
     expect(covers(record, { ...record, account: 'other@example.com' })).toBe(false);
     // 교환 관문(화면 없음)은 인가 요청의 scope 로 견준다.
     expect(covers(record, { ...record, scopes: ['a'], page: null })).toBe(true);
+  });
+
+  it('권한을 주는 화면이 아닌 카드의 「허락」은 덮지 않는다', () => {
+    const once = { ...record, grants: false };
+    expect(covers(once, record)).toBe(false);
+    expect(covers(once, { ...record, page: null })).toBe(false);
   });
 
   it('계정을 모르던 「허락」은 덮지 않는다', () => {

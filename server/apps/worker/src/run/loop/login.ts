@@ -38,9 +38,9 @@ export interface LoginRun {
   /** 지금 흐름의 인가 요청 scope 와 서버가 지원한다고 한 scope. */
   requested: string[];
   supported: string[];
-  /** 사용자의 「허락」이 붙은 흐름: 그 `state` 와 그때 넣은 아이디. */
-  allowed: { state: string; account: string | null } | null;
-  /** 컨테이너를 쥔 채 받은 「허락」. 같은 누름을 한 번 지나가게 한다. */
+  /** 권한을 주는 「허락」이 붙은 흐름: 그 `state` 와 그때 넣은 아이디. 동의 화면 없이 돌아온 카드의 것이면 `returned` 에 그 카드의 scope. */
+  allowed: { state: string; account: string | null; returned?: string[] } | null;
+  /** 방금 받은 「허락」. 같은 누름을 한 번 지나가게 한다. */
   live: ConsentData | null;
   /** 누름 관문이 막아 이제 띄울 허락 카드. */
   pending: PendingConsent | null;

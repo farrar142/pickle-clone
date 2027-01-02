@@ -3,7 +3,7 @@
 import { FakeVaultComputer } from '@pickle/computer/testing';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { cards, mcpConnections, mcpFlows, mcpUserServers, messages, pendingActions, permissionRequests, pickles, taskSteps, tasks, users, vaultKeys } from '@pickle/db';
+import { cards, mcpConnections, mcpFlows, mcpUserServers, messages, pendingActions, permissionRequests, pickles, taskSteps, tasks, users, vaultItems, vaultKeys } from '@pickle/db';
 import { applyPermissionAnswerTx, permissionChannel } from '@pickle/events';
 import type { FeatureDeps, Features } from '@pickle/core/base/feature.js';
 import { openConnectTask } from '@pickle/core/mcp/connectTask.js';
@@ -28,6 +28,8 @@ interface Shown {
   names: string[];
   text: string;
   secretField?: boolean;
+  unread?: boolean;
+  around?: string;
   /** 누름이 나가면 일어나는 일. */
   then?: () => Promise<void> | void;
 }
@@ -43,7 +45,7 @@ class LoginComputer extends FakeComputer {
   constructor() {
     super();
     this.outcome = () => ({ ok: true, label: '화면을 읽었어요', text: `${this.shown.text}\n- button "${this.shown.names[0]}" [ref=e1]`, pageUrl: this.shown.url });
-    this.press = () => ({ names: this.shown.names, pick: false, role: 'button', around: '', title: '', url: this.shown.url, cardField: false, secretField: this.shown.secretField === true, headings: [], text: this.shown.text });
+    this.press = () => ({ names: this.shown.names, pick: false, role: 'button', around: this.shown.around ?? '', title: '', url: this.shown.url, cardField: false, secretField: this.shown.secretField === true, unread: this.shown.unread === true, headings: [], text: this.shown.text });
   }
 
   override async open(o: { taskId: string; login?: LoginScreen }): Promise<ComputerSession> {
@@ -168,6 +170,11 @@ async function press(requestId: string, optionId: 'o1' | 'o2') {
   const [r] = await e.t.db.select().from(permissionRequests).where(eq(permissionRequests.id, requestId));
   await e.t.db.transaction((tx) => applyPermissionAnswerTx(tx, { userId: r!.userId, requestId, taskId: r!.taskId!, optionId, answerText: optionId === 'o1' ? '허락' : '취소', answeredBy: 'button', declined: optionId === 'o2', at: new Date() }, async () => null));
 }
+/** 이 작업에서 저장한 비밀번호를 넣었다. */
+async function typed(userId: string, taskId: string) {
+  const [item] = await e.t.db.insert(vaultItems).values({ userId, keyId: `fake-${userId}`, kind: 'login', site: 'dev-mcp.test', username: DEV_MCP_LOGIN.username, record: {} as never }).returning({ id: vaultItems.id });
+  await e.t.db.insert(taskSteps).values({ taskId, seq: 0, tool: 'vault_fill', label: '비밀번호를 넣었어요', input: { item: item!.id, field: 'password' } });
+}
 /** 컨테이너를 내린 뒤 마지막 카드에 답하고 새 job 이 잇는다. */
 async function answerLate(taskId: string, optionId: 'o1' | 'o2' = 'o1') {
   const card = (await cardsOf(taskId)).at(-1)!;
@@ -181,7 +188,9 @@ async function runHeld(userId: string, taskId: string, answers: Array<(requestId
   const answered = new Set<string>();
   const asked = () => events.got.flatMap((ev) => (ev.type === 'card.created' ? [(ev.payload as { state?: { requestId?: string } }).state?.requestId] : [])).find((id) => id && !answered.has(id));
   for (const answer of answers) {
-    const id = await events.until(asked);
+    // 카드가 더 뜨지 않고 작업이 끝날 수도 있다. 몇 장이 떴는지는 부른 시험이 센다.
+    const id = await Promise.race([events.until(asked), done.then(() => undefined)]);
+    if (!id) break;
     answered.add(id);
     await answer(id);
     await e.redis.publish(permissionChannel(taskId), 'x');
@@ -255,6 +264,8 @@ describe('연결 작업', () => {
     ['비밀번호 칸과 「로그인하고 허용」이 한 화면', { ...consentScreen(), names: ['로그인하고 허용'], secretField: true }, grants()],
     ['낯선 단추 이름과 판정 실패', consentScreen(DEV_MCP_LOGIN.username, ['계속']), () => new Error('판정 실패')],
     ['비밀번호 칸과 낯선 단추에 권한 줄', { ...consentScreen(DEV_MCP_LOGIN.username, ['계속']), secretField: true }, () => textReply('아니요')],
+    ['화면 글을 읽지 못하고 낯선 단추', { ...consentScreen(DEV_MCP_LOGIN.username, ['계속']), text: '', unread: true }, () => textReply(JSON.stringify({ grants: false, account: null, explain: {} }))],
+    ['화면 글을 읽지 못한 비밀번호 화면', { ...passwordScreen, names: ['계속'], text: '', unread: true }, () => textReply(JSON.stringify({ grants: false, account: null, explain: {} }))],
   ] as const)('%s 에서도 누르기 전에 카드가 뜬다', async (_, screen, verdict) => {
     const { taskId } = await opened();
     computer.shown = { ...screen, names: [...screen.names] };
@@ -368,6 +379,100 @@ describe('연결 작업', () => {
 
     expect(exchanged()).toBe(before);
     expect(await connectionsOf(userId)).toEqual([]);
+  });
+
+  /** 권한을 주지 않는 화면의 「모두 허용」. */
+  const cookieScreen = (then: Shown['then'], names = ['모두 허용']): Shown => ({ url: 'https://dev-mcp.test/login/authorize', names, around: '쿠키를 써요', text: '- paragraph: 쿠키를 써요', then });
+  /** scope 이름이 없는 동의 화면. */
+  const bareConsent: Shown = { url: 'https://dev-mcp.test/login/authorize', names: ['허용'], around: '계정 접근', text: `- paragraph: ${DEV_MCP_LOGIN.username} 계정으로 로그인했어요.\n- paragraph: 계정 접근을 허용할까요?`, then: redirect };
+  const says = (grants: boolean, account: string | null = DEV_MCP_LOGIN.username) => textReply(JSON.stringify({ grants, account, explain: {} }));
+
+  it('비밀번호 칸이 남은 화면의 쿠키 「허락」은 뒤의 scope 이름 없는 동의 화면을 덮지 않는다', async () => {
+    const { userId, taskId } = await opened();
+    await typed(userId, taskId);
+    computer.shown = { ...cookieScreen(() => void (computer.shown = bareConsent)), secretField: true, text: '- textbox "비밀번호"\n- paragraph: 쿠키를 써요' };
+    judge = () => says(computer.shown === bareConsent);
+    await runTask(taskDeps(), taskId);
+    const before = exchanged();
+    await answerLate(taskId);
+
+    expect(computer.presses).toBe(1);
+    expect((await consentsOf(taskId)).length).toBe(2);
+    expect(exchanged()).toBe(before);
+  });
+
+  it.each([
+    ['동의 화면 없이 돌아온', undefined],
+    ['낯선 단추 이름에 판정이 틀린', { ...consentScreen(DEV_MCP_LOGIN.username, ['계속']), text: '- paragraph: 계속하시겠어요?' }],
+  ] as const)('계정을 모르는 채 받은 쿠키 「허락」으로는 %s code 를 교환하지 않는다', async (_, next) => {
+    const { userId, taskId } = await opened();
+    computer.shown = cookieScreen(next ? () => void (computer.shown = { ...next, names: [...next.names] }) : redirect);
+    judge = () => says(false, null);
+    const before = exchanged();
+    await runHeld(userId, taskId, [
+      (id) => press(id, 'o1'),
+      async (id) => {
+        expect((await collectCard(id)).consent).toMatchObject({ returned: true });
+        await press(id, 'o2');
+      },
+    ]);
+
+    expect((await consentsOf(taskId)).length).toBe(2);
+    expect(exchanged()).toBe(before);
+    expect(await connectionsOf(userId)).toEqual([]);
+  });
+
+  it('권한을 주는 화면이 아닌 카드의 「허락」은 같은 이름의 다른 단추를 지나가게 하지 않는다', async () => {
+    const { userId, taskId } = await opened();
+    computer.shown = cookieScreen(undefined, ['허용']);
+    judge = () => says(computer.shown === bareConsent, null);
+    await runHeld(userId, taskId, [
+      // 누르기 전에 쿠키 배너가 스스로 사라진다.
+      async (id) => ((computer.shown = bareConsent), press(id, 'o1')),
+      async (id) => {
+        expect(computer.presses).toBe(0);
+        await press(id, 'o2');
+      },
+    ]);
+
+    expect((await consentsOf(taskId)).length).toBe(2);
+    expect(computer.presses).toBe(0);
+  });
+
+  it.each([
+    ['아이디를 넣고 바로 답하면', 'held', true],
+    ['아이디를 모르는 채 바로 답하면', 'held', false],
+    ['아이디를 넣고 늦게 답하면', 'released', true],
+  ] as const)('화면을 판정하지 못해도 %s 누름 한 번과 돌아온 뒤 한 번만 묻고 연결한다', async (_, mode, known) => {
+    const { userId, taskId } = await opened();
+    if (known) await typed(userId, taskId);
+    judge = () => new Error('판정 실패');
+    const before = exchanged();
+    const allow = (id: string) => press(id, 'o1');
+    if (mode === 'held') await runHeld(userId, taskId, [allow, allow, allow]);
+    else {
+      await runTask(taskDeps(), taskId);
+      await answerLate(taskId);
+      await answerLate(taskId);
+    }
+
+    expect((await consentsOf(taskId)).length).toBe(2);
+    expect(await connectionsOf(userId)).toMatchObject([{ status: 'connected' }]);
+    expect(exchanged()).toBe(before + 1);
+  });
+
+  it('화면을 판정하지 못하고 아이디도 모르는 채 두 번 늦으면 더 묻지 않고 「휴대폰에서 로그인」으로 끝낸다', async () => {
+    const { userId, taskId } = await opened();
+    judge = () => new Error('판정 실패');
+    const before = exchanged();
+    await runTask(taskDeps(), taskId);
+    await answerLate(taskId);
+    await answerLate(taskId);
+
+    expect((await consentsOf(taskId)).length).toBe(2);
+    expect((await taskRow(taskId)).status).toBe('succeeded');
+    expect(exchanged()).toBe(before);
+    expect(await said(userId)).toContain('휴대폰에서 로그인');
   });
 
   it.each([false, true])('허락 직후의 안내는 읽기 도구 하나를 부른 결과를 말한다. 읽기를 묻게 둔 서버(%s)면 부르지 않는다', async (askReads) => {

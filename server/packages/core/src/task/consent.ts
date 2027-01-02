@@ -14,6 +14,10 @@ export interface ConsentData {
   page: string | null;
   /** 누름을 막은 도구. 없으면 동의 화면 없이 돌아온 카드다. */
   tool?: string;
+  /** 권한을 주는 화면이라고 판정됐거나 동의 화면 없이 돌아온 카드다. 이 「허락」만 뒤의 누름과 교환을 덮는다. */
+  grants: boolean;
+  /** 막은 누름의 해시. 덮지 않는 「허락」은 이 누름 한 번만 지나가게 한다. */
+  press?: string;
 }
 
 /** 카드에 보일 것. */
@@ -28,7 +32,7 @@ const same = (a: readonly string[], b: readonly string[]): boolean => a.length =
 
 /** 앞서 누른 「허락」이 지금의 것을 덮는가. 계정을 모르는 허락은 덮지 않는다. */
 export const covers = (record: ConsentData, now: ConsentData): boolean =>
-  record.serverId === now.serverId && same(record.requested, now.requested) && (now.page === null || same(record.scopes, now.scopes)) && record.account !== null && record.account === now.account;
+  record.grants && record.serverId === now.serverId && same(record.requested, now.requested) && (now.page === null || same(record.scopes, now.scopes)) && record.account !== null && record.account === now.account;
 
 /** 인가 서버·모델이 낸 글을 한 줄로: 줄바꿈·제어·방향 바꿈·폭 없는 글자와 꾸밈을 걷고 [max] 자로 자른다. */
 export function oneLine(text: string, max: number): string {

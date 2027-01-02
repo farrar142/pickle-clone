@@ -124,8 +124,8 @@ function pressedLine(target: ElementHandle | Locator): Promise<string> {
 }
 
 /** 누르는 요소(`submit` 이면 Enter 가 누르게 되는 양식의 보내기 버튼)의 이름·역할·둘레 글. 못 읽으면 이름이 없는 것이다. */
-function pressTarget(target: ElementHandle | Locator, submit: boolean): Promise<Pick<Press, 'names' | 'pick' | 'role' | 'around' | 'link'>> {
-  const unread = { names: [] as string[], pick: false, role: '', around: '' };
+function pressTarget(target: ElementHandle | Locator, submit: boolean): Promise<Pick<Press, 'names' | 'pick' | 'role' | 'around' | 'link' | 'unread'>> {
+  const unread = { names: [] as string[], pick: false, role: '', around: '', unread: true };
   return (target as Locator)
     .evaluate(
       (node, submitting) => {
@@ -157,7 +157,7 @@ function pressTarget(target: ElementHandle | Locator, submit: boolean): Promise<
 }
 
 /** 그때의 화면: 카드 번호 칸·비밀번호·인증번호 칸(프레임 안 포함)·제목·글. */
-async function pressPage(page: Page): Promise<Pick<Press, 'url' | 'title' | 'cardField' | 'secretField' | 'headings' | 'text'>> {
+async function pressPage(page: Page): Promise<Pick<Press, 'url' | 'title' | 'cardField' | 'secretField' | 'headings' | 'text' | 'unread'>> {
   const frames = await Promise.all(
     page.frames().map((f) =>
       f
@@ -181,10 +181,12 @@ async function pressPage(page: Page): Promise<Pick<Press, 'url' | 'title' | 'car
           undefined,
           { timeout: 500 },
         )
-        .catch(() => ({ cardField: false, secretField: false, headings: [] as string[], text: '' })),
+        .catch(() => ({ cardField: false, secretField: false, headings: [] as string[], text: '', unread: true })),
     ),
   );
-  return { url: page.url(), title: await page.title().catch(() => ''), cardField: frames.some((f) => f.cardField), secretField: frames.some((f) => f.secretField), headings: frames.flatMap((f) => f.headings), text: frames.map((f) => f.text).join('\n') };
+  // 읽었을 때는 싣지 않는다: 누르는 것을 못 읽었다는 표시를 덮지 않는다.
+  const unread = frames.some((f) => 'unread' in f) ? { unread: true } : {};
+  return { ...unread, url: page.url(), title: await page.title().catch(() => ''), cardField: frames.some((f) => f.cardField), secretField: frames.some((f) => f.secretField), headings: frames.flatMap((f) => f.headings), text: frames.map((f) => f.text).join('\n') };
 }
 
 /**
