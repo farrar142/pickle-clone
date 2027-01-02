@@ -77,6 +77,7 @@ services:
       # 시험용 가짜 MCP 호스트를 주소 검사에서 뺀다. 운영에는 없다.
       MCP_ALLOW_HOSTS: ${MCP_ALLOW_HOSTS-dev-mcp,dev-mcp.test}
       MCP_USER_ALLOW_HOSTS: ${MCP_USER_ALLOW_HOSTS-dev-mcp,dev-mcp.test}
+      MCP_REGISTRY_URL: ${MCP_REGISTRY_URL-http://dev-mcp:8095}
       MCP_SERVERS_FILE: ${STAGING_MCP_SERVERS_FILE:-/app/server/apps/api/dev-mcp/servers.staging.json}
       # 그림 만들기와 동영상·음성 읽기는 시험용 제공자로 켠다. 운영의 기본은 없음이다.
       STUB_ALLOW: ${STUB_ALLOW:-1}
@@ -135,6 +136,7 @@ services:
       # 시험용 가짜 MCP 호스트를 주소 검사에서 뺀다. 운영에는 없다.
       MCP_ALLOW_HOSTS: ${MCP_ALLOW_HOSTS-dev-mcp,dev-mcp.test}
       MCP_USER_ALLOW_HOSTS: ${MCP_USER_ALLOW_HOSTS-dev-mcp,dev-mcp.test}
+      MCP_REGISTRY_URL: ${MCP_REGISTRY_URL-http://dev-mcp:8095}
       MCP_SERVERS_FILE: ${STAGING_MCP_SERVERS_FILE:-/app/server/apps/api/dev-mcp/servers.staging.json}
       # 그림 만들기와 동영상·음성 읽기는 시험용 제공자로 켠다. 운영의 기본은 없음이다.
       STUB_ALLOW: ${STUB_ALLOW:-1}

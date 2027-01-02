@@ -9,6 +9,7 @@ x-stub-env: &stub_env
   MCP_SERVERS_FILE: ${STUB_MCP_SERVERS_FILE:-/etc/pickle/mcp-servers.json}
   MCP_ALLOW_HOSTS: ${STUB_MCP_ALLOW_HOSTS:-}
   MCP_USER_ALLOW_HOSTS: ${STUB_MCP_USER_ALLOW_HOSTS-dev-mcp}
+  MCP_REGISTRY_URL: ${STUB_MCP_REGISTRY_URL-http://dev-mcp:8095}
 
 services:
   devshop:

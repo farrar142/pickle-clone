@@ -4,13 +4,11 @@ import androidx.compose.runtime.key
 import app.pickleclone.designsystem.PickleField
 import app.pickleclone.protocol.McpServer
 import app.pickleclone.protocol.features
-import app.pickleclone.protocol.mcpServers
 import app.pickleclone.ui.resources.connect_reads_microsoft
 import app.pickleclone.ui.resources.mcp_user_add
 import app.pickleclone.ui.resources.mcp_user_say
 import app.pickleclone.ui.resources.connect_search
-import app.pickleclone.ui.resources.mcp_user_search
-import app.pickleclone.ui.resources.mcp_user_add_address
+import app.pickleclone.ui.resources.mcp_user_connect_say
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -47,6 +45,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,13 +54,13 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.pickleclone.designsystem.AddButton
+import app.pickleclone.designsystem.Chevron
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.ErrorBox
 import app.pickleclone.designsystem.InitialAvatar
 import app.pickleclone.designsystem.ListRow
 import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.PickleConfirmDialog
-import app.pickleclone.designsystem.PickleSheet
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.ResultKind
 import app.pickleclone.designsystem.ResultLine
@@ -128,12 +127,35 @@ const val CONNECT_PAGE = "connect:"
 private fun consentPage(provider: String, connectionId: String? = null, account: String? = null) =
     "$CONNECT_PAGE$provider:${connectionId.orEmpty()}" + account?.let { ":$it" }.orEmpty()
 
+/** 연결 화면의 목록: 검색 칸 아래에 「연결」과 MCP 서버의 두 구획(명세 23 §2). 검색은 두 구획의 줄을 함께 거른다. */
+@Composable
+fun ConnectList(vault: Vault, connections: Boolean = true, naverReady: Boolean = NAVER_CONNECT_READY, onOpen: (String?) -> Unit) {
+    var query by rememberSaveable { mutableStateOf("") }
+    var mcp by remember { mutableStateOf<List<McpServer>>(emptyList()) }
+    Column(Modifier.fillMaxWidth()) {
+        if (connections) ConnectSection(vault, naverReady, mcp, query, { query = it }, onOpen)
+        McpSection(vault, if (connections) query else "") { mcp = it }
+    }
+}
+
+/** 새 연결을 시작하는 줄. [category] 는 갈래(#1486)가 얹힐 자리다. */
+private data class ConnectRow(val name: String, val detail: String, val open: () -> Unit, val category: String? = null)
+
+private fun String.found(query: String) = contains(query.trim(), ignoreCase = true)
+
 /**
- * 「연결된 앱 및 서비스」 위쪽의 「연결」(#470). [onOpen] 에 [CONNECT_PAGE] 로 시작하는 값을 주면 [ConnectPage] 가 열린다.
- * 서버의 연결 기능이 꺼져 있으면 아무것도 그리지 않는다.
+ * 「연결된 앱 및 서비스」 위쪽의 검색 칸과 「연결」(#470). [onOpen] 에 [CONNECT_PAGE] 로 시작하는 값을 주면 [ConnectPage] 가 열린다.
+ * [mcp] 는 아래 구획의 서버다. 연결 기능이 꺼져 있고 서버도 없으면 아무것도 그리지 않는다.
  */
 @Composable
-fun ConnectSection(vault: Vault, naverReady: Boolean = NAVER_CONNECT_READY, otherConnected: Boolean = false, onOpen: (String?) -> Unit) {
+fun ConnectSection(
+    vault: Vault,
+    naverReady: Boolean = NAVER_CONNECT_READY,
+    mcp: List<McpServer> = emptyList(),
+    query: String = "",
+    onQuery: (String) -> Unit = {},
+    onOpen: (String?) -> Unit,
+) {
     val server = LocalProactive.current.server ?: return
     var attempt by remember { mutableIntStateOf(0) }
     var data by remember { mutableStateOf<Connections?>(null) }
@@ -148,23 +170,23 @@ fun ConnectSection(vault: Vault, naverReady: Boolean = NAVER_CONNECT_READY, othe
     }
     var userServers by remember { mutableStateOf(false) }
     var requests by remember { mutableStateOf(false) }
-    var mcp by remember { mutableStateOf<List<McpServer>>(emptyList()) }
     LaunchedEffect(server) {
         (server.sessions.authorized { server.api.features(it) } as? ApiResult.Ok)?.let {
             userServers = it.value.mcpUserServers
             requests = it.value.connectRequests
         }
     }
-    LaunchedEffect(userServers, attempt) {
-        if (userServers) (server.sessions.authorized { server.api.mcpServers(it) } as? ApiResult.Ok)?.let { mcp = it.value.servers }
-    }
-    val shown = data?.takeIf { it.available.isNotEmpty() || it.connections.isNotEmpty() || userServers || requests } ?: return
+    val shown = data?.takeIf { it.available.isNotEmpty() || it.connections.isNotEmpty() || userServers || requests }
+    if (shown == null && mcp.isEmpty()) return
 
     val scope = rememberCoroutineScope()
     var turningOn by remember { mutableStateOf(false) }
     val side = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm)
+    val wanted = query.trim()
 
     Column(Modifier.fillMaxWidth()) {
+        PickleField(query, onQuery, stringResource(Res.string.connect_search), side)
+        if (shown == null) return@Column
         SectionTitle(stringResource(Res.string.connect_title))
         if (accessOff) {
             Column(side, Arrangement.spacedBy(PickleTheme.spacing.sm)) {
@@ -185,105 +207,73 @@ fun ConnectSection(vault: Vault, naverReady: Boolean = NAVER_CONNECT_READY, othe
                 )
             }
         }
-        if (shown.connections.isEmpty() && !otherConnected) Text(stringResource(Res.string.connections_empty), side, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        for (connection in shown.connections) {
-            ConnectionRow(server, connection, shown.connections.filter { it.provider == connection.provider }.map { it.id }, naverReady, onReconnect = { onOpen(consentPage(connection.provider, connection.id, connection.accountEmail)) }) { attempt++ }
+        if (wanted.isEmpty() && shown.connections.isEmpty() && mcp.none { it.status != "none" }) {
+            Text(stringResource(Res.string.connections_empty), side, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        val addable = shown.available.filter { it == ConnectRequest.GOOGLE || it == ConnectRequest.MICROSOFT || (naverReady && it == ConnectRequest.NAVER) }
-        if (addable.isNotEmpty() || userServers || requests) AddConnection(vault, addable, shown.connections, mcp.takeIf { userServers }, requests, { attempt++ }) { onOpen(consentPage(it)) }
+        val connections = shown.connections.filter { providerLabel(it.provider).found(wanted) || it.accountEmail.found(wanted) }
+        for (connection in connections) {
+            key(connection.id) {
+                ConnectionRow(server, connection, shown.connections.filter { it.provider == connection.provider }.map { it.id }, naverReady, onReconnect = { onOpen(consentPage(connection.provider, connection.id, connection.accountEmail)) }) { attempt++ }
+            }
+        }
+        // 이미 연결한 곳도 둔다: 계정을 하나 더 연결한다.
+        val rows = shown.available
+            .filter { it == ConnectRequest.GOOGLE || it == ConnectRequest.MICROSOFT || (naverReady && it == ConnectRequest.NAVER) }
+            .map { provider ->
+                val detail = when (provider) {
+                    ConnectRequest.GOOGLE -> Res.string.connect_reads_google
+                    ConnectRequest.MICROSOFT -> Res.string.connect_reads_microsoft
+                    else -> Res.string.connect_reads_naver
+                }
+                ConnectRow(providerLabel(provider), stringResource(detail), { onOpen(consentPage(provider)) })
+            }
+            .filter { it.name.found(wanted) }
+        for (row in rows) {
+            ListRow(
+                row.name,
+                detail = row.detail,
+                onClick = row.open,
+                leading = { InitialAvatar(row.name, Modifier.clearAndSetSemantics {}, photo = false) },
+                trailing = { Chevron() },
+            )
+        }
+        val say = LocalSayInChat.current.takeIf { userServers }
+        if (wanted.isNotEmpty() && connections.isEmpty() && rows.isEmpty() && mcp.none { it.name.found(wanted) }) {
+            if (say != null) {
+                val words = stringResource(Res.string.mcp_user_say, wanted)
+                ListRow(stringResource(Res.string.mcp_user_add, wanted), onClick = { say(words) })
+            }
+            if (requests) RequestRow(server, wanted)
+        }
+        if (say != null) {
+            val words = stringResource(Res.string.mcp_user_connect_say)
+            Box(Modifier.fillMaxWidth()) { AddButton(stringResource(Res.string.connect_add), { say(words) }) }
+        }
     }
 }
 
-/**
- * 고를 서비스가 하나면 바로 열고, 둘이면 먼저 고른다. 서버를 직접 추가할 수 있으면([mcp] 가 null 이 아니면) 늘 시트를 열어
- * 이름으로 찾고, 없으면 채팅에 연결하고 싶다고 말한다(명세 19 §4).
- */
 @Composable
-private fun AddConnection(vault: Vault, providers: List<String>, connected: List<Connection>, mcp: List<McpServer>?, requests: Boolean, onMcpChanged: () -> Unit, onPick: (String) -> Unit) {
-    val server = LocalProactive.current.server
+private fun providerLabel(provider: String): String =
+    stringResource(if (provider == ConnectRequest.NAVER) Res.string.connect_row_naver else providerName(provider))
+
+/** 목록에 없는 서비스의 연결을 부탁하는 줄. */
+@Composable
+private fun RequestRow(server: ProactiveServer, wanted: String) {
     val scope = rememberCoroutineScope()
-    // 이번에 부탁을 남긴 이름. 실패했으면 [failed].
     var asked by remember { mutableStateOf<String?>(null) }
-    var failed by remember { mutableStateOf(false) }
-    var choosing by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
-    val say = LocalSayInChat.current
-    Box(Modifier.fillMaxWidth()) {
-        AddButton(stringResource(Res.string.connect_add), {
-            query = ""
-            asked = null
-            failed = false
-            providers.singleOrNull()?.takeIf { mcp == null && !requests }?.let(onPick) ?: run { choosing = true }
+    var failed by remember(wanted) { mutableStateOf(false) }
+    if (asked == wanted) {
+        Note(stringResource(Res.string.connect_requested, wanted), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal))
+    } else {
+        ListRow(stringResource(Res.string.connect_request, wanted), onClick = {
+            scope.launch {
+                failed = server.sessions.authorized { server.api.requestConnection(it, wanted) } !is ApiResult.Ok
+                if (!failed) asked = wanted
+            }
         })
     }
-    if (choosing) {
-        PickleSheet(stringResource(Res.string.connect_add), { choosing = false }) {
-            val wanted = query.trim()
-            if (mcp != null || requests) {
-                PickleField(query, { query = it }, stringResource(if (mcp != null) Res.string.mcp_user_search else Res.string.connect_search), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal))
-            }
-            var found = false
-            for (provider in providers) {
-                val name = stringResource(if (provider == ConnectRequest.NAVER) Res.string.connect_row_naver else providerName(provider))
-                if (!name.contains(wanted, ignoreCase = true)) continue
-                found = true
-                val mine = connected.filter { it.provider == provider }
-                val status = when {
-                    mine.isEmpty() -> null
-                    mine.any { it.status == "reconnect" } -> Res.string.connect_status_reconnect
-                    mine.all { it.status == "disconnecting" } -> Res.string.connect_status_disconnecting
-                    else -> Res.string.connect_status_connected
-                }
-                ListRow(
-                    name,
-                    detail = stringResource(
-                        when (provider) {
-                            ConnectRequest.GOOGLE -> Res.string.connect_reads_google
-                            ConnectRequest.MICROSOFT -> Res.string.connect_reads_microsoft
-                            else -> Res.string.connect_reads_naver
-                        },
-                    ),
-                    onClick = {
-                        choosing = false
-                        onPick(provider)
-                    },
-                    leading = { InitialAvatar(name, Modifier.clearAndSetSemantics {}, photo = false) },
-                    // 큰 글씨에서도 이름이 좁아지지 않게 상태는 아래 줄에 둔다.
-                    below = status?.let { { Note(stringResource(it)) } },
-                )
-            }
-            for (target in mcp.orEmpty()) {
-                if (!target.name.contains(wanted, ignoreCase = true)) continue
-                found = true
-                key(target.id) { McpServerRow(vault, target, onMcpChanged) }
-            }
-            val address = SERVER_ADDRESS.matches(wanted)
-            if ((address || !found) && wanted.isNotEmpty() && mcp != null && say != null) {
-                val words = stringResource(Res.string.mcp_user_say, wanted)
-                ListRow(if (address) stringResource(Res.string.mcp_user_add_address) else stringResource(Res.string.mcp_user_add, wanted), onClick = {
-                    choosing = false
-                    say(words)
-                })
-            }
-            if (requests && server != null && !found && !address && wanted.isNotEmpty()) {
-                if (asked == wanted) {
-                    Note(stringResource(Res.string.connect_requested, wanted), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal))
-                } else {
-                    ListRow(stringResource(Res.string.connect_request, wanted), onClick = {
-                        scope.launch {
-                            failed = server.sessions.authorized { server.api.requestConnection(it, wanted) } !is ApiResult.Ok
-                            if (!failed) asked = wanted
-                        }
-                    })
-                }
-                if (failed) ErrorBox(stringResource(Res.string.connect_change_failed), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal))
-            }
-        }
-    }
+    if (failed) ErrorBox(stringResource(Res.string.connect_change_failed), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal))
 }
-
-/** 친 글이 주소 꼴인가. 받을 수 있는 주소인지는 채팅 쪽에서 서버가 본다. */
-private val SERVER_ADDRESS = Regex("https?://[!-~]+|[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}(:[0-9]+)?(/[!-~]*)?", RegexOption.IGNORE_CASE)
 
 private fun pageProvider(page: String): String = page.removePrefix(CONNECT_PAGE).substringBefore(':')
 

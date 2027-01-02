@@ -49,8 +49,11 @@ export interface UserDiscovery {
 
 const bare = (url: string) => url.replace(/\/+$/, '');
 
-/** 인증 서버를 찾는다. 동적 등록이 없으면 null(토큰으로 받는다). `resource` 와 `issuer` 가 맞지 않으면 던진다. */
-export async function discoverUser(server: McpServerConfig, fetch: McpFetch): Promise<UserDiscovery | null> {
+/** 로그인할 수 없는 까닭: OAuth 정보가 아예 없다 · 있지만 동적 등록이나 로그인 방식이 없다. 둘 다 토큰으로 받는다. */
+export type McpKeyReason = 'no_oauth' | 'no_register';
+
+/** 인증 서버를 찾는다. 로그인할 수 없으면 그 까닭이다. `resource` 와 `issuer` 가 맞지 않으면 던진다. */
+export async function discoverUser(server: McpServerConfig, fetch: McpFetch): Promise<UserDiscovery | McpKeyReason> {
   const blocked = (e: unknown) => {
     if (e instanceof McpBlocked) throw new McpUserError('mcp_address_blocked');
     return undefined;
@@ -59,13 +62,13 @@ export async function discoverUser(server: McpServerConfig, fetch: McpFetch): Pr
   if (resource?.resource && new URL(resource.resource).origin !== new URL(server.url).origin) throw new McpUserError('mcp_auth_unsupported');
   const issuer = resource?.authorization_servers?.[0] ?? new URL('/', server.url).toString();
   const found = await discoverAuthorizationServerMetadata(issuer, { fetchFn: fetch }).catch(blocked);
-  if (!found) return null;
+  if (!found) return resource ? 'no_register' : 'no_oauth';
   if (bare(found.issuer) !== bare(String(issuer))) throw new McpUserError('mcp_auth_unsupported');
   const extra = found as { device_authorization_endpoint?: unknown; revocation_endpoint?: unknown };
-  if (!found.registration_endpoint) return null;
+  if (!found.registration_endpoint) return 'no_register';
   const device = typeof extra.device_authorization_endpoint === 'string' ? extra.device_authorization_endpoint : undefined;
   const pkce = !found.code_challenge_methods_supported || found.code_challenge_methods_supported.includes('S256');
-  if (!device && !pkce) return null;
+  if (!device && !pkce) return 'no_register';
   const metadata = {
     issuer: found.issuer,
     authorization_endpoint: found.authorization_endpoint,

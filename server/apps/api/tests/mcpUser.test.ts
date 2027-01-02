@@ -9,7 +9,7 @@ import { newUserServerId, spokenAddress, userServerName } from '@pickle/core/mcp
 import { explanationsOf } from '@pickle/core/mcp/say.js';
 import { secretFits } from '@pickle/core/mcp/secretSource.js';
 import { loadMcpSettings } from '@pickle/core/mcp/servers.js';
-import { ADD_MCP_SERVER, CHECK_MCP, REMOVE_MCP, USE_SAVED_KEY, createMcpFeature } from '@pickle/core/mcp/tools.js';
+import { ADD_MCP_SERVER, CHECK_MCP, FIND_MCP, REMOVE_MCP, USE_SAVED_KEY, createMcpFeature } from '@pickle/core/mcp/tools.js';
 import { loadConnectSettings, type McpServerView, type McpUserConnectResponse } from '@pickle/protocol';
 import { postMessage } from '@pickle/events';
 import type { ConnectJob } from '@pickle/queues';
@@ -153,11 +153,11 @@ describe('가장 짧은 흐름', () => {
 
     const other = await newUser();
     expect(await servers(other)).toEqual([]);
-    // 추가 도구는 말에 주소가 있을 때만 주고, 없으면 안내에도 이름이 없다.
+    // 추가 도구는 말에 주소가 있을 때만 주고, 없으면 안내에도 이름이 없다. 찾기는 이름만 말해도 되어 늘 준다.
     const plain = await tools(other, '회의록 찾아 줘');
-    expect(Object.keys(plain.tools)).toEqual([]);
+    expect(Object.keys(plain.tools)).toEqual([FIND_MCP]);
     expect(plain.guides!.join('\n')).not.toContain(ADD_MCP_SERVER);
-    expect(Object.keys((await tools(other, 'mcp.example.com/mcp 연결해 줘')).tools)).toEqual([ADD_MCP_SERVER]);
+    expect(Object.keys((await tools(other, 'mcp.example.com/mcp 연결해 줘')).tools)).toEqual([ADD_MCP_SERVER, FIND_MCP]);
     const reading = await tools(s, '방금 추가한 서버에서 회의록 찾아 줘');
     expect(Object.keys(reading.tools)).not.toContain(ADD_MCP_SERVER);
     const allow = { tools: [{ name: 'search_notes', hash: view!.readTools![0]!.hash }] };
@@ -765,7 +765,7 @@ describe('저장한 비밀 정보로 연결', () => {
     await secretItem(owner, 'dev-mcp-token', ['example.com']);
     const before = tokenOnly.state().requests;
     const chat = await tools(owner.s, `${tokenOnly.url}/mcp 를 비밀 값에 넣어 둔 키로 연결해`, { messageId: randomUUID() });
-    expect(Object.keys(chat.tools)).toEqual([ADD_MCP_SERVER]);
+    expect(Object.keys(chat.tools)).toEqual([ADD_MCP_SERVER, FIND_MCP]);
     await chat.run([{ id: 'a', name: ADD_MCP_SERVER, input: { url: `${tokenOnly.url}/mcp`, saved: true } }]);
     expect(await cardStates(owner.s)).toMatchObject([{ key: true }]);
     expect((await cardStates(owner.s))[0]!.secretId).toBeUndefined();
@@ -774,10 +774,10 @@ describe('저장한 비밀 정보로 연결', () => {
     expect(await left(owner.s)).toEqual(NONE);
   });
 
-  it('연결할 카드도 끊긴 서버도 없으면 도구를 주지 않는다', async () => {
+  it('연결할 카드도 끊긴 서버도 없으면 저장한 키 도구를 주지 않는다', async () => {
     const owner = await keyed();
     await secretItem(owner, 'dev-mcp-token');
-    expect(Object.keys((await tools(owner.s, '비밀 값에 넣어 둔 키로 연결해')).tools)).toEqual([]);
+    expect(Object.keys((await tools(owner.s, '비밀 값에 넣어 둔 키로 연결해')).tools)).toEqual([FIND_MCP]);
     const { serverId } = await connectSaved(owner, await secretItem(owner, 'dev-mcp-token'));
     const itemId = (await connectionRow(owner.s))!.sourceItemId!;
     await call(owner.s, 'DELETE', `/v1/vault/items/${itemId}`);
