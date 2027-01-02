@@ -358,7 +358,8 @@ flowchart LR
 
 | 더하는 길 | 하는 일 |
 |---|---|
-| `POST /__dev/proactive/check` | 내 연결의 확인을 지금 한다 |
+| `POST /__dev/proactive/check` | 내 연결의 확인을 지금 한다. `ready` 는 첫 확인과 연결 직후의 메일 훑기가 모두 끝났는가 |
+| `POST /__dev/proactive/greet` | 연결 직후의 메일 훑기가 남은 때로 되돌린다 |
 | `POST /__dev/suggestions/{id}/due` | 제안이 닫히는 때를 지금으로 |
 | `POST /__dev/proactive/forget` | 하루 셈, `suggestion_seen`, 모아 둔 알림, 지운 대상의 90일 금지를 비운다 |
 

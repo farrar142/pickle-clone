@@ -135,6 +135,11 @@ export function registerScheduleRoutes(app: FastifyInstance, ctx: AppContext): v
       await db.update(pendingActions).set({ expiresAt: now() }).where(and(eq(pendingActions.id, scheduleId(req)), eq(pendingActions.userId, userId), eq(pendingActions.kind, 'suggestion'), eq(pendingActions.state, 'open')));
       return reply.status(204).send();
     });
+    // 첫 확인은 끝났고 연결 직후의 메일 훑기(명세 22 §4)는 남은 때로 되돌린다. 첫 읽기가 첫 확인보다 늦으면 생기는 순서다.
+    route('POST', '/__dev/proactive/greet', async (_req, reply, userId) => {
+      await db.update(connections).set({ cursors: sql`coalesce(${connections.cursors}, '{}'::jsonb) || '{"greet": {"mail": true}}'::jsonb` }).where(and(eq(connections.userId, userId), eq(connections.mailOn, true)));
+      return reply.status(204).send();
+    });
     // 하루 셈, 말한 대상, 모아 둔 알림, 지운 대상의 90일 금지를 비운다.
     route('POST', '/__dev/proactive/forget', async (_req, reply, userId) => {
       await db.delete(pendingActions).where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'suggestion')));
