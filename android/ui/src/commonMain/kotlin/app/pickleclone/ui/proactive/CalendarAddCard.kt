@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import app.pickleclone.designsystem.Text
+import app.pickleclone.interpreter.Value
 import app.pickleclone.interpreter.BundleAction
 import app.pickleclone.interpreter.BundleView
 import app.pickleclone.protocol.ApiResult
@@ -53,7 +54,9 @@ internal fun CalendarAddCard(card: ProactiveCard, approveFailed: StringResource 
             busy = false
         }
     }
-    BundleCardFrame(card.state.cardStatus()) { frame ->
+    // 이미 바로 한 일의 카드(「되돌리기」)는 결정할 카드가 아니라 끝난 카드다.
+    val done = (card.state as? Value.Obj)?.fields?.get("undo") == Value.Bool(true) && card.state.cardStatus() == "open"
+    BundleCardFrame(card.state.cardStatus().takeUnless { done }) { frame ->
         BundleView(
             card.bundle,
             card.state,
