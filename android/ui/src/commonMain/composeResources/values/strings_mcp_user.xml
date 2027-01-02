@@ -8,11 +8,8 @@
     <string name="mcp_user_auth_host">%1$s가 %2$s 로그인을 요청해요</string>
     <string name="mcp_user_code">로그인 코드</string>
     <string name="mcp_user_open_login">로그인 열기</string>
-    <string name="mcp_user_tools">묻지 않고 쓸 도구 %1$d개</string>
-    <string name="mcp_user_tools_note">읽기 전용이라는 것은 이 서버의 설명일 뿐 확인된 것은 아니에요. 찾는 내용은 이 서버로 전달돼요.</string>
-    <string name="mcp_user_allow">허락</string>
+    <string name="mcp_user_reads">읽기는 묻지 않기</string>
     <string name="mcp_user_ask">매번 묻기</string>
-    <string name="mcp_user_allow_again">다시 허락</string>
     <string name="mcp_user_skipped">쓸 수 없어 뺀 도구 %1$d개</string>
     <string name="mcp_user_search">서비스 이름이나 MCP 서버 주소</string>
     <string name="mcp_user_add">%1$s 연결 추가</string>

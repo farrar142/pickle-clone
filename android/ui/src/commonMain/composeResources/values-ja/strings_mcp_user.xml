@@ -8,11 +8,8 @@
     <string name="mcp_user_auth_host">%1$sが%2$sでのログインを求めています</string>
     <string name="mcp_user_code">ログインコード</string>
     <string name="mcp_user_open_login">ログインを開く</string>
-    <string name="mcp_user_tools">確認なしで使うツール %1$d件</string>
-    <string name="mcp_user_tools_note">「読み取り専用」はこのサーバーの説明で、確認されたものではありません。検索する内容はこのサーバーに送られます。</string>
-    <string name="mcp_user_allow">許可</string>
+    <string name="mcp_user_reads">読み取りは確認しない</string>
     <string name="mcp_user_ask">毎回確認</string>
-    <string name="mcp_user_allow_again">もう一度許可</string>
     <string name="mcp_user_skipped">使えないため除いたツール %1$d件</string>
     <string name="mcp_user_search">サービス名かMCPサーバーのアドレス</string>
     <string name="mcp_user_add">%1$sを追加</string>

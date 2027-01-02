@@ -13,7 +13,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import app.pickleclone.designsystem.ButtonKind
@@ -23,12 +22,9 @@ import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.Text
 import app.pickleclone.interpreter.Value
 import app.pickleclone.protocol.ApiResult
-import app.pickleclone.protocol.McpAllowedTool
-import app.pickleclone.protocol.McpServer
 import app.pickleclone.protocol.addUserMcp
 import app.pickleclone.protocol.answerAction
 import app.pickleclone.protocol.mcpServers
-import app.pickleclone.protocol.setMcpAllowed
 import app.pickleclone.ui.BundleCardFrame
 import app.pickleclone.ui.cardStatus
 import app.pickleclone.ui.resources.Res
@@ -39,7 +35,6 @@ import app.pickleclone.ui.resources.mcp_reconnect
 import app.pickleclone.ui.resources.mcp_user_skipped
 import app.pickleclone.vault.Vault
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 /** `mcp-add-card@1` 의 상태. [secretId]·[source]·[taskId] 는 있을 때만 온다. */
@@ -126,42 +121,19 @@ internal fun McpAddCard(card: ProactiveCard, vault: Vault) {
                 }
             }
             if (failed) ErrorBox(stringResource(Res.string.connect_dismiss_failed))
-            fields.serverId?.takeIf { status == "done" }?.let { ConnectedTools(it) }
+            fields.serverId?.takeIf { status == "done" }?.let { SkippedTools(it) }
         }
     }
 }
 
-/** 방금 연결한 서버의 읽기 도구를 아직 하나도 허락하지 않았으면 묻는다. */
+/** 방금 연결한 서버에서 쓸 수 없어 뺀 도구가 있으면 알린다. */
 @Composable
-private fun ConnectedTools(serverId: String) {
+private fun SkippedTools(serverId: String) {
     val server = LocalProactive.current.server ?: return
-    val scope = rememberCoroutineScope()
-    var attempt by remember { mutableIntStateOf(0) }
-    var target by remember { mutableStateOf<McpServer?>(null) }
-    var asking by rememberSaveable(serverId) { mutableStateOf(true) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<StringResource?>(null) }
-    LaunchedEffect(attempt) {
+    var skipped by remember { mutableIntStateOf(0) }
+    LaunchedEffect(serverId) {
         val r = server.sessions.authorized { server.api.mcpServers(it) }
-        if (r is ApiResult.Ok) target = r.value.servers.firstOrNull { it.id == serverId }
+        if (r is ApiResult.Ok) skipped = r.value.servers.firstOrNull { it.id == serverId }?.skippedTools ?: 0
     }
-    val current = target ?: return
-    if (current.skippedTools > 0) Text(stringResource(Res.string.mcp_user_skipped, current.skippedTools), style = MaterialTheme.typography.bodySmall)
-    if (!asking || current.status != "connected" || current.readTools.isEmpty() || current.readTools.any { it.allowed }) return
-    McpAllow(
-        current.readTools,
-        busy,
-        onAllow = {
-            busy = true
-            error = null
-            scope.launch {
-                val r = server.sessions.authorized { access -> server.api.setMcpAllowed(access, serverId, current.readTools.map { McpAllowedTool(it.name, it.hash) }) }
-                if (r !is ApiResult.Ok) error = mcpError((r as? ApiResult.Failure)?.error?.code)
-                busy = false
-                attempt++
-            }
-        },
-        onAsk = { asking = false },
-    )
-    error?.let { ErrorBox(stringResource(it)) }
+    if (skipped > 0) Text(stringResource(Res.string.mcp_user_skipped, skipped), style = MaterialTheme.typography.bodySmall)
 }

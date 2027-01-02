@@ -19,7 +19,6 @@ import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.Text
 import app.pickleclone.protocol.ApiResult
-import app.pickleclone.protocol.McpReadTool
 import app.pickleclone.protocol.McpUserConnect
 import app.pickleclone.ui.SecureField
 import app.pickleclone.ui.rememberOpenLink
@@ -31,16 +30,12 @@ import app.pickleclone.ui.resources.mcp_failed
 import app.pickleclone.ui.resources.mcp_token
 import app.pickleclone.ui.resources.mcp_token_rejected
 import app.pickleclone.ui.resources.mcp_user_address_blocked
-import app.pickleclone.ui.resources.mcp_user_allow
-import app.pickleclone.ui.resources.mcp_user_ask
 import app.pickleclone.ui.resources.mcp_user_auth_host
 import app.pickleclone.ui.resources.mcp_user_auth_unsupported
 import app.pickleclone.ui.resources.mcp_user_code
 import app.pickleclone.ui.resources.mcp_user_not_mcp
 import app.pickleclone.ui.resources.mcp_user_open_login
-import app.pickleclone.ui.resources.mcp_user_tools
 import app.pickleclone.ui.resources.mcp_user_tools_changed
-import app.pickleclone.ui.resources.mcp_user_tools_note
 import app.pickleclone.ui.resources.mcp_user_unreachable
 import app.pickleclone.vault.KeyState
 import app.pickleclone.vault.Vault
@@ -183,7 +178,7 @@ internal fun McpUserSteps(
 /** 도구 한 줄. [kind] 가 있으면 읽기인지 매번 묻는지 보인다. */
 internal class McpToolLine(val title: String, val description: String, val kind: StringResource? = null)
 
-/** 허락 카드와 「연결된 앱」이 함께 쓰는 도구 목록. */
+/** 「연결된 앱」의 도구 목록. */
 @Composable
 internal fun McpToolList(lines: List<McpToolLine>) {
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(PickleTheme.spacing.sm)) {
@@ -194,17 +189,5 @@ internal fun McpToolList(lines: List<McpToolLine>) {
                 if (line.description.isNotEmpty()) Text(line.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-    }
-}
-
-/** 「묻지 않고 쓸 도구」: 개수·이름·설명 전체를 보이고 허락을 받는다. */
-@Composable
-internal fun McpAllow(tools: List<McpReadTool>, busy: Boolean, onAllow: () -> Unit, onAsk: () -> Unit) {
-    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(PickleTheme.spacing.sm)) {
-        Text(stringResource(Res.string.mcp_user_tools, tools.size), style = MaterialTheme.typography.titleSmall)
-        McpToolList(tools.map { McpToolLine(it.title, it.description) })
-        Text(stringResource(Res.string.mcp_user_tools_note), style = MaterialTheme.typography.bodySmall)
-        PickleButton(stringResource(Res.string.mcp_user_allow), onAllow, Modifier.fillMaxWidth(), enabled = !busy)
-        PickleButton(stringResource(Res.string.mcp_user_ask), onAsk, Modifier.fillMaxWidth(), ButtonKind.Text, !busy)
     }
 }

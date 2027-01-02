@@ -1,8 +1,10 @@
 package app.pickleclone
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -17,6 +19,7 @@ import app.pickleclone.protocol.ServerEvent
 import app.pickleclone.ui.proactive.ConnectSection
 import app.pickleclone.ui.proactive.LocalProactive
 import app.pickleclone.ui.proactive.LocalSayInChat
+import app.pickleclone.ui.proactive.McpSection
 import app.pickleclone.ui.proactive.ProactiveCard
 import app.pickleclone.ui.proactive.ProactiveUi
 import app.pickleclone.ui.proactive.proactiveCardFor
@@ -75,6 +78,34 @@ class McpUserScreenTest {
         rule.onNodeWithText("회사 위키가 login.example.test 로그인을 요청해요").assertExists()
         rule.onNodeWithText("로그인 열기").assertExists()
         assertEquals(1, server.count("/v1/mcp/user-servers"))
+    }
+
+    @Test
+    fun 읽기는_따로_허락받지_않고_연결_화면의_스위치로_묻게_한다() {
+        val allowed = "/v1/mcp/user-servers/u-abcd1234/allowed"
+        server.on("GET", "/v1/mcp/servers", """{"servers":[{"id":"u-abcd1234","name":"회사 위키","auth":"none","status":"connected","user":true,"skippedTools":1,"readTools":[{"name":"search","title":"검색","hash":"h1","allowed":false}]}]}""")
+        server.on("PUT", allowed, "{}")
+        val bundle = parseBundle(java.io.File(System.getProperty("pickle.fixtures"), "bundles/mcp-add-card.bundle.json").readText())!!
+        val done = buildJsonObject {
+            put("actionId", "a1"); put("version", 1); put("name", "회사 위키"); put("url", "https://wiki.example.test/mcp"); put("host", "wiki.example.test")
+            put("serverId", "u-abcd1234"); put("status", "done"); put("statusText", null as String?)
+        }.toValue()
+        rule.setContent {
+            PickleTheme {
+                CompositionLocalProvider(LocalProactive provides ProactiveUi(server = proactive)) {
+                    Column {
+                        proactiveCardFor("mcp-add-card")!!(ProactiveCard(bundle, done, "2026-01-01T00:00:00.000Z", vault) { true })
+                        McpSection(vault)
+                    }
+                }
+            }
+        }
+        // 카드와 연결 화면이 서버를 읽은 뒤에도 카드는 묻지 않는다.
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("쓸 수 없어 뺀 도구 1개", substring = true).fetchSemanticsNodes().size == 2 }
+        rule.onNodeWithText("허락").assertDoesNotExist()
+        rule.onNodeWithText("읽기는 묻지 않기").performClick()
+        rule.waitUntil(5_000) { server.count(allowed) == 1 }
+        assertEquals("""{"tools":[{"name":"search","hash":"h1"}]}""", server.requests.first { it.path == allowed }.body.readUtf8())
     }
 
     @Test

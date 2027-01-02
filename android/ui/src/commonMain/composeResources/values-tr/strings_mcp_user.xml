@@ -8,11 +8,8 @@
     <string name="mcp_user_auth_host">%1$s, %2$s için giriş istiyor</string>
     <string name="mcp_user_code">Giriş kodu</string>
     <string name="mcp_user_open_login">Girişi aç</string>
-    <string name="mcp_user_tools">Sormadan kullanılacak araç: %1$d</string>
-    <string name="mcp_user_tools_note">“Salt okunur” yalnızca bu sunucunun beyanıdır, doğrulanmadı. Aradıkların bu sunucuya gönderilir.</string>
-    <string name="mcp_user_allow">İzin ver</string>
+    <string name="mcp_user_reads">Okurken sorma</string>
     <string name="mcp_user_ask">Her seferinde sor</string>
-    <string name="mcp_user_allow_again">Yeniden izin ver</string>
     <string name="mcp_user_skipped">Kullanılamadığı için çıkarılan araç: %1$d</string>
     <string name="mcp_user_search">Hizmet adı veya MCP sunucu adresi</string>
     <string name="mcp_user_add">%1$s bağlantısı ekle</string>

@@ -8,11 +8,8 @@
     <string name="mcp_user_auth_host">%1$s 要求登入 %2$s</string>
     <string name="mcp_user_code">登入代碼</string>
     <string name="mcp_user_open_login">開啟登入</string>
-    <string name="mcp_user_tools">不詢問就使用的工具 %1$d 個</string>
-    <string name="mcp_user_tools_note">「唯讀」只是這個伺服器的說明，未經確認。搜尋內容會傳到這個伺服器。</string>
-    <string name="mcp_user_allow">允許</string>
+    <string name="mcp_user_reads">讀取時不詢問</string>
     <string name="mcp_user_ask">每次詢問</string>
-    <string name="mcp_user_allow_again">重新允許</string>
     <string name="mcp_user_skipped">無法使用而排除的工具 %1$d 個</string>
     <string name="mcp_user_search">服務名稱或 MCP 伺服器網址</string>
     <string name="mcp_user_add">新增 %1$s 連結</string>
