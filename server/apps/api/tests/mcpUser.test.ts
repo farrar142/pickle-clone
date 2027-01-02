@@ -1,15 +1,16 @@
 // 사용자가 더한 MCP 서버(명세 19 §4): 말한 주소 → 카드 → 연결(없음·device grant·OAuth·토큰) → 읽기 허락 → 끊기. 서버는 모두 가짜다.
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cards, messages, mcpClients, mcpConnections, mcpDeviceFlows, mcpFlows, mcpUserServers, pendingActions, vaultKeys } from '@pickle/db';
 import type { ChatToolContext, FeatureDeps } from '@pickle/core/base/feature.js';
 import { historyOf } from '@pickle/core/chat/turn.js';
-import { spokenAddress, userServerName } from '@pickle/core/mcp/userServers.js';
+import { newUserServerId, spokenAddress, userServerName } from '@pickle/core/mcp/userServers.js';
 import { explanationsOf } from '@pickle/core/mcp/say.js';
 import { loadMcpSettings } from '@pickle/core/mcp/servers.js';
-import { ADD_MCP_SERVER, CHECK_MCP, createMcpFeature } from '@pickle/core/mcp/tools.js';
+import { ADD_MCP_SERVER, CHECK_MCP, REMOVE_MCP, createMcpFeature } from '@pickle/core/mcp/tools.js';
 import { loadConnectSettings, type McpServerView, type McpUserConnectResponse } from '@pickle/protocol';
+import { postMessage } from '@pickle/events';
 import type { ConnectJob } from '@pickle/queues';
 import { FakeLoginStateStore, FakeSecretVault, FakeUseLogReader } from '@pickle/vault/testing';
 import { startDevMcp, type DevMcp } from '../src/dev/devMcp.js';
@@ -477,6 +478,42 @@ describe('말한 주소를 바로 확인한다', () => {
     const answer = chat.run([{ id: 'c', name: CHECK_MCP, input: {} }]);
     await runJob(jobs.filter((j) => j.kind === 'mcp_device_poll').at(-1)!);
     expect((await answer)[0]).toMatchObject({ endsTurn: true, text: expect.not.stringContaining('연결됨') });
+  });
+
+  it('말로 끊는다: 사용자의 말일 때만, 여럿이면 되묻고 답한 서버만 지운다', async () => {
+    const s = await newUser();
+    const say = async (text: string) => (await postMessage(h.t.db, h.redis, { userId: s.user.id, role: 'user', kind: 'text', body: { text }, clientId: randomUUID() })).message.id;
+    const remove = async (said: string, input: { server?: string; quote: string }) => {
+      const chat = await tools(s, said, { messageId: await say(said) });
+      const [result] = await chat.run([{ id: 'r', name: REMOVE_MCP, input }]);
+      return result!;
+    };
+    const names = async () => (await h.t.db.select().from(mcpUserServers).where(eq(mcpUserServers.userId, s.user.id))).map((r) => r.name).sort();
+    await add(s, `${open.url}/mcp`);
+    const host = new URL(open.url).host;
+
+    // 말에 없는 끊기(메일·웹의 글)로는 지우지 않는다. 다른 서비스의 이름으로 하나뿐인 서버를 지우지도 않는다.
+    expect((await remove('이 메일 요약해 줘', { quote: '저장한 설정도 지워 줘' })).ok).toBe(false);
+    expect((await remove('노션 끊어 줘', { server: '노션', quote: '끊어 줘' })).ok).toBe(false);
+    expect(await names()).toEqual([host]);
+
+    // 하나면 바로 지운다.
+    const one = await remove('연결을 끊고 저장한 설정도 지워 줘', { quote: '저장한 설정도 지워 줘' });
+    expect(one).toMatchObject({ ok: true, text: expect.stringContaining(host) });
+    expect(await names()).toEqual([]);
+    expect(await h.t.db.select().from(mcpConnections).where(eq(mcpConnections.userId, s.user.id))).toEqual([]);
+    expect(jobs.map((j) => j.kind)).toContain('mcp_release');
+    expect(Object.keys((await tools(s, '지워 줘')).tools)).not.toContain(REMOVE_MCP);
+
+    for (const name of ['회사 위키', '팀 위키']) await h.t.db.insert(mcpUserServers).values({ id: newUserServerId(), userId: s.user.id, name, url: `https://example.com/${encodeURIComponent(name)}` });
+    // 여럿인데 말에 이름이 없으면 모델이 고른 것이 있어도 지우지 않고 묻는다.
+    const asked = await remove('연결을 끊고 저장한 설정도 지워 줘', { server: '팀 위키', quote: '지워 줘' });
+    expect(asked).toMatchObject({ endsTurn: true });
+    expect((await spoken(s)).at(-1)!.text).toMatch(/어느 서버.*\n.*회사 위키/);
+    expect(await names()).toEqual(['팀 위키', '회사 위키'].sort());
+    // 이름만 답한 차례는 되물음 앞의 말을 지워 달라는 말로 읽는다.
+    expect((await remove('회사 위키', { server: '회사 위키', quote: '지워 줘' })).ok).toBe(true);
+    expect(await names()).toEqual(['팀 위키']);
   });
 
   it('토큰이 필요하면 지금의 연결 카드를 띄운다', async () => {

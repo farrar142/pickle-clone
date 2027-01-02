@@ -9,6 +9,7 @@ import { asksAlways, callMcp, hashOf, mcpEntries, needsCard, toolTitle, type Mcp
 import { expireCard, expireDisconnected } from './cards.js';
 import { addGuide, addItem } from './chat/add.js';
 import { checkItem } from './chat/check.js';
+import { removeItem } from './chat/remove.js';
 import { connectedItem, directGuides, mcpCard, stateGuides, toolSet } from './chat/connected.js';
 import type { McpChatItem, McpChatItemMaker, McpTurn } from './chat/item.js';
 import type { McpTool } from './client.js';
@@ -23,17 +24,18 @@ import { findUserServer, hasAddress, isUserServerId, userServerConfig, userServe
 
 export { ADD_MCP_SERVER } from './chat/add.js';
 export { CHECK_MCP } from './chat/check.js';
+export { REMOVE_MCP } from './chat/remove.js';
 
 /** 연결할 수 있는 서비스와 상태, 연결·끊기 화면 안내. */
 const servicesGuides = (services: McpTurn['services'], adds: boolean): string[] =>
   services.length === 0
     ? []
-    : [`연결할 수 있는 서비스: ${services.map((s) => `${s.server.name}(${s.state})`).join(', ')}. 연결이 필요하거나 끊어 달라는 말에는 open_screen 의 connections 를 연다.${adds ? '' : ' 여기에 없는 서비스는 못 한다고 말하고 브라우저로 대신하지 않는다.'}`];
+    : [`연결할 수 있는 서비스: ${services.map((s) => `${s.server.name}(${s.state})`).join(', ')}. 연결이 필요하거나 이 서비스를 끊어 달라는 말에는 open_screen 의 connections 를 연다.${adds ? '' : ' 여기에 없는 서비스는 못 한다고 말하고 브라우저로 대신하지 않는다.'}`];
 
 const servicesItem: McpChatItemMaker = ({ services, adds }) => ({ guides: servicesGuides(services, adds) });
 
 /** 글 채팅의 도구 항목. 안내문은 이 차례로 실린다. */
-const CHAT_ITEMS: readonly McpChatItemMaker[] = [servicesItem, addItem, checkItem, connectedItem];
+const CHAT_ITEMS: readonly McpChatItemMaker[] = [servicesItem, addItem, checkItem, removeItem, connectedItem];
 
 /** 연결한 MCP 서버의 도구(명세 18 §9, 19 §4). 도구가 없으면 모델에 보이지 않는다. */
 export function createMcpFeature(settings: McpSettings): WorkerFeature {

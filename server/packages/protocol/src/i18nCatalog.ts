@@ -1501,6 +1501,7 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['{0}에 연결했어요. 아직 쓸 수 있는 도구가 없어요.', 'Connected to {0}. There are no tools to use yet.', '{0}に連携しました。使えるツールはまだありません。'],
   ['{0}에 연결했어요. 이런 도구를 쓸 수 있어요.', 'Connected to {0}. Here are the tools you can use.', '{0}に連携しました。次のツールが使えます。'],
   ['무엇을 해 볼까요?', 'What would you like to try?', '何をしてみましょうか？'],
+  ['어느 서버를 지울까요?', 'Which server should I remove?', 'どのサーバーを削除しますか？'],
   ['MCP 서버가 아니에요.', 'This isn’t an MCP server.', 'MCPサーバーではありません。'],
   ['지원하지 않는 로그인 방식이에요.', 'This sign-in method isn’t supported.', '対応していないログイン方式です。'],
   ['도구가 바뀌었어요. 다시 확인해 주세요.', 'The tools changed. Please check again.', 'ツールが変わりました。もう一度確認してください。'],

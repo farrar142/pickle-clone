@@ -4,14 +4,14 @@ import { mcpClients, mcpConnections, mcpDeviceFlows, pendingActions, type Db } f
 import { publishEnvelope, type Envelope } from '@pickle/events';
 import type { Redis } from 'ioredis';
 import { VaultError, type SecretVault, type VaultRecord } from '@pickle/vault';
-import { patchMcpCardTx, type McpAddPayload } from './addCard.js';
+import { closeMcpCardsTx, patchMcpCardTx, type McpAddPayload } from './addCard.js';
 import type { McpFetch, McpTool } from './client.js';
 import { announceMcp, enqueueDevicePoll, mcpChanged, type DeviceFlowOAuth } from './devicePoll.js';
 import { clientFor, type McpClientInfo, type McpSecret } from './oauth.js';
 import { deviceText, sayMcp } from './say.js';
 import type { McpServerConfig, McpSettings } from './servers.js';
 import { authorizeDevice, discoverUser, McpUserError, otherHost, probe, saveUserConnection, type McpUserErrorCode, type UserDiscovery } from './userConnect.js';
-import { dropUnconnected, userServerConfig, type McpUserServerRow } from './userServers.js';
+import { dropUnconnected, removeConnection, userServerConfig, type McpUserServerRow } from './userServers.js';
 
 export interface McpAttachDeps {
   db: Db;
@@ -65,6 +65,17 @@ export async function attemptMcp<T>(db: Db, userId: string, serverId: string, ru
 /** 옛 토큰 기록을 버리는 일을 줄에 세운다. */
 export async function releaseMcp(queue: McpAttachDeps['queue'], o: { userId: string; serverId: string; record: VaultRecord; revoke: boolean; server?: { url: string; name: string } }): Promise<void> {
   await queue.add('mcp_release', { kind: 'mcp_release', ...o }, { jobId: `mcp-release-${o.record.id}` });
+}
+
+/** 끊는다: 연결과 더한 서버를 지우고, 토큰 철회를 줄에 세우고, 그 서버의 카드를 닫는다. 끊을 것이 없으면 false. */
+export async function detachMcp(d: Pick<McpAttachDeps, 'db' | 'redis' | 'queue'>, userId: string, serverId: string): Promise<boolean> {
+  const { found, record, server } = await removeConnection(d.db, userId, serverId);
+  if (record) await releaseMcp(d.queue, { userId, serverId, record, revoke: true, ...(server ? { server: { url: server.url, name: server.name } } : {}) });
+  if (server) {
+    for (const env of await d.db.transaction((tx) => closeMcpCardsTx(tx, userId, serverId, '연결을 끊었어요'))) await publishEnvelope(d.redis, userId, env);
+    await mcpChanged(d, userId);
+  }
+  return found;
 }
 
 /** 토큰을 봉해 연결을 저장한다. */

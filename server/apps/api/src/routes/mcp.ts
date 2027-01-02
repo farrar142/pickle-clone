@@ -4,12 +4,12 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { mcpConnections, mcpFlows, mcpUserServers, pendingActions, vaultKeys } from '@pickle/db';
 import { bumpShareVersion } from '@pickle/events';
 import { publishEnvelope, type Envelope } from '@pickle/events';
-import { closeMcpCardsTx, patchMcpCardTx, type McpAddPayload } from '@pickle/core/mcp/addCard.js';
+import { patchMcpCardTx, type McpAddPayload } from '@pickle/core/mcp/addCard.js';
 import { hashOf, isRead, toolTitle, usableTools } from '@pickle/core/mcp/calls.js';
 import { emit } from '@pickle/core/connect/events.js';
-import { attemptMcp, connectMcpKey, keepMcp, mcpFailure, releaseMcp, startMcp, type McpAttachDeps } from '@pickle/core/mcp/attach.js';
+import { attemptMcp, connectMcpKey, detachMcp, keepMcp, mcpFailure, releaseMcp, startMcp, type McpAttachDeps } from '@pickle/core/mcp/attach.js';
 import { browserUrl, discoverUser, McpUserError, otherHost, probe, type McpUserErrorCode } from '@pickle/core/mcp/userConnect.js';
-import { dropUnconnected, findUserServer, isUserServerId, newUserServerId, removeConnection, userServerConfig, userServerRows, type McpUserServerRow } from '@pickle/core/mcp/userServers.js';
+import { dropUnconnected, findUserServer, isUserServerId, newUserServerId, userServerConfig, userServerRows, type McpUserServerRow } from '@pickle/core/mcp/userServers.js';
 import { listTools, withMcpClient, type McpTool } from '@pickle/core/mcp/client.js';
 import { saveConnection, sealSecret } from '@pickle/core/mcp/connection.js';
 import { MCP_NODE_PROVIDER, mcpDefinitions, nodeBeginParams, type NodeMcpRecord } from '@pickle/core/mcp/node.js';
@@ -461,16 +461,7 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: AppContext): void {
   // 목록에서 빠진 서버의 연결도 끊을 수 있어야 해서 서버 설정을 보지 않는다.
   route('DELETE', '/v1/mcp/:serverId', async (req, reply, userId) => {
     if (!ctx.connect.enabled) throw notFound();
-    const serverId = paramId(req);
-    const { found, record, server } = await removeConnection(db, userId, serverId);
-    if (!found) throw notFound();
-    if (record) {
-      await releaseMcp(ctx.connectQueue, { userId, serverId, record, revoke: true, ...(server ? { server: { url: server.url, name: server.name } } : {}) });
-    }
-    if (server) {
-      await publish(userId, await db.transaction((tx) => closeMcpCardsTx(tx, userId, serverId, '연결을 끊었어요')));
-      await changed(userId);
-    }
+    if (!(await detachMcp({ db, redis: ctx.redis, queue: ctx.connectQueue }, userId, paramId(req)))) throw notFound();
     return reply.status(204).send();
   });
 }
