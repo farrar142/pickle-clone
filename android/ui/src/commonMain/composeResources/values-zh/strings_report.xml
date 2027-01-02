@@ -17,7 +17,6 @@
     <string name="report_attach">一併傳送這段文字</string>
     <string name="report_send">送出</string>
     <string name="report_failed">無法送出</string>
-    <string name="report_limit">檢舉一天最多可送 5 則</string>
     <string name="report_files_add">附上截圖・錄影</string>
     <string name="report_files_too_many">最多可附 5 個</string>
     <string name="report_problem">問題</string>

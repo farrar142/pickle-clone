@@ -121,18 +121,26 @@ export function registerScheduleRoutes(app: FastifyInstance, ctx: AppContext): v
       return reply.status(204).send();
     });
     // 먼저 말하기(명세 22): 내 연결을 worker 의 다음 정리에서 바로 확인한다.
-    // `ready` 는 메일을 읽는 연결 모두가 첫 확인을 마쳤는가. 그 뒤에 온 메일부터 본다. `held` 는 조용한 시간에 모은 알림의 수다.
+    // `ready` 는 메일을 읽는 연결 모두가 첫 확인과 연결 직후의 메일 훑기를 마쳤는가. 훑기가 남았으면 그 제안이 뒤늦게 하루 상한을 쓴다. `held` 는 조용한 시간에 모은 알림의 수다.
     route('POST', '/__dev/proactive/check', async (_req, _reply, userId) => {
       // 때가 남은 것만 지금으로 당긴다. 밀려 있는 것은 순서를 지킨다.
       const pulled = (at: typeof connections.nextWatchAt) => sql`CASE WHEN ${at} > ${now().toISOString()}::timestamptz THEN ${now().toISOString()}::timestamptz ELSE ${at} END`;
       const mine = await db.update(connections).set({ nextWatchAt: pulled(connections.nextWatchAt), nextCalendarWatchAt: pulled(connections.nextCalendarWatchAt) }).where(eq(connections.userId, userId)).returning({ mailOn: connections.mailOn, cursors: connections.cursors });
-      const seen = (cursors: unknown) => !!(cursors as { watch?: { mail?: { position?: unknown } } } | null)?.watch?.mail?.position;
+      const seen = (cursors: unknown) => {
+        const c = cursors as { watch?: { mail?: { position?: unknown } }; greet?: { mail?: boolean } } | null;
+        return !!c?.watch?.mail?.position && !c.greet?.mail;
+      };
       const held = (await db.select({ refId: heldNotices.refId }).from(heldNotices).where(eq(heldNotices.userId, userId))).length;
       return { ready: mine.filter((c) => c.mailOn).every((c) => seen(c.cursors)), held };
     });
     // 내 제안이 닫히는 때를 지금으로.
     route('POST', '/__dev/suggestions/:id/due', async (req, reply, userId) => {
       await db.update(pendingActions).set({ expiresAt: now() }).where(and(eq(pendingActions.id, scheduleId(req)), eq(pendingActions.userId, userId), eq(pendingActions.kind, 'suggestion'), eq(pendingActions.state, 'open')));
+      return reply.status(204).send();
+    });
+    // 첫 확인은 끝났고 연결 직후의 메일 훑기(명세 22 §4)는 남은 때로 되돌린다. 첫 읽기가 첫 확인보다 늦으면 생기는 순서다.
+    route('POST', '/__dev/proactive/greet', async (_req, reply, userId) => {
+      await db.update(connections).set({ cursors: sql`coalesce(${connections.cursors}, '{}'::jsonb) || '{"greet": {"mail": true}}'::jsonb` }).where(and(eq(connections.userId, userId), eq(connections.mailOn, true)));
       return reply.status(204).send();
     });
     // 하루 셈, 말한 대상, 모아 둔 알림, 지운 대상의 90일 금지를 비운다.

@@ -112,6 +112,8 @@ describe('PATCH /v1/me', () => {
     const lookup = (id: string) => call(c, 'POST', '/v1/contacts/lookup', { contactId: id });
     expect((await lookup(' Hana_01 ')).json().ownerName).toBe('김하나');
     expect((await lookup(`${auto.slice(0, 5).toLowerCase()}-${auto.slice(5)}`)).statusCode).toBe(200);
+    // 여러 번 바꿔도 막지 않는다.
+    for (let i = 0; i < 25; i += 1) expect((await patch(a, { pickleId: `hana_try_${i}` })).statusCode).toBe(200);
     await patch(a, { pickleId: 'hana_02' });
     expect((await lookup('hana_01')).statusCode).toBe(404);
   });

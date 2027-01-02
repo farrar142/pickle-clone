@@ -17,6 +17,7 @@ struct iOSApp: App {
             appScheme: setting("PickleAppScheme"),
             allowLocalHttp: isDebug,
             appVersion: setting("CFBundleShortVersionString"),
+            appBuild: setting("CFBundleVersion"),
             model: UIDevice.current.model,
             phoneKey: developmentPhoneKey(),
             newCallEngine: { LiveKitCallEngine() },

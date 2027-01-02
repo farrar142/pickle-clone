@@ -8,17 +8,17 @@ import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
 import { ensureContactId } from './contacts.js';
 
-const MAX_LINKS = 5;
-const TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 /** 쓴 것과 아직 살아 있는 것을 센다. 안 쓰고 취소·만료한 것은 돌려받는다. */
-async function remainingLinks(db: DbExecutor, userId: string, now: Date): Promise<number> {
+async function remainingLinks(db: DbExecutor, userId: string, now: Date, max: number): Promise<number> {
   const [row] = await db
     .select({ n: count() })
     .from(invites)
     .where(and(eq(invites.inviterUserId, userId), or(isNotNull(invites.usedAt), usableInvite(now))));
-  return Math.max(0, MAX_LINKS - row!.n);
+  return Math.max(0, max - row!.n);
 }
 
 export function registerInviteLinkRoutes(app: FastifyInstance, ctx: AppContext): void {
@@ -44,11 +44,12 @@ export function registerInviteLinkRoutes(app: FastifyInstance, ctx: AppContext):
   route('POST', '/v1/invite-links', async (_req, reply, userId) => {
     const at = new Date(now());
     const code = generateInviteCode();
-    const expiresAt = new Date(at.getTime() + TTL_MS);
+    const days = config.inviteLinkTtlDays;
+    const expiresAt = days === null ? null : new Date(at.getTime() + days * DAY_MS);
     const id = await db.transaction(async (tx) => {
       // 동시에 눌러도 한도를 넘지 않게 사용자마다 줄 세운다.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`invite-link:${userId}`}))`);
-      if ((await remainingLinks(tx, userId, at)) === 0) throw new ApiError(409, 'invite_limit', '초대 링크를 더 만들 수 없어요.');
+      if ((await remainingLinks(tx, userId, at, config.inviteLinkMax)) === 0) throw new ApiError(409, 'invite_limit', '초대 링크를 더 만들 수 없어요.');
       // 링크로 온 사람에게 나를 「추가 확인」으로 보이려면 ID 가 있어야 한다.
       await ensureContactId(tx, userId);
       const [row] = await tx
@@ -57,7 +58,7 @@ export function registerInviteLinkRoutes(app: FastifyInstance, ctx: AppContext):
         .returning({ id: invites.id });
       return row!.id;
     });
-    const created: CreatedInviteLink = { id, code, url: `${config.publicBaseUrl}/join/${code}`, expiresAt: expiresAt.toISOString() };
+    const created: CreatedInviteLink = { id, code, url: `${config.publicBaseUrl}/join/${code}`, expiresAt: expiresAt?.toISOString() ?? '' };
     return reply.code(201).header('cache-control', 'no-store').send(created);
   });
 
@@ -67,12 +68,12 @@ export function registerInviteLinkRoutes(app: FastifyInstance, ctx: AppContext):
     const items = rows.map(
       (r): InviteLinkDto => ({
         id: r.id,
-        status: r.usedAt ? 'used' : r.revokedAt ? 'revoked' : r.expiresAt! <= at ? 'expired' : 'active',
+        status: r.usedAt ? 'used' : r.revokedAt ? 'revoked' : r.expiresAt && r.expiresAt <= at ? 'expired' : 'active',
         createdAt: r.createdAt.toISOString(),
-        expiresAt: r.expiresAt!.toISOString(),
+        expiresAt: r.expiresAt?.toISOString() ?? '',
       }),
     );
-    const remaining = await remainingLinks(db, userId, at);
+    const remaining = await remainingLinks(db, userId, at, config.inviteLinkMax);
     return { items, remaining, blockedReason: remaining === 0 ? 'invite_limit' : null };
   });
 

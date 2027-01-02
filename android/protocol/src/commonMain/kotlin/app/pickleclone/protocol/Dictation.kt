@@ -152,7 +152,6 @@ class Dictation(
                 _state.update { DictationState(DictationPhase.Listening, preparing = session.loading, partial = it.partial) }
                 limit(id)
             } else {
-                maxSeconds = minOf(maxSeconds, DEFAULT_SECONDS)
                 listenOnDevice(id, notice = null)
             }
         }

@@ -26,6 +26,8 @@ const { state } = await c.next(from, (f) => f.type === 'card.created' && f.paylo
 const summary = state.sections.find((s) => s.title === '메일 요약');
 check(summary?.lines.some((l) => l.includes('회의')) && state.note === null, `브리핑: ${state.note} / ${state.sections.map((s) => s.title)}`);
 console.log('아침 브리핑: 메일 요약');
+// 여기서는 첫 읽기가 첫 확인보다 빨라 메일 훑기가 이미 끝나 있다. 읽기가 늦은 서버의 순서로 되돌려 놓고 본다.
+await c.call('POST', '/__dev/proactive/greet');
 await speakFirst(c, { api, origin, signal, account: 'ci@example.com' });
 console.log('아침 브리핑: 08:54, 날씨 줄, 제안');
 console.log('먼저 말하기: 약속 메일의 제안·알림, 밤에 온 것은 모아서');

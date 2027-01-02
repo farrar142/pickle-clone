@@ -8,18 +8,13 @@ import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
 import { assertOldEnough, birthLocked, cleanBirthDate, cleanCountry, cleanName, countryOf, invalid, isAdult, isOffensive, zoneOf } from '../profile.js';
-import { RateLimiter } from '../rateLimit.js';
 
-/** 피클 ID 를 바꾸는 시도. 남의 ID 가 있는지 더듬지 못하게 한다. */
-const ID_MAX = 20;
-const ID_WINDOW_MS = 60 * 60 * 1000;
 const ID_SHAPE = /^[a-z0-9_]{3,20}$/;
 
 const taken = () => new ApiError(409, 'id_taken', '이미 쓰는 ID 예요.');
 
 export function registerAccountRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, now } = ctx;
-  const limiter = new RateLimiter(ID_MAX, ID_WINDOW_MS, now);
 
   // 정지한 계정도 읽는다(`auth.ts` 의 예외).
   app.get('/v1/account/suspension', { preHandler: requireAuth(ctx) }, async (req) => {
@@ -58,7 +53,6 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: AppContext): vo
         if (birthDate !== u!.birthDate) nextCountry = countryOf(nextCountry, zone);
 
         if (pickleId !== undefined && pickleId !== p!.contactId) {
-          if (limiter.hit(userId) !== null) throw new ApiError(429, 'rate_limited', '시도가 너무 많아요. 잠시 뒤에 다시 해 주세요.');
           // 저장된 ID 는 서버가 뽑은 대문자이거나 사용자가 지은 소문자다.
           const [other] = await tx.select({ id: pickles.id }).from(pickles).where(and(inArray(pickles.contactId, [pickleId, pickleId.toUpperCase()]), ne(pickles.userId, userId)));
           if (other) throw taken();

@@ -70,7 +70,6 @@ import app.pickleclone.ui.resources.report_kind_other
 import app.pickleclone.ui.resources.report_kind_privacy
 import app.pickleclone.ui.resources.report_kind_profile
 import app.pickleclone.ui.resources.report_kind_voice
-import app.pickleclone.ui.resources.report_limit
 import app.pickleclone.ui.resources.report_send
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -111,7 +110,7 @@ internal fun ReportScreen(messageText: String? = null) {
     var attach by rememberSaveable { mutableStateOf(false) }
     var sent by rememberSaveable { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
-    var failure by remember { mutableStateOf<Int?>(null) }
+    var failure by remember { mutableStateOf<ReportFailure?>(null) }
     val scope = rememberCoroutineScope()
     val files = remember(reports) { reports.newFiles?.invoke() }
     val tray = files?.tray?.state?.collectAsState()?.value
@@ -162,7 +161,7 @@ internal fun ReportScreen(messageText: String? = null) {
     }
         Column(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
             if (kind == null) Text(stringResource(Res.string.report_kind_needed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            failure?.let { ErrorBox(stringResource(if (it == 429) Res.string.report_limit else Res.string.report_failed)) }
+            failure?.let { ErrorBox(it.message ?: stringResource(Res.string.report_failed)) }
             PickleButton(
                 stringResource(Res.string.report_send),
                 {
@@ -175,8 +174,9 @@ internal fun ReportScreen(messageText: String? = null) {
                                 sent = true
                                 if (email != null) runCatching { uris.openUri(feedbackUri(email, "$subject: ${kind.orEmpty()}", body)) }
                             }
-                            is ApiResult.Failure -> failure = r.status
-                            is ApiResult.NetworkError -> failure = 0
+                            // 하루 한도의 문구는 건수를 아는 서버의 것을 보인다.
+                            is ApiResult.Failure -> failure = ReportFailure(r.error?.message?.takeIf { r.status == 429 })
+                            is ApiResult.NetworkError -> failure = ReportFailure(null)
                         }
                         sending = false
                     }
@@ -187,6 +187,9 @@ internal fun ReportScreen(messageText: String? = null) {
         }
     }
 }
+
+/** 보내지 못했다. [message] 는 서버가 알린 까닭이고 없으면 일반 안내를 보인다. */
+private class ReportFailure(val message: String?)
 
 /** 스크린샷·녹화. 고르자마자 올린다. */
 @Composable

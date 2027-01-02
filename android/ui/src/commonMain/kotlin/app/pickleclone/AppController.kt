@@ -99,7 +99,7 @@ import app.pickleclone.protocol.ServerPeerTalk
 import app.pickleclone.protocol.SessionManager
 import app.pickleclone.protocol.SessionStore
 
-data class InstallInfo(val deviceId: String, val model: String, val appVersion: String)
+data class InstallInfo(val deviceId: String, val model: String, val appVersion: String, val appBuild: String)
 
 sealed interface Effect {
     /** Custom Tabs 로 연다. */
@@ -149,6 +149,7 @@ class AppController(
     private val otherBuild: OtherBuild? = null,
 ) {
     val appVersion: String get() = install.appVersion
+    val appBuild: String get() = install.appBuild
 
     val phoneDataUi: PhoneDataUi? = phoneData?.let { PhoneDataUi(it, PhoneAppTime(it, now)) }
 

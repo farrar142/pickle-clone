@@ -2,7 +2,6 @@
     <string name="account_name">Name</string>
     <string name="account_pickle_id">Pickle ID</string>
     <string name="account_pickle_id_hint">3–20 lowercase letters, numbers or _</string>
-    <string name="account_pickle_id_warning">Once changed, the old ID, QR and link stop working.</string>
     <string name="account_birth_date">Date of birth</string>
     <string name="account_country">Country of use</string>
     <string name="account_country_search">Find a country</string>

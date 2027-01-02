@@ -19,11 +19,13 @@ export interface CallMeter {
   /** 분마다의 셈을 한 번만 더하는 값. */
   callId: string;
   settings: UsageSettings;
+  /** `CALLS_MAX_MINUTES`. [CALL_MAX_MS] 보다 짧으면 이것이 상한이다. */
+  maxMs?: number | null;
   /** 끊기 1분 전. */
   warn: () => void;
   /** 사용량이 다했다. */
   exhausted: () => void;
-  /** 2시간이 됐다. */
+  /** 통화의 상한이 됐다. */
   maxed: () => void;
 }
 
@@ -31,6 +33,7 @@ export interface CallMeter {
 export function meterCall(o: CallMeter): () => Promise<void> {
   const { db, redis, clock, userId, settings } = o;
   const perMinute = settings.callMinuteUnits;
+  const maxMs = Math.min(CALL_MAX_MS, o.maxMs ?? CALL_MAX_MS);
   const startedAt = clock.now();
   let chargedUntil = startedAt;
   let chargedMinutes = 0;
@@ -75,7 +78,7 @@ export function meterCall(o: CallMeter): () => Promise<void> {
     stopWarn();
     stopEnd();
     const usageLeft = perMinute > 0 ? ((await usageNow(db, userId, o.now(), settings)).remaining / perMinute) * MINUTE : Infinity;
-    const capLeft = startedAt + CALL_MAX_MS - clock.now();
+    const capLeft = startedAt + maxMs - clock.now();
     const byUsage = usageLeft < capLeft;
     const left = Math.max(0, Math.min(usageLeft, capLeft));
     if (left > MINUTE) {

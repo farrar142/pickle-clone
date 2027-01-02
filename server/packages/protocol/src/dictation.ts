@@ -12,10 +12,10 @@ export interface DictationSession {
 /** 초당 PCM16 16kHz mono 바이트. */
 export const DICTATION_BYTES_PER_SECOND = 32_000;
 
-/** `DICTATION_MAX_SECONDS`. 게이트웨이와 앱이 받는 600초를 넘지 않는다. */
+/** `DICTATION_MAX_SECONDS`. 비면 게이트웨이와 앱이 받는 600초다. */
 export function dictationMaxSeconds(env: Record<string, string | undefined>): number {
-  const asked = Number(env.DICTATION_MAX_SECONDS?.trim() || 300);
-  return Number.isInteger(asked) && asked > 0 ? Math.min(asked, 600) : 300;
+  const asked = Number(env.DICTATION_MAX_SECONDS?.trim() || 600);
+  return Number.isInteger(asked) && asked > 0 ? Math.min(asked, 600) : 600;
 }
 
 export const DICTATION_LIMITS = {

@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { scheduleRuns, schedules, users } from '@pickle/db';
+import { connections, scheduleRuns, schedules, users } from '@pickle/db';
 import { createSchedule } from '@pickle/events';
 import { loadConnectSettings, wallTime } from '@pickle/protocol';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
@@ -101,6 +101,25 @@ describe('예약 API', () => {
     expect((await call('POST', `/__dev/schedules/${s.id}/due`)).statusCode).toBe(204);
     const [row] = await h.t.db.select().from(schedules).where(eq(schedules.id, s.id));
     expect(row!.nextAt).toEqual(new Date(h.clock.now));
+  });
+
+  it('메일 확인의 `ready` 는 첫 확인이 끝나도 연결 직후의 메일 훑기가 남았으면 아니다', async () => {
+    const { me, call } = await setup(h);
+    const [row] = await h.t.db
+      .insert(connections)
+      .values({ userId: me, provider: 'google', accountEmail: 'me@example.com', accountKey: `google:${me}`, mailOn: true, cursors: { greet: { mail: true, calendar: true } } })
+      .returning({ id: connections.id });
+    const ready = async () => (await call('POST', '/__dev/proactive/check')).json().ready;
+    const left = (cursors: object) => h.t.db.update(connections).set({ cursors }).where(eq(connections.id, row!.id));
+    const watch = { mail: { position: '1000' } };
+    expect(await ready()).toBe(false);
+    await left({ watch, greet: { mail: true } });
+    expect(await ready()).toBe(false);
+    // 일정의 훑기는 제안을 만들지 않아 기다리지 않는다.
+    await left({ watch, greet: { calendar: true } });
+    expect(await ready()).toBe(true);
+    expect((await call('POST', '/__dev/proactive/greet')).statusCode).toBe(204);
+    expect(await ready()).toBe(false);
   });
 });
 

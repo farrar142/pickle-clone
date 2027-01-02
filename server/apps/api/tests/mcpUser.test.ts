@@ -302,7 +302,7 @@ describe('OAuth 와 토큰', () => {
 });
 
 describe('거절', () => {
-  it('내부 주소는 연결하지 않고, 서버는 다섯 개까지다', async () => {
+  it('내부 주소는 연결하지 않고, 서버 수는 막지 않는다', async () => {
     const s = await newUser();
     for (const url of ['https://169.254.169.254/mcp', `http://127.0.0.1:1/mcp`]) {
       const res = await press(s, await card(s, url));
@@ -311,9 +311,9 @@ describe('거절', () => {
     expect(await left(s)).toEqual(NONE);
     for (let i = 0; i < 5; i += 1) expect((await press(s, await card(s, `${open.url}/mcp?n=${i}`))).statusCode).toBe(200);
     h.clock.now += 61_000;
-    expect((await press(s, await card(s, `${open.url}/mcp?n=5`))).json()).toMatchObject({ error: { code: 'mcp_user_limit' } });
+    expect((await press(s, await card(s, `${open.url}/mcp?n=5`))).statusCode).toBe(200);
     // 같은 주소는 있는 서버를 다시 잇는다.
     expect((await press(s, await card(s, `${open.url}/mcp?n=0`))).statusCode).toBe(200);
-    expect(await left(s)).toMatchObject({ servers: 5, connections: 5 });
+    expect(await left(s)).toMatchObject({ servers: 6, connections: 6 });
   });
 });

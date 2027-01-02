@@ -248,7 +248,6 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['그룹 이름은 1~{0}자로 정해 주세요.', 'Group names are 1–{0} characters.', 'グループ名は1〜{0}文字にしてください。'],
   ['같은 이름의 그룹이 있어요.', 'A group with this name exists.', '同じ名前のグループがあります。'],
   ['그룹은 {0}개까지 만들 수 있어요.', 'You can create up to {0} groups.', 'グループは{0}個まで作れます。'],
-  ['초대 링크로 가입하면 30일 뒤부터 만들 수 있어요.', 'If you joined by invite link, you can create one after 30 days.', '招待リンクで登録した場合は30日後から作れます。'],
   ['초대 링크를 더 만들 수 없어요.', 'You can’t create more invite links.', '招待リンクはこれ以上作れません。'],
   ['이미 사용된 초대예요.', 'This invite was already used.', '使用済みの招待です。'],
   ['초대 코드를 확인해 주세요.', 'Please check the invite code.', '招待コードを確認してください。'],
@@ -1490,7 +1489,6 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['서버에 닿지 않아요.', 'I can’t reach the server.', 'サーバーに接続できません。'],
   ['MCP 서버가 아니에요.', 'This isn’t an MCP server.', 'MCPサーバーではありません。'],
   ['지원하지 않는 로그인 방식이에요.', 'This sign-in method isn’t supported.', '対応していないログイン方式です。'],
-  ['서버는 5개까지 더할 수 있어요.', 'You can add up to 5 servers.', '追加できるサーバーは5件までです。'],
   ['도구가 바뀌었어요. 다시 확인해 주세요.', 'The tools changed. Please check again.', 'ツールが変わりました。もう一度確認してください。'],
   ['연결하지 못했어요', 'Couldn’t connect', '連携できませんでした'],
   // 일정 고치기·지우기·초대 응답(명세 21 §7).

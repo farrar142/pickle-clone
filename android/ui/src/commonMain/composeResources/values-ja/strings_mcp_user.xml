@@ -4,7 +4,6 @@
     <string name="mcp_user_unreachable">サーバーに接続できません</string>
     <string name="mcp_user_not_mcp">MCPサーバーではありません</string>
     <string name="mcp_user_auth_unsupported">対応していないログイン方式です</string>
-    <string name="mcp_user_limit">追加できるサーバーは5件までです</string>
     <string name="mcp_user_tools_changed">ツールが変わりました。もう一度確認してください</string>
     <string name="mcp_user_auth_host">%1$sが%2$sでのログインを求めています</string>
     <string name="mcp_user_code">ログインコード</string>

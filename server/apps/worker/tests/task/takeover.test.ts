@@ -5,16 +5,16 @@ import { FakeComputerHost, FakeLiveStream, FakeTakeoverScreen } from '@pickle/co
 import { TAKEOVER_ALONE_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, USER_TAKEOVER_DISMISSED_TEXT, USER_TAKEOVER_DONE_TEXT, USER_TAKEOVER_SKIPPED_TEXT, TAKEOVER_TIMEOUT_TEXT, COMPUTER_CLOSED_TEXT } from '@pickle/agent';
 import { cards, messages, permissionRequests, tasks, type TakeoverData } from '@pickle/db';
 import { claimTakeover, closeTakeover, createTakeoverTx, permissionChannel, type TaskCardState } from '@pickle/events';
-import { LIVE_KILL_CHANNEL, liveConnKey, liveHostKey, liveLeaseKey, takeoverChannel, TAKEOVER_PREPARE, TAKEOVER_IDLE, TAKEOVER_VIEWING, liveAskKey, LIVE_ASK_FULL } from '@pickle/protocol';
+import { LIVE_KILL_CHANNEL, liveConnKey, liveHostKey, liveLeaseKey, takeoverChannel, TAKEOVER_PREPARE, TAKEOVER_IDLE, TAKEOVER_VIEWING, liveAskKey, LIVE_ASK_FULL, TAKEOVER_DEFAULTS } from '@pickle/protocol';
 import { resumeTask, runTask, type TaskDeps } from '../../src/run/task.js';
 import { interruptTask } from '@pickle/core/task/interrupt.js';
 import { closeOrphanTakeovers } from '../../src/run/recovery.js';
 import { DEFAULT_PERMISSION_LIMITS, isResumable, openWait, type PermissionLimits } from '@pickle/core/task/permission.js';
 import { purchaseApproval } from '@pickle/core/purchase/purchase.js';
-import { openTakeover, TAKEOVER_QUEUED_LABEL, TAKEOVER_WAITING_LABEL, type LiveDeps } from '../../src/task/takeover.js';
+import { openTakeover, takeoverCap, TAKEOVER_QUEUED_LABEL, TAKEOVER_WAITING_LABEL, type LiveDeps } from '../../src/task/takeover.js';
 import { taskRunLock } from '../../src/run/userLocks.js';
 import { computerUserLock, startWorkers, BEHIND_QUEUED_LABEL } from '../../src/workers.js';
-import { slotKeeper } from '../../src/run/slots.js';
+import { SLOT_QUEUED_LABEL, slotKeeper } from '../../src/run/slots.js';
 import { noopPush, type PermissionPush } from '@pickle/core/notify/push.js';
 import { deferred, FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply, type Prompt } from '../computerHelpers.js';
 import { collectEvents, createEnv, newSettingUser, type Env } from '../helpers.js';
@@ -591,6 +591,31 @@ describe('넘기기 거절과 자리', () => {
     }
   });
 
+  it('넘겨받기가 자리를 모두 쥐면 다른 사용자의 일은 칸 한도에 닫히지 않고 카드에 까닭을 적은 채 기다렸다가 돈다', async () => {
+    let asked = false;
+    handler = (p) => (p.json.includes(TAKEOVER_DONE_TEXT) || asked ? textReply('끝') : ((asked = true), toolReply([takeover()])));
+    let second = '';
+    let tries = 0;
+    const workers = startWorkers({ db: e.t.db, redis: e.redis, prefix: e.prefix, router: scripted.router, computer, live: live(), busyRetryMs: 20, computerConcurrency: 1, slotWaitMs: 1, onComputerJob: (job, at) => void (job.taskId === second && at === 'end' && tries++) });
+    try {
+      const [a, b] = [await newSettingUser(e), await newSettingUser(e)];
+      const c = await collectEvents(e, a);
+      const first = await seedTask(e, a);
+      await e.queues.computerQueue.enqueue(first.taskId, a);
+      await c.until(() => c.got.some((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef === 'takeover-card@1'));
+      second = (await seedTask(e, b)).taskId;
+      await e.queues.computerQueue.enqueue(second, b);
+      await eventually(async () => (await cardOf(second)).currentLabel === SLOT_QUEUED_LABEL);
+      // 다시 두드려도 칸 대기 한도(slotWaitMs)로 닫지 않는다.
+      await eventually(async () => (tries >= 2 ? true : undefined));
+      expect(await taskRow(second)).toMatchObject({ status: 'queued', errorCode: null });
+      await answer((await requestsOf(first.taskId))[0]!.id, 'done');
+      await eventually(async () => (await taskRow(second)).status === 'succeeded');
+    } finally {
+      await workers.close();
+    }
+  });
+
   it('같은 사용자의 앞 일이 컴퓨터를 쥔 동안 새 일의 카드는 앞 일을 기다린다고 적는다', async () => {
     handler = () => textReply('끝');
     const workers = startWorkers({ db: e.t.db, redis: e.redis, prefix: e.prefix, router: scripted.router, computer, busyRetryMs: 20 });
@@ -605,5 +630,21 @@ describe('넘기기 거절과 자리', () => {
     } finally {
       await workers.close();
     }
+  });
+});
+
+describe('넘기기의 상한', () => {
+  const now = new Date();
+  const target = (lifeSeconds: number) => ({ endpoint: { expiresAt: new Date(now.getTime() + lifeSeconds * 1000).toISOString() } }) as never;
+
+  it('시간을 정하지 않으면 컨테이너의 남은 나이까지 넘긴다', () => {
+    const unset = live({ holdSeconds: TAKEOVER_DEFAULTS.holdSeconds, driveSeconds: TAKEOVER_DEFAULTS.driveSeconds });
+    expect(takeoverCap(unset, target(600), now)).toEqual(new Date(now.getTime() + 540_000));
+    expect(takeoverCap(unset, target(120), now)).toBeNull();
+  });
+
+  it('정한 시간은 남은 나이에 들어가야 넘긴다', () => {
+    expect(takeoverCap(live(), target(600), now)).toBeNull();
+    expect(takeoverCap(live(), target(1260), now)).not.toBeNull();
   });
 });

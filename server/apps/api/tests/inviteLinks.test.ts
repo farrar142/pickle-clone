@@ -11,7 +11,7 @@ const DAY = 24 * 60 * 60 * 1000;
 describe('초대 링크', () => {
   let h: Harness;
   beforeAll(async () => {
-    h = await createHarness();
+    h = await createHarness({ inviteLinkTtlDays: 7 });
   });
   afterAll(() => h.close());
 
@@ -113,6 +113,23 @@ describe('초대 링크', () => {
     expect((await revoke(other, made.id)).statusCode).toBe(404);
     expect((await revoke(other, 'nope')).statusCode).toBe(404);
     expect((await list(other)).items).toEqual([]);
+  });
+
+  it('INVITE_LINK_TTL_DAYS 가 없으면 만료가 없고, INVITE_LINK_MAX 만큼 만든다', async () => {
+    const a = await member();
+    Object.assign(h.config, { inviteLinkTtlDays: null, inviteLinkMax: 2 });
+    try {
+      const made = (await create(a)).json() as CreatedInviteLink;
+      // 지난 앱은 `expiresAt` 을 글로만 읽는다.
+      expect(made.expiresAt).toBe('');
+      h.clock.now += 300 * DAY;
+      expect((await list(a)).items).toEqual([expect.objectContaining({ id: made.id, status: 'active', expiresAt: '' })]);
+      expect((await check(made.code)).statusCode).toBe(200);
+      expect((await create(a)).statusCode).toBe(201);
+      expect((await create(a)).statusCode).toBe(409);
+    } finally {
+      Object.assign(h.config, { inviteLinkTtlDays: 7, inviteLinkMax: 5 });
+    }
   });
 
   it('/join 은 IP 마다 횟수를 막는다', async () => {

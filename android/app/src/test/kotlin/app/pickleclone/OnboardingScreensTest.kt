@@ -150,7 +150,7 @@ class OnboardingScreensTest {
         })
         fake.on("GET", "/v1/me", """{"user":{"id":"u1"},"pickle":null,"onboardingStep":"done","settings":{"notifyTaskDone":true,"notifyPeer":true}}""")
         rule.tab("나의 피클")
-        rule.onNodeWithText("0.1.1").assertExists()
+        rule.onNodeWithText("앱 버전: 0.1.1 (1)").assertExists()
         rule.onNodeWithText("알림 설정").performScrollTo().performClick()
         rule.waitUntil(3000) { NotificationKind.TaskDone in asked }
     }

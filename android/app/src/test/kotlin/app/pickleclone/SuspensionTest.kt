@@ -31,11 +31,13 @@ class SuspensionTest {
     @After
     fun tearDown() = fake.shutdown()
 
+    /** 화면은 뜰 때 정지 상태를 한 번 더 읽는다. [state] 는 그 답이라, [state] 에만 있는 것이 보이면 그 확인은 끝났다. */
     private fun launch(state: String) {
         h.store.save(StoredSession("a1", "r1", "u1"))
         fake.on("GET", "/v1/me", """{"error":{"code":"account_suspended","message":"x"}}""", 403)
-        fake.on("GET", "/v1/account/suspension", state)
+        fake.on("GET", "/v1/account/suspension", """{"suspended":true}""")
         runBlocking { h.controller.start() }
+        fake.on("GET", "/v1/account/suspension", state)
         rule.setContent { PickleTheme { PickleRoot(h.controller, Notifier.None) } }
     }
 
@@ -50,7 +52,7 @@ class SuspensionTest {
         rule.onNodeWithText("다시 시도").performClick()
 
         rule.waitUntil(5000) { h.controller.screen.value is Screen.Terms }
-        rule.onNodeWithText("운영 규칙을 어겼어요.").assertDoesNotExist()
+        rule.waitUntilDoesNotExist(hasText("운영 규칙을 어겼어요."), 5000)
     }
 
     @Test
@@ -83,6 +85,6 @@ class SuspensionTest {
         rule.onNodeWithText("로그아웃").performClick()
 
         rule.waitUntil(5000) { h.controller.screen.value is Screen.Login }
-        rule.onNodeWithText("이 계정은 이용이 정지되었어요.").assertDoesNotExist()
+        rule.waitUntilDoesNotExist(hasText("이 계정은 이용이 정지되었어요."), 5000)
     }
 }
