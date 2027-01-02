@@ -1062,9 +1062,9 @@
     <string name="permission_step_low">En az</string>
     <string name="permission_step_middle">Orta</string>
     <string name="permission_step_high">En çok</string>
-    <string name="permission_always_description">Yalnızca istediklerini yapar, bir siteyi değiştirmeden veya bir şey göndermeden önce izin isterim.</string>
+    <string name="permission_always_description">Yalnızca istediklerini yapar, her işten önce izin isterim.</string>
     <string name="permission_irreversible_description">Posta kontrolü gibi işleri kendim yaparım; arama veya ödeme gibi işlerde önce izin isterim.</string>
-    <string name="permission_needed_description">Kendim karar verir, yalnızca izin gerektiğini düşündüğümde sorarım.</string>
+    <string name="permission_needed_description">Her işte kendim karar verir, yalnızca izin gerektiğini düşündüğümde sorarım.</string>
     <string name="permission_apply">%1$s için uygula</string>
     <string name="permission_applied">Uygulandı</string>
     <string name="permission_in_use">Kullanımda</string>

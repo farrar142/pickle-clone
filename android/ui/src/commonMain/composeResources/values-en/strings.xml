@@ -1065,9 +1065,9 @@
     <string name="permission_step_low">Minimum</string>
     <string name="permission_step_middle">Medium</string>
     <string name="permission_step_high">Maximum</string>
-    <string name="permission_always_description">I only do what you ask, and get permission before changing a site or sending anything.</string>
+    <string name="permission_always_description">I only do what you ask, and get permission before every task.</string>
     <string name="permission_irreversible_description">I handle things like checking mail myself, and ask first for actions like calling or paying.</string>
-    <string name="permission_needed_description">I decide on my own and ask only when I think permission is needed.</string>
+    <string name="permission_needed_description">I use my own judgment for every task and ask only when I think permission is needed.</string>
     <string name="permission_apply">Apply to %1$s</string>
     <string name="permission_applied">Applied</string>
     <string name="permission_in_use">In use</string>

@@ -278,8 +278,8 @@ class MyScreenTest {
         rule.onNodeWithText("되돌리기 힘든 일만 허락 받기").assertExists()
         assertApplied()
         for ((step, name, description) in listOf(
-            Triple("최소", "매번 허락 받기", "내가 부탁한 일만 하고"),
-            Triple("최고", "필요할 때만 허락 받기", "스스로 판단하고"),
+            Triple("최소", "매번 허락 받기", "내가 부탁한 일만 하고, 모든 작업 전에 먼저 허락을 받아요."),
+            Triple("최고", "필요할 때만 허락 받기", "모든 작업을 스스로 판단해서, 허락이 필요하다고 생각할 때만 물어봐요."),
         )) {
             rule.onNodeWithText(step).performClick()
             rule.onNodeWithText(name).assertExists()

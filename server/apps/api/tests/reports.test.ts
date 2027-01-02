@@ -33,6 +33,17 @@ describe('문제 신고', () => {
     for (let i = 0; i < 6; i += 1) expect((await send(s, { kind: 'other', body: '같은 문제가 계속 나요' })).statusCode).toBe(201);
   });
 
+  it('옛 앱이 보내는 항목 값과 새 항목(프로필)을 그대로 저장한다', async () => {
+    const s = await newSession(h);
+    const kinds = ['account', 'chat', 'voice', 'friends', 'privacy', 'profile', 'apps', 'other'];
+    for (const kind of kinds) {
+      expect((await send(s, { kind, body: '항목마다 하나씩 보내 봐요' })).statusCode).toBe(201);
+      // 하루 한도에 걸리지 않게 어제 것으로 돌린다.
+      await h.t.db.update(reports).set({ createdAt: new Date(Date.now() - 25 * 3600_000) }).where(eq(reports.userId, s.user.id));
+    }
+    expect((await stored(s)).map((r) => r.kind).sort()).toEqual([...kinds].sort());
+  });
+
   it('REPORTS_PER_DAY=5 면 사용자 시간대의 하루에 5건이다', async () => {
     h.config.reportsPerDay = 5;
     const s = await newSession(h);

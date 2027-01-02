@@ -12,6 +12,7 @@
     <string name="report_kind_friends">Friends and other Pickles</string>
     <string name="report_kind_privacy">Privacy and sharing</string>
     <string name="report_kind_account">Account</string>
+    <string name="report_kind_profile">Profile</string>
     <string name="report_kind_other">Other</string>
     <string name="report_attach">Send this text too</string>
     <string name="report_send">Send</string>

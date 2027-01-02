@@ -12,6 +12,7 @@
     <string name="report_kind_friends">친구·다른 피클</string>
     <string name="report_kind_privacy">개인정보·공개 범위</string>
     <string name="report_kind_account">계정</string>
+    <string name="report_kind_profile">프로필</string>
     <string name="report_kind_other">기타</string>
     <string name="report_attach">이 글 함께 보내기</string>
     <string name="report_send">보내기</string>

@@ -68,6 +68,7 @@ import app.pickleclone.ui.resources.report_kind_chat
 import app.pickleclone.ui.resources.report_kind_friends
 import app.pickleclone.ui.resources.report_kind_other
 import app.pickleclone.ui.resources.report_kind_privacy
+import app.pickleclone.ui.resources.report_kind_profile
 import app.pickleclone.ui.resources.report_kind_voice
 import app.pickleclone.ui.resources.report_send
 import kotlinx.coroutines.launch
@@ -80,12 +81,13 @@ private const val FIELD_MAX = 450
 private val FIELDS = listOf(Res.string.report_problem, Res.string.report_repro, Res.string.report_expected, Res.string.report_actual)
 
 private val KINDS = listOf(
+    "account" to Res.string.report_kind_account,
     "chat" to Res.string.report_kind_chat,
     "voice" to Res.string.report_kind_voice,
-    "apps" to Res.string.report_kind_apps,
     "friends" to Res.string.report_kind_friends,
     "privacy" to Res.string.report_kind_privacy,
-    "account" to Res.string.report_kind_account,
+    "profile" to Res.string.report_kind_profile,
+    "apps" to Res.string.report_kind_apps,
     "other" to Res.string.report_kind_other,
 )
 

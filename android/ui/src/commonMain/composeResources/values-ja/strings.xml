@@ -1064,9 +1064,9 @@
     <string name="permission_step_low">最小</string>
     <string name="permission_step_middle">中間</string>
     <string name="permission_step_high">最大</string>
-    <string name="permission_always_description">頼まれたことだけを行い、サイトの変更や何かを送る前に必ず許可を取ります。</string>
+    <string name="permission_always_description">頼まれたことだけを行い、どの作業の前にも必ず許可を取ります。</string>
     <string name="permission_irreversible_description">メールの確認などは自分で行い、電話や支払いなどの実行は先に許可を取ります。</string>
-    <string name="permission_needed_description">自分で判断し、許可が必要だと思うときだけお聞きします。</string>
+    <string name="permission_needed_description">すべての作業を自分で判断し、許可が必要だと思うときだけお聞きします。</string>
     <string name="permission_apply">%1$sに適用する</string>
     <string name="permission_applied">適用しました</string>
     <string name="permission_in_use">使用中</string>

@@ -1061,9 +1061,9 @@
     <string name="permission_step_low">最少</string>
     <string name="permission_step_middle">中等</string>
     <string name="permission_step_high">最高</string>
-    <string name="permission_always_description">只做我交辦的事，在變更網站或傳送任何東西之前會先取得許可。</string>
+    <string name="permission_always_description">只做我交辦的事，每項工作之前都會先取得許可。</string>
     <string name="permission_irreversible_description">查看郵件之類的事會自己做，打電話、付款等實際行動會先取得許可。</string>
-    <string name="permission_needed_description">自行判斷，只有認為需要許可時才會詢問。</string>
+    <string name="permission_needed_description">所有工作都自行判斷，只有認為需要許可時才會詢問。</string>
     <string name="permission_apply">套用到 %1$s</string>
     <string name="permission_applied">已套用</string>
     <string name="permission_in_use">使用中</string>
