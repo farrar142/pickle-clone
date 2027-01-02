@@ -14,7 +14,7 @@ import { purchaseApproval } from '@pickle/core/purchase/purchase.js';
 import { openTakeover, takeoverCap, TAKEOVER_QUEUED_LABEL, TAKEOVER_WAITING_LABEL, type LiveDeps } from '../../src/task/takeover.js';
 import { taskRunLock } from '../../src/run/userLocks.js';
 import { computerUserLock, startWorkers, BEHIND_QUEUED_LABEL } from '../../src/workers.js';
-import { slotKeeper } from '../../src/run/slots.js';
+import { SLOT_QUEUED_LABEL, slotKeeper } from '../../src/run/slots.js';
 import { noopPush, type PermissionPush } from '@pickle/core/notify/push.js';
 import { deferred, FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply, type Prompt } from '../computerHelpers.js';
 import { collectEvents, createEnv, newSettingUser, type Env } from '../helpers.js';
@@ -586,6 +586,31 @@ describe('넘기기 거절과 자리', () => {
       expect(request).toMatchObject({ status: 'open', containerReleasedAt: null });
       await answer(request!.id, 'done');
       await eventually(async () => (await taskRow(second.taskId)).status === 'succeeded');
+    } finally {
+      await workers.close();
+    }
+  });
+
+  it('넘겨받기가 자리를 모두 쥐면 다른 사용자의 일은 칸 한도에 닫히지 않고 카드에 까닭을 적은 채 기다렸다가 돈다', async () => {
+    let asked = false;
+    handler = (p) => (p.json.includes(TAKEOVER_DONE_TEXT) || asked ? textReply('끝') : ((asked = true), toolReply([takeover()])));
+    let second = '';
+    let tries = 0;
+    const workers = startWorkers({ db: e.t.db, redis: e.redis, prefix: e.prefix, router: scripted.router, computer, live: live(), busyRetryMs: 20, computerConcurrency: 1, slotWaitMs: 1, onComputerJob: (job, at) => void (job.taskId === second && at === 'end' && tries++) });
+    try {
+      const [a, b] = [await newSettingUser(e), await newSettingUser(e)];
+      const c = await collectEvents(e, a);
+      const first = await seedTask(e, a);
+      await e.queues.computerQueue.enqueue(first.taskId, a);
+      await c.until(() => c.got.some((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef === 'takeover-card@1'));
+      second = (await seedTask(e, b)).taskId;
+      await e.queues.computerQueue.enqueue(second, b);
+      await eventually(async () => (await cardOf(second)).currentLabel === SLOT_QUEUED_LABEL);
+      // 다시 두드려도 칸 대기 한도(slotWaitMs)로 닫지 않는다.
+      await eventually(async () => (tries >= 2 ? true : undefined));
+      expect(await taskRow(second)).toMatchObject({ status: 'queued', errorCode: null });
+      await answer((await requestsOf(first.taskId))[0]!.id, 'done');
+      await eventually(async () => (await taskRow(second)).status === 'succeeded');
     } finally {
       await workers.close();
     }
