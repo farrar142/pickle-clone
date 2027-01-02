@@ -60,6 +60,8 @@ node /app/server/apps/api/dist/devImapMain.js    # mock IMAP(DEV_IMAP_ALLOW=1). 
 
 스테이징 compose 는 worker·voice 에 `PUSH_OVER_SOCKET=1` 을 기본으로 준다: `.env` 에 `FCM_SERVICE_ACCOUNT_JSON` 이 있어도 알림이 WebSocket 에 함께 실려 확인 스크립트가 받는다.
 
+스테이징 compose 는 api·worker 에 `WEATHER_PROVIDER=stub` 을 기본으로 준다: 확인 스크립트가 아침 브리핑의 날씨 줄을 본다. `.env` 의 값이 있으면 그것을 쓴다.
+
 ## fetcher
 
 - 서브넷 기본값은 `10.241.2.0/24`(`FETCHER_LINK_SUBNET`) · `10.241.3.0/24`(`FETCHER_SUBNET`) 로 운영과 겹치지 않는다. 아웃바운드 차단 규칙 하나가 둘 다에 적용된다([운영](operations.md#fetcher)).

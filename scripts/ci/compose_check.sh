@@ -327,6 +327,11 @@ for (const n of ["api", "worker"]) {
 }
 if (staging["deletion-ledger"].image !== staging.minio.image || staging["deletion-ledger"].restart !== "no" || prod["deletion-ledger"]) fail("장부 버킷은 스테이징에서만 MinIO 이미지로 한 번 만든다");
 ' "$cfg" "$staging_cfg"
+# 확인 스크립트는 당긴 브리핑의 날씨 줄을 본다(명세 22 §14): `.env` 에 날씨 값이 없는 스테이징은 api·worker 가 스텁 날씨다.
+node -e '
+const s = JSON.parse(process.argv[1]).services;
+for (const n of ["api", "worker"]) if (s[n].environment.WEATHER_PROVIDER !== "stub" || s[n].environment.STUB_ALLOW !== "1") { console.error(`✗ 스테이징 ${n} 의 날씨가 스텁이 아니다`); process.exit(1); }
+' "$(WEATHER_PROVIDER= STUB_ALLOW= LIVE_BIND_IP=127.0.0.1 docker compose -p pickle-staging -f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.voice.yml -f docker-compose.staging.yml --project-directory "$tmp" config --format json)"
 # 스테이징의 리뷰용 「진짜 모델」(docs/staging.md): 내부 토큰이 없으면 가짜 모델뿐이고, 넣으면 다리를 가리키되 구독 토큰은 다리만 받는다.
 printf 'CLAUDE_CODE_OAUTH_TOKEN=marker-oauth\n' >"$tmp/.env.claude-bridge.on"
 cp "$tmp/.env.claude-bridge" "$tmp/.env.claude-bridge.off" 2>/dev/null || :
