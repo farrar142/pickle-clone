@@ -16,8 +16,10 @@ const deadlineColumns = {
   remainingMs: sql<number>`greatest(0, round(extract(epoch from ${permissionRequests.holdUntil} - now()) * 1000))::int`,
   capped: sql<boolean>`${permissionRequests.holdUntil} >= ${capAt}`,
 };
+/** 요청을 만들 때 적은 조작 시간. 적지 않은 요청은 `fallback` 이다. */
+const driveOf = (fallback: number): SQL<number> => sql<number>`coalesce(${permissionRequests.takeoverDriveSeconds}, ${fallback}::int)`;
 /** 마감을 늘리기만 한다(`capAt` 을 넘지 않고 줄지 않는다). */
-const extended = (from: SQL, driveSeconds: number): SQL => sql`greatest(${permissionRequests.holdUntil}, least(${from} + ${seconds(driveSeconds)}, ${capAt}))`;
+const extended = (from: SQL, driveSeconds: number): SQL => sql`greatest(${permissionRequests.holdUntil}, least(${from} + make_interval(secs => ${driveOf(driveSeconds)}::double precision), ${capAt}))`;
 const openTakeover = (requestId: string, ...more: Array<SQL | undefined>) =>
   and(eq(permissionRequests.id, requestId), eq(permissionRequests.kind, 'takeover'), eq(permissionRequests.status, 'open'), ...more);
 
@@ -33,7 +35,7 @@ export const TAKEOVER_DRIVING_LABEL = '직접 조작 중';
  */
 export async function createTakeoverTx(
   tx: DbExecutor,
-  o: { userId: string; taskId: string; callId: string; host: string; reason: string; capAt: Date; holdSeconds: number; byUser?: boolean },
+  o: { userId: string; taskId: string; callId: string; host: string; reason: string; capAt: Date; holdSeconds: number; driveSeconds: number; byUser?: boolean },
 ): Promise<{ requestId: string; holdUntil: Date; card: CreatedCard; envs: Envelope[]; push: TakeoverPush }> {
   const takeover: TakeoverData = { host: o.host, reason: o.reason, openedAt: null, capAt: o.capAt.toISOString(), session: 0, result: null };
   const [row] = await tx
@@ -48,6 +50,7 @@ export async function createTakeoverTx(
       options: [],
       kind: 'takeover',
       takeover,
+      takeoverDriveSeconds: o.driveSeconds,
       holdUntil: sql`least(now() + ${seconds(o.holdSeconds)}, ${takeover.capAt}::timestamptz)`,
     })
     .returning({ id: permissionRequests.id, holdUntil: permissionRequests.holdUntil });
@@ -72,17 +75,19 @@ export interface TakeoverClaim extends LiveDeadline {
   session: number;
   /** `capAt` 까지 남은 시간(DB 시계). */
   capInMs: number;
+  /** 이 요청의 조작 시간. */
+  driveSeconds: number;
 }
 
 /**
  * 세션을 연다. 처음이면 마감을 조작 시간으로 늘리고 카드의 `holdUntil` 을 비우며(「조작 중」), 다시 붙기면 `session` 만 올린다.
- * 마감이 지났거나 닫힌 요청·남의 요청이면 `null`(`not_pending`).
+ * 마감이 지났거나 닫힌 요청·남의 요청이면 `null`(`not_pending`). `driveSeconds` 는 조작 시간을 적지 않은 요청에 쓴다.
  */
 export async function claimTakeover(db: Db, redis: Redis, o: { userId: string; requestId: string; driveSeconds: number }): Promise<TakeoverClaim | null> {
   const mine = eq(permissionRequests.userId, o.userId);
   const out = await db.transaction(async (tx) => {
     const capInMs = sql<number>`greatest(0, floor(extract(epoch from ((${permissionRequests.takeover}->>'capAt')::timestamptz - now())) * 1000))::int`;
-    const returning = { taskId: permissionRequests.taskId, session: sql<number>`${session}`, capInMs, ...deadlineColumns };
+    const returning = { taskId: permissionRequests.taskId, session: sql<number>`${session}`, capInMs, driveSeconds: driveOf(o.driveSeconds), ...deadlineColumns };
     const [first] = await tx
       .update(permissionRequests)
       .set({

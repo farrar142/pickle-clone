@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeComputerHost, FakeLiveStream, FakeTakeoverScreen } from '@pickle/computer/testing';
 import { TAKEOVER_ALONE_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, USER_TAKEOVER_DISMISSED_TEXT, USER_TAKEOVER_DONE_TEXT, USER_TAKEOVER_SKIPPED_TEXT, TAKEOVER_TIMEOUT_TEXT, COMPUTER_CLOSED_TEXT } from '@pickle/agent';
-import { cards, messages, permissionRequests, tasks, type TakeoverData } from '@pickle/db';
-import { claimTakeover, closeTakeover, createTakeoverTx, permissionChannel, type TaskCardState } from '@pickle/events';
+import { cards, messages, permissionRequests, tasks, type TakeoverData, serverLimits } from '@pickle/db';
+import { claimTakeover, closeTakeover, createTakeoverTx, permissionChannel, savedLimits, type TaskCardState } from '@pickle/events';
+import { storeLimits } from '@pickle/events/testing';
 import { LIVE_KILL_CHANNEL, liveConnKey, liveHostKey, liveLeaseKey, takeoverChannel, TAKEOVER_PREPARE, TAKEOVER_IDLE, TAKEOVER_VIEWING, liveAskKey, LIVE_ASK_FULL, TAKEOVER_DEFAULTS } from '@pickle/protocol';
 import { resumeTask, runTask, type TaskDeps } from '../../src/run/task.js';
 import { interruptTask } from '@pickle/core/task/interrupt.js';
@@ -433,6 +434,31 @@ describe('직접 조작', () => {
     expect(toolResults()).toContain('request_takeover');
   });
 
+  it('저장한 기다림·조작 시간을 다시 띄우지 않고 쓰고, 조작 시간은 요청에 적어 둔다', async () => {
+    /** 1분 뒤에 읽은 것처럼 해, 앞에서 읽어 둔 값을 버린다. */
+    const reread = async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 61_000 });
+      await savedLimits(e.t.db);
+      vi.useRealTimers();
+    };
+    handler = (p) => (p.json.includes(TAKEOVER_DONE_TEXT) ? textReply('끝') : toolReply([takeover()]));
+    await storeLimits(e.t.db, { takeoverHoldSeconds: 120, takeoverDriveSeconds: 1200 });
+    await reread();
+    try {
+      const w = await start();
+      const [request] = await requestsOf(w.taskId);
+      expect(request).toMatchObject({ takeoverDriveSeconds: 1200 });
+      expect(request!.holdUntil.getTime() - Date.now()).toBeLessThanOrEqual(121_000);
+      await claimTakeover(e.t.db, e.redis, { userId: w.userId, requestId: w.requestId, driveSeconds: 600 });
+      expect((await requestsOf(w.taskId))[0]!.holdUntil.getTime() - Date.now()).toBeGreaterThan(1_100_000);
+      await answer(w.requestId, 'done');
+      await w.done;
+    } finally {
+      await e.t.db.delete(serverLimits);
+      await reread();
+    }
+  });
+
   it('넘겨받으면 그 앞의 구매 승인은 없고, 넘겨받지 않은 넘기기는 승인을 바꾸지 않는다', async () => {
     handler = (p) => (p.json.includes(TAKEOVER_DONE_TEXT) ? textReply('끝') : toolReply([takeover()]));
     const w = await start();
@@ -465,10 +491,19 @@ describe('넘기기 거절과 자리', () => {
     });
 
   it('남은 나이가 모자라거나 지금 화면이 웹 페이지가 아니면 화면을 건드리지 않고 거절한다', async () => {
-    expect(await open(await running(), 15 * 60_000)).toBeNull();
+    expect(await open(await running(), 150_000)).toBeNull();
     computer.screen.host = '';
     expect(await open(await running())).toBeNull();
     expect(computer.screen.started).toBe(0);
+  });
+
+  it('기다림과 조작이 남은 나이보다 길면 남은 나이까지로 줄여 넘기고, 조작해도 넘지 않는다', async () => {
+    const t = await running();
+    const opened = (await open(t, 5 * 60_000))!;
+    expect((await requestsOf(t.taskId))[0]!.holdUntil.getTime()).toBeLessThanOrEqual(opened.capAt.getTime());
+    const claim = await claimTakeover(e.t.db, e.redis, { userId: t.userId, requestId: opened.requestId, driveSeconds: 600 });
+    expect(claim).toMatchObject({ capped: true, driveSeconds: 600 });
+    expect((await requestsOf(t.taskId))[0]!.holdUntil.getTime()).toBeLessThanOrEqual(opened.capAt.getTime());
   });
 
   it('차 있으면 허락 대기를 비키게 하고, 인증번호 대기나 다른 넘기기가 쥐었으면 거절한다. 쥔 동안 인증번호 대기는 하나까지 쥔다', async () => {
@@ -502,7 +537,7 @@ describe('넘기기 거절과 자리', () => {
 
   /** 「다 했어요」까지 누른 직접 조작을 남긴다. */
   const droveBy = async (t: Awaited<ReturnType<typeof running>>) => {
-    const { requestId } = await e.t.db.transaction((tx) => createTakeoverTx(tx, { userId: t.userId, taskId: t.taskId, callId: 'c', host: 'shop.example', reason: '확인', capAt: new Date(Date.now() + 3_600_000), holdSeconds: 600 }));
+    const { requestId } = await e.t.db.transaction((tx) => createTakeoverTx(tx, { userId: t.userId, taskId: t.taskId, callId: 'c', host: 'shop.example', reason: '확인', capAt: new Date(Date.now() + 3_600_000), holdSeconds: 600, driveSeconds: 600 }));
     await answer(requestId, 'done');
     return t;
   };
@@ -554,7 +589,7 @@ describe('넘기기 거절과 자리', () => {
   it('기다리던 worker 가 죽은 넘기기는 잠금을 얻어 닫고 컨테이너를 지운다', async () => {
     const t = await running();
     await e.t.db.update(tasks).set({ status: 'awaiting_permission' }).where(eq(tasks.id, t.taskId));
-    const { requestId } = await e.t.db.transaction((tx) => createTakeoverTx(tx, { userId: t.userId, taskId: t.taskId, callId: 'c', host: 'shop.example', reason: '확인', capAt: new Date(Date.now() + 3_600_000), holdSeconds: 600 }));
+    const { requestId } = await e.t.db.transaction((tx) => createTakeoverTx(tx, { userId: t.userId, taskId: t.taskId, callId: 'c', host: 'shop.example', reason: '확인', capAt: new Date(Date.now() + 3_600_000), holdSeconds: 600, driveSeconds: 600 }));
     const deleted: string[] = [];
     const lock = taskRunLock(e.redis, e.prefix);
     const clean = () => closeOrphanTakeovers({ db: e.t.db, redis: e.redis, lock, launcher: { delete: async (id) => void deleted.push(id) } });
@@ -643,8 +678,11 @@ describe('넘기기의 상한', () => {
     expect(takeoverCap(unset, target(120), now)).toBeNull();
   });
 
-  it('정한 시간은 남은 나이에 들어가야 넘긴다', () => {
-    expect(takeoverCap(live(), target(600), now)).toBeNull();
-    expect(takeoverCap(live(), target(1260), now)).not.toBeNull();
+  it('정한 시간이 남은 나이보다 길면 거절하지 않고 남은 나이까지로 줄인다', () => {
+    expect(takeoverCap(live(), target(600), now)).toEqual(new Date(now.getTime() + 540_000));
+    expect(takeoverCap(live(), target(180), now)).toEqual(new Date(now.getTime() + 120_000));
+    expect(takeoverCap(live(), target(179), now)).toBeNull();
+    expect(takeoverCap(live({ holdSeconds: 30, driveSeconds: 30 }), target(120), now)).not.toBeNull();
+    expect(takeoverCap(live({ holdSeconds: 30, driveSeconds: 30 }), target(119), now)).toBeNull();
   });
 });
