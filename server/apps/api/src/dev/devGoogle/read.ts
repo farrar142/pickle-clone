@@ -330,7 +330,9 @@ export const handleRead: DevGoogleHandler = async (req, res, url) => {
     }
   } else if (kind === 'threads') {
     const found = mails.filter((m) => threadOf(m) === id);
-    if (found.length === 0) json(res, 404, { error: 'notFound' });
+    // 내가 새로 보낸 대화는 답이 오기 전에도 있다(보낸 메일은 메일함에 넣지 않아 비어 있다).
+    const sent = outbox.some((s, i) => s.account === account.email && !s.draft && (s.threadId ?? `sent-thread-${i + 1}`) === id);
+    if (found.length === 0 && !sent) json(res, 404, { error: 'notFound' });
     else json(res, 200, { id, messages: found.map((m) => messageOf(m, 'minimal')) });
   } else if (id) {
     const m = mails.find((x) => x.id === id);

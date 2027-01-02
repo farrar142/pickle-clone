@@ -13,6 +13,7 @@ import type { FeatureDeps, Features } from '@pickle/core/base/feature.js';
 import { createTurnRunner } from '@pickle/core/chat/turn.js';
 import { NO_PERMISSION_CARD } from '../../src/connect/changeMail.js';
 import { NO_ADDRESS_TEXT, replyFields, SEND_LIMIT_TEXT, sendMailFeature, SENT_TEXT, UNKNOWN_TEXT } from '../../src/connect/sendMail.js';
+import { openMailSource } from '../../src/connect/sources.js';
 import { scriptedRouter, textReply, toolReply } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
 import { narrowGrant } from './narrowGrant.js';
@@ -114,6 +115,10 @@ describe('propose_mail', () => {
     const [s] = await planned();
     expect(s).toMatchObject({ kind: 'check_reply', instruction: 'kim@example.org · 견적 문의', target: { origin: 'reply_check', since: clock.toISOString() } });
     expect((s!.target as { thread: string }).thread).toMatch(/^sent-thread-\d+$/);
+    // 답이 오기 전의 확인도 새 대화를 읽을 수 있어야 한다.
+    const { connectionId, thread } = s!.target as { connectionId: string; thread: string };
+    const source = await openMailSource(deps, { userId, connectionId, context: '답장 확인' });
+    expect(await source.list({ box: 'all', thread, limit: 10 })).toEqual([]);
     expect(s!.nextAt!.toISOString()).toBe('2026-12-24T00:00:00.000Z');
     expect((await bubbles(userId)).at(-1)).toBe('「kim@example.org · 견적 문의」 답장을 12월 24일부터 확인할게요. 오면 알려 드려요.');
   });
