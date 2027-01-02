@@ -7,7 +7,7 @@ import type { Redis } from 'ioredis';
 import { logFailure } from '@pickle/agent';
 import type { ComputerEndpoint, ComputerHost, LiveStream, TakeoverRun, TakeoverScreen } from '@pickle/computer';
 import { cards, permissionRequests, taskSteps, tasks, type Db, type DbExecutor, type TakeoverResult } from '@pickle/db';
-import { closeTakeover, createTakeoverTx, patchCardTx, permissionChannel, publishEnvelope, readTakeover, type TakeoverPush, subscriberConnection } from '@pickle/events';
+import { closeTakeover, createTakeoverTx, limitNow, patchCardTx, permissionChannel, publishEnvelope, readTakeover, type TakeoverPush, subscriberConnection } from '@pickle/events';
 import { liveConnKey, liveHostKey, liveLeaseKey, LIVE_LEASE_RENEW_MS, LIVE_LEASE_TTL_SECONDS, takeoverChannel, TAKEOVER_PREPARE, type LiveConnValue, TAKEOVER_UNLIMITED_SECONDS } from '@pickle/protocol';
 import { drivenTasks, releaseContainer, spareFirst, type PermissionLimits } from '@pickle/core/task/permission.js';
 import { transitionTask } from '@pickle/core/task/taskState.js';
@@ -18,6 +18,13 @@ export interface LiveDeps {
   stream: LiveStream;
   holdSeconds: number;
   driveSeconds: number;
+}
+
+/** 저장한 기다림·조작 시간을 얹은 설정. 넘기기를 시작할 때 읽는다. */
+export async function liveNow(db: Db, live: LiveDeps): Promise<LiveDeps> {
+  const now = async (key: 'takeoverHoldSeconds' | 'takeoverDriveSeconds', env: number) =>
+    (await limitNow(db, key, env === TAKEOVER_UNLIMITED_SECONDS ? null : env)) ?? TAKEOVER_UNLIMITED_SECONDS;
+  return { ...live, holdSeconds: await now('takeoverHoldSeconds', live.holdSeconds), driveSeconds: await now('takeoverDriveSeconds', live.driveSeconds) };
 }
 
 export const TAKEOVER_WAITING_LABEL = '직접 하기를 기다리는 중';
@@ -78,12 +85,14 @@ export async function holdingRoom(db: DbExecutor, limits: PermissionLimits, now:
   return { yieldable: yieldable.slice(0, Math.max(0, over)) };
 }
 
-/** 컨테이너의 남은 나이 안에 넘기기의 상한. 기다림과 조작 시간이 들어가지 않으면 `null`. */
+/**
+ * 컨테이너의 남은 나이 안에 넘기기의 상한. 기다림과 조작 시간이 이보다 길면 거기까지로 줄고(마감이 `capAt` 을 넘지 않는다),
+ * 각각 1분(더 짧게 정했으면 그만큼)도 남지 않았으면 `null`.
+ */
 export function takeoverCap(live: LiveDeps, target: TakeoverTarget, now: Date): Date | null {
   const expiresAt = target.endpoint.expiresAt ? Date.parse(target.endpoint.expiresAt) : Number.NaN;
   const capAt = new Date(expiresAt - CAP_MARGIN_MS);
-  // 정하지 않은 시간은 1분만 남아 있으면 된다.
-  const need = (seconds: number) => (seconds === TAKEOVER_UNLIMITED_SECONDS ? 60 : seconds);
+  const need = (seconds: number) => Math.min(seconds, 60);
   return capAt.getTime() - now.getTime() >= (need(live.holdSeconds) + need(live.driveSeconds)) * 1000 ? capAt : null;
 }
 
@@ -115,7 +124,7 @@ export async function openTakeover(deps: { db: Db; redis: Redis }, live: LiveDep
       if (!(await transitionTask(tx, a.taskId, 'awaiting_permission', { unlessInterrupted: true }))) return null;
       await a.keep();
       await tx.update(tasks).set({ resume: null }).where(eq(tasks.id, a.taskId));
-      const created = await createTakeoverTx(tx, { userId: a.userId, taskId: a.taskId, callId: a.callId, host, reason: a.reason, capAt, holdSeconds: live.holdSeconds, byUser: a.byUser });
+      const created = await createTakeoverTx(tx, { userId: a.userId, taskId: a.taskId, callId: a.callId, host, reason: a.reason, capAt, holdSeconds: live.holdSeconds, driveSeconds: live.driveSeconds, byUser: a.byUser });
       const { seq } = a;
       await tx.insert(taskSteps).values({ taskId: a.taskId, seq, tool: 'request_takeover', label: TAKEOVER_WAITING_LABEL, input: { reason: a.reason }, startedAt: a.now, endedAt: a.now });
       const patched = await patchCardTx(tx, {

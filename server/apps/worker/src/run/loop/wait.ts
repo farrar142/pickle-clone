@@ -23,7 +23,7 @@ import { redactDeep } from '../../base/redact.js';
 import { shopOf, withSiteRow } from '../../base/siteRow.js';
 import { INTERRUPTED_CALL_TEXT } from '@pickle/core/base/texts.js';
 import { transitionTask } from '@pickle/core/task/taskState.js';
-import { awaitTakeover, CLOSING_MS, endTakeover, forgetLive, holdingRoom, openTakeover, takeoverCap, type LiveDeps, type OpenedTakeover, type TakeoverTarget } from '../../task/takeover.js';
+import { awaitTakeover, CLOSING_MS, endTakeover, forgetLive, holdingRoom, liveNow, openTakeover, takeoverCap, type LiveDeps, type OpenedTakeover, type TakeoverTarget } from '../../task/takeover.js';
 import { viewOf } from '../../task/liveView.js';
 import { isUserCall, userRoom } from './userTakeover.js';
 import { liveAskKey } from '@pickle/protocol';
@@ -380,7 +380,7 @@ export async function takeover(d: Desk, s: State): Promise<Step> {
 }
 
 /** 화면을 사용자에게 넘기고 답을 `call` 의 결과로 이력에 붙인다(`others` 는 같은 응답의 다른 호출 결과). */
-async function takeOver(d: Desk, s: State, live: LiveDeps, call: AgentCall, others: ToolResults): Promise<Step> {
+async function takeOver(d: Desk, s: State, base: LiveDeps, call: AgentCall, others: ToolResults): Promise<Step> {
   const { redis, userId, taskId, task, peer, now } = d;
   const limits = limitsOf(d);
   const byUser = isUserCall(call);
@@ -402,6 +402,7 @@ async function takeOver(d: Desk, s: State, live: LiveDeps, call: AgentCall, othe
   const current = d.session;
   const target = current?.takeover;
   if (!current || !target || (current.alive && !(await current.alive()))) return no(TAKEOVER_REFUSED_TEXT, 'no_computer');
+  const live = await liveNow(d.db, base);
   // 못 넘기는 때에는 화면을 건드리지 않는다(카드 칸·영상·화면 사진).
   if (!takeoverCap(live, target, now()) || !target.screen.frontHost() || !(await holdingRoom(d.db, limits, now()))) return no(TAKEOVER_REFUSED_TEXT, 'takeover_not_opened');
   // 조작 뒤의 화면은 사진으로 보내지 않는다. 표시는 대기에 앞서 이어 갈 이력에 남긴다.
@@ -436,7 +437,7 @@ async function takeOver(d: Desk, s: State, live: LiveDeps, call: AgentCall, othe
           await d.follow();
           await publishStatus(redis, userId, null);
           // 기다림을 늦추지 않게 발송은 따로 둔다.
-          void d.push.sendPermissionRequest({ ...asked.push, ...(peer ? { title: `${task.title} · ${asked.push.title}` } : {}), ttlMs: live.holdSeconds * 1000 }).catch(() => {});
+          void d.push.sendPermissionRequest({ ...asked.push, ...(peer ? { title: `${task.title} · ${asked.push.title}` } : {}), ttlMs: Math.min(live.holdSeconds * 1000, asked.capAt.getTime() - askedAt.getTime()) }).catch(() => {});
           const next = await handedOver(d, s, live, { asked, askedAt, target, current, byUser, answered });
           return async () => next;
         },

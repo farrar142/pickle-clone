@@ -135,6 +135,11 @@ describe('사용량 한도', () => {
     const settings = await usageSettings(t.db, env);
     expect(settings).toMatchObject({ dailyUnits: 2000, periodUnits: { week: 0, month: 900, year: 0 } });
     expect((await usageNow(t.db, userId, NOON, settings)).remaining).toBe(900);
+
+    // 하루를 0 으로 저장하면 월 한도도 함께 꺼진다.
+    await save({ usageDailyUnits: 0, usageMonthlyUnits: 1 });
+    passMinute();
+    expect(await usageNow(t.db, userId, NOON, await usageSettings(t.db, env))).toMatchObject({ standing: 'ok', remaining: Infinity });
   });
 
   it.each([
