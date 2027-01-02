@@ -56,6 +56,8 @@ export interface ChatToolContext {
   marks?: Marks;
   /** 통화의 차례다. */
   call?: true;
+  /** 작업 컴퓨터가 없다. worker 의 `queues.computerQueue` 는 없어도 값이 있어 이것으로 가른다. */
+  noComputer?: true;
   /**
    * 이 차례의 가장 최근 말. 메일·일정을 카드 없이 해도 되는지 본다(명세 21 §7).
    * `read`(메일·첨부·웹·다른 피클의 글을 읽었다)는 차례가 도는 동안 바뀐다.

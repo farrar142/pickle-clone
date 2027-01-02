@@ -470,7 +470,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const peerTools = ownerPeerToolSet({ talk: known && !!opts.peer, cancel: peer.errands.length > 0 && !!opts.peer, remember: true, invite: !!opts.peer, allow: peer.errands.length > 0 || reachable.length > 0, read: canRead });
           // 도구를 올릴 때부터 이력의 표시를 본다.
           Object.assign(toolMarks, marks);
-          const feature = await loadChatTools(opts.features, { userId, messageId, userText: quotable, said: pendingText, marks: toolMarks, latest, ...(isCallBubble(m) ? { call: true as const } : {}) });
+          const feature = await loadChatTools(opts.features, { userId, messageId, userText: quotable, said: pendingText, marks: toolMarks, latest, ...(isCallBubble(m) ? { call: true as const } : {}), ...(opts.computerQueue ? {} : { noComputer: true as const }) });
           marks = joinMarks(marks, feature.marks);
           Object.assign(toolMarks, marks);
           const notes = [...(feature.running ? [`켜 둔 것: ${feature.running.join(', ') || '없음'}`] : []), ...(askedCard ? [(await hasOpenPhoneCard(db, userId)) ? CARD_MISSED_NOTE : NO_OPEN_CARD_NOTE] : []), ...(screenOnly ? [BUTTON_MISSED_NOTE] : []), ...(lookOnly ? [CONTACT_MISSED_NOTE] : []), ...(askedRelay ? [RELAY_ASKED_NOTE] : []), ...(askedChange ? [CHANGE_MISSED_NOTE] : []), ...(retriedStyle && !styleSet ? [STYLE_MISSED_NOTE] : []), ...(copiedRecord ? [RECORD_COPIED_NOTE] : [])];

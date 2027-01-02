@@ -89,7 +89,7 @@ async function connected(o: { follow?: boolean } = {}) {
   const userId = s.user.id;
   await h.t.db.insert(vaultKeys).values({ userId, keyId: `fake-${userId}`, signPk: 'x', logPk: 'x' });
   const call = (method: 'POST' | 'DELETE', url: string, payload?: object) => h.app.inject({ method, url, headers: bearer(s), ...(payload ? { payload } : {}) });
-  const chat = (await feature.chatTools!(deps(), { userId, messageId: '00000000-0000-0000-0000-000000000000', userText: `${APP}/mcp 연결해 줘` }))!;
+  const chat = (await feature.chatTools!(deps(), { userId, messageId: '00000000-0000-0000-0000-000000000000', userText: `이 주소야\n${APP}/mcp 연결해 줘` }))!;
   await chat.run([{ id: 'a', name: ADD_MCP_SERVER, input: { url: `${APP}/mcp` } }]);
   const [action] = await h.t.db.select().from(pendingActions).where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'mcp_add')));
   const appVerifier = randomBytes(32).toString('base64url');

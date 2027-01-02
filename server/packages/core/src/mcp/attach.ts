@@ -6,8 +6,9 @@ import type { Redis } from 'ioredis';
 import { VaultError, type SecretVault, type VaultRecord } from '@pickle/vault';
 import { patchMcpCardTx, type McpAddPayload } from './addCard.js';
 import type { McpFetch, McpTool } from './client.js';
-import { enqueueDevicePoll, mcpChanged, type DeviceFlowOAuth } from './devicePoll.js';
+import { announceMcp, enqueueDevicePoll, mcpChanged, type DeviceFlowOAuth } from './devicePoll.js';
 import { clientFor, type McpClientInfo, type McpSecret } from './oauth.js';
+import { deviceText, sayMcp } from './say.js';
 import type { McpServerConfig, McpSettings } from './servers.js';
 import { authorizeDevice, discoverUser, McpUserError, otherHost, probe, saveUserConnection, type McpUserErrorCode, type UserDiscovery } from './userConnect.js';
 import { dropUnconnected, userServerConfig, type McpUserServerRow } from './userServers.js';
@@ -31,6 +32,8 @@ export interface McpAttachWho {
   userId: string;
   keyId: string;
   actionId?: string;
+  /** 채팅에서 시작했다. 카드를 눌렀거나 카드를 닫은 연결도 그렇게 본다. */
+  chat?: boolean;
 }
 export type McpAttachTarget = McpAttachWho & { row: McpUserServerRow };
 
@@ -80,12 +83,15 @@ async function keep(d: McpAttachDeps, t: McpAttachWho, server: McpServerConfig, 
   if (saved.replaced) await releaseMcp(d.queue, { userId: t.userId, serverId: server.id, record: saved.replaced, revoke: false });
 }
 
-/** 이 서버의 카드를 닫고 알린다. */
-async function closeCards(d: McpAttachDeps, { userId, actionId }: McpAttachWho, serverId: string): Promise<void> {
+/** 이 서버의 카드를 닫고 알린다. 아직 누르지 않은 같은 주소의 카드도 닫는다. 닫을 카드가 있었는지 돌려준다. */
+async function closeCards(d: McpAttachDeps, { userId, actionId }: McpAttachWho, { id: serverId, url }: McpServerConfig): Promise<boolean> {
   const open = actionId
     ? [actionId]
     : (await d.db.select({ id: pendingActions.id, payload: pendingActions.payload }).from(pendingActions).where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'mcp_add'), eq(pendingActions.state, 'open'))))
-        .filter((a) => (a.payload as McpAddPayload).serverId === serverId)
+        .filter((a) => {
+          const card = a.payload as McpAddPayload;
+          return card.serverId === serverId || card.url === url;
+        })
         .map((a) => a.id);
   const envs = await d.db.transaction(async (tx) => {
     const out: Array<Envelope | null> = [];
@@ -94,12 +100,14 @@ async function closeCards(d: McpAttachDeps, { userId, actionId }: McpAttachWho, 
   });
   for (const env of envs) if (env) await publishEnvelope(d.redis, userId, env);
   await mcpChanged(d, userId);
+  return open.length > 0;
 }
 
-/** 확인한 비밀 값을 저장하고 카드를 닫는다. */
+/** 확인한 비밀 값을 저장하고 카드를 닫는다. 채팅에서 시작한 연결이면 도구를 말한다. */
 export async function keepMcp(d: McpAttachDeps, t: McpAttachWho, server: McpServerConfig, secret: McpSecret, tools: McpTool[]): Promise<void> {
   await keep(d, t, server, secret, tools);
-  await closeCards(d, t, server.id);
+  const carded = await closeCards(d, t, server);
+  if (t.chat || carded) await announceMcp(d.queue, { userId: t.userId, serverId: server.id });
 }
 
 /** 키(토큰)를 확인하고, 저장하고, 카드를 닫는다. 읽은 도구를 돌려준다. */
@@ -150,12 +158,15 @@ export async function startMcp<R>(d: McpAttachDeps, t: McpAttachTarget, branches
   const client = await register(['urn:ietf:params:oauth:grant-type:device_code', 'refresh_token']);
   if (!client) return branches.key();
   const device = await authorizeDevice({ server, endpoint: found.device, client, allowHosts: d.settings.user.allowHosts, fetch: d.fetch });
-  const oauth: DeviceFlowOAuth = { metadata: found.metadata, client };
+  const chat = t.chat || !!actionId;
+  const oauth: DeviceFlowOAuth = { metadata: found.metadata, client, ...(chat ? { chat } : {}) };
   const expiresAt = new Date(d.now().getTime() + device.expiresInSeconds * 1000);
   const [flow] = await d.db.transaction(async (tx) => {
     await tx.delete(mcpDeviceFlows).where(and(eq(mcpDeviceFlows.userId, userId), eq(mcpDeviceFlows.serverId, serverId)));
     return tx.insert(mcpDeviceFlows).values({ userId, serverId, actionId: actionId ?? null, deviceCode: device.deviceCode, userCode: device.userCode, verificationUri: device.verificationUri, intervalSeconds: device.intervalSeconds, oauth, expiresAt }).returning();
   });
   await enqueueDevicePoll(d.queue, { userId, flowId: flow!.id, round: flow!.round }, device.intervalSeconds);
-  return { kind: 'device', userCode: device.userCode, verificationUri: device.verificationUri, expiresAt, ...otherHost(server, device.verificationUri) };
+  const shown = { userCode: device.userCode, verificationUri: device.verificationUri, ...otherHost(server, device.verificationUri) };
+  if (chat) await sayMcp(d, { userId, clientId: `mcp-device:${flow!.id}`, text: deviceText(server.name, shown), record: '승인 안내함' });
+  return { kind: 'device', expiresAt, ...shown };
 }

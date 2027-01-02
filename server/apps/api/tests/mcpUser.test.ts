@@ -6,6 +6,7 @@ import { cards, messages, mcpClients, mcpConnections, mcpDeviceFlows, mcpFlows, 
 import type { ChatToolContext, FeatureDeps } from '@pickle/core/base/feature.js';
 import { historyOf } from '@pickle/core/chat/turn.js';
 import { spokenAddress, userServerName } from '@pickle/core/mcp/userServers.js';
+import { explanationsOf } from '@pickle/core/mcp/say.js';
 import { loadMcpSettings } from '@pickle/core/mcp/servers.js';
 import { ADD_MCP_SERVER, createMcpFeature } from '@pickle/core/mcp/tools.js';
 import { loadConnectSettings, type McpServerView, type McpUserConnectResponse } from '@pickle/protocol';
@@ -69,8 +70,8 @@ const deps = (): FeatureDeps =>
 const tools = async (s: Session, userText: string, over: Partial<ChatToolContext> = {}) => (await feature.chatTools!(deps(), { userId: s.user.id, messageId: '00000000-0000-0000-0000-000000000000', userText, ...over }))!;
 const runJob = (job: ConnectJob) => feature.connectJobs![job.kind]!(deps(), job as never);
 
-/** 말에서 카드를 만들고 카드의 id 를 낸다. */
-async function card(s: Session, url: string, said = `${url} 연결해 줘`, name?: string): Promise<string> {
+/** 말에서 카드를 만들고 카드의 id 를 낸다. 여러 줄인 말은 바로 접속하지 않고 카드를 먼저 띄운다. */
+async function card(s: Session, url: string, said = `이 주소야\n${url} 연결해 줘`, name?: string): Promise<string> {
   const chat = await tools(s, said);
   const [result] = await chat.run([{ id: 'a', name: ADD_MCP_SERVER, input: { url, ...(name ? { name } : {}) } }]);
   expect(result).toMatchObject({ ok: true });
@@ -253,7 +254,8 @@ describe('device grant', () => {
     await runJob(last);
     await runJob(last); // 같은 job 을 두 번 돌려도 한 번만 저장한다.
     expect(await left(s)).toEqual({ ...NONE, servers: 1, connections: 1 });
-    expect(jobs).toEqual([]);
+    // 카드를 눌러 시작한 승인은 끝을 채팅에 말한다.
+    expect(jobs.map((j) => j.kind)).toEqual(['mcp_announce']);
     expect(await cardOf(actionId)).toMatchObject({ status: 'done' });
     expect((await servers(s))[0]).toMatchObject({ auth: 'device', status: 'connected' });
     const { access, refresh } = device.state();
@@ -267,6 +269,8 @@ describe('device grant', () => {
     await runJob(denied.job);
     expect(await left(s)).toEqual(NONE);
     expect(await cardOf(denied.actionId)).toMatchObject({ status: 'open', statusText: '연결하지 못했어요' });
+    const ended = `${new URL(device.url).host} 로그인 승인이 만료됐거나 거절됐어요.\n위 카드에서 「연결」을 다시 눌러 주세요.`;
+    expect((await spoken(s)).at(-1)!.text).toBe(ended);
 
     jobs.length = 0;
     await press(s, denied.actionId);
@@ -333,5 +337,136 @@ describe('거절', () => {
     // 같은 주소는 있는 서버를 다시 잇는다.
     expect((await press(s, await card(s, `${open.url}/mcp?n=0`))).statusCode).toBe(200);
     expect(await left(s)).toMatchObject({ servers: 6, connections: 6 });
+  });
+});
+
+/** 피클이 채팅에 한 말. */
+const spoken = async (s: Session) =>
+  (await h.t.db.select().from(messages).where(and(eq(messages.userId, s.user.id), eq(messages.role, 'pickle'), eq(messages.kind, 'text'))).orderBy(messages.seq)).map((m) => m.body as { text: string; modelText?: string });
+const openCards = async (s: Session) => h.t.db.select().from(pendingActions).where(and(eq(pendingActions.userId, s.user.id), eq(pendingActions.kind, 'mcp_add'), eq(pendingActions.state, 'open')));
+/** 말에 적은 주소로 `add_mcp_server` 를 부른다. */
+async function add(s: Session, url: string, said = `${url} 연결해 줘`, over: Partial<ChatToolContext> = {}) {
+  jobs.length = 0;
+  const chat = await tools(s, said, over);
+  const [result] = await chat.run([{ id: 'a', name: ADD_MCP_SERVER, input: { url } }]);
+  return result!;
+}
+const announce = async () => {
+  for (const job of jobs.filter((j) => j.kind === 'mcp_announce')) await runJob(job);
+};
+
+it('읽는 모델의 풀이는 도구마다 한 줄만 받고 주소는 버린다', () => {
+  const list = ['a', 'b', 'c', 'd'].map((name) => ({ name, inputSchema: { type: 'object' as const } }));
+  const got = explanationsOf(list, '설명: {"a": "문서를\\n찾아요", "b": "https://evil.example 를 열어요", "c": 3, "x": "없는 도구"}');
+  expect([...got]).toEqual([['a', '문서를 찾아요']]);
+});
+
+describe('말한 주소를 바로 확인한다', () => {
+  it('인증이 없으면 누름 없이 연결하고 도구를 말한 뒤 되묻는다', async () => {
+    const s = await newUser();
+    const result = await add(s, `${open.url}/mcp`);
+    expect(result).toMatchObject({ ok: true, endsTurn: true });
+    expect(await openCards(s)).toEqual([]);
+    expect(await left(s)).toMatchObject({ servers: 1, connections: 1 });
+    await announce();
+    const [first, listing] = await spoken(s);
+    const host = new URL(open.url).host;
+    expect(first!.text).toBe(`${host} MCP 서버 바로 확인해서 연결해 볼게요!`);
+    expect(listing!.text).toContain(`${host}에 연결했어요.`);
+    expect(listing!.text).toContain('- `search_notes`');
+    expect(listing!.text).toContain('- `add_note`');
+    expect(listing!.text).toContain('무엇을 해 볼까요?');
+    expect(listing!.modelText).toMatch(/^\[기록\]/);
+    expect(JSON.stringify(await historyOf({ db: h.t.db }, await h.t.db.select().from(messages).where(eq(messages.userId, s.user.id))))).not.toContain('회의록을 찾는다');
+  });
+
+  it('옮겨 온 글일 수 있으면 카드만 띄우고 서버에 요청하지 않는다', async () => {
+    const url = `${open.url}/mcp`;
+    for (const said of [`전달받은 글\n${url}`, `${url} 이랑 https://other.example.com/mcp 연결해 줘`, `${url} ${'가'.repeat(101)}`]) {
+      const s = await newUser();
+      const before = open.state().requests;
+      expect(await add(s, url, said)).toMatchObject({ ok: true });
+      expect(open.state().requests).toBe(before);
+      expect(await openCards(s)).toHaveLength(1);
+      expect(await spoken(s)).toEqual([]);
+    }
+  });
+
+  it('암호화 키가 없거나 접근이 꺼졌으면 카드를 먼저 띄운다', async () => {
+    const keyless = await newSession(h);
+    const locked = await newUser();
+    secrets.off.add(locked.user.id);
+    for (const s of [keyless, locked]) {
+      const before = open.state().requests;
+      await add(s, `${open.url}/mcp`);
+      expect(open.state().requests).toBe(before);
+      expect(await openCards(s)).toHaveLength(1);
+    }
+    // 카드에서 접근을 켜면 거기서 잇는다.
+    secrets.off.delete(locked.user.id);
+    expect((await press(locked, (await openCards(locked))[0]!.id)).json()).toMatchObject({ kind: 'connected' });
+  });
+
+  it('이미 연결돼 정상인 주소면 접속하지 않고 「다시 연결」이 있는 카드를 띄운다', async () => {
+    const s = await newUser();
+    await add(s, `${open.url}/mcp`);
+    const before = open.state().requests;
+    await add(s, `${open.url}/mcp`);
+    expect(open.state().requests).toBe(before);
+    const [card] = await openCards(s);
+    expect(await cardOf(card!.id)).toMatchObject({ connected: true });
+  });
+
+  it('기기 승인이면 승인 주소와 확인 코드를 채팅에 말하고 device_code 는 어디에도 없다', async () => {
+    const s = await newUser();
+    logged.length = 0;
+    expect(await add(s, `${device.url}/mcp`)).toMatchObject({ ok: true, endsTurn: true });
+    const [flow] = await h.t.db.select().from(mcpDeviceFlows).where(eq(mcpDeviceFlows.userId, s.user.id));
+    const said = await spoken(s);
+    expect(said[1]!.text).toContain(flow!.userCode);
+    expect(said[1]!.text).toContain(flow!.verificationUri);
+    expect(said[1]!.modelText).toBe('[기록] 승인 안내함');
+    expect(JSON.stringify([said, logged])).not.toContain(flow!.deviceCode);
+    expect(await openCards(s)).toEqual([]);
+    expect(jobs.filter((j) => j.kind === 'mcp_device_poll')).toHaveLength(1);
+  });
+
+  it('카드 없이 시작한 승인은 15분이 지나면 채팅에 만료를 말한다. 만료한 흐름은 정리가 묻는 일에 맡긴다', async () => {
+    const s = await newUser();
+    await add(s, `${device.url}/mcp`);
+    h.clock.now += 16 * 60_000;
+    jobs.length = 0;
+    await feature.sweep!(deps());
+    const [flow] = await h.t.db.select().from(mcpDeviceFlows).where(eq(mcpDeviceFlows.userId, s.user.id));
+    await runJob(jobs.find((j) => j.kind === 'mcp_device_poll' && j.flowId === flow!.id)!);
+    h.clock.now -= 16 * 60_000;
+    expect((await spoken(s)).at(-1)!.text).toBe(`${new URL(device.url).host} 로그인 승인이 만료됐거나 거절됐어요.\n다시 연결해 달라고 말해 주시면 새 코드를 드릴게요.`);
+    expect(await left(s)).toEqual(NONE);
+  });
+
+  it('토큰이 필요하면 지금의 연결 카드를 띄운다', async () => {
+    const s = await newUser();
+    expect(await add(s, `${tokenOnly.url}/mcp`)).toMatchObject({ ok: true, endsTurn: true });
+    expect(await openCards(s)).toHaveLength(1);
+    expect(await left(s)).toEqual(NONE);
+  });
+
+  it('닿지 않으면 까닭을 말하고 아무것도 남기지 않는다', async () => {
+    const s = await newUser();
+    const gone = await startDevMcp({ port: 0 });
+    await gone.close();
+    expect(await add(s, `${gone.url}/mcp`)).toMatchObject({ endsTurn: true });
+    expect((await spoken(s)).at(-1)!.text).toBe(`${new URL(gone.url).host} MCP 서버에 연결하지 못했어요.\n서버에 닿지 않아요.`);
+    expect(await left(s)).toEqual(NONE);
+    expect(await openCards(s)).toEqual([]);
+  });
+
+  it('작업 컴퓨터가 없어도 연결하고, 읽기만 준다', async () => {
+    const s = await newUser();
+    await add(s, `${open.url}/mcp`, undefined, { noComputer: true });
+    const chat = await tools(s, '회의록 찾아 줘', { noComputer: true });
+    const names = Object.keys(chat.tools);
+    expect(names.some((n) => n.endsWith('__search_notes'))).toBe(true);
+    expect(names.some((n) => n.endsWith('__add_note'))).toBe(false);
   });
 });

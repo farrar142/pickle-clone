@@ -5,7 +5,7 @@ import type { ConnectJob } from '@pickle/queues';
 import type { VaultRecord } from '@pickle/vault';
 import type { FeatureDeps, WorkerFeature } from '../base/feature.js';
 import { markTask, readNow, taskMarks } from '../base/marks.js';
-import { callMcp, hashOf, mcpEntries, needsCard, toolTitle, type McpEntry } from './calls.js';
+import { asksAlways, callMcp, hashOf, mcpEntries, needsCard, toolTitle, type McpEntry } from './calls.js';
 import { expireCard, expireDisconnected } from './cards.js';
 import { addGuide, addItem } from './chat/add.js';
 import { connectedItem, directGuides, mcpCard, stateGuides, toolSet } from './chat/connected.js';
@@ -17,6 +17,7 @@ import { listedServers } from './listed.js';
 import { loadMcpSettings, warnMissingMcpEnv, type McpServerConfig, type McpSettings } from './servers.js';
 import { enqueueDevicePoll, runDevicePoll } from './devicePoll.js';
 import { probeConnected } from './probe.js';
+import { sayConnected } from './say.js';
 import { findUserServer, hasAddress, isUserServerId, userServerConfig, userServerRows } from './userServers.js';
 
 export { ADD_MCP_SERVER } from './chat/add.js';
@@ -62,14 +63,17 @@ export function createMcpFeature(settings: McpSettings): WorkerFeature {
         }
         if (server) await probeConnected(deps, { userId: job.userId, server, fetch: fetchFor(server), guard: guardOf(server), env: settings.env });
       },
+      async mcp_announce(deps, job: Extract<ConnectJob, { kind: 'mcp_announce' }>) {
+        await sayConnected(deps, job);
+      },
       async mcp_device_poll(deps, job: Extract<ConnectJob, { kind: 'mcp_device_poll' }>) {
         await runDevicePoll(deps, settings, userFetch, job);
       },
     },
     async sweep(deps) {
       await deps.db.delete(mcpFlows).where(lt(mcpFlows.expiresAt, deps.now()));
-      await deps.db.delete(mcpDeviceFlows).where(lt(mcpDeviceFlows.expiresAt, deps.now()));
       // 다음 묻기를 줄에 세우지 못한 승인은 여기서 잇는다. 이미 서 있으면 같은 작업 id 라 더해지지 않는다.
+      // 만료한 승인도 지우지 않고 묻는 일에 맡긴다: 거기서 채팅과 카드에 끝을 알린다.
       for (const f of await deps.db.select().from(mcpDeviceFlows)) await enqueueDevicePoll(deps.queues.connect, { userId: f.userId, flowId: f.id, round: f.round }, f.intervalSeconds);
       // 도구를 아직 읽지 않은 연결을 다시 읽는다. 이미 서 있으면 같은 작업 id 라 더해지지 않는다.
       for (const c of await deps.db.select().from(mcpConnections).where(and(isNull(mcpConnections.tools), isNotNull(mcpConnections.keyRecord), eq(mcpConnections.status, 'connected')))) {
@@ -86,10 +90,11 @@ export function createMcpFeature(settings: McpSettings): WorkerFeature {
       // 통화에는 사용자가 더한 서버를 두지 않는다.
       const loaded = await load(settings, deps, ctx.userId, !ctx.call);
       if (!loaded) return null;
-      // 작업이 없는 서버에는 쓰기 도구를 주지 않는다.
-      const entries = loaded.entries.filter((e) => e.read || deps.queues.computerQueue);
+      // 작업 컴퓨터가 없으면 허락 카드를 띄울 곳이 없어 카드 없이 쓰는 읽기만 준다.
+      const computer = !ctx.noComputer && !!deps.queues.computerQueue;
+      const entries = loaded.entries.filter((e) => computer || !asksAlways(e));
       const offers = loaded.adds && hasAddress(ctx.userText, settings.user.allowHosts);
-      const turn: McpTurn = { deps, ctx, settings, entries, services: loaded.services, adds: loaded.adds, offers, fetchFor, guardOf };
+      const turn: McpTurn = { deps, ctx, settings, entries, services: loaded.services, adds: loaded.adds, computer, offers, fetchFor, guardOf };
       const items = (await Promise.all(CHAT_ITEMS.map((make) => make(turn)))).filter((i): i is McpChatItem => i !== null);
       const owner = (name: string) => items.find((i) => i.tools && Object.hasOwn(i.tools, name))!;
       return {
@@ -140,8 +145,7 @@ export function createMcpFeature(settings: McpSettings): WorkerFeature {
 /** 연결한 서버의 도구와 서비스 상태. 설명은 도구 정의에만 싣고 안내문에는 서버 이름과 상태만 싣는다. */
 async function load(settings: McpSettings, deps: FeatureDeps, userId: string, mine: boolean): Promise<{ entries: McpEntry[]; services: McpTurn['services']; adds: boolean } | null> {
   if (!deps.vault) return null;
-  // 작업이 없는 서버에는 허락 카드를 띄울 곳이 없어 사용자가 더하는 서버를 끈다.
-  const adds = mine && settings.user.enabled && !!deps.queues.computerQueue;
+  const adds = mine && settings.user.enabled;
   const added = adds ? await userServerRows(deps.db, userId) : [];
   const operator = await listedServers(deps.db, settings);
   if (operator.length === 0 && !adds) return null;

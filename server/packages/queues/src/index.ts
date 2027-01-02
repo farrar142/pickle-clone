@@ -86,7 +86,9 @@ export type ConnectJob =
   | { kind: 'finance_link'; userId: string; state: string }
   | { kind: 'finance_unlink'; userId: string; connectionId: string }
   /** 승인을 기다리는 device grant 를 한 번 묻는다(명세 19 §4). `round` 가 흐름 행과 같을 때만 한다. */
-  | { kind: 'mcp_device_poll'; userId: string; flowId: string; round: number };
+  | { kind: 'mcp_device_poll'; userId: string; flowId: string; round: number }
+  /** 채팅에서 시작한 연결이 끝났다. 도구를 채팅에 말한다(명세 23 §2). */
+  | { kind: 'mcp_announce'; userId: string; serverId: string };
 
 export interface ReadJob {
   userId: string;

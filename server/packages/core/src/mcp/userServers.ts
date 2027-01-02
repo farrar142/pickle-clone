@@ -66,6 +66,21 @@ const addressed = (url: URL, allowHosts: ReadonlySet<string>): boolean =>
 
 const chunkURLs = (said: string) => (said.match(CHUNKS) ?? []).map(normalize).filter((u): u is URL => u !== null);
 
+/** 주소 밖의 글이 이보다 길면 옮겨 온 글일 수 있다(명세 23 §2, 우리 값). */
+const MAX_AROUND = 100;
+
+/** 옮겨 온 글일 수 있는 말: 여러 줄, 주소 둘 이상, 주소 밖의 글이 긺. 그런 말의 주소로는 누르기 전에 접속하지 않는다. */
+export function maybePasted(said: string, allowHosts: ReadonlySet<string>): boolean {
+  const text = said.trim();
+  if (/[\r\n]/.test(text)) return true;
+  const chunks = (text.match(CHUNKS) ?? []).filter((c) => {
+    const url = normalize(c);
+    return !!url && addressed(url, allowHosts);
+  });
+  const around = chunks.reduce((rest, c) => rest.replace(c, ''), text).trim();
+  return chunks.length > 1 || [...around].length > MAX_AROUND;
+}
+
 /** 말에 주소로 읽히는 것이 있는가. */
 export const hasAddress = (said: string, allowHosts: ReadonlySet<string>): boolean => chunkURLs(said).some((u) => addressed(u, allowHosts));
 

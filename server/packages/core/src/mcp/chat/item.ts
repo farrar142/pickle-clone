@@ -19,6 +19,8 @@ export interface McpTurn {
   services: Array<{ server: McpServerConfig; state: string }>;
   /** 사용자가 서버를 더하고 지울 수 있다. */
   adds: boolean;
+  /** 작업 컴퓨터가 있다. 없으면 카드 없이 쓰는 읽기 도구만 준다. */
+  computer: boolean;
   /** 이번 말에 주소가 있다. */
   offers: boolean;
   fetchFor(server: McpServerConfig): McpFetch;
