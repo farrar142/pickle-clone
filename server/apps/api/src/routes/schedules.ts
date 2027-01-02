@@ -141,7 +141,8 @@ export function registerScheduleRoutes(app: FastifyInstance, ctx: AppContext): v
       await db.delete(automationUsage).where(and(eq(automationUsage.userId, userId), inArray(automationUsage.kind, ['suggest_mail', 'suggest_judge'])));
       await db.delete(suggestionSeen).where(eq(suggestionSeen.userId, userId));
       await db.delete(heldNotices).where(eq(heldNotices.userId, userId));
-      await db.update(schedules).set({ target: sql`${schedules.target} - 'key'` }).where(and(eq(schedules.userId, userId), eq(schedules.madeBy, 'pickle'), isNotNull(schedules.deletedAt)));
+      // 지운 예약은 어제 만든 것으로 둔다: 하루에 만드는 수에서 빠진다.
+      await db.update(schedules).set({ target: sql`${schedules.target} - 'key'`, createdAt: sql`${schedules.createdAt} - interval '1 day'` }).where(and(eq(schedules.userId, userId), eq(schedules.madeBy, 'pickle'), isNotNull(schedules.deletedAt)));
       return reply.status(204).send();
     });
     // 아침 브리핑이 생기기 전의 사용자로 되돌린다. 확인 스크립트가 worker 의 이관을 다시 받아 본다.

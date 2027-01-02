@@ -110,7 +110,7 @@ describe('첫 읽기', () => {
     expect((await said(userId)).at(-1)).toContain(`${found.length}개`);
     const [conn] = await rows(userId);
     expect(conn!.nextSyncAt!.getTime()).toBeGreaterThan(clock.getTime());
-    expect(conn!.cursors).toEqual({ mail: '1000', read: { mail: true, calendar: true } });
+    expect(conn!.cursors).toEqual({ mail: '1000', read: { mail: true, calendar: true }, greet: { mail: true, calendar: true } });
 
     // 새벽이 되면 따라잡기가 한 번 돈다.
     clock = new Date(conn!.nextSyncAt!.getTime() + 1);

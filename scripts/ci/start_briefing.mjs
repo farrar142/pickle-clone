@@ -3,7 +3,7 @@
 //   node scripts/ci/start_briefing.mjs <api 주소> <로그인 응답 JSON>
 import { createClient } from '../staging/client.mjs';
 import { freshBriefing, disconnect } from '../staging/connect.mjs';
-import { briefingToday, proactiveAnswers, proactiveClash, proactiveFollowUp, proactiveMail, proactiveNoReply } from '../staging/proactiveMail.mjs';
+import { briefingToday, proactiveAnswers, proactiveClash, proactiveConnected, proactiveFollowUp, proactiveMail, proactiveNoReply } from '../staging/proactiveMail.mjs';
 
 const [api, session] = process.argv.slice(2);
 // 전체 한도. 그 안에서는 사건을 기다린다.
@@ -37,6 +37,8 @@ await proactiveFollowUp(c);
 await proactiveNoReply(c, { signal });
 console.log('먼저 말하기: 다시 꺼내기, 답장이 없다는 말 한 번');
 console.log('먼저 말하기: 약속 메일의 제안·알림, 밤에 온 것은 모아서');
+await proactiveConnected(c, { api, signal });
+console.log('먼저 말하기: 연결 직후의 일정 말·마감 알림·제안');
 await disconnect(c);
 await c.vault.off();
 c.close();

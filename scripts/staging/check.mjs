@@ -510,7 +510,7 @@ await Promise.all(
         loginsThenLive(),
         item('8. 피클끼리 대화: 약속·사실·차단·부탁 작업', peers),
         item('9. 구글·네이버 연결', async () => connections({ client: await client('connect'), api: API, signal, account: `${PREFIX}-connect@example.com` })),
-        item('10. 연결·예약: 일부 동의·다시 연결·끊기·브리핑·메일 속 지시·먼저 말하기(약속 메일·밤 모음·답장 초안·맡길 일·겹친 일정·다시 꺼내기·답장 없음)', () => proactive({ client, api: API, signal, prefix: PREFIX, run })),
+        item('10. 연결·예약: 일부 동의·다시 연결·끊기·브리핑·메일 속 지시·먼저 말하기(약속 메일·밤 모음·답장 초안·맡길 일·겹친 일정·다시 꺼내기·답장 없음·연결 직후)', () => proactive({ client, api: API, signal, prefix: PREFIX, run })),
         item('13. 내 PC: 명령 카드·거절·꺼짐 기다림', () => pcCheck({ client, api: API })),
         automationsThenTasks(),
         item('15. 보관함 키 옮기기: 만들기·선점·올리기·내려받기 한 번', () => transferCheck({ api: API, sub: `${PREFIX}-transfer`, invites, fresh: firstRun, signal })),

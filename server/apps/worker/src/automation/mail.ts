@@ -18,6 +18,7 @@ import { notifySchedule } from '@pickle/core/schedule/runs.js';
 import type { AutomationRow, ConnectionRow, ConnectionWatcher, Signal } from '@pickle/core/base/automationContract.js';
 import { isOff, muted, proactiveOf, sinceOn } from '@pickle/core/base/proactive.js';
 import { makeDeadlines, type Deadline } from '../proactive/deadline.js';
+import { clearGreet, greetMail, greets } from '../proactive/greet.js';
 import { judgeMails, readable, type Found } from '../proactive/judge.js';
 import { closeReplied, postSuggestions, saveSuggestions } from '../proactive/suggestions.js';
 import { droppedSince, saveWatchCursor, watchCursor } from './cursor.js';
@@ -59,6 +60,8 @@ interface MailState {
   proactiveFailedAt?: string;
   /** 찾았지만 아직 예약이 되지 않은 마감. */
   deadlines?: Deadline[];
+  /** 연결 직후의 읽기가 되지 않기 시작한 때. */
+  greetFailedAt?: string;
 }
 
 const triggerOfMail = (a: AutomationRow) => a.trigger as MailTrigger;
@@ -212,6 +215,21 @@ async function suggest(deps: FeatureDeps, connection: ConnectionRow, mails: Watc
   }
 }
 
+/** 새 연결의 첫 읽기가 끝났으면 지난 메일에서 한 번 짚는다. 되지 않으면 한 시간까지 다음 확인에서 다시 한다. */
+async function greet(deps: FeatureDeps, connection: ConnectionRow, state: MailState): Promise<{ done: boolean; found: Found[]; deadlines: Deadline[]; failedSince?: string }> {
+  const none = { done: false, found: [], deadlines: [] };
+  if (!connection.proactiveSince || !greets(connection, 'mail') || !(connection.cursors as { read?: { mail?: boolean } } | null)?.read?.mail) return none;
+  const now = deps.now();
+  const [u] = await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, connection.userId));
+  try {
+    return { done: true, ...(await greetMail(deps, connection, { timeZone: u?.timezone ?? DEFAULT_TIME_ZONE, context: WATCH_CONTEXT, retry: !!state.greetFailedAt })) };
+  } catch (e) {
+    logFailure('proactive_greet_mail_failed', { connectionId: connection.id }, e);
+    const failed = state.greetFailedAt ?? now.toISOString();
+    return now.getTime() - Date.parse(failed) < MODEL_GIVE_UP_MS ? { ...none, failedSince: failed } : { ...none, done: true };
+  }
+}
+
 export const mailWatcher: ConnectionWatcher = {
   trigger: 'mail',
   async check(deps, { connection, automations }) {
@@ -286,9 +304,12 @@ export const mailWatcher: ConnectionWatcher = {
     const alerted = new Set(signals.map((c) => c.mail));
     const proactive = await suggest(deps, connection, read.mails.filter((m) => !alerted.has(m)), state);
     if (proactive.failedSince) next = { ...state, proactiveFailedAt: proactive.failedSince };
+    const greeted = await greet(deps, connection, state);
     // 마감은 위치를 넘기는 트랜잭션에 함께 적는다. 앞에서 못 만든 것도 같이 다시 한다.
-    const deadlines = [...(state.deadlines ?? []), ...proactive.deadlines];
+    const deadlines = [...(state.deadlines ?? []), ...proactive.deadlines, ...greeted.deadlines];
     if (deadlines.length > 0) next = { ...next, deadlines };
+    if (greeted.failedSince) next = { ...next, greetFailedAt: greeted.failedSince };
+    else delete next.greetFailedAt;
     return {
       after: async () => {
         await closeReplied(deps, { userId: connection.userId, connectionId: connection.id });
@@ -303,7 +324,8 @@ export const mailWatcher: ConnectionWatcher = {
           await tx.insert(automationEvents).values({ automationId: c.automation.id, dedupeKey, summary, status: 'skipped', createdAt: now }).onConflictDoNothing();
         }
         await save(next)(tx);
-        await saveSuggestions(tx, { userId: connection.userId, connectionId: connection.id, found: proactive.found, timeZone: proactive.timeZone, now });
+        await saveSuggestions(tx, { userId: connection.userId, connectionId: connection.id, found: [...proactive.found, ...greeted.found], timeZone: proactive.timeZone, now });
+        if (greeted.done) await clearGreet(tx, connection.id, 'mail');
       },
     };
   },

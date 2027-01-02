@@ -249,7 +249,9 @@ async function finish(deps: FeatureDeps, userId: string, job: Job, from: Job['st
       ...(complete ? { mail: plan.cursor } : {}),
       read: { mail: read.mail || scopes.mail, calendar: read.calendar || scopes.calendar },
     };
-    await tx.update(connections).set({ nextSyncAt: nextCatchUp(deps.now(), timeZone), cursors }).where(eq(connections.id, conn.id));
+    // 새 연결의 먼저 짚기(명세 22 §4)는 첫 읽기 뒤의 확인이 한다. 다음 간격을 기다리지 않는다.
+    const greet = job.kind === 'first' && (conn.cursors as { greet?: { mail?: boolean } } | null)?.greet?.mail;
+    await tx.update(connections).set({ nextSyncAt: nextCatchUp(deps.now(), timeZone), cursors, ...(greet ? { nextWatchAt: null } : {}) }).where(eq(connections.id, conn.id));
     return conn;
   });
   if (!done) return;

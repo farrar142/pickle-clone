@@ -188,7 +188,8 @@ async function save(deps: FeatureDeps, flow: { userId: string; connectionId: str
     };
     const [row] = existing
       ? await deps.db.update(connections).set(values).where(and(eq(connections.id, existing.id), ne(connections.status, 'disconnecting'))).returning()
-      : await deps.db.insert(connections).values({ ...values, userId, provider, accountKey }).onConflictDoNothing({ target: connections.accountKey }).returning();
+      // 새 연결은 첫 확인에서 먼저 짚는다(명세 22 §4).
+      : await deps.db.insert(connections).values({ ...values, cursors: { greet: { mail: granted.mail, calendar: granted.calendar } }, userId, provider, accountKey }).onConflictDoNothing({ target: connections.accountKey }).returning();
     if (!row) throw new Rejected('failed');
     return row;
   } catch (e) {
@@ -285,7 +286,7 @@ async function saveNaver(deps: FeatureDeps, flow: { userId: string; connectionId
   };
   const [row] = existing
     ? await deps.db.update(connections).set(values).where(and(eq(connections.id, existing.id), ne(connections.status, 'disconnecting'))).returning()
-    : await deps.db.insert(connections).values({ ...values, userId, provider: 'naver', accountKey }).onConflictDoNothing({ target: connections.accountKey }).returning();
+    : await deps.db.insert(connections).values({ ...values, cursors: { greet: { mail: true } }, userId, provider: 'naver', accountKey }).onConflictDoNothing({ target: connections.accountKey }).returning();
   if (!row) throw new Rejected('failed');
   return row;
 }

@@ -1,7 +1,7 @@
 // 연결과 예약의 확인(명세 06 §15). 가짜 Google·가짜 모델 앞에서만 돈다. 예약 당겨 실행은 worker 의 30초 정리를 기다린다.
 import { briefingHold } from './briefingHold.mjs';
 import { consent, freshBriefing, disconnect, google, list } from './connect.mjs';
-import { briefingToday, proactiveAnswers, proactiveClash, proactiveFollowUp, proactiveMail, proactiveNoReply } from './proactiveMail.mjs';
+import { briefingToday, proactiveAnswers, proactiveClash, proactiveConnected, proactiveFollowUp, proactiveMail, proactiveNoReply } from './proactiveMail.mjs';
 
 const check = (ok, message) => {
   if (!ok) throw new Error(message);
@@ -141,7 +141,7 @@ async function speaksFirst(c, o) {
   await proactiveClash(c, { ...o, origin });
   await proactiveFollowUp(c);
   await proactiveNoReply(c, o);
-  await disconnect(c);
+  await proactiveConnected(c, o);
 }
 
 export async function proactive({ client, api, signal, prefix, run }) {

@@ -1,5 +1,7 @@
 // 먼저 말하기의 약속 메일(명세 22): 가짜 Google 의 새 메일 → 확인 당기기 → 말풍선·일정 카드·알림, 밤에 온 것은 낮에 모음 알림 하나, 끄기와 다시 켜기, 마감 메일의 알림.
 // check.mjs 와 start_briefing.mjs 가 함께 쓴다. 서버에 DEV_CLOCK_ALLOW 와 PUSH_OVER_SOCKET 이 켜져 있어야 한다.
+import { consent, disconnect } from './connect.mjs';
+
 const check = (ok, why) => {
   if (!ok) throw new Error(why);
 };
@@ -222,4 +224,44 @@ export async function proactiveNoReply(c, { signal }) {
   await ran(2);
   check(!c.frames.slice(from).some(silent), '답장이 없다는 말을 두 번 했다');
   await c.call('DELETE', `/v1/schedules/${id}`);
+}
+
+/**
+ * 연결만으로 오늘 일정 말·마감 알림·제안이 온다(명세 22 §4 「연결 직후」). 앞선 확인의 메일·일정과 섞이지 않게 새 계정을 쓴다.
+ * 비밀 보관이 켜진 채로 부른다. 끝나면 연결과 만든 알림을 치운다.
+ */
+export async function proactiveConnected(c, { api, signal }) {
+  const clear = async () => {
+    await disconnect(c);
+    const { schedules } = await c.call('GET', '/v1/schedules');
+    for (const s of schedules.filter((s) => s.kind !== 'briefing')) await c.call('DELETE', `/v1/schedules/${s.id}`);
+    await c.call('POST', '/__dev/proactive/forget');
+  };
+  await c.call('GET', '/v1/me', undefined, { 'x-time-zone': 'Asia/Seoul' });
+  await clear();
+  const id = Date.now().toString(36);
+  const account = `greet-${id}@example.com`;
+  const { origin, allow } = await consent(c, { api, signal, account });
+  const day = (after) => new Date(Date.now() + 9 * 3_600_000 + after * 86_400_000).toISOString().slice(0, 10);
+  const put = async (key, summary, after) => {
+    const body = { account, id: `${key}-${id}`, summary, start: { date: day(after) }, end: { date: day(after + 1) } };
+    const res = await fetch(`${origin}/__dev/calendar`, { method: 'POST', signal, body: JSON.stringify(body) });
+    check(res.ok, `가짜 Google /__dev/calendar: ${res.status}`);
+  };
+  await put('today', '워크숍', 0);
+  await put('renew', '보험 갱신', 10);
+  const due = day(20);
+  await sendMail(origin, signal, account, { from: '관리실 <office@example.com>', subject: '수도 요금 납부 안내', body: `${Number(due.slice(5, 7))}월 ${Number(due.slice(8))}일까지 납부해 주세요.` });
+  await sendMail(origin, signal, account, APPOINTMENT('한지우'));
+
+  const from = c.frames.length;
+  const reason = await allow();
+  check(!reason, `구글 연결 실패: ${reason}`);
+  const bubble = (record, text, what) => c.next(from, (f) => f.type === 'message.created' && f.payload.message.body.record === record && f.payload.message.body.text.includes(text) && f.payload.message.body, what);
+  const today = await bubble('[기록] 오늘 일정을 알림', '워크숍', '오늘 남은 일정 말');
+  check(today.external === true, '일정 말에 바깥 글 표시가 없다');
+  await bubble('[기록] 마감을 알림', '보험 갱신', '일정의 마감 알림');
+  await bubble('[기록] 마감을 알림', '수도 요금', '메일의 마감 알림');
+  await bubble('[기록] 제안함', '약속', '연결 직후의 제안');
+  await clear();
 }

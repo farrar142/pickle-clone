@@ -585,6 +585,8 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['메일·일정과 ', 'your mail, events and ', 'メール・予定と'],
   ['아침 브리핑', 'Morning briefing', '朝のブリーフィング'],
   ['종일', 'All day', '終日'],
+  ['오늘 남은 일정이에요', 'Here is what is left today', '今日の残りの予定です'],
+  ['종일 {0}', 'All day {0}', '終日 {0}'],
   [' · {0}월 {1}일{2}', ' · {0}/{1}{2}', ' · {0}月{1}日{2}'],
   ['확인: {0}', 'Check: {0}', '確認: {0}'],
   ['일정 넣기: {0}{1}', 'Add event: {0}{1}', '予定を追加: {0}{1}'],

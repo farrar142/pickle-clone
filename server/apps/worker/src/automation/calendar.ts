@@ -11,9 +11,11 @@ import { ConnectionClosed } from '@pickle/core/connect/google.js';
 import { outsideLine } from '@pickle/core/connect/mask.js';
 import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { notifySchedule } from '@pickle/core/schedule/runs.js';
+import { postMessageTx, publishEnvelope, type Envelope } from '@pickle/events';
 import type { AutomationRow, ConnectionRow, ConnectionWatcher, Signal } from '@pickle/core/base/automationContract.js';
 import { makeDeadlines, type Deadline } from '../proactive/deadline.js';
 import { findClashes } from '../proactive/clash.js';
+import { clearGreet, comingEvents, eventDeadlines, greets, TODAY_RECORD, todayText } from '../proactive/greet.js';
 import { judgeEvents } from '../proactive/judge.js';
 import { closeResolved, postSuggestions, saveClashes } from '../proactive/suggestions.js';
 import { droppedSince, saveWatchCursor, watchCursor } from './cursor.js';
@@ -38,6 +40,8 @@ interface Told {
 type Seen = Pick<Told, 'start' | 'allDay'>;
 
 interface CalendarState {
+  /** 연결 직후의 마감을 가려내지 못하기 시작한 때. */
+  greetFailedAt?: string;
   token?: string;
   /** `token` 을 받은 확인의 때. 이 뒤에 생긴 일정은 새로 잡힌 것이다. */
   checkedAt?: string;
@@ -81,6 +85,26 @@ async function newDeadlines(
     logFailure('proactive_event_judge_failed', { connectionId: connection.id }, e);
     const failed = o.state.proactiveFailedAt ?? now.toISOString();
     return { deadlines: [], ...(now.getTime() - Date.parse(failed) < JUDGE_GIVE_UP_MS ? { failedSince: failed } : {}) };
+  }
+}
+
+/** 말은 바로 하고, 마감을 가려내지 못하면 한 시간까지 다음 확인에서 다시 한다. */
+async function greetCalendar(
+  deps: FeatureDeps,
+  connection: ConnectionRow,
+  watch: CalendarWatch,
+  o: { timeZone: string; state: CalendarState },
+): Promise<{ text: string | null; deadlines: Deadline[]; failedSince?: string }> {
+  const now = deps.now();
+  const events = await comingEvents(deps, connection.userId, watch);
+  const text = isOff(await proactiveOf(deps.db, connection.userId), 'calendar') ? null : todayText(events, { now, timeZone: o.timeZone });
+  try {
+    return { text, deadlines: await eventDeadlines(deps, connection, events, o.timeZone) };
+  } catch (e) {
+    if (!(e instanceof ReaderError)) throw e;
+    logFailure('proactive_greet_calendar_failed', { connectionId: connection.id }, e);
+    const failed = o.state.greetFailedAt ?? now.toISOString();
+    return { text, deadlines: [], ...(now.getTime() - Date.parse(failed) < JUDGE_GIVE_UP_MS ? { failedSince: failed } : {}) };
   }
 }
 
@@ -269,8 +293,12 @@ export const calendarWatcher: ConnectionWatcher = {
       const proactive = await newDeadlines(deps, connection, events, { timeZone, state });
       if (proactive.failedSince) Object.assign(next, { token: state.token, checkedAt: state.checkedAt, proactiveFailedAt: proactive.failedSince });
 
+      // 새 연결은 오늘 남은 일정을 말하고 앞으로의 마감을 잡는다. 메일의 첫 읽기를 기다리지 않는다.
+      const greet = watching && greets(connection, 'calendar') ? await greetCalendar(deps, connection, watch, { timeZone, state }) : null;
+      if (greet?.failedSince) next.greetFailedAt = greet.failedSince;
+
       // 마감은 위치를 넘기는 트랜잭션에 함께 적는다. 앞에서 못 만든 것도 같이 다시 한다.
-      const deadlines = [...(state.deadlines ?? []), ...proactive.deadlines];
+      const deadlines = [...(state.deadlines ?? []), ...proactive.deadlines, ...(greet?.deadlines ?? [])];
       if (deadlines.length > 0) next.deadlines = deadlines;
 
       // 전체를 다시 읽었으면 앞의 기억은 버린다.
@@ -292,6 +320,7 @@ export const calendarWatcher: ConnectionWatcher = {
       const alerted = results.flatMap((r) => r.signals.map((s) => s.dedupeKey));
       const unsaid = events.filter((e) => !alerted.some((k) => k.startsWith(`calendar:${connection.id}:${e.seriesId ?? e.id}:`)));
       const clashes = watching ? await findClashes(deps, { userId: connection.userId, since: connection.proactiveSince!, watch, events: unsaid }) : [];
+      const envs: Envelope[] = [];
       const commit = async (tx: Parameters<typeof saveWatchCursor>[0]) => {
         const dropped = await droppedSince(tx, automations);
         const value: CalendarState = { ...next, told: { ...next.told } };
@@ -302,12 +331,18 @@ export const calendarWatcher: ConnectionWatcher = {
         }
         if (dropped.some(({ before: a, on }) => on && a.baselineAt && triggerOfCalendar(a).when === 'changed')) Object.assign(value, { token: state.token, checkedAt: state.checkedAt, seen: state.seen });
         await save(value)(tx);
+        if (greet && !greet.failedSince) await clearGreet(tx, connection.id, 'calendar');
+        if (greet?.text) {
+          const said = await postMessageTx(tx, { userId: connection.userId, role: 'pickle', kind: 'text', body: { text: greet.text, external: true, record: TODAY_RECORD }, clientId: `greet-calendar:${connection.id}` });
+          if (said.env) envs.push(said.env);
+        }
         await saveClashes(tx, { userId: connection.userId, connectionId: connection.id, clashes, timeZone, now });
         // 미리 알림은 시작이 지나면 못 보내므로 다음 간격을 기다리지 않는다.
         const again = dropped.filter((d) => d.on).map((d) => d.before.id);
         if (again.length > 0) await tx.update(automationRows).set({ nextCheckAt: now }).where(inArray(automationRows.id, again));
       };
       const after = async () => {
+        for (const env of envs) await publishEnvelope(deps.redis, connection.userId, env);
         await closeResolved(deps, { userId: connection.userId, connectionId: connection.id, changed: updated });
         await postSuggestions(deps, connection.userId, { deadlines: await makeDeadlines(deps, connection.userId, connection.id, 'calendar', deadlines) });
       };
