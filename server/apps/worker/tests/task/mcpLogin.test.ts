@@ -36,6 +36,8 @@ interface Shown {
 class LoginComputer extends FakeComputer {
   screen: LoginScreen | undefined;
   navigated: string[] = [];
+  /** 지금 입력 틀의 호스트. */
+  host = 'dev-mcp.test';
   shown: Shown = { url: 'https://dev-mcp.test/login/authorize', names: ['로그인'], text: '- textbox "아이디"' };
 
   constructor() {
@@ -49,7 +51,7 @@ class LoginComputer extends FakeComputer {
     this.screen = o.login;
     // 카드는 지금 화면의 호스트로 만든다.
     const vault = new FakeVaultComputer();
-    vault.page = { origin: 'https://dev-mcp.test', host: 'dev-mcp.test', topHost: 'dev-mcp.test', chain: ['dev-mcp.test'] };
+    vault.page = { origin: `https://${this.host}`, host: this.host, topHost: this.host, chain: [this.host] };
     return {
       ...session,
       vault,
@@ -398,6 +400,22 @@ describe('연결 작업', () => {
     await runTask(taskDeps(), taskId);
 
     expect([...prompts[0]!.tools].sort()).toEqual(['browser_click', 'browser_read', 'browser_type', 'choose_login_method', 'confirm_on_device', 'request_access', 'request_code', 'request_login', 'vault_fill']);
+  });
+
+  // 시험 서버의 MCP 주소는 127.0.0.1 이다.
+  it.each([
+    ['dev-mcp.test', 'devlogin'],
+    ['127.0.0.1', null],
+  ] as const)('로그인 화면(%s)의 도메인이 MCP 서버와 다를 때만 어느 연결의 로그인인지 카드에 싣는다', async (host, forServer) => {
+    const { taskId } = await opened();
+    computer.host = host;
+    computer.shown = passwordScreen;
+    model = () => call('request_login');
+    await runTask(taskDeps(), taskId);
+
+    const [card] = await cardsOf(taskId);
+    const state = (await collectCard(card!.id)) as { forServer?: string };
+    expect(state.forServer ?? null).toBe(forServer);
   });
 
   it('다른 기기 승인은 숫자를 보인 카드로 확인하고 이어 간다', async () => {
