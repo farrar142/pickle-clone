@@ -32,7 +32,8 @@ class TaskLiveTest {
     private var saved = ""
     private var user: String? = "u"
     private var hidden = false
-    private fun board() = TaskLiveBoard(surface, { saved }, { saved = it }, { user }, { hidden }, { 1_000L })
+    private var time = 1_000L
+    private fun board() = TaskLiveBoard(surface, { saved }, { saved = it }, { user }, { hidden }, { time })
     private val board = board()
 
     private fun data(seq: Int, state: String = "running", vararg more: Pair<String, String>) = mapOf(
@@ -140,15 +141,49 @@ class TaskLiveTest {
     }
 
     @Test
-    fun 끈_뒤에는_못_띄웠던_작업이_뜨지_않고_다시_켠_뒤의_새_작업은_뜬다() {
+    fun 끄고_다시_켜면_돌던_작업이_다음_갱신에_뜬다() {
+        board.handle(data(1))
+        board.off()
+        assertTrue(surface.live.isEmpty())
+        time += 10_000
+        board().handle(data(2))
+        assertEquals(listOf("t"), surface.live.keys.toList())
+    }
+
+    @Test
+    fun 밀어서_지운_작업은_끄고_켜도_뜨지_않는다() {
+        board.handle(data(1))
+        surface.live.clear()
+        board.off()
+        time += 10_000
+        board.handle(data(2))
+        assertTrue(surface.live.isEmpty())
+    }
+
+    @Test
+    fun 끈_직후_날아온_갱신은_띄우지_않는다() {
+        board.handle(data(1))
+        board.off()
+        time += 9_999
+        board.handle(data(2))
+        board.handle(data(1) + ("taskId" to "처음 보는 작업"))
+        assertTrue(surface.live.isEmpty())
+        time += 1
+        board.handle(data(3))
+        assertEquals(listOf("t"), surface.live.keys.toList())
+    }
+
+    @Test
+    fun 못_띄웠던_작업도_끄고_켜면_다음_갱신에_뜬다() {
         surface.startable = false
         board.handle(data(1))
         board.off()
         surface.startable = true
         board.handle(data(2))
         assertTrue(surface.live.isEmpty())
-        board.handle(data(1) + ("taskId" to "t2"))
-        assertEquals(listOf("t2"), surface.live.keys.toList())
+        time += 10_000
+        board.handle(data(3))
+        assertEquals(listOf("t"), surface.live.keys.toList())
     }
 
     @Test

@@ -61,6 +61,9 @@ private val FINISHED = setOf("done", "failed", "cancelled")
 /** 고르기는 `state` 가 `input` 이고 본문이 서버의 고정 문구(`CHOICE_WAITING_LABEL`)다. */
 private val CHOICE_LABELS = setOf("선택을 기다리는 중", "Waiting for your choice", "選択を待っています")
 private const val DISMISS_MS = 10 * 60_000L
+/** 끈 순간 이미 날아오던 갱신을 버리는 시간. */
+private const val OFF_MS = 10_000L
+private const val OFF = "off"
 private const val KEEP = 50
 
 /** 서버의 `task_progress` 를 현황에 옮긴다. 안드로이드의 `TaskProgressNotifier` 와 같은 규칙이다. */
@@ -85,12 +88,16 @@ class TaskLiveBoard(
         return marks
     }
 
+    /** 「작업 진행」을 마지막으로 끈 때. */
+    private fun offAt(): Long? = load().lineSequence().firstOrNull { it.startsWith("$OFF\t") }?.substringAfter('\t')?.toLongOrNull()
+
     private fun mark(taskId: String, change: (Mark) -> Mark) {
         val marks = marks()
         val next = change(marks.remove(taskId) ?: Mark())
         marks[taskId] = next
         fun flag(on: Boolean) = if (on) "1" else "0"
-        save(marks.entries.toList().takeLast(KEEP).joinToString("\n") { (id, m) -> "$id\t${m.seq}\t${flag(m.closed)}\t${flag(m.started)}" })
+        val lines = marks.entries.toList().takeLast(KEEP).map { (id, m) -> "$id\t${m.seq}\t${flag(m.closed)}\t${flag(m.started)}" }
+        save((listOfNotNull(offAt()?.let { "$OFF\t$it" }) + lines).joinToString("\n"))
     }
 
     fun handle(data: Map<String, String>) {
@@ -135,6 +142,7 @@ class TaskLiveBoard(
             if (current != null) surface.end(view, dismissAt.takeIf { it > now() })
             return
         }
+        if (offAt()?.let { now() - it in 0 until OFF_MS } == true) return
         if (surface.show(view)) mark(taskId) { it.copy(started = true) }
     }
 
@@ -174,10 +182,17 @@ class TaskLiveBoard(
         surface.shown().firstOrNull { it.taskId == taskId }?.let(::close) ?: mark(taskId) { it.copy(closed = true) }
     }
 
-    /** 「작업 진행」을 껐다. 못 띄웠던 작업도 뒤늦게 온 갱신으로 뜨지 않게 아는 작업을 모두 닫는다. */
+    /** 「작업 진행」을 껐다. 다시 켜면 돌던 작업은 다음 갱신에 뜨고, 밀어서 지운 것은 뜨지 않는다. */
     fun off() {
-        marks().filterValues { !it.closed }.keys.forEach { taskId -> mark(taskId) { it.copy(closed = true) } }
-        surface.shown().forEach { surface.end(it, null) }
+        val shown = surface.shown()
+        val ids = shown.map { it.taskId }.toSet()
+        // 밀어서 지운 것은 다음 갱신에야 알게 되므로, 띄운 표시를 거두기 전에 가려 닫는다.
+        marks().filterValues { it.started && !it.closed }.keys.forEach { taskId ->
+            mark(taskId) { if (taskId in ids) it.copy(started = false) else it.copy(closed = true) }
+        }
+        val rest = load().lineSequence().filterNot { it.startsWith("$OFF\t") || it.isEmpty() }
+        save((sequenceOf("$OFF\t${now()}") + rest).joinToString("\n"))
+        shown.forEach { surface.end(it, null) }
     }
 
     /** 로그아웃: 적어 둔 것을 비운다. 떠 있는 것은 부른 쪽이 닫는다. */
