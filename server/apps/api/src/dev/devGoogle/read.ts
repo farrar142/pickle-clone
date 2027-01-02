@@ -176,8 +176,10 @@ async function upload(req: IncomingMessage, res: ServerResponse, draft: boolean)
   const parts = body.split(`--${boundary}`);
   const content = (part: string | undefined) => (part ?? '').slice((part ?? '').indexOf('\r\n\r\n') + 4).replace(/\r\n$/, '');
   const meta = JSON.parse(content(parts[1])) as { threadId?: string; message?: { threadId?: string } };
-  outbox.push({ account: account.email, draft, threadId: meta.threadId ?? meta.message?.threadId ?? null, raw: content(parts[2]) });
-  json(res, 200, { id: `s${outbox.length}` });
+  const threadId = meta.threadId ?? meta.message?.threadId ?? null;
+  outbox.push({ account: account.email, draft, threadId, raw: content(parts[2]) });
+  // 실제 Gmail 처럼 새 대화의 메일도 대화 id 를 돌려준다.
+  json(res, 200, { id: `s${outbox.length}`, threadId: threadId ?? `sent-thread-${outbox.length}` });
 }
 
 /** `{account, from, subject, body?, labels?, attachments?, thread?}` 의 새 메일 하나. */

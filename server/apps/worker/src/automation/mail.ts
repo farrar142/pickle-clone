@@ -17,7 +17,7 @@ import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { notifySchedule } from '@pickle/core/schedule/runs.js';
 import type { AutomationRow, ConnectionRow, ConnectionWatcher, Signal } from '@pickle/core/base/automationContract.js';
 import { isOff, muted, proactiveOf, sinceOn } from '@pickle/core/base/proactive.js';
-import { createDeadlines, type Deadline } from '../proactive/deadline.js';
+import { makeDeadlines, type Deadline } from '../proactive/deadline.js';
 import { judgeMails, readable, type Found } from '../proactive/judge.js';
 import { closeReplied, postSuggestions, saveSuggestions } from '../proactive/suggestions.js';
 import { droppedSince, saveWatchCursor, watchCursor } from './cursor.js';
@@ -57,6 +57,8 @@ interface MailState {
   refused?: number;
   /** 먼저 말하기의 읽는 모델이 답하지 않기 시작한 때. */
   proactiveFailedAt?: string;
+  /** 찾았지만 아직 예약이 되지 않은 마감. */
+  deadlines?: Deadline[];
 }
 
 const triggerOfMail = (a: AutomationRow) => a.trigger as MailTrigger;
@@ -199,7 +201,7 @@ async function suggest(deps: FeatureDeps, connection: ConnectionRow, mails: Watc
     const judged = await judgeMails(deps, { userId: connection.userId, mails: wanted, timeZone, retry: !!state.proactiveFailedAt });
     return {
       found: judged.found.filter((f) => asked('mail', f.mail)),
-      deadlines: judged.deadlines.filter((d) => asked('deadline', d.mail)).map((d) => ({ key: `mail:${connection.id}:${d.mail.thread}`, date: d.date, from: d.mail.from, subject: d.mail.subject })),
+      deadlines: judged.deadlines.filter((d) => asked('deadline', d.mail)).map((d) => ({ key: `mail:${connection.id}:${d.mail.thread}`, date: d.date, from: d.mail.from, subject: d.mail.subject, mailAt: d.mail.date.toISOString() })),
       timeZone,
     };
   } catch (e) {
@@ -284,10 +286,13 @@ export const mailWatcher: ConnectionWatcher = {
     const alerted = new Set(signals.map((c) => c.mail));
     const proactive = await suggest(deps, connection, read.mails.filter((m) => !alerted.has(m)), state);
     if (proactive.failedSince) next = { ...state, proactiveFailedAt: proactive.failedSince };
+    // 마감은 위치를 넘기는 트랜잭션에 함께 적는다. 앞에서 못 만든 것도 같이 다시 한다.
+    const deadlines = [...(state.deadlines ?? []), ...proactive.deadlines];
+    if (deadlines.length > 0) next = { ...next, deadlines };
     return {
       after: async () => {
         await closeReplied(deps, { userId: connection.userId, connectionId: connection.id });
-        await postSuggestions(deps, connection.userId, { deadlines: await createDeadlines(deps, connection.userId, proactive.deadlines) });
+        await postSuggestions(deps, connection.userId, { deadlines: await makeDeadlines(deps, connection.userId, connection.id, 'mail', deadlines) });
       },
       automations: automations.map((a) => ({ automationId: a.id, signals: signals.filter((c) => c.automation === a).map((c) => signalOf(deps, connection, c)), waiting: null })),
       // 고친 자동화의 신호는 버려지므로 위치를 두고 다시 읽는다. 적힌 신호와 카드는 다시 나가지 않는다.

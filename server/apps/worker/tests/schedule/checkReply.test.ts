@@ -11,7 +11,7 @@ import { DEV_IMAP_ACCOUNT, startDevImap, type DevImap } from '../../../api/src/d
 import { linkFeature } from '@pickle/core/automation/link.js';
 import { answerLookUp } from '../../src/chat/lookUp.js';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
-import { checkReplyFeature, REPLIED_PUSH_TITLE, takeReplyMark } from '../../src/schedule/checkReply.js';
+import { checkReplyFeature, NO_REPLY_PUSH_TITLE, REPLIED_PUSH_TITLE, takeReplyMark } from '../../src/schedule/checkReply.js';
 import { sweepSchedules } from '../../src/schedule/engine.js';
 import { scriptedRouter, textReply } from '../computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from '../helpers.js';
@@ -85,10 +85,10 @@ describe('답장 확인 예약', () => {
     reply = `아직 답이 없어요.\n[답장확인] {"mail": 1, "date": "${tomorrow()}"}`;
     await ask(userId);
     const [s] = await scheduled(userId);
-    expect(s).toMatchObject({ kind: 'check_reply', madeBy: 'pickle', state: 'on', rule: { every: 'daily', time: '18:00' }, target: { thread: '<1@dev-imap>', key: '<1@dev-imap>' } });
+    expect(s).toMatchObject({ kind: 'check_reply', madeBy: 'pickle', state: 'on', rule: { every: 'daily', time: '09:00' }, target: { origin: 'reply_check', thread: '<1@dev-imap>', key: '<1@dev-imap>' } });
     expect(s!.title).toMatch(/^답장 확인 · \d+월 \d+일$/);
     expect(s!.instruction).toBe('나 · Re: 토요일 등산 모임');
-    expect(s!.nextAt!.toISOString()).toBe(new Date(`${tomorrow()}T18:00:00+09:00`).toISOString());
+    expect(s!.nextAt!.toISOString()).toBe(new Date(`${tomorrow()}T09:00:00+09:00`).toISOString());
     const [answer, notice] = (await bubbles(userId)).slice(-2);
     expect(answer).toEqual({ text: '아직 답이 없어요.', external: true });
     expect(notice).toMatchObject({ external: true, scheduleId: s!.id });
@@ -102,8 +102,17 @@ describe('답장 확인 예약', () => {
     imap.deliver({ from: ['나', DEV_IMAP_ACCOUNT.email], subject: 'Re: 토요일 등산 모임', inReplyTo: '<1@dev-imap>' });
     notices.length = 0;
     expect((await runDue(userId, s!.id)).status).toBe('succeeded');
-    expect(notices).toEqual([]);
+    expect((await bubbles(userId)).at(-1)).toEqual({ text: '아직 답장이 없어요.\n나 · Re: 토요일 등산 모임', external: true });
+    expect(notices.map((n) => n.title)).toEqual([NO_REPLY_PUSH_TITLE]);
     expect((await scheduled(userId))[0]!.state).toBe('on');
+
+    // 다음 확인에도 답이 없으면 말하지 않는다.
+    const said = (await bubbles(userId)).length;
+    clock = new Date(clock.getTime() + 60_000);
+    expect((await runDue(userId, s!.id)).status).toBe('succeeded');
+    expect(await bubbles(userId)).toHaveLength(said);
+    expect(notices).toHaveLength(1);
+    notices.length = 0;
 
     imap.deliver({ from: ['김서연', 'seoyeon@example.com'], subject: 'Re: 토요일 등산 모임', inReplyTo: '<1@dev-imap>' });
     clock = new Date(clock.getTime() + 1_000);

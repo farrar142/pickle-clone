@@ -186,3 +186,40 @@ export async function proactiveClash(c, { origin, signal, account }) {
   c.say('거래처 미팅 일정 내일 오후 5시로 옮겨 줘');
   await c.next(at, (f) => f.type === 'card.created' && /^calendar-/.test(f.payload.bundleRef) && (f.payload.state.rows ?? []).some((r) => r.value.includes('17:00')) && f.payload, '일정 바꾸기 카드');
 }
+
+/** 「알려 줘」 없는 말에 알림이 잡히고, 당기면 말풍선이 온다(명세 22 §6). */
+export async function proactiveFollowUp(c) {
+  await c.call('GET', '/v1/me', undefined, { 'x-time-zone': 'Asia/Seoul' });
+  await c.call('POST', '/__dev/proactive/forget');
+  let from = c.say('내일 저녁은 파스타 해 먹을래');
+  const made = await c.next(from, (f) => f.type === 'message.created' && f.payload.message.body.text?.startsWith('예약했어요: ') && f.payload.message.body.scheduleId, '다시 꺼내기 예약');
+  from = c.frames.length;
+  await c.call('POST', `/__dev/schedules/${made}/due`);
+  await c.next(from, (f) => f.type === 'message.created' && f.payload.message.role === 'pickle' && f.payload.message.body.text?.includes('파스타') && !f.payload.message.body.text.startsWith('예약') && f.payload, '다시 꺼낸 말');
+}
+
+/**
+ * 피클로 보낸 메일은 답장 확인이 잡히고, 첫 확인에 답장이 없으면 한 번만 알린다(명세 22 §6).
+ * [origin] 의 연결이 켜진 채로 부른다.
+ */
+export async function proactiveNoReply(c, { signal }) {
+  await c.call('GET', '/v1/me', undefined, { 'x-time-zone': 'Asia/Seoul' });
+  await c.call('POST', '/__dev/proactive/forget');
+  let from = c.say('a@example.com 에게 견적 문의 메일 보내 줘');
+  const card = await c.next(from, (f) => f.type === 'card.created' && f.payload.bundleRef.startsWith('mail-send-card@') && f.payload.state, '보내기 카드');
+  from = c.frames.length;
+  await c.call('POST', `/v1/actions/${card.actionId}/approve`, { version: card.version });
+  const id = await c.next(from, (f) => f.type === 'message.created' && f.payload.message.body.text?.includes('부터 확인할게요') && f.payload.message.body.scheduleId, '답장 확인 예약');
+  const ran = async (times) => {
+    await c.call('POST', `/__dev/schedules/${id}/due`);
+    await until(async () => (await c.call('GET', `/v1/schedules/${id}/runs`)).runs.filter((r) => r.status === 'succeeded').length >= times, signal);
+  };
+  const silent = (f) => f.type === 'message.created' && f.payload.message.body.text?.startsWith('아직 답장이 없어요');
+  from = c.frames.length;
+  await ran(1);
+  await c.next(from, (f) => silent(f) && f.payload, '아직 답장이 없다는 말');
+  from = c.frames.length;
+  await ran(2);
+  check(!c.frames.slice(from).some(silent), '답장이 없다는 말을 두 번 했다');
+  await c.call('DELETE', `/v1/schedules/${id}`);
+}

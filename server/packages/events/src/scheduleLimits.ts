@@ -11,8 +11,8 @@ export const UNFINISHED_RUNS: ScheduleRunStatus[] = ['queued', 'running', 'deliv
 export const SCHEDULE_LIMITS = { on: 10, pickleOn: 3, pickleNewPerDay: 2, pickleLifeDays: 14, pickleDailyRuns: 7, reviveDays: 90 };
 
 /** 먼저 말하기가 갈래마다 따로 세는 예약(명세 22 §9). 아래 상한들에 세지 않는다. */
-export const OWN_ORIGINS = ['deadline', 'follow_up'];
-export const notOwnOrigin = sql`COALESCE(${schedules.target}->>'origin', '') NOT IN ('deadline', 'follow_up')`;
+export const OWN_ORIGINS = ['deadline', 'follow_up', 'reply_check'];
+export const notOwnOrigin = sql`COALESCE(${schedules.target}->>'origin', '') NOT IN ('deadline', 'follow_up', 'reply_check')`;
 export const ownOrigin = (s: { target: unknown }): boolean => OWN_ORIGINS.includes((s.target as { origin?: string } | null)?.origin ?? '');
 
 export const INSTRUCTION_MAX = 200;

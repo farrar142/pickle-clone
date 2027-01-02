@@ -615,6 +615,8 @@ export const CATALOG: ReadonlyArray<readonly [ko: string, en: string, ja: string
   ['아침 브리핑은 이미 있어요.', 'You already have a morning briefing.', '朝のブリーフィングはすでにあります。'],
   ['답장이 왔어요.', 'A reply arrived.', '返信が届きました。'],
   ['답장이 왔어요', 'A reply arrived', '返信が届きました'],
+  ['아직 답장이 없어요.', 'No reply yet.', 'まだ返信がありません。'],
+  ['아직 답장이 없어요', 'No reply yet', 'まだ返信がありません'],
   ['{0}월 {1}일', '{0}/{1}', '{0}月{1}日'],
   ['답장 확인 · {0}', 'Reply check · {0}', '返信確認 · {0}'],
   ['「{0}」 답장을 {1}부터 확인할게요. 오면 알려 드려요.', 'I’ll check for a reply to “{0}” from {1} and let you know.', '「{0}」の返信を{1}から確認します。届いたらお知らせします。'],

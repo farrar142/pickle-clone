@@ -4,11 +4,11 @@ import { isOff, proactiveOf } from '@pickle/core/base/proactive.js';
 import { and, eq } from 'drizzle-orm';
 import { connections, schedules } from '@pickle/db';
 import { jsonReply } from '@pickle/agent';
-import { createSchedule, postMessage, publishEvent, ScheduleError, SCHEDULE_LIMITS } from '@pickle/events';
-import { instantOf, wallTime } from '@pickle/protocol';
+import { postMessage, SCHEDULE_LIMITS } from '@pickle/events';
 import { ConnectionClosed } from '@pickle/core/connect/google.js';
 import type { CheckableMail, MailSummary } from '../connect/mail.js';
-import { isSensitiveMail, outsideLine } from '@pickle/core/connect/mask.js';
+import { isSensitiveMail } from '@pickle/core/connect/mask.js';
+import { DATE, mailLabel, reserve, today } from '../connect/replyCheck.js';
 import { openMailSource } from '../connect/sources.js';
 import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { endSchedule, finishRun, startRun } from '@pickle/core/schedule/runs.js';
@@ -21,9 +21,9 @@ export const REPLY_HINT = [
 
 export const REPLIED_TEXT = '답장이 왔어요.';
 export const REPLIED_PUSH_TITLE = '답장이 왔어요';
-const CHECK_TIME = '18:00';
+export const NO_REPLY_TEXT = '아직 답장이 없어요.';
+export const NO_REPLY_PUSH_TITLE = '아직 답장이 없어요';
 const MARK = /\[답장\s*확인\]\s*(\{[^{}]*\})?[^\n]*/g;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY = 24 * 60 * 60_000;
 const THREAD_LIMIT = 50;
 
@@ -43,14 +43,6 @@ export function takeReplyMark(text: string): { text: string; mark: ReplyMark | n
   return { text: shown.trim(), mark };
 }
 
-const dayLabel = (date: string) => `${Number(date.slice(5, 7))}월 ${Number(date.slice(8, 10))}일`;
-
-/** 앱 화면과 말풍선에만 두는 「보낸이 · 제목」. */
-function mailLabel(m: Pick<MailSummary, 'from' | 'subject'>): string {
-  const name = m.from.replace(/\s*<[^<>]*>\s*$/, '').replace(/^"|"$/g, '') || m.from;
-  return `${outsideLine(name, 60)} · ${outsideLine(m.subject || '(제목 없음)', 100)}`;
-}
-
 export type { CheckableMail };
 
 export interface ReplyCheckRequest {
@@ -66,49 +58,10 @@ export interface ReplyCheckRequest {
 /** 답장 확인을 잡고 알린다. 한도를 넘었거나, 지웠던 대상이거나, 값이 맞지 않으면 아무것도 하지 않는다. */
 export async function planReplyCheck(deps: FeatureDeps, o: ReplyCheckRequest): Promise<void> {
   const mail = o.mails[o.mark.mail - 1];
-  if (!mail?.threadKey || isSensitiveMail(mail) || isOff(await proactiveOf(deps.db, o.userId), 'reply_check')) return;
-  const now = deps.now();
-  const local = wallTime(now, o.timeZone);
-  const today = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate());
-  const ahead = (Date.parse(`${o.mark.date}T00:00:00Z`) - today) / DAY;
+  if (!mail?.threadKey || isSensitiveMail(mail)) return;
+  const ahead = (Date.parse(`${o.mark.date}T00:00:00Z`) - today(deps.now(), o.timeZone)) / DAY;
   if (!(ahead >= 0 && ahead < SCHEDULE_LIMITS.pickleLifeDays)) return;
-  const label = mailLabel(mail);
-  let made;
-  try {
-    made = await createSchedule(
-      deps.db,
-      deps.redis,
-      {
-        userId: o.userId,
-        kind: 'check_reply',
-        madeBy: 'pickle',
-        title: `답장 확인 · ${dayLabel(o.mark.date)}`,
-        instruction: label,
-        rule: { every: 'daily', time: CHECK_TIME },
-        target: { connectionId: mail.connectionId, thread: mail.threadKey, since: o.since.toISOString() },
-        key: mail.threadKey,
-      },
-      now,
-    );
-  } catch (e) {
-    if (e instanceof ScheduleError) return;
-    throw e;
-  }
-  const { id, nextAt } = made.schedule;
-  // 매일 규칙에는 시작 날짜가 없다: 첫 확인만 고른 날로 미룬다.
-  const first = instantOf(new Date(`${o.mark.date}T${CHECK_TIME}:00Z`), o.timeZone);
-  if (nextAt && first > nextAt) {
-    await deps.db.update(schedules).set({ nextAt: first }).where(eq(schedules.id, id));
-    await publishEvent(deps.db, deps.redis, o.userId, 'schedule.updated', { scheduleId: id });
-  }
-  const from = nextAt && first < nextAt ? wallTime(nextAt, o.timeZone).toISOString().slice(0, 10) : o.mark.date;
-  await postMessage(deps.db, deps.redis, {
-    userId: o.userId,
-    role: 'pickle',
-    kind: 'text',
-    body: { text: `「${label}」 답장을 ${dayLabel(from)}부터 확인할게요. 오면 알려 드려요.`, external: true, scheduleId: id },
-    clientId: `schedule:${id}`,
-  });
+  await reserve(deps, { userId: o.userId, connectionId: mail.connectionId, thread: mail.threadKey, label: mailLabel(mail), date: o.mark.date, timeZone: o.timeZone, since: o.since });
 }
 
 interface ReplyTarget {
@@ -143,6 +96,11 @@ async function runCheckReply(deps: FeatureDeps, runId: string): Promise<void> {
   const { userId, id: scheduleId } = found.schedule;
   const target = found.schedule.target as unknown as ReplyTarget;
   try {
+    // 줄에 선 뒤에 껐을 수 있다(명세 22 §9).
+    if (isOff(await proactiveOf(deps.db, userId), 'reply_check')) {
+      await finishRun(deps, runId, 'cancelled');
+      return;
+    }
     const connection = await connectionOf(deps, userId, target.connectionId);
     if (!connection || connection.status !== 'connected' || !connection.mailOn) {
       await finishRun(deps, runId, 'skipped');
@@ -162,6 +120,16 @@ async function runCheckReply(deps: FeatureDeps, runId: string): Promise<void> {
       });
       if (created) await deps.push.sendNotice?.(userId, { type: 'schedule', scheduleId, title: REPLIED_PUSH_TITLE });
       await endSchedule(deps, scheduleId);
+    } else if (!reply && live && !live.deletedAt && live.state !== 'paused') {
+      // 첫 확인에 답장이 없으면 한 번만 알린다. 그 뒤의 확인은 말이 없다(명세 22 §6).
+      const { created } = await postMessage(deps.db, deps.redis, {
+        userId,
+        role: 'pickle',
+        kind: 'text',
+        body: { text: `${NO_REPLY_TEXT}\n${found.schedule.instruction}`, external: true },
+        clientId: `schedule-noreply:${scheduleId}`,
+      });
+      if (created) await deps.push.sendNotice?.(userId, { type: 'schedule', scheduleId, title: NO_REPLY_PUSH_TITLE });
     }
     await finishRun(deps, runId, 'succeeded');
   } catch (e) {

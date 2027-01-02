@@ -225,14 +225,15 @@ export async function createSchedule(db: Db, redis: Redis, input: NewSchedule, n
   return out;
 }
 
-/** 갈래마다 따로 센다(명세 22 §9). 같은 대상은 울렸거나 멈춘 것, 지운 지 90일 안의 것이면 다시 만들지 않는다. */
+/** 갈래마다 따로 센다(명세 22 §9). 같은 대상은 울렸거나 멈춘 것, 지운 지 90일 안의 것이면 다시 만들지 않는다. 답장 확인은 끝난 대화도 다시 보내면 잡는다. */
 async function assertOwnMayMake(tx: DbExecutor, input: NewSchedule, timeZone: string, now: Date): Promise<void> {
   const own = input.own!;
   const origin = String((input.target as { origin?: string } | undefined)?.origin);
   const mine = and(eq(schedules.userId, input.userId), sql`${schedules.target}->>'origin' = ${origin}`);
   if (input.key) {
     const since = new Date(now.getTime() - SCHEDULE_LIMITS.reviveDays * DAY);
-    const [blocked] = await tx.select({ id: schedules.id }).from(schedules).where(and(mine, sql`${schedules.target}->>'key' = ${input.key}`, or(isNull(schedules.deletedAt), gt(schedules.deletedAt, since)))).limit(1);
+    const live = origin === 'reply_check' ? and(isNull(schedules.deletedAt), inArray(schedules.state, ['on', 'paused'])) : isNull(schedules.deletedAt);
+    const [blocked] = await tx.select({ id: schedules.id }).from(schedules).where(and(mine, sql`${schedules.target}->>'key' = ${input.key}`, or(live, gt(schedules.deletedAt, since)))).limit(1);
     if (blocked) throw new ScheduleError('revived');
   }
   const [on] = await tx.select({ n: count() }).from(schedules).where(and(mine, isNull(schedules.deletedAt), inArray(schedules.state, ['on', 'paused'])));

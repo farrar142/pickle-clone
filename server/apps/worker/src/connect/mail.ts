@@ -103,6 +103,8 @@ export interface OutgoingMail {
   references?: string;
   /** 어댑터가 대화에 붙이는 값. 전달에는 없다. */
   threadKey?: string;
+  /** 보낸 뒤 대화의 키가 필요하다(답장 확인). */
+  trackThread?: boolean;
 }
 
 /** 보내지 않은 것이 확실한 실패. 그 밖의 실패는 보냈는지 모른다. [hint] 는 카드에 덧붙일 안내다. */
@@ -116,8 +118,8 @@ export class MailNotSent extends Error {
 }
 
 export interface MailSink {
-  /** 한 번만 부른다. */
-  send(mail: OutgoingMail): Promise<void>;
+  /** 한 번만 부른다. 답장을 찾을 대화의 키(`threadId`·`conversationId`·`Message-ID`)를 돌려준다. 모르면 null. */
+  send(mail: OutgoingMail): Promise<string | null>;
   /** 임시보관에 저장한다. */
   saveDraft(mail: OutgoingMail): Promise<void>;
   /** [from] 은 `untrash` 가 돌려놓을 원래 폴더다.

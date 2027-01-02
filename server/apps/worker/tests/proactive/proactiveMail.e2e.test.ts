@@ -361,6 +361,30 @@ describe('먼저 말하기: 마감 알림', { timeout: 30_000 }, () => {
     expect(await createDeadlines(deps, owner, [{ ...due, key: 'event:c:e1' }, { ...due, key: 'event:c:e2' }])).toHaveLength(1);
   });
 
+  it('확인을 적은 뒤 예약을 만들기 전에 죽어도 다음 확인이 만들고, 그 대화에 답장하면 거둔다', async () => {
+    clock = new Date();
+    const deadlines = async () => (await e.t.db.select().from(schedules).where(eq(schedules.userId, userId))).filter((s) => (s.target as { origin?: string; subject?: string } | null)?.subject === '서류 제출 안내');
+    const due = new Date(Date.now() + 20 * 86_400_000);
+    await mail('담당자 <office@example.com>', '서류 제출 안내', `${due.getUTCMonth() + 1}월 ${due.getUTCDate()}일까지 서류를 제출해 주세요. 제출 기한을 지켜 주세요.`);
+    // 커밋까지만 하고 `after` 는 하지 않는다.
+    const [connection] = await e.t.db.select().from(connections).where(eq(connections.userId, userId));
+    const result = await mailWatcher.check(deps, { connection: connection!, automations: [] });
+    await e.t.db.transaction(async (tx) => result.commit!(tx));
+    expect(await deadlines()).toEqual([]);
+
+    await check();
+    expect(await deadlines()).toMatchObject([{ state: 'on', deletedAt: null }]);
+    const [after] = await e.t.db.select({ cursors: connections.cursors }).from(connections).where(eq(connections.userId, userId));
+    expect((after!.cursors as { watch: { mail: object } }).watch.mail).not.toHaveProperty('deadlines');
+
+    const [made] = await deadlines();
+    const thread = (made!.target as { key: string }).key.split(':').at(-1)!;
+    await fetch(`${google.url}/__dev/mail`, { method: 'POST', body: JSON.stringify({ account, from: account, subject: 'Re: 서류 제출 안내', body: '냈습니다.', thread, labels: ['SENT'] }) });
+    await check();
+    const [gone] = await e.t.db.select({ deletedAt: schedules.deletedAt }).from(schedules).where(eq(schedules.id, made!.id));
+    expect(gone!.deletedAt).not.toBeNull();
+  });
+
   it('새로 생긴 일정에 마감이 있으면 알림과 말풍선이 하나씩 생긴다', async () => {
     clock = new Date();
     await check();
@@ -368,7 +392,7 @@ describe('먼저 말하기: 마감 알림', { timeout: 30_000 }, () => {
     await fetch(`${google.url}/__dev/calendar`, { method: 'POST', body: JSON.stringify({ account, id: 'fee', summary: '관리비 납부 마감', start: { dateTime: start }, end: { dateTime: start } }) });
     await check();
     await check();
-    const made = (await e.t.db.select().from(schedules).where(eq(schedules.userId, userId))).filter((s) => (s.target as { origin?: string } | null)?.origin === 'deadline');
+    const made = (await e.t.db.select().from(schedules).where(eq(schedules.userId, userId))).filter((s) => (s.target as { subject?: string } | null)?.subject === '관리비 납부 마감');
     expect(made).toMatchObject([{ madeBy: 'pickle', target: { subject: '관리비 납부 마감' } }]);
   });
 

@@ -1,11 +1,12 @@
 import { and, asc, desc, eq, isNull, lte, ne, notLike, or } from 'drizzle-orm';
-import { CREATE_SCHEDULE, DELETE_SCHEDULE, PAUSE_SCHEDULE, REMIND_LATER, SCHEDULE_GUIDE, scheduleToolSet, type AgentCall } from '@pickle/agent';
-import { messages, schedules, notRewound } from '@pickle/db';
+import { CREATE_SCHEDULE, DELETE_SCHEDULE, FOLLOW_UP, FOLLOW_UP_GUIDE, followUpToolSet, PAUSE_SCHEDULE, REMIND_LATER, SCHEDULE_GUIDE, scheduleToolSet, type AgentCall } from '@pickle/agent';
+import { messages, schedules, tasks, notRewound } from '@pickle/db';
 import { createSchedule, INSTRUCTION_MAX, postMessage, removeSchedule, ruleText, ScheduleError, shownOf, whenText, SCHEDULE_LIMITS, updateSchedule, type NewSchedule, type ScheduleErrorCode, type ScheduleRow } from '@pickle/events';
 import { briefingLeadMs, DEFAULT_TIME_ZONE, firstNextAt, parseScheduleRule, quotableText, spokenTitle, withoutWhen, type ScheduleRule } from '@pickle/protocol';
-import type { ChatToolContext, ChatToolResult, FeatureDeps, WorkerFeature } from '../base/feature.js';
+import type { ChatToolContext, ChatToolResult, FeatureDeps, TaskContext, TaskTools, WorkerFeature } from '../base/feature.js';
+import { isOff, proactiveOf } from '../base/proactive.js';
 import { saidQuotes, type Subject } from '../base/retried.js';
-import { joinMarks, markUpdate, NO_MARKS } from '../base/marks.js';
+import { joinMarks, markColumns, markUpdate, NO_MARKS, type Marks } from '../base/marks.js';
 import { callsLater, LATER_CALL_REFUSAL } from '../base/contactGate.js';
 import { onlyOneRequest } from '../base/oneRequest.js';
 import { storedCallOf } from './storedCall.js';
@@ -92,6 +93,8 @@ async function madeForThisMessage(deps: FeatureDeps, ctx: ChatToolContext, sched
 
 /** 만들고 「예약 지우기」가 붙는 말풍선을 낸다(`body.scheduleId`). 같은 것이 이미 켜져 있으면 새로 만들지 않는다. */
 async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, input: Omit<NewSchedule, 'userId' | 'title'> & { instruction: string }, timeZone: string): Promise<ChatToolResult> {
+  // 다시 꺼내기는 사용자가 시키지 않은 것이라 만든 차례가 바깥 글을 읽었으면 말풍선도 바깥 글이다(명세 22 §6).
+  const outside = call.name === FOLLOW_UP && ctx.marks?.tainted ? { external: true, record: '[기록] 다시 꺼낼 일을 잡음' } : {};
   const rule = input.rule;
   const rows = await deps.db.select().from(schedules).where(and(eq(schedules.userId, ctx.userId), eq(schedules.kind, input.kind), eq(schedules.instruction, input.instruction), eq(schedules.state, 'on'), isNull(schedules.deletedAt)));
   const same = rows.find((s) => JSON.stringify(parseScheduleRule(s.rule)) === JSON.stringify(rule));
@@ -104,12 +107,42 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, in
     userId: ctx.userId,
     role: 'pickle',
     kind: 'text',
-    body: { text: `예약했어요: ${schedule.title} · ${ruleText(rule)} · 다음 ${whenText(schedule.nextAt!, timeZone)}`, scheduleId: schedule.id, shown: shownOf(schedule) },
+    body: { text: `예약했어요: ${schedule.title} · ${ruleText(rule)} · 다음 ${whenText(schedule.nextAt!, timeZone)}`, scheduleId: schedule.id, shown: shownOf(schedule), ...outside },
     clientId: `schedule:${schedule.id}`,
+    ...('external' in outside ? markColumns(ctx.marks!) : {}),
   });
   // 시킨 것이 이것 하나면 다시 부르지 않는다: 이어 부른 답은 방금 만든 것을 「이미 있다」고 읽었다. 알려 달라는 말이 아닌데 부른 `remind_later` 는 말에 대한 답이 따로 있다.
   const answersAll = onlyOneRequest(ctx.userText) && (call.name === CREATE_SCHEDULE || ASKS_NOTIFY.test(ctx.userText));
   return { call, ok: true, noticed: true, answersAll, text: `${JSON.stringify({ ok: true, id: schedule.id })}\n${NOTICE_SENT_TEXT}` };
+}
+
+/** 다시 꺼내기(명세 22 §6): 14일 안에 한 번, 같은 말의 일은 다시 잡지 않는다. */
+export const FOLLOW_UP_LIMITS = { on: 3, perDay: 2, lifeDays: 14 };
+
+const FOLLOW_UP_ERRORS: Partial<Record<ScheduleErrorCode, string>> = {
+  limit: `다시 꺼낼 일의 한도(동시 ${FOLLOW_UP_LIMITS.on}개·하루 ${FOLLOW_UP_LIMITS.perDay}개)를 넘어 잡지 않았다. 따로 알리지 않아도 된다.`,
+  revived: '같은 말의 일은 이미 한 번 잡았다. 다시 잡지 않는다.',
+};
+
+async function followUp(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, said: readonly string[], timeZone: string): Promise<ChatToolResult> {
+  const i = (call.input && typeof call.input === 'object' ? call.input : {}) as Record<string, unknown>;
+  const no = (text: string): ChatToolResult => ({ call, ok: false, text });
+  if (isOff(await proactiveOf(deps.db, ctx.userId), 'followup')) return no('사용자가 다시 꺼내기를 껐다. 잡지 않았다.');
+  const rule = parseScheduleRule(i.rule);
+  if (!rule || rule.every !== 'once') return no('rule 은 14일 안의 once 만 된다. 때를 알 수 없으면 잡지 않는다.');
+  const quote = typeof i.quote === 'string' ? i.quote.trim() : '';
+  if ([...quote].length < QUOTE_MIN || !said.some((s) => s.includes(quote))) return no(QUOTE_MISMATCH_TEXT);
+  const text = typeof i.text === 'string' ? i.text.replace(/\s+/g, ' ').trim() : '';
+  if (!text || text.length > INSTRUCTION_MAX) return no(`text 는 1~${INSTRUCTION_MAX}자 한 줄이다.`);
+  const first = firstNextAt(rule, timeZone, deps.now());
+  if (!first || first.getTime() - deps.now().getTime() > FOLLOW_UP_LIMITS.lifeDays * 24 * 60 * 60_000) return no(`지난 때이거나 ${FOLLOW_UP_LIMITS.lifeDays}일보다 뒤라 잡지 않았다.`);
+  try {
+    const made = await make(deps, ctx, call, { kind: 'reminder', madeBy: 'pickle', instruction: text, rule, key: quote, target: { origin: 'follow_up', ...(i.weather === true ? { weather: true } : {}) }, own: FOLLOW_UP_LIMITS }, timeZone);
+    return { ...made, answersAll: false };
+  } catch (e) {
+    if (e instanceof ScheduleError) return no(FOLLOW_UP_ERRORS[e.code] ?? ERRORS[e.code]);
+    throw e;
+  }
 }
 
 async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall): Promise<ChatToolResult> {
@@ -121,6 +154,8 @@ async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall):
   };
   try {
     const timeZone = await timeZoneOf(deps, ctx.userId);
+
+    if (call.name === FOLLOW_UP) return await followUp(deps, ctx, call, [ctx.userText, ...(await saidRecently(deps, ctx))], timeZone);
 
     if (call.name === CREATE_SCHEDULE || call.name === REMIND_LATER) {
       const rule = parseScheduleRule(i.rule);
@@ -193,18 +228,40 @@ async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall):
 
 function subjectOf(call: AgentCall, userText: string): Subject {
   const i = (call.input && typeof call.input === 'object' ? call.input : {}) as Record<string, unknown>;
-  if (call.name !== CREATE_SCHEDULE && call.name !== REMIND_LATER) return { op: call.name, tool: 'schedule', words: typeof i.id === 'string' ? [i.id] : [], quotes: null };
+  if (call.name !== CREATE_SCHEDULE && call.name !== REMIND_LATER && call.name !== FOLLOW_UP) return { op: call.name, tool: 'schedule', words: typeof i.id === 'string' ? [i.id] : [], quotes: null };
   const rule = parseScheduleRule(i.rule);
   return { op: 'create', tool: 'schedule', words: rule ? [JSON.stringify(rule)] : [], quotes: saidQuotes(i.quotes, userText) };
 }
 
+/** 직접 맡긴 작업의 다시 꺼내기. 예약 실행·자동화·바깥 신호가 낳은 작업에는 주지 않는다. */
+async function followUpTask(deps: FeatureDeps, ctx: TaskContext): Promise<TaskTools | null> {
+  if (ctx.outside) return null;
+  const [task] = await deps.db.select({ messageId: tasks.messageId, scheduleRunId: tasks.scheduleRunId }).from(tasks).where(and(eq(tasks.id, ctx.taskId), eq(tasks.userId, ctx.userId)));
+  if (!task?.messageId || task.scheduleRunId || isOff(await proactiveOf(deps.db, ctx.userId), 'followup')) return null;
+  const messageId = task.messageId;
+  const timeZone = await timeZoneOf(deps, ctx.userId);
+  return {
+    tools: followUpToolSet(),
+    guides: [FOLLOW_UP_GUIDE, `- 지금 ${whenText(deps.now(), timeZone)}.`], plain: true,
+    async run(call) {
+      const [mine] = await deps.db.select({ tainted: tasks.tainted, outsideAt: tasks.outsideAt }).from(tasks).where(eq(tasks.id, ctx.taskId));
+      const marks: Marks = mine ?? NO_MARKS;
+      const said = await saidRecently(deps, { userId: ctx.userId, messageId, userText: '' });
+      const made = await followUp(deps, { userId: ctx.userId, messageId, userText: said.join('\n'), marks }, call, said, timeZone);
+      return { ok: made.ok, label: '다시 꺼낼 일', text: made.text };
+    },
+  };
+}
+
 export const scheduleToolsFeature: WorkerFeature = {
   name: 'schedule-tools',
+  taskTools: followUpTask,
   async chatTools(deps, ctx) {
     const rows = await listed(deps, ctx.userId);
+    const following = !isOff(await proactiveOf(deps.db, ctx.userId), 'followup');
     return {
-      tools: scheduleToolSet({ existing: rows.length > 0 }),
-      guides: guideLines(rows, await timeZoneOf(deps, ctx.userId), deps.now()), plain: rows.length === 0,
+      tools: { ...scheduleToolSet({ existing: rows.length > 0 }), ...(following ? followUpToolSet() : {}) },
+      guides: [...guideLines(rows, await timeZoneOf(deps, ctx.userId), deps.now()), ...(following ? [FOLLOW_UP_GUIDE] : [])], plain: rows.length === 0,
       connected: { reminder: true },
       marks: rows.reduce(joinMarks, NO_MARKS),
       async run(calls) {

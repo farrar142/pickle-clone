@@ -298,7 +298,7 @@ export function outlookSink(baseUrl: string, call: AuthedFetch): MailSink {
   const folder = folders(g);
 
   /** 첨부가 큰 메일과 임시보관. 답장이면 원래 메일의 답장으로 만들어 같은 대화에 둔다. */
-  const draft = async (mail: OutgoingMail): Promise<string> => {
+  const draft = async (mail: OutgoingMail): Promise<{ id: string; conversationId?: string }> => {
     const message = {
       subject: mail.subject,
       body: { contentType: 'Text', content: mail.body },
@@ -318,7 +318,7 @@ export function outlookSink(baseUrl: string, call: AuthedFetch): MailSink {
       ).json()) as { uploadUrl: string };
       await upload(session.uploadUrl, a.data);
     }
-    return made.id;
+    return made;
   };
   /** 올리기 주소는 그 자체에 권한이 있어 토큰을 붙이지 않는다. */
   const upload = async (url: string, data: Uint8Array): Promise<void> => {
@@ -356,8 +356,12 @@ export function outlookSink(baseUrl: string, call: AuthedFetch): MailSink {
   return {
     async send(mail) {
       const raw = rfc822(mail);
-      if (raw.byteLength <= MIME_MAX) return deliver('/me/sendMail', { body: raw.toString('base64'), type: 'text/plain' });
-      let made: string;
+      // `sendMail` 은 아무것도 돌려주지 않는다. 새 대화의 키가 필요하면 임시보관을 거쳐 보낸다.
+      if (raw.byteLength <= MIME_MAX && !(mail.trackThread && !mail.threadKey)) {
+        await deliver('/me/sendMail', { body: raw.toString('base64'), type: 'text/plain' });
+        return mail.threadKey ?? null;
+      }
+      let made: { id: string; conversationId?: string };
       try {
         made = await draft(mail);
       } catch (e) {
@@ -365,7 +369,8 @@ export function outlookSink(baseUrl: string, call: AuthedFetch): MailSink {
         // 보내기를 부르기 전이라 보내지 않은 것이 확실하다.
         throw new MailNotSent((e as Error).message);
       }
-      await deliver(`/me/messages/${id(made)}/send`, {});
+      await deliver(`/me/messages/${id(made.id)}/send`, {});
+      return mail.threadKey ?? made.conversationId ?? null;
     },
     saveDraft: async (mail) => void (await draft(mail)),
     async change(ids, action, label, from) {

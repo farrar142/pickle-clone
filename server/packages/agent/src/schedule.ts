@@ -6,6 +6,7 @@ export const UPDATE_SCHEDULE = 'update_schedule';
 export const PAUSE_SCHEDULE = 'pause_schedule';
 export const DELETE_SCHEDULE = 'delete_schedule';
 export const REMIND_LATER = 'remind_later';
+export const FOLLOW_UP = 'follow_up';
 export const TURN_ON_BRIEFING = 'turn_on_briefing';
 
 export const rule = {
@@ -62,6 +63,27 @@ export function scheduleToolSet(o: { existing: boolean }): ToolSet {
       : {}),
   };
 }
+
+/** 알려 달라는 말이 없어도 일을 때가 되면 다시 꺼내는 도구(명세 22 §6). */
+export function followUpToolSet(): ToolSet {
+  return {
+    [FOLLOW_UP]: tool({
+      description: '때가 있는 일이 정해졌거나 결과를 나중에 확인해야 할 때, 알려 달라는 말이 없어도 그때 한 번 말을 걸어 둔다. 「알려 줘」 같은 말이 있으면 remind_later 를 쓴다.',
+      inputSchema: obj(
+        {
+          text: { type: 'string', description: '그때 사용자에게 먼저 건넬 한 마디(200자 이내, 사용자의 말과 같은 언어). 울리는 때에 읽으므로 「오늘」은 울리는 날을 뜻한다' },
+          rule: { ...rule, description: '14일 안의 once. 일의 때에 맞춘다' },
+          quote: { type: 'string', description: '그 일을 말한 사용자의 말에서 그대로 옮긴 부분' },
+          weather: { type: 'boolean', description: '바깥에 나가는 일처럼 그때 날씨가 쓸모 있으면 true' },
+        },
+        ['text', 'rule', 'quote'],
+      ),
+    }),
+  };
+}
+
+export const FOLLOW_UP_GUIDE =
+  '- 사용자의 말에서 때가 있는 일이 정해졌거나(「내일 저녁은 파스타 해 먹을래」) 결과를 나중에 확인해야 하면, 알려 달라는 말이 없어도 follow_up 으로 그때 한 번 말을 걸어 둡니다. 때를 알 수 없거나 이미 예약한 일이면 부르지 않습니다. 일마다 한 번입니다. 「알려 줘」·「깨워 줘」가 있는 말은 follow_up 이 아니라 remind_later 나 create_schedule 입니다.';
 
 /** 지웠거나 아직 없는 아침 브리핑을 켜는 도구(#483). 켜져 있거나 멈춘 것이 있으면 주지 않는다. */
 export function briefingToolSet(): ToolSet {

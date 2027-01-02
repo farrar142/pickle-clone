@@ -5,7 +5,7 @@ import type { NodeNaver } from '@pickle/core/connect/imapNode.js';
 import { SmtpError, smtpSend } from '@pickle/core/connect/smtp.js';
 import type { ConnectSettings } from '@pickle/protocol';
 import { sentNothing } from '@pickle/vault';
-import { rfc822 } from './mime.js';
+import { messageIdFor, rfc822 } from './mime.js';
 import { MailNotSent, type MailMessage, type MailQuery, type MailSink, type MailSource, type MailSummary } from './mail.js';
 
 const SNIPPET = 200;
@@ -167,7 +167,12 @@ export const nodeSubmit = (node: Pick<NodeNaver, 'submit'>): NaverAccount['submi
 export function naverSink(account: NaverAccount): MailSink {
   const readOnly = () => Promise.reject(new Error('naver mailbox is read only'));
   return {
-    send: (m) => account.submit([...m.to, ...m.cc, ...m.bcc], rfc822({ ...m, from: m.from || account.email }, { bcc: false })),
+    async send(m) {
+      const from = m.from || account.email;
+      const messageId = messageIdFor(from);
+      await account.submit([...m.to, ...m.cc, ...m.bcc], rfc822({ ...m, from }, { bcc: false, messageId }));
+      return m.threadKey ?? messageId;
+    },
     saveDraft: readOnly,
     change: readOnly,
   };

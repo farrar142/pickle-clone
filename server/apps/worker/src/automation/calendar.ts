@@ -12,7 +12,7 @@ import { outsideLine } from '@pickle/core/connect/mask.js';
 import type { FeatureDeps, WorkerFeature } from '@pickle/core/base/feature.js';
 import { notifySchedule } from '@pickle/core/schedule/runs.js';
 import type { AutomationRow, ConnectionRow, ConnectionWatcher, Signal } from '@pickle/core/base/automationContract.js';
-import { createDeadlines, type Deadline } from '../proactive/deadline.js';
+import { makeDeadlines, type Deadline } from '../proactive/deadline.js';
 import { findClashes } from '../proactive/clash.js';
 import { judgeEvents } from '../proactive/judge.js';
 import { closeResolved, postSuggestions, saveClashes } from '../proactive/suggestions.js';
@@ -48,6 +48,8 @@ interface CalendarState {
   refused?: number;
   /** 새 일정의 마감 판정이 실패하기 시작한 때. */
   proactiveFailedAt?: string;
+  /** 찾았지만 아직 예약이 되지 않은 마감. */
+  deadlines?: Deadline[];
 }
 
 /** 판정이 이만큼 이어서 실패하면 그 묶음은 건너뛴다(명세 22 §9). */
@@ -267,6 +269,10 @@ export const calendarWatcher: ConnectionWatcher = {
       const proactive = await newDeadlines(deps, connection, events, { timeZone, state });
       if (proactive.failedSince) Object.assign(next, { token: state.token, checkedAt: state.checkedAt, proactiveFailedAt: proactive.failedSince });
 
+      // 마감은 위치를 넘기는 트랜잭션에 함께 적는다. 앞에서 못 만든 것도 같이 다시 한다.
+      const deadlines = [...(state.deadlines ?? []), ...proactive.deadlines];
+      if (deadlines.length > 0) next.deadlines = deadlines;
+
       // 전체를 다시 읽었으면 앞의 기억은 버린다.
       if (changed.length > 0) next.seen = remember(all ? {} : (state.seen ?? {}), [...(all ?? []), ...coming], updated, now.getTime());
 
@@ -303,7 +309,7 @@ export const calendarWatcher: ConnectionWatcher = {
       };
       const after = async () => {
         await closeResolved(deps, { userId: connection.userId, connectionId: connection.id, changed: updated });
-        await postSuggestions(deps, connection.userId, { deadlines: await createDeadlines(deps, connection.userId, proactive.deadlines) });
+        await postSuggestions(deps, connection.userId, { deadlines: await makeDeadlines(deps, connection.userId, connection.id, 'calendar', deadlines) });
       };
       return { automations: results, commit, after };
     } catch (e) {

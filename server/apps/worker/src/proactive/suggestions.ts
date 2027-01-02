@@ -7,7 +7,7 @@ import { CARD } from '@pickle/core/connect/reconnect.js';
 import type { FeatureDeps } from '@pickle/core/base/feature.js';
 import { offerConnectCard } from '@pickle/core/connect/reconnect.js';
 import { automationUsage, cards, pendingActions, schedules, suggestionSeen, users, type DbExecutor } from '@pickle/db';
-import { insertCard, isSuspended, patchCardTx, postMessage, publishEnvelope, type Envelope } from '@pickle/events';
+import { insertCard, isSuspended, patchCardTx, postMessage, publishEnvelope, removeSchedule, type Envelope } from '@pickle/events';
 import { DEFAULT_TIME_ZONE, instantOf, SUGGESTION_CARD_REF, wallTime, type PendingActionState, type SuggestionCardState } from '@pickle/protocol';
 import { alreadyThere, propose } from '../connect/addEvent.js';
 import { MASKED_NUMBER, outsideLine } from '@pickle/core/connect/mask.js';
@@ -318,23 +318,36 @@ export async function retireSuggestions(deps: FeatureDeps): Promise<void> {
   await deps.db.delete(automationUsage).where(and(sql`${automationUsage.kind} IN ('suggest_mail', 'suggest_judge')`, lt(automationUsage.day, new Date(now - PAYLOAD_KEEP_MS).toISOString().slice(0, 10))));
 }
 
-/** 그 메일 대화에 사용자가 답장했으면 열린 제안을 닫는다(명세 22 §4). */
+/** 그 메일 대화에 사용자가 답장했으면 열린 제안을 닫고 마감 알림을 거둔다(명세 22 §4). */
 export async function closeReplied(deps: FeatureDeps, o: { userId: string; connectionId: string }): Promise<void> {
   const open = await deps.db
     .select()
     .from(pendingActions)
     .where(and(eq(pendingActions.userId, o.userId), eq(pendingActions.kind, 'suggestion'), eq(pendingActions.state, 'open'), sql`${pendingActions.payload}->>'connectionId' = ${o.connectionId}`));
-  if (open.length === 0) return;
+  // 메일에서 잡은 마감의 키는 `mail:{연결}:{대화}` 다.
+  const prefix = `mail:${o.connectionId}:`;
+  const ringing = await deps.db
+    .select({ id: schedules.id, target: schedules.target, createdAt: schedules.createdAt })
+    .from(schedules)
+    .where(and(eq(schedules.userId, o.userId), isNull(schedules.deletedAt), inArray(schedules.state, ['on', 'paused']), sql`${schedules.target}->>'origin' = 'deadline' AND starts_with(${schedules.target}->>'key', ${prefix})`));
+  if (open.length === 0 && ringing.length === 0) return;
   try {
     const source = await openMailSource(deps, { ...o, context: '먼저 말하기 답장 확인' });
+    // 그 메일보다 뒤에 보낸 것이 답장이다. 올리기 전에 답한 것도 닫는다.
+    const replied = async (thread: string, after: () => Promise<Date | undefined>): Promise<boolean> => {
+      const ids = await source.list({ box: 'sent', thread, limit: 5 });
+      if (ids.length === 0) return false;
+      const at = await after();
+      return !!at && (await source.summaries(ids)).some((m) => m.fromMe && m.date > at);
+    };
     for (const a of open) {
       const { thread, mailId } = a.payload as SuggestionPayload;
       if (!thread || !mailId) continue;
-      // 제안의 메일보다 뒤에 보낸 것이 답장이다. 제안을 올리기 전에 답한 것도 닫는다.
-      const ids = await source.list({ box: 'sent', thread, limit: 5 });
-      if (ids.length === 0) continue;
-      const [original] = await source.summaries([mailId]);
-      if (original && (await source.summaries(ids)).some((m) => m.fromMe && m.date > original.date)) await moveSuggestion(deps, o.userId, a.id, ['open'], 'dismissed', '답장한 메일이에요');
+      if (await replied(thread, async () => (await source.summaries([mailId]))[0]?.date)) await moveSuggestion(deps, o.userId, a.id, ['open'], 'dismissed', '답장한 메일이에요');
+    }
+    for (const s of ringing) {
+      const { key, mailAt } = s.target as { key: string; mailAt?: string };
+      if (await replied(key.slice(prefix.length), async () => (mailAt ? new Date(mailAt) : s.createdAt))) await removeSchedule(deps.db, deps.redis, { userId: o.userId, id: s.id }, deps.now());
     }
   } catch (e) {
     logFailure('proactive_reply_check_failed', { connectionId: o.connectionId }, e);

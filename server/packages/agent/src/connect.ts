@@ -113,6 +113,7 @@ export function proposeMailToolSet(): ToolSet {
           body: { type: 'string', description: '보낼 본문 전체. 사용자가 시킨 언어로, 없으면 원래 메일의 언어로. draftFromOriginal 이나 revisesCardId 를 주면 본문 대신 사용자가 시킨 내용을 적는다.' },
           draftFromOriginal: { type: 'boolean', description: '원래 메일의 내용을 보고 써야 하면 true. 너는 그 내용을 보지 못한다.' },
           attachmentIds: list('붙일 파일. 대화의 [첨부] 줄에 있는 id 이거나 보관함 파일 이름. 전달은 원래 메일의 첨부가 저절로 붙는다.'),
+          expectReplyBy: { type: 'string', description: '보낸 뒤 상대의 답이 필요해 보이면(묻거나 부탁하는 메일) 준다. 답을 확인할 날짜 YYYY-MM-DD, 말한 날짜가 없으면 빈 문자열(보낸 다음 날). 답이 필요 없으면 빼 둔다.' },
           revisesCardId: { type: 'string', description: '열려 있는 메일 카드를 고칠 때 그 카드의 id. 바꾸는 칸만 준다. 참조·숨은 참조·첨부를 빼려면 그 칸을 빈 배열로 준다.' },
           draft: { type: 'boolean', description: '보내지 않고 메일함의 임시보관에 저장한다.' },
           account: { type: 'string', description: '사용자가 계정을 말했으면 그 주소나 낱말.' },
